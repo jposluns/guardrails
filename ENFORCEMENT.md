@@ -44,7 +44,7 @@ This register lists every rule and the shipped mechanical controls linked to it.
 | Verify a fix is in its commit | `vfxcmt` | Hook-linked, partial | `githook:handback-staged`, class c; `hook:review-dispatch-pin`, class c |
 | Anything wrong is fixed first | `actbef` | Gate-linked (class c only), partial | `gate:release-cut`, class c |
 | Attestation lines are harness-owned | `attint` | No control | No shipped control cites this rule. |
-| Branch and merge only on green | `artbr1` | Hook-linked | `hook:protected-line-guard`, class b |
+| Branch and merge only on green | `artbr1` | Hook-linked | `hook:landing-route-guard`, class b; `hook:protected-line-guard`, class b |
 | Cut branches from the live protected line and re-home after a rewrite | `brnrot` | Gate-linked (class c only), partial | `gate:branch-root`, class c; `hook:branch-root-guard`, class c; `hook:git-discard`, class b |
 | A check fails closed on input it cannot read | `chkfcl` | No control | No shipped control cites this rule. |
 | Commit identity | `cmtidn` | Hook-linked | `hook:commit-identity`, class b |
@@ -55,7 +55,7 @@ This register lists every rule and the shipped mechanical controls linked to it.
 | Verify licence compatibility before introducing third-party material | `liccmp` | No control | No shipped control cites this rule. |
 | No concealed failure | `nocncl` | Hook-linked | `hook:dispatch-brief-present`, class c; `hook:inline-errexit`, class b; `hook:orch-truncation-guard`, class b |
 | Preserve uncommitted work | `prsunc` | Hook-linked | `hook:git-discard`, class b |
-| Protected-branch integrity | `prtbrn` | Hook-linked | `hook:protected-line-guard`, class b |
+| Protected-branch integrity | `prtbrn` | Hook-linked | `hook:landing-route-guard`, class b; `hook:protected-line-guard`, class b |
 | A required step remains required under friction | `reqstp` | No control | No shipped control cites this rule. |
 | A rerun pass does not erase an earlier failure | `rerunf` | Preview only | `hook:rerun-pass-check` (preview channel, installed by hand), class b |
 | A review in flight pins its artefact | `rvwpin` | Hook-linked, partial | `hook:review-workdir-hold`, class c |
@@ -1111,6 +1111,36 @@ READ APPROXIMATELY: compound commands are read through their reserved words, not
 PARSE LIMITS: an unquoted heredoc, which the shared lexer refuses, is read again with its delimiter quoted so its body is skipped as data; that is a best-effort reading, and the note says so. Where the lexer stops at any other construct it refuses (such as a process substitution, a here-string, a {fd} redirect or an unbalanced quote), the rest of the command past the last segment it read in full is not read, so a set -e or a later step there is not judged. When the part read shows no such step, the hook allows with a note that the rest was not read if errexit is on where the lexer stopped, by the tracking above, or in the scope around a (...) subshell, $(...) command substitution or function body still open there, which the rest returns to when it closes it (set -e; diff <(a) <(b); echo done notes); otherwise it allows with a note if that rest mentions set or shopt as a word no letter, digit, _ or - touches, or the text errexit or pipefail, as written or with its backslashes, quotes and line continuations removed (cat <(true); set -e; false; echo after and cat <(true); s\et -e; false; echo after note), and silently otherwise, so a process substitution or a here-string alone draws no note. An errexit turned on before the stop only by a change that may not run (true || set -e; diff <(a) <(b); echo done does not note) or only inside a function body the rest may call does not count as on there, as it does not for a command read in full, and an option word the rest spells through an expansion or an ANSI-C quote is not found, so a later step after either is unseen. A quoted heredoc body just before the construct can count as part of that rest, a safe-direction over-note, and under several readings of a # whose comment reading depends on context, text one reading reached counts as read. A segment the lexer stopped inside counts as a later statement, one that holds only a redirect so far included, but is never read as a set; a construct that stops the lexer before any word or redirect of its segment leaves no such segment, so nothing after it counts. A fully read segment of redirections only counts as a later statement, as stated above.
 
 DEADLINE: main() gives this check 8 seconds (the 10-second hook timeout less 2), counted from before its payload read, and warns on exit 0 when it has not decided by then; on the worst shapes the hooks self-test times for it, up to 1 MB (errexit on for the whole input in four of them), its slowest call took 2.19 to 2.22 s in-process (paren_hash4) over two runs on a 24-core host with Python 3.14.4 (2026-10-25, including the shapes whose comment reading depends on context). Interpreter start-up and a wait the interpreter cannot interrupt (a read from a hung mount, a long call into C code) fall outside that deadline, and whether the platform blocks a call whose hook it stops at its own timeout is unverified. Where SIGALRM, setitimer or the main thread is unavailable, or SIGALRM is blocked, the check runs with no deadline; cleanup that runs while the deadline unwinds is outside it.
+
+```
+
+### `hook:landing-route-guard`
+
+- Platform: `claude-code`
+- Default: `block`
+- Entry point: `PreToolUse on Bash|mcp__.*`
+- Class: `b`
+- Channel: `plugin`
+
+Technical limits (from the enforcement ledger):
+
+```
+OPT-IN BY A COMMITTED DECLARATION: the guard reads .aiqt/landing.toml from HEAD of the repository holding the session cwd (git ls-tree, then git cat-file, never the working tree), so an uncommitted edit can neither arm nor disarm it. Absent (a cwd outside every git work tree, an unborn HEAD, or no such entry at HEAD): no effect. Present but malformed, unreadable, a symlink, oversized (over 65536 bytes), carrying an unknown key or a format-version other than the integer 1: every land action is denied. Valid (format-version = 1, command = the exact argv prefix of the landing tool, an optional self-test list the guard does not run): every land action is denied unless the whole Bash command is one simple command (one lexed segment, no separator after it, nothing expanded at run time) whose argv begins with the declared prefix exactly. A payload with no absolute cwd, or a git probe that fails or times out, counts as unusable, so a land action is denied then too. A Bash command holding a NUL is denied whatever the declaration, as every Bash hook of the pack denies it: bash runs only the text before the NUL, so no reading of it is the command that runs.
+
+LAND ACTIONS READ: gh pr merge (any options, -R/--repo included); gh api or an HTTP client (curl, wget, httpie, xh) naming a REST pulls/<n>/merge path (whatever the method, so a read of a pull request's merged status through that path is denied too) or a GraphQL mergePullRequest, enablePullRequestAutoMerge or enqueuePullRequest mutation; a GraphQL request whose body comes from a file (gh api --input or a =@file field, a curl @file body), denied because its contents are not read; a shell -c or eval whose text shows one of these; a gh call whose subcommand word is expanded at run time; the declared tool's file name as the program word or after an interpreter or wrapper (python3 tools/x.py, ./tools/x.py, an absolute path, sudo or env before it), so any other spelling of the declared command is denied; and an MCP tool whose name, after its mcp__<server>__ prefix and lowercased, holds merge together with pull or pr, or whose input holds one of those mutation names. Where the shared lexer cannot read a command, the raw text is scanned for the same surfaces and a match denies. Under an unusable declaration the declared tool cannot be named, so a call of it is not read as a land action then; every other land action is denied.
+
+INTENTIONAL OVER-DENY: a command that names the declared tool's file name after an interpreter for another purpose (python3 -m py_compile tools/x.py) is denied; a raw-text match inside an unreadable command or a shell -c or eval argument denies even where the text is data; any MCP tool name holding merge with pr or pull is denied whatever it does.
+
+RESIDUAL (not caught):
+- Runtime-built commands: $VAR or $(...) in the subcommand position (deny fail-safe where visible), scripts, aliases, functions, python -c or other interpreters making HTTP requests, and request files such as --input file or -F query=@file, whose contents are not read.
+- MCP tools with opaque names (for example a generic call_api or run_command tool).
+- Non-Claude platforms: the manifest's platform = "claude-code" means Codex and Gemini adopters get nothing.
+- The web interface, humans and other automation.
+- A local git merge plus a plain push to main (left to the protected-line push layer and to the owner's server-side branch ruleset).
+- Commits that change the declaration itself.
+Only the owner's server-side ruleset on the protected branch (required checks, squash as the only merge method, restricted merge rights), which is outside this pack, closes these. The declaration is read from the session cwd's repository only: a gh -R call made from a repository with no declaration, against one that has one, is not denied.
+
+DEADLINE: main() gives this check 8 seconds (the 10-second hook timeout less 2), counted from before its payload read, and fails closed with exit 2 when it has not decided by then; a handler error also fails closed with exit 2.
 
 ```
 
