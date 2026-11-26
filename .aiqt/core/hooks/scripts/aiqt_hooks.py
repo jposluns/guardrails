@@ -50376,6 +50376,261 @@ def console_prefix_pretool(data):
     return _allow_note(reason + setting)
 
 
+# --- landing route guard -------------------------------------------------------------------------------
+# A repository that lands pull requests through one sanctioned tool (a squash-only merge entry point with its
+# own gates) declares that tool in a COMMITTED .aiqt/landing.toml. The guard reads the declaration from HEAD,
+# never from the working tree, so an uncommitted edit can neither arm nor disarm it, and then denies every
+# land action (a gh pr merge, a REST merge request, a GraphQL merge mutation, an MCP merge tool) unless the
+# whole Bash command is one simple command whose argv begins with the declared prefix exactly. Without the
+# declaration the guard has no effect, so an adopter opts in by committing one.
+_LANDING_DECL_REL = ".aiqt/landing.toml"
+_LANDING_MAX_BYTES = 65536
+_LANDING_VERSION = 1
+_LANDING_KEYS = frozenset(("format-version", "command", "self-test"))
+_LANDING_GIT_TIMEOUT = 3
+_LANDING_SHELLS = frozenset(("bash", "sh", "zsh", "dash", "ksh", "mksh", "fish"))
+_LANDING_HTTP = frozenset(("curl", "wget", "http", "https", "xh"))
+# A program word through which a later word is run as code: an interpreter or a command wrapper. A spelling of
+# the declared tool's file name after one of these (or as the program word itself) is read as a land action.
+_LANDING_RUNNER_RE = re.compile(r"(?:python[0-9.]*|pypy[0-9.]*|uv|pipx|env|exec|command|builtin|sudo|doas|nohup"
+                                r"|time|nice|ionice|timeout|stdbuf|setsid|xargs|bash|sh|zsh|dash|ksh|mksh|fish"
+                                r"|eval|source|\.)\Z")
+_LANDING_ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+_LANDING_REST_RE = re.compile(r"pulls/[^/\s]*/merge(?![A-Za-z0-9_])")
+_LANDING_GRAPHQL_RE = re.compile(r"mergepullrequest|enablepullrequestautomerge|enqueuepullrequest", re.I)
+_LANDING_PR_MERGE_RE = re.compile(r"(?<![A-Za-z0-9_])pr\s+merge(?![A-Za-z0-9_])")
+_LANDING_GH_RE = re.compile(r"(?<![A-Za-z0-9_.-])gh(?![A-Za-z0-9_.-])")
+_LANDING_MERGE_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])merge(?![A-Za-z0-9_])")
+
+
+def _landing_declaration(cwd):
+    """The landing declaration committed at HEAD of the repository holding cwd: ("absent", None), ("ok",
+    command) or ("bad", detail). ABSENT is only a cwd outside every git work tree, an unborn HEAD, or a HEAD
+    with no .aiqt/landing.toml entry: those leave the guard without effect. Everything else that is not a
+    valid declaration is BAD, and the caller denies every land action on it: a payload with no absolute cwd, a
+    git probe that cannot run, times out or fails another way, a tree entry that is not a regular file blob (a
+    committed symlink, a submodule, a directory), a blob over _LANDING_MAX_BYTES, a read whose size differs
+    from the listing, non-UTF-8 or unparseable TOML, a key outside _LANDING_KEYS, a format-version that is not
+    the integer 1, and a command that is not a non-empty list of non-empty strings free of control
+    characters (a self-test, when given, must be the same shape). The probes run through _review_git (every
+    ambient GIT_* removed, replacement objects and grafts off, literal pathspecs, the C locale)."""
+    if not isinstance(cwd, str) or not cwd or not os.path.isabs(cwd) or "\x00" in cwd:
+        return ("bad", "the payload carried no absolute cwd, so the repository could not be located")
+    listing = _review_git(cwd, "ls-tree", "-z", "-l", "--full-tree", "HEAD", "--", _LANDING_DECL_REL,
+                          timeout=_LANDING_GIT_TIMEOUT)
+    if listing is None:
+        return ("bad", "git could not be run to read HEAD")
+    if listing.returncode != 0:
+        err = listing.stderr or b""
+        if b"not a git repository" in err or b"Not a valid object name HEAD" in err:
+            return ("absent", None)
+        return ("bad", "git could not list HEAD (exit {})".format(listing.returncode))
+    out = listing.stdout
+    if not out:
+        return ("absent", None)
+    if out.count(b"\0") != 1 or not out.endswith(b"\0"):
+        return ("bad", "the HEAD listing of {} is not one entry".format(_LANDING_DECL_REL))
+    head, _tab, name = out[:-1].partition(b"\t")
+    fields = head.split()
+    if name != _LANDING_DECL_REL.encode("ascii") or len(fields) != 4:
+        return ("bad", "the HEAD listing of {} could not be read".format(_LANDING_DECL_REL))
+    if fields[0] == b"120000":
+        return ("bad", "the committed declaration is a symlink")
+    if fields[0] not in (b"100644", b"100755") or fields[1] != b"blob" or not fields[3].isdigit():
+        return ("bad", "the committed declaration is not a regular file")
+    size = int(fields[3])
+    if size > _LANDING_MAX_BYTES:
+        return ("bad", "the committed declaration is {} bytes, over the {}-byte bound".format(
+            size, _LANDING_MAX_BYTES))
+    blob = _review_git(cwd, "cat-file", "blob", fields[2].decode("ascii", "replace"),
+                       timeout=_LANDING_GIT_TIMEOUT)
+    if blob is None or blob.returncode != 0 or len(blob.stdout) != size:
+        return ("bad", "the committed declaration could not be read")
+    try:
+        import tomllib  # read here only, as in _gensrc_authoring_marker
+        decl = tomllib.loads(blob.stdout.decode("utf-8"))
+    except (ImportError, ValueError, RecursionError, MemoryError) as exc:
+        return ("bad", "the committed declaration is not readable UTF-8 TOML ({})".format(type(exc).__name__))
+    unknown = sorted(set(decl) - _LANDING_KEYS)
+    if unknown:
+        return ("bad", "the committed declaration carries unknown key(s) {}".format(", ".join(unknown)))
+    version = decl.get("format-version")
+    if type(version) is not int or version != _LANDING_VERSION:
+        return ("bad", "the committed declaration's format-version is not {}".format(_LANDING_VERSION))
+    for key, required in (("command", True), ("self-test", False)):
+        if key not in decl and not required:
+            continue
+        value = decl.get(key)
+        if not isinstance(value, list) or not value or not all(
+                isinstance(word, str) and word and not any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in word)
+                for word in value):
+            return ("bad", "the committed declaration's {} is not a non-empty list of non-empty "
+                           "strings".format(key))
+    return ("ok", list(decl["command"]))
+
+
+def _landing_raw_surface(text, tool_base):
+    """True when raw text shows a land surface: a gh word followed later by a merge word, a pr merge pair, a
+    REST pulls/<n>/merge path, a GraphQL merge mutation name, or (tool_base not None) the declared tool's
+    file name. Used where the lexer cannot read the command and inside a shell -c or eval argument. Each
+    search is one linear regex scan."""
+    if _LANDING_PR_MERGE_RE.search(text) or _LANDING_REST_RE.search(text) or _LANDING_GRAPHQL_RE.search(text):
+        return True
+    gh = _LANDING_GH_RE.search(text)
+    if gh is not None and _LANDING_MERGE_WORD_RE.search(text, gh.end()):
+        return True
+    return tool_base is not None and tool_base in text
+
+
+def _landing_segment_surface(seg, tool_base):
+    """The land surface one lexed segment shows, as a short phrase, or None. Read from its argv: a gh pr merge
+    (gh options and -R/--repo values skipped; an expanded word in the gh subcommand position is read as a land
+    action, fail-safe), a gh api or HTTP client call naming a REST merge path or a GraphQL merge mutation, or
+    a GraphQL request whose body comes from a file the guard does not read (gh api --input or a =@file field,
+    a curl @file body); a shell -c or eval whose text shows a raw land surface; an expanded segment whose raw
+    text shows one; and (tool_base not None) the declared tool's file name as the program word or after an
+    interpreter or wrapper."""
+    argv = seg.argv
+    names = [posixpath.basename(word) for word in argv]
+    i = 0
+    while i < len(argv) and _LANDING_ASSIGN_RE.match(argv[i]):
+        i += 1
+    program = names[i] if i < len(argv) else ""
+    if tool_base is not None and tool_base in names and (
+            program == tool_base or _LANDING_RUNNER_RE.match(program)):
+        return "a spelling of the declared landing tool other than the declared command"
+    has_gh = "gh" in names
+    if has_gh or any(name in _LANDING_HTTP for name in names):
+        for word in argv:
+            if _LANDING_REST_RE.search(word):
+                return "a REST pull-request merge request"
+            if _LANDING_GRAPHQL_RE.search(word):
+                return "a GraphQL merge mutation"
+        if any("graphql" in word for word in argv) and any(
+                word == "--input" or word.startswith(("--input=", "@")) or "=@" in word for word in argv):
+            return "a GraphQL request whose body is read from a file this guard does not read"
+    if has_gh:
+        start = names.index("gh") + 1
+        positional, positional_opaque, j = [], [], start
+        while j < len(argv) and len(positional) < 2:
+            word = argv[j]
+            if word in ("-R", "--repo"):
+                j += 2
+                continue
+            if word.startswith("-") and not seg.argv_opaque[j]:
+                j += 1
+                continue
+            positional.append(word)
+            positional_opaque.append(seg.argv_opaque[j])
+            j += 1
+        if positional[:2] == ["pr", "merge"]:
+            return "a gh pr merge"
+        if positional and (positional_opaque[0] or (positional[0] == "pr" and positional_opaque[1:2] == [True])):
+            return "a gh call whose subcommand is expanded at run time"
+    if ("eval" in names or any(name in _LANDING_SHELLS for name in names)) \
+            and _landing_raw_surface(seg.raw, tool_base):
+        return "a land surface inside a shell or eval argument"
+    if seg.opaque_shell and _landing_raw_surface(seg.raw, tool_base):
+        return "a land surface in a command expanded at run time"
+    return None
+
+
+def _landing_mcp_surface(tool_name, tool_input):
+    """The land surface an MCP tool call shows, or None: the tool name after its mcp__<server>__ prefix,
+    lowercased, holds merge together with pull or pr (whatever the server is called), or its input holds a
+    GraphQL merge mutation name."""
+    rest = tool_name[len("mcp__"):]
+    _server, sep, tool = rest.partition("__")
+    part = (tool if sep else rest).lower()
+    if "merge" in part and ("pull" in part or "pr" in part):
+        return "the MCP merge tool {}".format(tool_name)
+    try:
+        text = json.dumps(tool_input, ensure_ascii=False)
+    except (TypeError, ValueError, RecursionError):
+        return "an MCP call whose input could not be read"
+    if _LANDING_GRAPHQL_RE.search(text):
+        return "a GraphQL merge mutation in the input of {}".format(tool_name)
+    return None
+
+
+def _landing_admitted(segments, prefix):
+    """True only when the whole Bash command, lexed into segments (None where the lexer could not read it),
+    is ONE simple command (one segment, no separator after it, nothing expanded at run time) whose argv
+    begins with the declared prefix exactly."""
+    if segments is None or len(segments) != 1:
+        return False
+    seg = segments[0]
+    return (seg.sep_after == "" and not seg.opaque_shell and len(seg.argv) >= len(prefix)
+            and list(seg.argv[:len(prefix)]) == prefix)
+
+
+def landing_route(data):
+    """landing-route-guard (artbr1, prtbrn), PreToolUse on Bash|mcp__.*: deny every land action that does not
+    go through the landing tool the repository declares in a COMMITTED .aiqt/landing.toml (read from HEAD by
+    _landing_declaration). Tri-state: with no declaration the guard has no effect; with a declaration that is
+    present but malformed, unreadable, a symlink or oversized every land action is denied; with a valid one a
+    land action is allowed only when the whole Bash command is one simple command whose argv begins with the
+    declared prefix exactly (_landing_admitted). Land actions are read from the lexed command
+    (_landing_segment_surface) and, where the shared lexer cannot read it, from the raw text
+    (_landing_raw_surface); an MCP call is one when its tool name or input shows a merge
+    (_landing_mcp_surface). A missing tool_name denies (the shared fail-closed contract), as does a Bash
+    command holding a NUL whatever the declaration (_bash_command_holds_nul, the contract every Bash hook
+    keeps); a mis-wired event hard-blocks (exit 2), and main() fails the call closed (exit 2) on a handler
+    error or at its deadline."""
+    if data.get("hook_event_name") != PRETOOL:
+        return _hard_block("aiqt_hooks: landing_route wired to unexpected event {!r}; failing closed"
+                           .format(data.get("hook_event_name")))
+    tool_name = data.get("tool_name")
+    if tool_name is None:
+        return _deny_missing_tool_name("artbr1")
+    if not isinstance(tool_name, str) or not (tool_name == "Bash" or tool_name.startswith("mcp__")):
+        return _allow()  # out of scope (defensive; the matcher governs Bash and mcp__ tools)
+    surface, state, prefix = None, None, None
+    if tool_name != "Bash":
+        surface = _landing_mcp_surface(tool_name, data.get("tool_input"))
+        if surface is None:
+            return _allow()
+        state, prefix = _landing_declaration(data.get("cwd"))
+    else:
+        command, detail = _bash_command(data)
+        if command is None and _bash_command_holds_nul(data):
+            # bash runs only the text before a NUL, so no reading of this command is the one that runs: denied
+            # whatever the declaration, as every Bash hook of the pack denies it.
+            return _deny_unreadable_command("artbr1", "landing-route check", detail)
+        state, prefix = _landing_declaration(data.get("cwd"))
+        if state == "absent":
+            return _allow()
+        tool_base = posixpath.basename(prefix[-1]) if state == "ok" else None
+        segments = None
+        if command is None:
+            surface = "a Bash call with no readable command ({})".format(detail)
+        else:
+            try:
+                segments = _lex_command(command, skip_empty=True)
+            except ValueError:
+                if _landing_raw_surface(command, tool_base):
+                    surface = "a land surface in a command the guard's lexer could not read"
+        if state == "ok" and _landing_admitted(segments, prefix):
+            return _allow()
+        for seg in segments or ():
+            surface = _landing_segment_surface(seg, tool_base)
+            if surface is not None:
+                break
+        if surface is None:
+            return _allow()
+    if state == "absent":
+        return _allow()
+    if state == "bad":
+        return _deny("AIQT rule artbr1 (landing route): this repository's landing declaration {} at HEAD "
+                     "could not be used ({}), so every land action is denied until a commit fixes it. Denied: "
+                     "{}.".format(_LANDING_DECL_REL, prefix, surface),
+                     "AIQT guardrail: denied a land action under an unusable landing declaration (rule artbr1).")
+    return _deny("AIQT rule artbr1 (landing route): this repository declares its landing route in {} at HEAD. "
+                 "A pull request lands only through the declared command, run as one simple Bash command whose "
+                 "argv begins exactly with: {}. Denied: {}.".format(_LANDING_DECL_REL, " ".join(prefix), surface),
+                 "AIQT guardrail: denied a land action outside the declared landing route (rule artbr1).")
+
+
 # --- dispatcher ---------------------------------------------------------------------------------------
 HANDLERS = {
     "diff_wall_stop": diff_wall_stop,
@@ -50417,6 +50672,7 @@ HANDLERS = {
     "console_prefix_pretool": console_prefix_pretool,
     "citation_read_recorder": citation_read_recorder,
     "citation_read_check": citation_read_check,
+    "landing_route": landing_route,
 }
 
 # Handler -> event class, so the dispatcher can decide its ERROR posture from the argv MODE alone,
@@ -50468,6 +50724,7 @@ HANDLER_EVENT = {
     "console_prefix_pretool": PRETOOL,
     "citation_read_recorder": "PostToolUse",
     "citation_read_check": PRETOOL,
+    "landing_route": PRETOOL,
 }
 
 
