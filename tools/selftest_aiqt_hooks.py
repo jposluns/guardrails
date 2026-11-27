@@ -7960,6 +7960,10 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
         ("lr-undeclared-redirect-subst-one-git", "Bash", 'ls > "$(gh pr merge 8)"', None, "allow", 1),
         ("lr-undeclared-mcp-merge-one-git", "mcp__github__merge_pull_request", None, {"pullNumber": 7}, "allow",
          1),
+        # Round 6: a command naming the landing surface (a mention, a push to a protected branch) is a land
+        # surface, so it costs the one lookup and is allowed here.
+        ("lr6-undeclared-mention-one-git", "Bash", "echo 'gh pr merge 7'", None, "allow", 1),
+        ("lr6-undeclared-push-main-one-git", "Bash", "git push origin main", None, "allow", 1),
     )
     try:
         aiqt_hooks.subprocess = CountingSubprocess()
@@ -8039,8 +8043,13 @@ def _test_landing_route(failures, tmp):
     counts in _lr_process_rows and its index signals in _lr_arming_rows); unlisted shells and readers fed
     land text, git settings and arguments git runs, variables holding land text, and requests read through
     curl variables, a moved client configuration or python3 -m httpie are denied; and each round-3 piece the
-    round-3 review found without a failing row has one. Synthetic payloads only; no submitted command is
-    executed, and the fixtures are local git repositories under tmp."""
+    round-3 review found without a failing row has one. Round 6 rows (lr6-*): the shape changes, so a command
+    naming the landing surface is refused unless it is the declared command alone as plain words or a plain git
+    command naming it only in a text option's value; every round 5 review form (respelled openers, line
+    continuations and empty expansions, unlisted interpreters, trap) is refused, and four round 5 allow rows
+    now deny (lr-read-tool-named, lr-admitted-redirect, lr-pipe-filter-named, lr-gh-pr-create-named), each with
+    a flip beside it. Synthetic payloads only; no submitted command is executed, and the fixtures are local git
+    repositories under tmp."""
     root = tmp / "landing-route"
     try:
         valid = _lr_repo(root / "valid", _LR_DECL)
@@ -8228,7 +8237,10 @@ def _test_landing_route(failures, tmp):
         ("lr-near-miss-absolute", valid, "python3 -I -B /abs/tools/merge_pr.py --pr 7", "deny"),
         ("lr-compound", valid, _LR_SANCTIONED + " && gh pr merge 8", "deny"),
         ("lr-compound-tail", valid, _LR_SANCTIONED + "; echo done", "deny"),
-        ("lr-read-tool-flip", valid, "cat tools/merge_pr.py", "allow"),
+        # Round 6: a command naming the declared tool's file is refused unless it is the declared command alone
+        # (round 5 allowed this read; the Read tool reads the file).
+        ("lr-read-tool-named", valid, "cat tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr-read-tool-flip", valid, "cat tools/build.py", "allow"),
         # runtime-built and unreadable commands
         ("lr-bash-c", valid, "bash -c 'gh pr merge 7'", "deny"),
         ("lr-eval", valid, 'eval "gh pr merge 7"', "deny"),
@@ -8272,7 +8284,10 @@ def _test_landing_route(failures, tmp):
         ("lr-admitted-tool-symlink", toollink, _LR_SANCTIONED, "deny:reached through a symlink"),
         ("lr-admitted-tool-untracked", untracked, _LR_SANCTIONED, "deny:HEAD carries no regular file"),
         ("lr-admitted-path-tool", pathtool, "merge-tool --land 7", "deny:not a repository-relative path"),
-        ("lr-admitted-redirect", valid, _LR_SANCTIONED + " > land.log 2>&1", "allow"),
+        # Round 6: the declared command is admitted only alone, so a redirect after it is refused (round 5 allowed
+        # it).
+        ("lr-admitted-redirect", valid, _LR_SANCTIONED + " > land.log 2>&1", "deny"),
+        ("lr-admitted-redirect-flip", valid, _LR_SANCTIONED, "allow"),
         # Escaped spellings (F3): ANSI-C, JSON and percent escapes, a quote split after an escape, dot segments.
         ("lr-graphql-ansi-c", valid, "gh api graphql -f query=$'mutation{\\x6dergePullRequest(input:{})"
                                      "{clientMutationId}}'", "deny:GraphQL merge mutation"),
@@ -8415,7 +8430,9 @@ def _test_landing_route(failures, tmp):
         ("lr-unlisted-reader-heredoc", valid, "myrunner <<'EOF'\ngh pr merge 7\nEOF", "deny:redirects a program's"),
         ("lr-unlisted-reader-redirect", valid, "printf 'gh pr merge 7' > l.sh; myrunner < l.sh",
          "deny:redirects a program's"),
-        ("lr-pipe-filter-flip", valid, "gh pr view 7 | grep merge", "allow"),
+        # Round 6: gh and a later merge word name the landing surface wherever they stand (round 5 allowed this).
+        ("lr-pipe-filter-named", valid, "gh pr view 7 | grep merge", "deny:names the landing surface"),
+        ("lr-pipe-filter-flip", valid, "gh pr view 7 | grep title", "allow"),
         ("lr-heredoc-data-flip", valid, "cat <<'EOF'\nhello\nEOF", "allow"),
         # Git settings and arguments git runs, and variables holding a land surface (N3).
         ("lr-git-fsmonitor", valid, "git -c core.fsmonitor='gh pr merge 7' status", "deny:git setting that runs a"),
@@ -8463,7 +8480,9 @@ def _test_landing_route(failures, tmp):
         # gh pr with a value option before merge (M2).
         ("lr-gh-pr-body-before-merge", valid, "gh pr -b x merge 7", "deny:a gh pr merge"),
         ("lr-gh-pr-match-before-merge", valid, "gh pr --match-head-commit abc merge 7", "deny:a gh pr merge"),
-        ("lr-gh-pr-create-flip", valid, "gh pr create -t merge -b body", "allow"),
+        # Round 6: a merge word after gh names the landing surface even as a title (round 5 allowed this).
+        ("lr-gh-pr-create-named", valid, "gh pr create -t merge -b body", "deny:names the landing surface"),
+        ("lr-gh-pr-create-flip", valid, "gh pr create -t release -b body", "allow"),
         ("lr-gh-pr-read-bound", valid, "gh pr " + "-x " * 70 + "view 7", "deny:a gh pr merge"),
         ("lr-gh-pr-read-bound-flip", valid, "gh pr view 7 " + "-x " * 70, "allow"),
         # Programs that run their argument or standard input as code (M3), and the shell names of round 2 (M5).
@@ -8597,6 +8616,88 @@ def _test_landing_route(failures, tmp):
         ("lr-reserved-for-do-tool", valid, "for x in 1; do python3 tools/merge_pr.py --pr 7; done",
          "deny:a spelling of the declared"),
         ("lr-reserved-flip", valid, "if true; then ls; fi", "allow"),
+        # Round 6 (H1): the round 5 review's respelled openers, a backslash-newline after '$' and bash 5.3's
+        # ${ ...; } and ${| ...; }, after any command and after the declared command, in each declaration state.
+        ("lr6-split-opener-redirect", valid, 'ls > "$\\\n(gh pr merge 8)"', "deny"),
+        ("lr6-split-opener-rest", valid, 'true 2>"$\\\n(gh api -X PUT repos/o/r/pulls/8/merge)"', "deny"),
+        ("lr6-split-opener-default", valid, 'ls > "${X:-$\\\n(gh pr merge 8)}"', "deny"),
+        ("lr6-split-opener-curl", valid, 'ls > "$\\\n(curl -X PUT https://api.github.com/repos/o/r/pulls/8/merge)"',
+         "deny"),
+        ("lr6-split-opener-tool", tooledit, 'ls > "$\\\n(python3 tools/merge_pr.py --pr 7)"', "deny"),
+        ("lr6-funsub-redirect", valid, 'ls > "${ gh pr merge 8; }"', "deny"),
+        ("lr6-valsub-redirect", valid, 'ls > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-split-opener", valid, _LR_SANCTIONED + ' > "$\\\n(gh pr merge 8)"', "deny"),
+        ("lr6-declared-funsub", valid, _LR_SANCTIONED + ' > "${ gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub", valid, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-malformed", malformed, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-symlink", symlink, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-oversized", oversized, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-badversion", badversion, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-byrm", byrm, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-funsub-runs-shell", valid, 'ls > "${ sh land.sh; }"', "deny:may run a shell"),
+        ("lr6-split-opener-runs-shell", valid, 'ls > "$\\\n(sh land.sh)"', "deny:may run a shell"),
+        ("lr6-param-default-flip", valid, 'ls > "${X:-out}.log"', "allow"),
+        # Round 6 (M-A): a line continuation or an empty expansion inside a shell -c, eval, ssh, watch or git
+        # setting text.
+        ("lr6-bash-c-continuation", valid, "bash -c 'gh pr mer\\\nge 8'", "deny:shell -c"),
+        ("lr6-eval-continuation", valid, "eval 'gh pr mer\\\nge 8'", "deny:inside an eval or ssh argument"),
+        ("lr6-git-editor-continuation", valid, "git -c core.editor='gh pr mer\\\nge 7' commit --amend",
+         "deny:git setting that runs a"),
+        ("lr6-watch-continuation", valid, "watch -n 1 'gh pr mer\\\nge 8'", "deny:runs its text as a command"),
+        ("lr6-ssh-continuation", valid, "ssh h 'gh pr mer\\\nge 8'", "deny:inside an eval or ssh argument"),
+        ("lr6-bash-c-rest-continuation", valid, "bash -c 'gh api -X PUT repos/o/r/pulls/8/mer\\\nge'",
+         "deny:shell -c"),
+        ("lr6-bash-c-tool-continuation", tooledit, "bash -c 'python3 tools/merge\\\n_pr.py'", "deny:shell -c"),
+        ("lr6-bash-c-empty-brace", valid, "bash -c 'gh pr mer${X}ge 8'", "deny:shell -c"),
+        ("lr6-bash-c-empty-at", valid, "bash -c 'gh pr mer$@ge 8'", "deny:shell -c"),
+        ("lr6-bash-c-expansion-flip", valid, "bash -c 'gh pr view ${N}'", "allow"),
+        # Round 6 (L3): an unlisted interpreter before the tool's file name, where the working tree shows the
+        # declaration and, after a cd, where only the tip read finds it.
+        ("lr6-coverage-tool", tooledit, "coverage run tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr6-python-t-tool", tooledit, "python3.13t tools/merge_pr.py --pr 7", "deny:names the landing surface"),
+        ("lr6-python-dbg-tool", tooledit, "python3-dbg tools/merge_pr.py --pr 7", "deny:names the landing surface"),
+        ("lr6-ipython-tool", tooledit, "ipython tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr6-cd-coverage-tool", byrmedit, "cd tools && coverage run merge_pr.py", "deny:names the landing surface"),
+        ("lr6-cd-ipython-tool", byrmedit, "cd tools && ipython merge_pr.py", "deny:names the landing surface"),
+        ("lr6-staged-rm-coverage-tool", byrmedit, "coverage run tools/merge_pr.py",
+         "deny:names the landing surface"),
+        ("lr6-staged-rm-subdir-ipython-tool", byrmedit / "tools", "ipython merge_pr.py",
+         "deny:names the landing surface"),
+        ("lr6-coverage-other-flip", tooledit, "coverage run tools/build.py", "allow"),
+        ("lr6-staged-rm-split-opener-tool", byrm, 'ls > "$\\\n(./tools/merge_pr.py --pr 7)"', "deny"),
+        ("lr6-unreadable-push-main", valid, "git push origin main 'unbalanced", "deny:names the landing surface"),
+        # Round 6 (L4): trap with a land command, and trap before the declared command.
+        ("lr6-trap-land", valid, "trap 'gh pr merge 8' EXIT", "deny:names the landing surface"),
+        ("lr6-trap-declared", valid, "trap 'echo done' EXIT; " + _LR_SANCTIONED, "deny"),
+        ("lr6-trap-flip", valid, "trap 'echo done' EXIT", "allow"),
+        # Round 6: the convergent shape. A mention of the landing surface is refused wherever it stands, unless
+        # it is a plain git command's text option value; a bare pr merge with no gh word is not a mention.
+        ("lr6-echo-mention", valid, "echo 'gh pr merge 7'", "deny:names the landing surface"),
+        ("lr6-grep-mention", valid, "grep -n 'gh pr merge' notes.txt", "deny:names the landing surface"),
+        ("lr6-heredoc-mention", valid, "cat <<'EOF'\ngh pr merge 7\nEOF", "deny"),
+        ("lr6-rest-mention", valid, "echo repos/o/r/pulls/7/merge", "deny:names the landing surface"),
+        ("lr6-graphql-mention", valid, "echo mergePullRequest", "deny:names the landing surface"),
+        ("lr6-pr-merge-bare-flip", valid, "echo pr merge", "allow"),
+        ("lr6-echo-flip", valid, "echo 'gh pr view 7'", "allow"),
+        ("lr6-malformed-echo-mention", malformed, "echo 'gh pr merge 7'", "deny"),
+        ("lr6-absent-echo-mention", absent, "echo 'gh pr merge 7'", "allow"),
+        ("lr6-git-push-main", valid, "git push origin main", "deny:a git push to a protected branch"),
+        ("lr6-git-push-refspec", valid, "git push origin HEAD:refs/heads/main", "deny:a git push to a protected"),
+        ("lr6-git-push-alias", valid, "git -c alias.p='push origin main' p", "deny:a git push to a protected"),
+        ("lr6-git-push-topic-flip", valid, "git push origin topic", "allow"),
+        ("lr6-git-push-absent", absent, "git push origin main", "allow"),
+        ("lr6-git-message-continuation-flip", valid, "git commit -m 'gh pr mer\\\nge stays data'", "allow"),
+        ("lr6-git-message-piped", valid, "git commit -m 'gh pr merge stays denied' | cat", "deny"),
+        ("lr6-git-message-subst", valid, 'git commit -m "gh pr merge $(date)"', "deny"),
+        ("lr6-git-log-tool-flip", valid, "git log --oneline -- tools/merge_pr.py", "allow"),
+        # Round 6: the declared command is admitted only as plain words alone.
+        ("lr6-declared-pipe", valid, _LR_SANCTIONED + " | tee land.log", "deny"),
+        ("lr6-declared-quoted", valid, "python3 -I -B tools/merge_pr.py --pr '7'", "deny"),
+        ("lr6-declared-continuation", valid, "python3 -I -B tools/merge_pr.py \\\n--pr 7", "deny"),
+        ("lr6-declared-wrapper", valid, "nice " + _LR_SANCTIONED, "deny"),
+        ("lr6-declared-comment", valid, _LR_SANCTIONED + " # done", "deny"),
+        ("lr6-declared-input-redirect", valid, _LR_SANCTIONED + " < /dev/null", "deny"),
+        ("lr6-declared-tabs-flip", valid, "python3\t-I -B tools/merge_pr.py --pr 7", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
