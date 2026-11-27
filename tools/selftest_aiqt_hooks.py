@@ -7855,7 +7855,63 @@ def _lr_matches(got, want):
     return got == want
 
 
-def _lr_process_rows(failures, absent, reftable):
+def _lr_arming_rows(failures, reflogonly):
+    """(lr-armed-*) Round 4 (N5): each index signal of _landing_armed arms the tool-spelling read on its own,
+    in a repository whose working tree, index and tips show no declaration but whose branch reflog names a
+    declaring commit (so only an armed read finds it): a split index (a sharedindex file), an index that
+    cannot be read (a directory in its place), and an index over the bound. Each is undone after its row.
+    Also the git-free pack delta reader on a hand-made delta (lr-delta-apply)."""
+    git_dir = reflogonly / ".git"
+    command, want = "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"
+    shared = git_dir / "sharedindex.0000000000000000000000000000000000000000"
+    shared.write_bytes(b"")
+    try:
+        got = _lr_decide(reflogonly, command)
+        if not _lr_matches(got, want):
+            failures.append("(lr-armed-split-index) {!r} beside a sharedindex file: expected {}, got {}".format(
+                command, want, got))
+    finally:
+        shared.unlink()
+    index, saved = git_dir / "index", git_dir / "index.saved"
+    index.rename(saved)
+    index.mkdir()
+    try:
+        got = _lr_decide(reflogonly, command)
+        if not _lr_matches(got, want):
+            failures.append("(lr-armed-index-unreadable) {!r} with an index that cannot be read: expected {}, got "
+                            "{}".format(command, want, got))
+    finally:
+        index.rmdir()
+        saved.rename(index)
+    bound = aiqt_hooks._LANDING_INDEX_MAX_BYTES
+    try:
+        aiqt_hooks._LANDING_INDEX_MAX_BYTES = 1
+        got = _lr_decide(reflogonly, command)
+        if not _lr_matches(got, want):
+            failures.append("(lr-armed-index-bound) {!r} with the index bound at 1 byte: expected {}, got {}".format(
+                command, want, got))
+    finally:
+        aiqt_hooks._LANDING_INDEX_MAX_BYTES = bound
+    got = _lr_decide(reflogonly, command)
+    if not _lr_matches(got, "allow"):
+        failures.append("(lr-armed-none-flip) {!r} with every index signal undone: expected allow, got {}".format(
+            command, got))
+    delta = bytes([11, 11, 0x91, 0x00, 0x06, 0x05]) + b"there"
+    try:
+        built = aiqt_hooks._landing_delta_apply(b"hello world", delta)
+    except ValueError as exc:
+        built = exc
+    try:
+        aiqt_hooks._landing_delta_apply(b"hello world", bytes([11, 5, 0x00]))
+        malformed = "accepted"
+    except ValueError:
+        malformed = "refused"
+    if built != b"hello there" or malformed != "refused":
+        failures.append("(lr-delta-apply) the pack delta reader: expected b'hello there' and a refused opcode 0, "
+                        "got {!r} and {}".format(built, malformed))
+
+
+def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
     """(lr-undeclared-*) H1: a repository with no committed declaration is inert by construction. Every git
     process landing_route starts goes through aiqt_hooks._landing_git_runner, and every process the hook
     module starts at all goes through aiqt_hooks.subprocess; both are replaced by counting wrappers here (the
@@ -7911,6 +7967,19 @@ def _lr_process_rows(failures, absent, reftable):
                                 "got {} with {} git call(s) {!r} and {} process(es)".format(
                                     label, command or tool, want, processes, got, len(git_calls), git_calls,
                                     len(proc_calls)))
+        # Round 4 (N1): a command that could run a repository file reads the checkout's tips from the object
+        # store, loose or packed, with no process; an object the store lacks (here ORIG_HEAD's) asks git.
+        for label, cwd, command, processes in (
+                ("lr-undeclared-relative-tool-no-git", absent, "./tools/merge_pr.py --pr 7", 0),
+                ("lr-undeclared-packed-tool-no-git", absentpacked, "python3 tools/merge_pr.py --pr 7", 0),
+                ("lr-undeclared-packed-ls-no-git", absentpacked, "ls -la", 0),
+                ("lr-tips-unreadable-asks-git", tipslost, "python3 tools/merge_pr.py --pr 7", 2)):
+            del git_calls[:], proc_calls[:]
+            got = _lr_decide(cwd, command)
+            if not _lr_matches(got, "allow") or len(git_calls) != processes or len(proc_calls) != processes:
+                failures.append("({}) {!r} in a repository with no declaration: expected allow with {} "
+                                "process(es), got {} with {} git call(s) {!r} and {} process(es)".format(
+                                    label, command, processes, got, len(git_calls), git_calls, len(proc_calls)))
         # Only the one cat-file lookup is answered: a guard that consulted a ref or reflog listing (round 2's
         # rev-list) would read its failure as an unusable declaration and deny.
         only[0] = "cat-file"
@@ -7960,7 +8029,12 @@ def _test_landing_route(failures, tmp):
     no process on an ordinary call and one on a land surface (_lr_process_rows); the HEAD-move defence reads
     each ref and reflog source from the repository's files; requests built at run time, globbed or read from
     a file, a gh pr value option before merge, programs that run their argument or standard input as code, and
-    protected-branch writes other than a merge are denied. Synthetic payloads only; no submitted command is
+    protected-branch writes other than a merge are denied. Round 4 rows: a staged git rm, a moved HEAD and a
+    linked worktree no longer hide the declared tool's spelling (the git-free tip read, with its process
+    counts in _lr_process_rows and its index signals in _lr_arming_rows); unlisted shells and readers fed
+    land text, git settings and arguments git runs, variables holding land text, and requests read through
+    curl variables, a moved client configuration or python3 -m httpie are denied; and each round-3 piece the
+    round-3 review found without a failing row has one. Synthetic payloads only; no submitted command is
     executed, and the fixtures are local git repositories under tmp."""
     root = tmp / "landing-route"
     try:
@@ -8069,6 +8143,40 @@ def _test_landing_route(failures, tmp):
             _git(repo, "add", "-A")
             _git(repo, "commit", "-q", "-m", "landing config", env_identity=True)
         (configedit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
+        # Round 4 (N1). HEAD still declares but the working tree and index show none (a staged git rm), with
+        # the tool as committed and edited, and the same after git gc (packed objects and refs); and a
+        # declaration the checkout's tips no longer show (reset, then 18 further HEAD reflog entries), which
+        # only the branch reflog names.
+        byrm = _lr_repo(root / "byrm", _LR_DECL)
+        byrmedit = _lr_repo(root / "byrmedit", _LR_DECL)
+        byrmpacked = _lr_repo(root / "byrmpacked", _LR_DECL)
+        _git(byrmpacked, "gc", "-q")
+        for repo in (byrm, byrmedit, byrmpacked):
+            _git(repo, "rm", "-q", ".aiqt/landing.toml")
+        (byrm / "sub").mkdir(exist_ok=True)
+        (byrmedit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
+        reflogonly = _lr_repo(root / "reflogonly", _LR_DECL)
+        origonly = _lr_repo(root / "origonly", _LR_DECL)
+        for repo in (reflogonly, origonly):
+            _git(repo, "reset", "-q", "--hard", "other")
+            for _move in range(9):
+                _git(repo, "checkout", "-q", "--detach", "other")
+                _git(repo, "checkout", "-q", "main")
+        (reflogonly / ".git" / "ORIG_HEAD").unlink()
+        # Only the main worktree's HEAD names the declaring commit (its reflog removed), read from a linked
+        # worktree at the seed commit.
+        wtmainhead = _lr_repo(root / "wtmainhead", _LR_DECL)
+        _git(wtmainhead, "worktree", "add", "-q", "--detach", str(root / "wtmainhead-linked"), "other")
+        (wtmainhead / ".git" / "logs" / "HEAD").unlink()
+        # A reflog the history read cannot open (a dangling symlink), in a repository that never declared.
+        loglink = _lr_repo(root / "loglink")
+        (loglink / ".git" / "logs" / "refs" / "heads").mkdir(parents=True, exist_ok=True)
+        os.symlink("missing-target", str(loglink / ".git" / "logs" / "refs" / "heads" / "ghost"))
+        # An undeclared repository after git gc, and one whose ORIG_HEAD names an object the store lacks.
+        absentpacked = _lr_repo(root / "absentpacked")
+        _git(absentpacked, "gc", "-q")
+        tipslost = _lr_repo(root / "tipslost")
+        (tipslost / ".git" / "ORIG_HEAD").write_text("12" * 20 + "\n", encoding="ascii")
     except (OSError, subprocess.SubprocessError) as exc:
         failures.append("(lr-fixtures) could not build the landing-route fixtures: {}".format(exc))
         return
@@ -8214,11 +8322,96 @@ def _test_landing_route(failures, tmp):
         # A spelling of the tool alone reads HEAD only where the working tree or index shows a declaration.
         ("lr-armed-by-worktree", bytree, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
         ("lr-armed-by-index", byindex, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
-        # A spelling of the declared tool alone, where neither the working tree nor the index shows a
-        # declaration, starts no process and is allowed: the one outcome H1 moves from deny to allow
-        # outside a repository that never declared (round 2 denied it in a moved HEAD).
-        ("lr-detached-tool-unarmed", detached, "python3 tools/merge_pr.py --pr 7", "allow"),
+        # Round 4 (N1): a spelling of the declared tool alone, where neither the working tree nor the index
+        # shows a declaration, reads the commits the checkout stands on or just left from the object store
+        # with no process (round 3 allowed lr-detached-tool-by-tip as lr-detached-tool-unarmed).
+        ("lr-detached-tool-by-tip", detached, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
         ("lr-detached-gh-armed-flip", detached, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-staged-rm-tool", byrm, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-relative", byrm, "./tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-subdir", byrm / "sub", "python3 ../tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-admitted-flip", byrm, _LR_SANCTIONED, "allow"),
+        ("lr-staged-rm-edited", byrmedit, _LR_SANCTIONED, "deny:differs from HEAD's"),
+        ("lr-staged-rm-packed", byrmpacked, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-ls-flip", byrm, "ls -la", "allow"),
+        ("lr-linked-worktree-tool", linked, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-reset-tool-orig-head", reset, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-orig-head-only-tool", origonly, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-main-worktree-head-tool", root / "wtmainhead-linked", "python3 tools/merge_pr.py --pr 7",
+         "deny:moving HEAD does not disarm"),
+        # A declaration only an older reflog entry names (past the tip read's newest entries) is not read for a
+        # tool spelling alone (residue, NOT SEEN); a land surface there is still denied.
+        ("lr-reflog-only-tool-unread", reflogonly, "python3 tools/merge_pr.py --pr 7", "allow"),
+        ("lr-reflog-only-gh", reflogonly, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        # A history file that cannot be opened fails closed (N5).
+        ("lr-history-unreadable", loglink, "gh pr merge 7", "deny:ref and reflog files could not be read"),
+        ("lr-absent-packed", absentpacked, "gh pr merge 7", "allow"),
+        # Requests read from a file through other routes (N4), and each read check (N5).
+        ("lr-curl-variable", valid, "curl --variable q@body.json --expand-data '{{q}}' https://api.github.com/graphql",
+         "deny:read from a file"),
+        ("lr-curl-expand", valid, "curl --expand-data '{{q}}' https://api.github.com/graphql",
+         "deny:expanded from a curl variable"),
+        ("lr-curl-home", valid, "CURL_HOME=/tmp/c curl -X PUT", "deny:configuration file location"),
+        ("lr-wgetrc", valid, "WGETRC=/tmp/w wget --method=PUT https://example.com/x", "deny:configuration file"),
+        ("lr-export-curl-home", valid, "export CURL_HOME=/tmp/c; curl -X PUT", "deny:configuration file location"),
+        ("lr-httpie-module", valid, "python3 -m httpie PUT api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
+        ("lr-httpie-module-file", valid, "python3 -m httpie PUT api.github.com/repos/o/r/pulls body=@b.json",
+         "deny:read from a file"),
+        ("lr-module-flip", valid, "python3 -m pytest tests", "allow"),
+        ("lr-curl-config-eq", valid, "curl --config=land.cfg", "deny:read from a file"),
+        ("lr-wget-input-attached", valid, "wget -iurls.txt", "deny:read from a file"),
+        ("lr-httpie-field-file", valid, "http PUT api.github.com/repos/o/r/pulls body=@b.json",
+         "deny:read from a file"),
+        ("lr-curl-data-attached-file", valid, "curl -X POST https://api.github.com/repos/o/r/pulls -d@body.json",
+         "deny:read from a file"),
+        ("lr-curl-header-eq-flip", valid, "curl --header=\"Authorization: Bearer $T\" "
+                                          "https://api.github.com/repos/o/r/pulls/7", "allow"),
+        ("lr-rest-ref-method-only", valid, "gh api -X PATCH repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-rest-ref-method-eq", valid, "gh api --method=PATCH repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-rest-ref-method-attached", valid, "gh api -XPATCH repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-curl-ref-body-only", valid, "curl https://api.github.com/repos/o/r/git/refs/heads/main --data x=1",
+         "deny:REST write to a protected branch"),
+        ("lr-curl-ref-cluster", valid, "curl -sX PATCH https://api.github.com/repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-gh-ref-field-attached", valid, "gh api repos/o/r/git/refs/heads/main -fsha=abc",
+         "deny:REST write to a protected branch"),
+        ("lr-python-c-expanded", valid, 'python3 -c "$CODE"', "deny:interpreter whose program is expanded"),
+        ("lr-at-stdin", valid, "cat job.txt | at now", "deny:reading the commands it runs"),
+        ("lr-watch-expanded", valid, 'watch "$CMD"', "deny:with that text expanded"),
+        # Shells and readers outside the hook's lists (N2).
+        ("lr-rbash", valid, "echo 'gh pr merge 7' | rbash", "deny:shell reading its commands"),
+        ("lr-bash-versioned", valid, "echo 'gh pr merge 7' | bash5.2", "deny:shell reading its commands"),
+        ("lr-ksh93", valid, "echo 'gh pr merge 7' | ksh93", "deny:shell reading its commands"),
+        ("lr-tcsh", valid, "echo 'gh pr merge 7' | tcsh", "deny:shell reading its commands"),
+        ("lr-pwsh-dash", valid, "echo 'gh pr merge 7' | pwsh -", "deny:shell reading its commands"),
+        ("lr-taskset-bash", valid, "cat land.sh | taskset 1 bash", "deny:shell reading its commands"),
+        ("lr-strace-bash", valid, "cat land.sh | strace -o /dev/null bash", "deny:shell reading its commands"),
+        ("lr-source-stdin", valid, "cat land.sh | source /dev/stdin", "deny:a source of standard input"),
+        ("lr-dot-stdin", valid, "cat land.sh | . /dev/stdin", "deny:a source of standard input"),
+        ("lr-make-stdin", valid, "cat land.mk | make -f -", "deny:make reading its makefile"),
+        ("lr-shell-var-piped", valid, "echo 'gh pr merge 7' | $SHELL", "deny:piped to a program's standard input"),
+        ("lr-unlisted-reader-piped", valid, "echo 'gh pr merge 7' | myrunner", "deny:piped to a program's"),
+        ("lr-unlisted-reader-heredoc", valid, "myrunner <<'EOF'\ngh pr merge 7\nEOF", "deny:redirects a program's"),
+        ("lr-unlisted-reader-redirect", valid, "printf 'gh pr merge 7' > l.sh; myrunner < l.sh",
+         "deny:redirects a program's"),
+        ("lr-pipe-filter-flip", valid, "gh pr view 7 | grep merge", "allow"),
+        ("lr-heredoc-data-flip", valid, "cat <<'EOF'\nhello\nEOF", "allow"),
+        # Git settings and arguments git runs, and variables holding a land surface (N3).
+        ("lr-git-fsmonitor", valid, "git -c core.fsmonitor='gh pr merge 7' status", "deny:git setting that runs a"),
+        ("lr-git-ssh-command", valid, "git -c core.sshCommand='gh pr merge 7' fetch", "deny:git setting that runs a"),
+        ("lr-git-sequence-editor", valid, "git -c sequence.editor='gh pr merge 7' rebase -i main",
+         "deny:git setting that runs a"),
+        ("lr-git-config-expanded", valid, 'git -c core.sshCommand="$X" fetch', "deny:git setting or a command git"),
+        ("lr-git-rebase-exec", valid, "git rebase -x 'gh pr merge 7' main", "deny:git setting that runs a"),
+        ("lr-git-foreach-expanded", valid, 'git submodule foreach "$CMD"', "deny:git setting or a command git"),
+        ("lr-git-editor-env", valid, "GIT_EDITOR='gh pr merge 7' git commit --amend", "deny:a variable set to text"),
+        ("lr-export-var", valid, "export X='gh pr merge 7'; $X", "deny:a variable set to text"),
+        ("lr-git-message-flip", valid, "git commit -m 'note: gh pr merge stays denied'", "allow"),
+        ("lr-git-add-tool-flip", valid, "git add tools/merge_pr.py", "allow"),
+        ("lr-git-config-flip", valid, "git -c core.pager=less log", "allow"),
         # The admitted command pins every relative path of the prefix, not only its last word (L1).
         ("lr-config-pinned-flip", configok, "python3 -I -B tools/merge_pr.py --config conf/land.cfg --pr 7",
          "allow"),
@@ -8347,13 +8540,17 @@ def _test_landing_route(failures, tmp):
          {"query": "mutation { updateRef(input: {}) { clientMutationId } }"}, "deny:GraphQL branch write"),
         ("lr-mcp-reftable", reftablemoved, "mcp__github__merge_pull_request", {"pullNumber": 7},
          "deny:moving HEAD does not disarm"),
+        # Round 4 (N5): a branch spelled as a full ref name.
+        ("lr-mcp-push-full-ref", valid, "mcp__github__push_files", {"branch": "refs/heads/main", "files": []},
+         "deny:to the protected branch main"),
     )
     for label, cwd, tool, tool_input, want in mcp_rows:
         got = _lr_decide(cwd, tool=tool, tool_input=tool_input)
         if not _lr_matches(got, want):
             failures.append("({}) the MCP call {} in the {} fixture: expected {}, got {}".format(
                 label, tool, cwd.name, want, got))
-    _lr_process_rows(failures, absent, reftable)
+    _lr_process_rows(failures, absent, reftable, absentpacked, tipslost)
+    _lr_arming_rows(failures, reflogonly)
     # An uncommitted edit changes nothing: the declaration is read from HEAD, never the working tree.
     (valid / ".aiqt" / "landing.toml").write_text("not = [toml\n", encoding="utf-8")
     (absent / ".aiqt").mkdir(exist_ok=True)
