@@ -50383,10 +50383,15 @@ def console_prefix_pretool(data):
 # but a commit named by a ref or a reflog entry of the repository (read from its files) does, moving HEAD (a
 # checkout of an older commit or of an orphan branch) is read as an unusable declaration, not as an absent
 # one. It then denies every land action (a gh pr merge, a REST pull-request or branch merge request, a GraphQL
-# merge mutation, an MCP merge tool, a write to a protected branch) unless the whole Bash command is one simple
-# command whose argv begins with the declared prefix exactly, run from the repository's top level, with the
-# declared tool file in the working tree identical to HEAD's blob. The land surfaces that do not depend on the
-# declaration are read first, with no process started, so a command that shows none starts no git process
+# merge mutation, an MCP merge tool, a write to a protected branch) unless the whole Bash command is the
+# declared command alone (plain words whose argv begins with the declared prefix exactly; round 6: no
+# redirect, pipe, substitution, quoting, expansion, wrapper or second command), run from the repository's top
+# level, with the declared tool file in the working tree identical to HEAD's blob. Round 6 changes the shape:
+# a command whose raw text names the landing surface (gh and a merge word, a pull request merge path or
+# GraphQL merge mutation, a git push to a protected branch, the declared tool) is refused unless it is that
+# command, or a plain git command naming it only in a text option's value (_landing_named_surface). The land
+# surfaces that do not depend on the declaration are read first, with no process started, so a command that
+# shows none starts no git process
 # unless the working tree or index shows a declaration, or the command could run a repository file and a
 # commit the checkout stands on or just left carries one, read from the object store with no process
 # (_landing_tips_declare); then the declared tool's spelling is looked for too. Without a declaration the
@@ -50446,7 +50451,9 @@ _LANDING_RUNS_CODE_RE = re.compile(
 # anywhere in a command's raw text, quoted, in a redirect target or in a parameter expansion's default
 # included. The lexer keeps such text as a word or a redirect target, not as the command bash runs there, so
 # a command holding one is read like one the lexer could not read (_landing_unread_surface), never skipped.
-_LANDING_SUBST_RE = re.compile(r"\$\(|`|[<>]\(")
+# Round 6 (H1): also bash 5.3's funsub opener (${ followed by a blank or a newline, or ${|), and every search
+# is made in the text with its line continuations joined (_landing_joined), so $\<newline>( reads as $(.
+_LANDING_SUBST_RE = re.compile(r"\$\(|`|[<>]\(|\$\{[\s|]")
 # Round 5 (M1): the builtins that change the shell's working directory (_landing_tool_shaped).
 _LANDING_CD_WORDS = frozenset(("cd", "pushd", "popd", "chdir"))
 # Round 5: bash reserved words the shared lexer keeps as a segment's leading words (if true; then x, ! x,
@@ -50540,9 +50547,51 @@ def _landing_unescape_one(match):
     return chr(code) if code <= 0x10FFFF else ""
 
 
+# Round 6 (M-A): a parameter expansion bash may expand to nothing ($X, ${X}, ${X:-}, $@, $1, $*), removed for
+# one more reading (_landing_unexpanded), so gh pr mer${X}ge and gh pr mer$@ge read as gh pr merge. An ANSI-C
+# $'...' or locale $"..." quote, and a $( substitution, are not parameter expansions and stay.
+_LANDING_EXPANSION_RE = re.compile(r"\$(?:\{[^{}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])")
+
+
+def _landing_joined(text):
+    """Round 6 (H1, M-A): text with every line continuation (a backslash then a newline) removed, as bash
+    joins it outside single quotes; read inside single quotes too, where it is data, so a split spelling of a
+    land surface is read either way. Linear in the text."""
+    return text.replace("\\\n", "") if "\\\n" in text else text
+
+
+def _landing_unexpanded(text):
+    """Round 6 (M-A): text with each parameter expansion (_LANDING_EXPANSION_RE) removed, nested ones from
+    the inside out over at most _LANDING_DECODE_ROUNDS rounds, each linear in the text."""
+    for _round in range(_LANDING_DECODE_ROUNDS):
+        step = _LANDING_EXPANSION_RE.sub("", text)
+        if step == text:
+            break
+        text = step
+    return text
+
+
 def _landing_decoded(text):
-    """text and its decoded reading (_LANDING_ESCAPE_RE above): a tuple of one or two strings, each searched
-    by the caller. Each round is linear in the text."""
+    """text and its decoded readings: the decoding (_LANDING_ESCAPE_RE above) of text with its line
+    continuations joined (_landing_joined, round 6), and, where that text holds a '$', the same with every
+    parameter expansion removed first (_landing_unexpanded, round 6): a tuple of one to three strings, each
+    searched by the caller, so a reading only adds matches. Each round is linear in the text."""
+    joined = _landing_joined(text)
+    readings = [text]
+    sources = [joined]
+    if "$" in joined:
+        bare = _landing_unexpanded(joined)
+        if bare != joined:
+            sources.append(bare)
+    for source in sources:
+        decoded = _landing_decode_one(source)
+        if decoded not in readings:
+            readings.append(decoded)
+    return tuple(readings)
+
+
+def _landing_decode_one(text):
+    """The decoded reading of text (_LANDING_ESCAPE_RE above), for _landing_decoded."""
     decoded = text
     for _round in range(_LANDING_DECODE_ROUNDS):
         step = _LANDING_ESCAPE_RE.sub(_landing_unescape_one, decoded)
@@ -50556,7 +50605,7 @@ def _landing_decoded(text):
         if step == decoded:
             break
         decoded = step
-    return (text,) if decoded == text else (text, decoded)
+    return decoded
 
 
 def _landing_api_surface(text):
@@ -51298,6 +51347,89 @@ def _landing_module_spelled(text, base):
                      text) is not None
 
 
+# Round 6: a git word, a push word after it, and a protected branch name after that (main or master, bare or
+# as refs/heads/<name>, after a ':' or '+' of a refspec included): text naming a push to a protected branch.
+_LANDING_GIT_WORD_RE = re.compile(r"(?<![A-Za-z0-9_.-])git(?![A-Za-z0-9_.-])")
+_LANDING_PUSH_WORD_RE = re.compile(r"(?<![A-Za-z0-9_-])push(?![A-Za-z0-9_-])")
+_LANDING_PROTECTED_WORD_RE = re.compile(r"(?<![A-Za-z0-9_./-])(?:refs/+heads/+)?(?:main|master)(?![A-Za-z0-9_./-])")
+
+
+def _landing_names(text, tool_bases):
+    """Round 6: the landing surface text names, as a short phrase, or None. Read in each reading of
+    _landing_decoded (line continuations joined, escapes decoded, quotes dropped, and with every parameter
+    expansion removed), wherever it stands, a quoted argument or a here-document body included: a gh word
+    followed later by a merge word; a REST pull-request or branch merge path or a GraphQL merge mutation; a git
+    word, a push word after it and a protected branch name after that; or one of the declared tool's file
+    names, or its module spelling (tool_bases, empty when no declaration names a tool). A bare pr merge with no
+    gh word (echo pr merge) is not read here. Each search is linear in each reading."""
+    for reading in _landing_decoded(text):
+        gh = _LANDING_GH_RE.search(reading)
+        if gh is not None and _LANDING_MERGE_WORD_RE.search(reading, gh.end()):
+            return "gh and a merge word"
+        if _LANDING_REST_RE.search(reading) or _LANDING_GRAPHQL_RE.search(reading):
+            return "a pull request merge API path or GraphQL merge mutation"
+        git = _LANDING_GIT_WORD_RE.search(reading)
+        push = _LANDING_PUSH_WORD_RE.search(reading, git.end()) if git is not None else None
+        if push is not None and _LANDING_PROTECTED_WORD_RE.search(reading, push.end()):
+            return "a git push to a protected branch"
+        if any(base in reading for base in tool_bases) or any(
+                _landing_module_spelled(reading, base) for base in tool_bases):
+            return "the declared landing tool"
+    return None
+
+
+def _landing_git_nontext(argv, opaque, g):
+    """Round 6: the words of the git at argv[g] that are not the value of one of its own subcommand's text
+    options (_landing_git_text_opts; attached and '=' forms included), the git word first, as
+    _landing_git_runs passes them over."""
+    sub, texts = _landing_git_text_opts(argv, opaque, g)
+    words, j = [argv[g]], g + 1
+    while j < len(argv):
+        word = argv[j]
+        if j > sub and word in texts:
+            j += 2
+            continue
+        if j > sub and ((word.startswith("--") and "=" in word and word.split("=", 1)[0] in texts) or (
+                len(word) > 2 and word[0] == "-" and word[1] != "-" and word[:2] in texts)):
+            j += 1
+            continue
+        words.append(word)
+        j += 1
+    return words
+
+
+def _landing_git_data(command, segments, tool_bases):
+    """Round 6: True when a command that names the landing surface (_landing_names) names it only as data in
+    the one place the residue lists: a text option's value of a plain git command (git commit -m, git log
+    --grep and the others of _LANDING_GIT_TEXT_OPTS). The command must be ONE lexed segment with no separator,
+    redirect, heredoc, pipe, substitution or expansion ('$', a backquote, '<', '>', '|', '&', ';', a newline or
+    a carriage return anywhere in its text with line continuations joined), whose program word is git itself
+    (no wrapper, no leading assignment), where no word outside a text option's value names the landing
+    surface (so a git push to a protected branch, which has no text option, is never data; the tool's file
+    names are left to _landing_git_runs, which reads them only in a setting or a command git runs, so git add
+    of the tool file is data), and where _landing_git_runs finds no land surface. Every other command naming
+    the landing surface is refused unless admitted."""
+    if not segments or len(segments) != 1 or any(ch in _landing_joined(command) for ch in "$`<>|&;\n\r"):
+        return False
+    seg = segments[0]
+    argv, opaque = seg.argv, seg.argv_opaque
+    if seg.sep_after or seg.redirects or seg.opaque_shell or any(opaque) or not argv or argv[0] != "git":
+        return False
+    if _landing_names(" ".join(_landing_git_nontext(argv, opaque, 0)), frozenset()) is not None:
+        return False
+    return _landing_git_runs(argv, opaque, 0, tool_bases) is None
+
+
+def _landing_named_surface(command, segments, tool_bases):
+    """Round 6: the refusal of a command that names the landing surface (_landing_names) and is not git data
+    (_landing_git_data), as a short phrase, or None. landing_route admits the declared command before it reads
+    this, so every other command naming that surface is refused, whatever else it is."""
+    named = _landing_names(command, tool_bases)
+    if named is None or _landing_git_data(command, segments, tool_bases):
+        return None
+    return "a command that names the landing surface ({}) and is not the declared command alone".format(named)
+
+
 def _landing_shell_mode(argv, opaque, k):
     """How the shell at argv[k] reads its commands: "c" (a -c option, combined flags such as -lc included),
     "stdin" (-s, no operand, or an operand naming standard input, _LANDING_STDIN_PATHS), "opaque" (its first
@@ -51886,16 +52018,29 @@ def _landing_mcp_surface(tool_name, tool_input):
     return None
 
 
+# Round 6: the only characters a word of an admitted command may hold, so its raw text is its words and
+# nothing else: no quote, backslash, '$', backquote, redirect, pipe, separator, group, comment, glob, brace or
+# tilde can appear in it.
+_LANDING_PLAIN_WORD_RE = re.compile(r"[A-Za-z0-9_./:=,+@%-]+\Z")
+_LANDING_BLANKS_RE = re.compile(r"[ \t]+")
+
+
 def _landing_admitted(segments, prefix, command):
-    """True only when the whole Bash command, lexed into segments (None where the lexer could not read it),
-    is ONE simple command (one segment, no separator after it, nothing expanded at run time) whose argv
-    begins with the declared prefix exactly, and whose raw text holds no command or process substitution
-    anywhere (_LANDING_SUBST_RE: round 5, H1, so a "$(...)" redirect target is never admitted)."""
-    if segments is None or len(segments) != 1 or _LANDING_SUBST_RE.search(command):
+    """True only when the whole Bash command is the declared command alone (round 6): its raw text, less
+    leading and trailing blanks, is plain words (_LANDING_PLAIN_WORD_RE) separated by spaces or tabs, those
+    words are exactly the argv of its ONE lexed segment (no separator after it, no redirect, nothing expanded at
+    run time), and that argv begins with the declared prefix exactly. So no redirect, pipe, substitution, trap,
+    wrapper, quoting, line continuation, comment or second command is admitted, a "$(...)" redirect target and
+    its respellings included (round 5 and round 6, H1). A declared prefix word holding any other character is
+    never admitted."""
+    if segments is None or len(segments) != 1 or _LANDING_SUBST_RE.search(_landing_joined(command)):
+        return False
+    words = _LANDING_BLANKS_RE.split(command.strip(" \t"))
+    if not all(_LANDING_PLAIN_WORD_RE.match(word) for word in words):
         return False
     seg = segments[0]
-    return (seg.sep_after == "" and not seg.opaque_shell and len(seg.argv) >= len(prefix)
-            and list(seg.argv[:len(prefix)]) == prefix)
+    return (seg.sep_after == "" and not seg.opaque_shell and not seg.redirects and not any(seg.argv_opaque)
+            and list(seg.argv) == words and len(words) >= len(prefix) and words[:len(prefix)] == prefix)
 
 
 def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
@@ -51912,7 +52057,7 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
         if _LANDING_RUNS_CODE_RE.search(command):
             return "a command the guard's lexer could not read that runs a shell, an interpreter, gh or an " \
                    "HTTP client"
-        return None
+        return _landing_named_surface(command, None, tool_bases)
     memo = {}
     for seg in segments or ():
         surface = _landing_segment_surface(seg, tool_bases, command, memo)
@@ -51921,7 +52066,13 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
     surface = _landing_command_surface(command, segments or (), tool_bases, memo)
     if surface is not None:
         return surface
-    return _landing_unread_surface(command, tool_bases)
+    surface = _landing_unread_surface(command, tool_bases)
+    if surface is not None:
+        return surface
+    # Round 6: the convergent reading. Whatever the readings above found, a command whose raw text names the
+    # landing surface is refused unless landing_route admitted it as the declared command alone, or it names it
+    # only as a plain git command's text (_landing_git_data).
+    return _landing_named_surface(command, segments, tool_bases)
 
 
 def _landing_unread_surface(command, tool_bases):
@@ -51931,13 +52082,14 @@ def _landing_unread_surface(command, tool_bases):
     as one the lexer could not read: a raw land surface anywhere in its text (_landing_raw_surface, with the
     declared tool's file names), or a shell, interpreter, gh, HTTP client or other _LANDING_RUNS_CODE_RE word
     at or after the first substitution's opener, is refused, never skipped. Starts no process."""
-    opener = _LANDING_SUBST_RE.search(command)
+    joined = _landing_joined(command)
+    opener = _LANDING_SUBST_RE.search(joined)
     if opener is None:
         return None
     if _landing_raw_surface(command, tool_bases):
         return "a land surface in a command holding a command or process substitution, whose command this " \
                "guard does not read"
-    if _LANDING_RUNS_CODE_RE.search(command, opener.start()):
+    if _LANDING_RUNS_CODE_RE.search(joined, opener.start()):
         return "a command or process substitution that may run a shell, an interpreter, gh or an HTTP client, " \
                "whose command this guard does not read"
     return None
@@ -51995,8 +52147,9 @@ def _landing_command_surface(command, segments, tool_bases, memo):
 def _landing_tool_shaped(cwd, segments, lex_failed, command=""):
     """Declaration-free and git-free: True when the command could run a file of the repository (so a declared
     tool's spelling): the lexer could not read it, or it holds a command or process substitution anywhere
-    (_LANDING_SUBST_RE, round 5), or some segment's program word (after leading assignments) holds a '/' or
-    names an entry of a directory the command may run in, or that word is a wrapper or interpreter
+    (_LANDING_SUBST_RE, round 5), or some word of a segment from its program word on (after leading assignments;
+    round 6, L3: every such word, not only the program word) holds a '/' or names an entry of a directory the
+    command may run in, or the program word is a wrapper or interpreter
     (_LANDING_RUNNER_RE) with any operand, or a program that runs its text as a command (_LANDING_EVALS,
     _LANDING_CODE_RUNNERS). Round 5 (M1): the directories a word is looked up in are the session cwd and each
     target a cd, pushd or chdir moves to (_landing_cd_target), resolved the same way from every directory
@@ -52006,7 +52159,7 @@ def _landing_tool_shaped(cwd, segments, lex_failed, command=""):
     commits the checkout stands on read (_landing_tips_declare) for a command with no other land surface. At
     most _LANDING_SHAPE_LOOKUPS words are looked up; a command needing more counts as one that could (the tip
     read starts no process)."""
-    if lex_failed or (isinstance(command, str) and _LANDING_SUBST_RE.search(command)):
+    if lex_failed or (isinstance(command, str) and _LANDING_SUBST_RE.search(_landing_joined(command))):
         return True
     usable = isinstance(cwd, str) and os.path.isabs(cwd) and "\x00" not in cwd
     dirs = [cwd] if usable else []
@@ -52031,7 +52184,9 @@ def _landing_tool_shaped(cwd, segments, lex_failed, command=""):
         runner = _LANDING_RUNNER_RE.match(program) is not None
         if runner and any(word and not word.startswith("-") for word in argv[i + 1:]):
             return True
-        words = argv[i:] if runner else argv[i:i + 1]
+        # Round 6 (L3): every word, not only the program word or a listed runner's operands, so an unlisted
+        # interpreter (coverage run, python3.13t, ipython) before the tool's file name hides nothing.
+        words = argv[i:]
         for word in words:
             if "/" in word:
                 return True
@@ -52088,11 +52243,14 @@ def landing_route(data):
     declaration at HEAD nor in any commit a ref or reflog entry names (_landing_elsewhere) the guard has no
     effect; with a declaration that is present but malformed,
     unreadable, a symlink or oversized, or present elsewhere but not at HEAD, every land action is denied; with
-    a valid one a land action is allowed only when the whole Bash command is one simple command whose argv
-    begins with the declared prefix exactly (_landing_admitted), run from the repository's top level with the
-    declared tool file identical to HEAD's (_landing_tool_pinned). Land actions are read from the lexed command
-    (_landing_segment_surface) and, where the shared lexer cannot read it, from the raw text
-    (_landing_raw_surface); an MCP call is one when its tool name or input shows a merge
+    a valid one a land action is allowed only when the whole Bash command is the declared command alone, plain
+    words whose argv begins with the declared prefix exactly (_landing_admitted, round 6), run from the
+    repository's top level with the declared tool file identical to HEAD's (_landing_tool_pinned). Land
+    actions are read from the lexed command (_landing_segment_surface) and, where the shared lexer cannot read
+    it, from the raw text (_landing_raw_surface); round 6 adds the convergent reading: any command whose raw
+    text names the landing surface (_landing_names) is refused unless admitted, or a plain git command naming
+    it only in a text option's value (_landing_git_data). An MCP call is one when its tool name or input shows a
+    merge
     (_landing_mcp_surface). A missing tool_name denies (the shared fail-closed contract), as does a Bash
     command holding a NUL whatever the declaration (_bash_command_holds_nul, the contract every Bash hook
     keeps); a mis-wired event hard-blocks (exit 2), and main() fails the call closed (exit 2) on a handler
@@ -52156,8 +52314,10 @@ def landing_route(data):
                      "{}.".format(_LANDING_DECL_REL, prefix, surface),
                      "AIQT guardrail: denied a land action under an unusable landing declaration (rule artbr1).")
     return _deny("AIQT rule artbr1 (landing route): this repository declares its landing route in {} at HEAD. "
-                 "A pull request lands only through the declared command, run as one simple Bash command whose "
-                 "argv begins exactly with: {}. Denied: {}.".format(_LANDING_DECL_REL, " ".join(prefix), surface),
+                 "A pull request lands only through the declared command, run alone as plain words (no redirect, "
+                 "pipe, substitution, quoting, expansion, wrapper or second command) whose argv begins exactly "
+                 "with: {}; every other command naming the landing surface is refused. Denied: {}.".format(
+                     _LANDING_DECL_REL, " ".join(prefix), surface),
                  "AIQT guardrail: denied a land action outside the declared landing route (rule artbr1).")
 
 
