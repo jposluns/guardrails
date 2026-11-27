@@ -50380,22 +50380,54 @@ def console_prefix_pretool(data):
 # A repository that lands pull requests through one sanctioned tool (a squash-only merge entry point with its
 # own gates) declares that tool in a COMMITTED .aiqt/landing.toml. The guard reads the declaration from HEAD,
 # never from the working tree, so an uncommitted edit can neither arm nor disarm it; where HEAD carries none
-# but any other ref or reflog entry of the repository does, moving HEAD (a checkout of an older commit or of
-# an orphan branch) is read as an unusable declaration, not as an absent one. It then denies every land
-# action (a gh pr merge, a REST pull-request or branch merge request, a GraphQL merge mutation, an MCP merge
-# tool) unless the whole Bash command is one simple command whose argv begins with the declared prefix
-# exactly, run from the repository's top level, with the declared tool file in the working tree identical to
-# HEAD's blob. Without the declaration anywhere in the repository the guard has no effect, so an adopter opts
-# in by committing one.
+# but a commit named by a ref or a reflog entry of the repository (read from its files) does, moving HEAD (a
+# checkout of an older commit or of an orphan branch) is read as an unusable declaration, not as an absent
+# one. It then denies every land action (a gh pr merge, a REST pull-request or branch merge request, a GraphQL
+# merge mutation, an MCP merge tool, a write to a protected branch) unless the whole Bash command is one simple
+# command whose argv begins with the declared prefix exactly, run from the repository's top level, with the
+# declared tool file in the working tree identical to HEAD's blob. The land surfaces that do not depend on the
+# declaration are read first, with no process started, so a command that shows none starts no git process
+# unless the working tree or index shows a declaration (then the declared tool's spelling is looked for too);
+# without a declaration the guard has no effect, so an adopter opts in by committing one.
 _LANDING_DECL_REL = ".aiqt/landing.toml"
 _LANDING_MAX_BYTES = 65536
 _LANDING_TOOL_MAX_BYTES = 8 * 1024 * 1024
 _LANDING_VERSION = 1
 _LANDING_KEYS = frozenset(("format-version", "command", "self-test"))
 _LANDING_GIT_TIMEOUT = 3
-_LANDING_SHELLS = frozenset(("bash", "sh", "zsh", "dash", "ksh", "mksh", "fish", "ash", "busybox"))
+# The bound on the index file read for the declaration's path, and on the ref and reflog files read for the
+# commits the HEAD-move defence looks in (_landing_armed, _landing_history): over it, the index counts as
+# showing a declaration and the history as unreadable.
+_LANDING_INDEX_MAX_BYTES = 64 * 1024 * 1024
+_LANDING_HISTORY_MAX_BYTES = 32 * 1024 * 1024
+_LANDING_OID_RE = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
+_LANDING_SHELLS = frozenset(("bash", "sh", "zsh", "dash", "ksh", "mksh", "fish", "ash", "hush", "busybox"))
 # Programs that run a later word, or text on another host, as a command: their whole command is scanned raw.
 _LANDING_EVALS = frozenset(("eval", "ssh"))
+# Programs that run their argument text through a shell or as a command line (watch, script -c, flock -c, su -c,
+# parallel, at), scanned like eval; of these, su, runuser and sg without -c, and at and batch without -f, read
+# the commands from standard input.
+_LANDING_CODE_RUNNERS = frozenset(("watch", "script", "flock", "su", "runuser", "sg", "parallel", "sem", "at",
+                                   "batch", "tmux", "screen", "unbuffer", "expect", "systemd-run", "dtach"))
+# Interpreters, with the option letters that give their program as a word (_landing_interp_mode): a program
+# word matching _LANDING_INTERP_RE in command position reads its program from that word, from a script file,
+# or, with no operand, from standard input.
+_LANDING_INTERP_RE = re.compile(r"(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|bun|deno"
+                                r"|php[0-9.]*|lua[0-9.]*|luajit|rscript|osascript|tclsh[0-9.]*|[gmn]?awk)\Z", re.I)
+_LANDING_INTERP_LETTERS = (  # (name prefix, code letters, module letters, letters taking a value)
+    ("python", "c", "m", "WXQ"), ("pypy", "c", "m", "WXQ"), ("perl", "eE", "", ""), ("ruby", "e", "", "IrCE"),
+    ("node", "ep", "", "r"), ("bun", "ep", "", "r"), ("deno", "", "", ""), ("php", "rRBE", "", "cdz"),
+    ("lua", "e", "", "l"), ("luajit", "e", "", "lj"), ("rscript", "e", "", ""), ("osascript", "e", "", "l"),
+    ("tclsh", "", "", ""))
+_LANDING_AWK_RE = re.compile(r"[gmn]?awk\Z", re.I)
+# Any of these words in a command the shared lexer cannot read (a process substitution feeding bash, for one)
+# denies under a declaration: the program they run cannot be read.
+_LANDING_RUNS_CODE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])(?:bash|sh|zsh|dash|ksh|mksh|fish|ash|hush|busybox|eval|ssh|source|gh|curl|wget2?|http"
+    r"|https|xhs?|hub|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|bun|deno|php[0-9.]*"
+    r"|lua[0-9.]*|[gmn]?awk|xargs|parallel|watch|script|flock|su|sudo|doas|env)(?![A-Za-z0-9_.-])")
+# The protected branch names a REST ref write or an MCP branch write is read against.
+_LANDING_PROTECTED = ("main", "master")
 # Programs that build a command from words they read on standard input.
 _LANDING_STDIN_ARGS = frozenset(("xargs", "parallel"))
 _LANDING_HTTP = frozenset(("curl", "wget", "wget2", "http", "https", "xh", "xhs", "hub"))
@@ -50411,13 +50443,38 @@ _LANDING_STDIN_PATHS = frozenset(("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd
 # the declared tool's file name after one of these (or as the program word itself) is read as a land action.
 _LANDING_RUNNER_RE = re.compile(r"(?:python[0-9.]*|pypy[0-9.]*|uv|pipx|env|exec|command|builtin|sudo|doas|nohup"
                                 r"|time|nice|ionice|timeout|stdbuf|setsid|xargs|bash|sh|zsh|dash|ksh|mksh|fish"
-                                r"|eval|source|\.)\Z")
+                                r"|eval|source|busybox|\.)\Z")
 _LANDING_ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # A REST pull-request merge path (pulls/<n>/merge) or the branch-merge endpoint (repos/<o>/<r>/merges).
 _LANDING_REST_RE = re.compile(r"pulls/+[^/\s]*/+merge(?![A-Za-z0-9_])|repos/+[^/\s]+/+[^/\s]+/+merges"
                               r"(?![A-Za-z0-9_-])", re.I)
 _LANDING_GRAPHQL_RE = re.compile(r"mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch",
                                  re.I)
+# GraphQL mutations that write a branch directly (any branch: the mutation names it in its input, which is not
+# parsed): updateRef, updateRefs, deleteRef and createCommitOnBranch.
+_LANDING_GRAPHQL_REF_RE = re.compile(r"updaterefs?(?![A-Za-z0-9_])|deleteref(?![A-Za-z0-9_])|createcommitonbranch",
+                                     re.I)
+# A REST path that writes a protected branch (git/refs/heads/main or master) or the repository's contents (a
+# contents write commits to a branch, the default one when none is named); a read of it is allowed only where
+# the call can be shown to be a read (_landing_http_read).
+_LANDING_REST_REF_RE = re.compile(r"git/+refs/+heads/+(?:main|master)(?![A-Za-z0-9_.-])"
+                                  r"|repos/+[^/\s]+/+[^/\s]+/+contents(?![A-Za-z0-9_.-])", re.I)
+# The options of gh, curl and wget that send a body, fields or a file, or name a method (_landing_http_read).
+_LANDING_HTTP_BODY_OPTS = {
+    "gh": ("-f", "-F", "--field", "--raw-field", "--input"),
+    "curl": ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json", "-F",
+             "--form", "--form-string", "-T", "--upload-file"),
+    "wget": ("--post-data", "--post-file", "--body-data", "--body-file"),
+}
+_LANDING_HTTP_METHOD_OPTS = {"gh": ("-X", "--method"), "curl": ("-X", "--request"), "wget": ("--method",)}
+# Options of an HTTP client that read its request (URLs, config, body) from a file (_landing_client_unread).
+_LANDING_CLIENT_FILE_OPTS = {
+    "curl": ("-K", "--config", "-T", "--upload-file"),
+    "wget": ("-i", "--input-file", "-e", "--execute", "--config", "--post-file", "--body-file"),
+}
+_LANDING_ATTACHED_FILE_RE = re.compile(r"-[A-Za-z]+@")
+# MCP tools that write a branch: denied when their input names a protected branch or no branch.
+_LANDING_MCP_BRANCH_WRITES = ("push_files", "create_or_update_file", "delete_file", "update_ref", "create_commit")
 _LANDING_PR_MERGE_RE = re.compile(r"(?<![A-Za-z0-9_])pr\s+merge(?![A-Za-z0-9_])")
 _LANDING_GH_RE = re.compile(r"(?<![A-Za-z0-9_.-])gh(?![A-Za-z0-9_.-])")
 _LANDING_MERGE_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])merge(?![A-Za-z0-9_])")
@@ -50463,43 +50520,218 @@ def _landing_decoded(text):
 def _landing_api_surface(text):
     """The REST or GraphQL land surface text shows, read through _landing_decoded, as a short phrase, or
     None."""
-    for reading in _landing_decoded(text):
+    return _landing_api_readings(_landing_decoded(text))
+
+
+def _landing_api_readings(readings):
+    """_landing_api_surface of text already read through _landing_decoded (readings, its tuple)."""
+    for reading in readings:
         if _LANDING_REST_RE.search(reading):
             return "a REST pull-request or branch merge request"
         if _LANDING_GRAPHQL_RE.search(reading):
             return "a GraphQL merge mutation"
+        if _LANDING_GRAPHQL_REF_RE.search(reading):
+            return "a GraphQL branch write mutation"
     return None
 
 
+def _landing_git(cwd, *args, **kwargs):
+    """Every git process the guard starts goes through here, to _landing_git_runner (_review_git; the
+    self-test injects a counting runner to show which calls start none)."""
+    return _landing_git_runner(cwd, *args, **kwargs)
+
+
+_landing_git_runner = _review_git
+
+
+def _landing_locate(cwd):
+    """Git-free: (top, gitdir, commondir) of the repository holding cwd, found as git finds it with every
+    GIT_* variable removed: the nearest directory at or above cwd holding a .git directory, or a .git file
+    whose 'gitdir:' line names one (commondir from that directory's commondir file), or a bare repository
+    directory (HEAD, objects and refs inside), whose top is None. (None, None, None) when none is found or
+    cwd is not an absolute path. Reads only the file system: no process is started."""
+    if not isinstance(cwd, str) or not cwd or not os.path.isabs(cwd) or "\x00" in cwd:
+        return (None, None, None)
+    here = os.path.normpath(cwd)
+    while True:
+        dotgit, top, gitdir = os.path.join(here, ".git"), here, None
+        try:
+            if os.path.isdir(dotgit):
+                gitdir = dotgit
+            elif os.path.isfile(dotgit):
+                with open(dotgit, "rb") as handle:
+                    line = handle.read(4096).split(b"\n", 1)[0].strip()
+                if line.startswith(b"gitdir:"):
+                    gitdir = os.path.normpath(os.path.join(here, os.fsdecode(line[len(b"gitdir:"):].strip())))
+            elif (os.path.isfile(os.path.join(here, "HEAD")) and os.path.isdir(os.path.join(here, "objects"))
+                  and os.path.isdir(os.path.join(here, "refs"))):
+                gitdir, top = here, None
+        except (OSError, ValueError):
+            gitdir = None
+        if gitdir is not None:
+            common = gitdir
+            try:
+                with open(os.path.join(gitdir, "commondir"), "rb") as handle:
+                    rel = os.fsdecode(handle.read(4096).strip())
+                if rel:
+                    common = os.path.normpath(os.path.join(gitdir, rel))
+            except (OSError, ValueError):
+                pass
+            return (top, gitdir, common)
+        parent = os.path.dirname(here)
+        if parent == here:
+            return (None, None, None)
+        here = parent
+
+
+def _landing_armed(cwd):
+    """Git-free: True when the working tree or the index of the repository holding cwd shows a landing
+    declaration: an entry of any kind at <top>/.aiqt/landing.toml, an index file holding the bytes
+    'landing.toml' then a NUL (the end of an index entry's path in index versions 2 to 4), an index file over
+    _LANDING_INDEX_MAX_BYTES or that exists but cannot be read, or a split index (a sharedindex file). Only
+    then is a command with no other land surface read for the declared tool's spelling (which needs HEAD's
+    declaration, so git); no process is started here."""
+    top, gitdir, _common = _landing_locate(cwd)
+    if gitdir is None:
+        return False
+    if top is not None and os.path.lexists(os.path.join(top, _LANDING_DECL_REL)):
+        return True
+    try:
+        if any(name.startswith("sharedindex.") for name in os.listdir(gitdir)):
+            return True
+        with open(os.path.join(gitdir, "index"), "rb") as handle:
+            data = handle.read(_LANDING_INDEX_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return len(data) > _LANDING_INDEX_MAX_BYTES or b"landing.toml\x00" in data
+
+
+_LANDING_REFTABLE = "the repository keeps its refs in a reftable, whose files this guard does not read"
+
+
+def _landing_history(gitdir, common):
+    """Git-free: the commit ids the HEAD-move defence looks in, read from the repository's files under its
+    common directory: every old and new id of every reflog entry (logs/HEAD of the main worktree,
+    logs/refs/..., and worktrees/*/logs/HEAD of each linked worktree), every loose ref (refs/...) and packed
+    ref (packed-refs, peeled ids included), and each linked worktree's HEAD (worktrees/*/HEAD; HEAD itself is
+    read by the caller's lookup). gitdir is unused beyond locating common. Returns (ids, None), ids a list of
+    bytes without repeats, or (None, detail)
+    when they cannot be read: a reftable ref store (detail _LANDING_REFTABLE: its files are not read, and
+    _landing_elsewhere lists it through git instead), a file or directory that cannot be read, or more than
+    _LANDING_HISTORY_MAX_BYTES of them. No process is started."""
+    if os.path.lexists(os.path.join(common, "reftable")):
+        return (None, _LANDING_REFTABLE)
+    seen, ids, left = set(), [], [_LANDING_HISTORY_MAX_BYTES]
+
+    def read(path):
+        with open(path, "rb") as handle:
+            data = handle.read(left[0] + 1)
+        left[0] -= len(data)
+        if left[0] < 0:
+            raise OverflowError
+        return data
+
+    def add(token):
+        token = token.strip().lstrip(b"^")
+        if _LANDING_OID_RE.match(token) and token.strip(b"0") and token not in seen:
+            seen.add(token)
+            ids.append(token)
+
+    def raise_error(exc):
+        raise exc
+
+    def walk(root):
+        if not os.path.isdir(root):
+            return
+        for dirpath, dirnames, filenames in os.walk(root, onerror=raise_error):
+            dirnames.sort()
+            for name in sorted(filenames):
+                yield os.path.join(dirpath, name)
+
+    try:
+        logs = [os.path.join(common, "logs", "HEAD")] if os.path.isfile(os.path.join(common, "logs", "HEAD")) \
+            else []
+        logs.extend(walk(os.path.join(common, "logs", "refs")))
+        heads = []
+        worktrees = os.path.join(common, "worktrees")
+        if os.path.isdir(worktrees):
+            for name in sorted(os.listdir(worktrees)):
+                for path, bucket in ((os.path.join(worktrees, name, "logs", "HEAD"), logs),
+                                     (os.path.join(worktrees, name, "HEAD"), heads)):
+                    if os.path.isfile(path) and path not in bucket:
+                        bucket.append(path)
+        for path in logs:
+            for line in read(path).splitlines():
+                fields = line.split(b" ", 2)
+                for token in fields[:2]:
+                    add(token)
+        for path in heads + list(walk(os.path.join(common, "refs"))):
+            add(read(path).split(b"\n", 1)[0])
+        packed = os.path.join(common, "packed-refs")
+        if os.path.isfile(packed):
+            for line in read(packed).splitlines():
+                if not line.startswith(b"#"):
+                    add(line.split(b" ", 1)[0])
+    except OverflowError:
+        return (None, "the repository's ref and reflog files are over {} bytes".format(_LANDING_HISTORY_MAX_BYTES))
+    except OSError as exc:
+        return (None, "the repository's ref and reflog files could not be read ({})".format(type(exc).__name__))
+    return (ids, None)
+
+
 def _landing_elsewhere(cwd):
-    """Settle a HEAD that carries no landing declaration (an unborn HEAD, or no .aiqt/landing.toml entry at
-    HEAD), as (state, detail, named): ("absent", None, None) only when no commit named by any ref of the
-    repository (git rev-list --all, every worktree's HEAD included) or by any reflog entry (--reflog) carries
-    one; ("bad", detail, named) when one does, so a checkout or reset that moves HEAD to an older commit or to
-    an orphan branch cannot disarm the guard (named is that declaration's command when it parses, so a
-    spelling of its tool is still read as a land action, else None), and when the listing or the lookup
-    cannot be made, so an absence that cannot be shown is never read as one. One rev-list (--no-walk, so no
-    history is walked), one cat-file --batch-check of <commit>:<path> per listed commit, and, on a hit, one
-    blob read."""
-    revs = _review_git(cwd, "rev-list", "--no-walk", "--reflog", "--all", timeout=_LANDING_GIT_TIMEOUT)
-    if revs is None or revs.returncode != 0:
-        return ("bad", "HEAD carries no {} and the repository's refs and reflogs could not be listed, so its "
-                       "absence elsewhere could not be shown".format(_LANDING_DECL_REL), None)
-    oids = revs.stdout.split()
-    if not oids:
-        return ("absent", None, None)
-    suffix = b":" + _LANDING_DECL_REL.encode("ascii") + b"\n"
-    check = _review_git(cwd, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
-                        stdin=b"".join(oid + suffix for oid in oids), timeout=_LANDING_GIT_TIMEOUT)
-    if check is None or check.returncode != 0:
-        return ("bad", "HEAD carries no {} and the repository's other commits could not be read for "
-                       "one".format(_LANDING_DECL_REL), None)
+    """Settle the declaration of the repository holding cwd with ONE git process, as (state, detail, named):
+    one cat-file --batch-check of HEAD:.aiqt/landing.toml and of <id>:.aiqt/landing.toml for every id
+    _landing_history reads from the repository's files. ("head", None, None) when HEAD has an entry there
+    (the caller reads it through _landing_declaration); ("absent", None, None) when the cwd is outside every
+    git repository, or when neither HEAD nor any of those commits has one; ("bad", detail, named) when one of
+    those commits has one but HEAD does not, so a checkout or reset that moves HEAD to an older commit or to an
+    orphan branch cannot disarm the guard (named is that declaration's command when it parses, so a spelling
+    of its tool is still read as a land action, else None; reading it is a second process), and when git, the
+    lookup or the history files cannot be read, so an absence that cannot be shown is never read as one."""
+    _top, gitdir, common = _landing_locate(cwd)
+    ids, unread = ([], None) if gitdir is None else _landing_history(gitdir, common)
+    path = _LANDING_DECL_REL.encode("ascii")
+    asked = [b"HEAD:" + path] + [oid + b":" + path for oid in ids or ()]
+    check = _landing_git(cwd, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+                         stdin=b"".join(item + b"\n" for item in asked), timeout=_LANDING_GIT_TIMEOUT)
+    if check is None:
+        return ("bad", "git could not be run to read HEAD", None)
+    if check.returncode != 0:
+        if b"not a git repository" in (check.stderr or b""):
+            return ("absent", None, None)
+        return ("bad", "git could not read HEAD (exit {})".format(check.returncode), None)
     lines = check.stdout.splitlines()
-    if len(lines) != len(oids):
-        return ("bad", "HEAD carries no {} and the lookup of it in the repository's other commits could not "
-                       "be read".format(_LANDING_DECL_REL), None)
-    for oid, line in zip(oids, lines):
-        if line.endswith(b" missing"):
+    if len(lines) != len(asked):
+        return ("bad", "git's lookup of {} could not be read".format(_LANDING_DECL_REL), None)
+    if lines[0] != asked[0] + b" missing":
+        return ("head", None, None)
+    if unread == _LANDING_REFTABLE:
+        # A reftable is listed through git (rev-list --no-walk --reflog --all), then looked up as above; a
+        # listing or lookup that fails is read as unusable (fail closed). Two more processes, here only.
+        revs = _landing_git(cwd, "rev-list", "--no-walk", "--reflog", "--all", timeout=_LANDING_GIT_TIMEOUT)
+        if revs is None or revs.returncode != 0:
+            return ("bad", "HEAD carries no {} and the reftable's refs and reflogs could not be listed, so its "
+                           "absence elsewhere could not be shown".format(_LANDING_DECL_REL), None)
+        ids, unread = [oid for oid in revs.stdout.split() if _LANDING_OID_RE.match(oid)], None
+        if ids:
+            asked = [asked[0]] + [oid + b":" + path for oid in ids]
+            check = _landing_git(cwd, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+                                 stdin=b"".join(item + b"\n" for item in asked[1:]), timeout=_LANDING_GIT_TIMEOUT)
+            if check is None or check.returncode != 0 or len(check.stdout.splitlines()) != len(ids):
+                return ("bad", "HEAD carries no {} and the lookup of it in the reftable's commits could not be "
+                               "read".format(_LANDING_DECL_REL), None)
+            lines = [lines[0]] + check.stdout.splitlines()
+    if unread is not None:
+        return ("bad", "HEAD carries no {} and {}, so its absence elsewhere could not be shown".format(
+            _LANDING_DECL_REL, unread), None)
+    if gitdir is None:
+        return ("bad", "HEAD carries no {} and the repository's git directory could not be located, so its "
+                       "refs and reflogs could not be read".format(_LANDING_DECL_REL), None)
+    for oid, item, line in zip(ids, asked[1:], lines[1:]):
+        if line == item + b" missing":
             continue
         detail = ("HEAD carries no {}, but commit {} named by a ref or reflog entry of this repository does, "
                   "so moving HEAD does not disarm the guard".format(
@@ -50508,8 +50740,8 @@ def _landing_elsewhere(cwd):
         named = None
         if len(fields) == 3 and fields[1] == b"blob" and fields[2].isdigit() \
                 and int(fields[2]) <= _LANDING_MAX_BYTES:
-            blob = _review_git(cwd, "cat-file", "blob", fields[0].decode("ascii", "replace"),
-                               timeout=_LANDING_GIT_TIMEOUT)
+            blob = _landing_git(cwd, "cat-file", "blob", fields[0].decode("ascii", "replace"),
+                                timeout=_LANDING_GIT_TIMEOUT)
             if blob is not None and blob.returncode == 0:
                 state, value = _landing_parse(blob.stdout)
                 named = value if state == "ok" else None
@@ -50517,23 +50749,50 @@ def _landing_elsewhere(cwd):
     return ("absent", None, None)
 
 
+def _landing_state(cwd, armed):
+    """The declaration state landing_route acts on, as (state, value, named): state "absent", "ok" (value the
+    declared prefix) or "bad" (value the detail); named is the prefix whose tool is read as a land action (the
+    valid declaration's, or a declaring commit's elsewhere), else None. Called only once a land surface is
+    shown, or when armed (_landing_armed). Armed: HEAD's declaration is read first (_landing_declaration: an
+    ls-tree and a blob read), and a HEAD without one is settled by _landing_elsewhere. Not armed:
+    _landing_elsewhere first (one cat-file process; the repository's ref and reflog files are read without a
+    process), and only a HEAD entry it shows is then read by _landing_declaration, so a repository with no
+    declaration costs one git process on a land surface and none otherwise."""
+    if not isinstance(cwd, str) or not cwd or not os.path.isabs(cwd) or "\x00" in cwd:
+        return ("bad", "the payload carried no absolute cwd, so the repository could not be located", None)
+    if armed:
+        state, value = _landing_declaration(cwd)
+        if state != "unseen":
+            return (state, value, value if state == "ok" else None)
+    state, detail, named = _landing_elsewhere(cwd)
+    if state != "head":
+        return (state, detail, named)
+    if armed:
+        return ("bad", "HEAD changed while its declaration was read", None)
+    state, value = _landing_declaration(cwd)
+    if state == "unseen":
+        return ("bad", "HEAD changed while its declaration was read", None)
+    return (state, value, value if state == "ok" else None)
+
+
 def _landing_declaration(cwd):
     """The landing declaration committed at HEAD of the repository holding cwd: ("absent", None), ("unseen",
     None), ("ok", command) or ("bad", detail). ABSENT is only a cwd outside every git work tree. UNSEEN is an
-    unborn HEAD or a HEAD with no .aiqt/landing.toml entry, which the caller settles through
-    _landing_elsewhere before acting on it (absent only when no other ref or reflog entry carries one; an MCP
-    call settles it only when it shows a land surface). Everything else that is not a valid declaration is
+    unborn HEAD or a HEAD with no .aiqt/landing.toml entry, which _landing_state settles through
+    _landing_elsewhere before acting on it (absent only when no commit a ref or reflog entry names carries
+    one). Everything else that is not a valid declaration is
     BAD, and the caller denies every land action on it: a payload with no absolute cwd, a
     git probe that cannot run, times out or fails another way, a tree entry that is not a regular file blob (a
     committed symlink, a submodule, a directory), a blob over _LANDING_MAX_BYTES, a read whose size differs
     from the listing, non-UTF-8 or unparseable TOML, a key outside _LANDING_KEYS, a format-version that is not
     the integer 1, and a command that is not a non-empty list of non-empty strings free of control
-    characters (a self-test, when given, must be the same shape). The probes run through _review_git (every
-    ambient GIT_* removed, replacement objects and grafts off, literal pathspecs, the C locale)."""
+    characters (a self-test, when given, must be the same shape). The probes run through _landing_git, so
+    _review_git (every ambient GIT_* removed, replacement objects and grafts off, literal pathspecs, the C
+    locale)."""
     if not isinstance(cwd, str) or not cwd or not os.path.isabs(cwd) or "\x00" in cwd:
         return ("bad", "the payload carried no absolute cwd, so the repository could not be located")
-    listing = _review_git(cwd, "ls-tree", "-z", "-l", "--full-tree", "HEAD", "--", _LANDING_DECL_REL,
-                          timeout=_LANDING_GIT_TIMEOUT)
+    listing = _landing_git(cwd, "ls-tree", "-z", "-l", "--full-tree", "HEAD", "--", _LANDING_DECL_REL,
+                           timeout=_LANDING_GIT_TIMEOUT)
     if listing is None:
         return ("bad", "git could not be run to read HEAD")
     if listing.returncode != 0:
@@ -50560,8 +50819,8 @@ def _landing_declaration(cwd):
     if size > _LANDING_MAX_BYTES:
         return ("bad", "the committed declaration is {} bytes, over the {}-byte bound".format(
             size, _LANDING_MAX_BYTES))
-    blob = _review_git(cwd, "cat-file", "blob", fields[2].decode("ascii", "replace"),
-                       timeout=_LANDING_GIT_TIMEOUT)
+    blob = _landing_git(cwd, "cat-file", "blob", fields[2].decode("ascii", "replace"),
+                        timeout=_LANDING_GIT_TIMEOUT)
     if blob is None or blob.returncode != 0 or len(blob.stdout) != size:
         return ("bad", "the committed declaration could not be read")
     return _landing_parse(blob.stdout)
@@ -50600,29 +50859,61 @@ def _landing_tool_word(prefix):
     return prefix[-1]
 
 
+def _landing_tool_paths(prefix):
+    """The words of the declared prefix whose files the admitted command is pinned by (_landing_tool_pinned):
+    the tool word (_landing_tool_word) and every other word that is a relative path (it holds a '/' and
+    starts with neither '-' nor '/'), in prefix order without repeats. So a prefix ending in an option value
+    (--config conf/land.cfg) pins the tool file before it as well as the value."""
+    words = [_landing_tool_word(prefix)]
+    for word in prefix:
+        if "/" in word and not word.startswith(("-", "/")) and word not in words:
+            words.append(word)
+    return words
+
+
+def _landing_tool_bases(prefix):
+    """The file names a spelling of the declared tool is read by: the non-empty base names of
+    _landing_tool_paths(prefix); empty for no prefix."""
+    if not prefix:
+        return frozenset()
+    return frozenset(base for base in (posixpath.basename(word) for word in _landing_tool_paths(prefix)) if base)
+
+
 def _landing_tool_pinned(cwd, prefix):
     """None when the admitted command runs the declared tool as committed at HEAD, else the reason it cannot
-    be shown to: the tool word (_landing_tool_word) must be a repository-relative path (no absolute path, no
-    '..' or empty component, so not a name looked up on PATH), the session cwd must be the repository's top
-    level (git rev-parse --show-prefix empty), HEAD must carry the path as a regular file blob, and the
-    working-tree file there must be a regular file reached through no symlink, at most _LANDING_TOOL_MAX_BYTES,
-    whose git blob id (sha1 or sha256, as HEAD's id is long) equals HEAD's. So neither an uncommitted edit of
-    the tool nor a same-named file below another cwd is what the admitted command runs. What the tool then
-    imports or reads, and the interpreter word's PATH lookup, are not read."""
-    word = _landing_tool_word(prefix)
-    parts = [part for part in word.split("/") if part != "."]
-    if word.startswith("/") or "/" not in word or not parts or any(part in ("", "..") for part in parts):
-        return "the declared tool {!r} is not a repository-relative path, so the file it runs cannot be " \
-               "shown to be committed".format(word)
-    rel = "/".join(parts)
-    where = _review_git(cwd, "rev-parse", "--show-prefix", timeout=_LANDING_GIT_TIMEOUT)
+    be shown to: each word of _landing_tool_paths(prefix) must be a repository-relative path (no absolute
+    path, no '..' or empty component, so not a name looked up on PATH), the session cwd must be the
+    repository's top level (git rev-parse --show-prefix empty), HEAD must carry each path as a regular file
+    blob, and the working-tree file there must be a regular file reached through no symlink, at most
+    _LANDING_TOOL_MAX_BYTES, whose git blob id (sha1 or sha256, as HEAD's id is long) equals HEAD's. So
+    neither an uncommitted edit of the tool (or of a file the prefix names) nor a same-named file below another
+    cwd is what the admitted command runs. What the tool then imports or reads, and the interpreter word's
+    PATH lookup, are not read."""
+    pinned = []
+    for word in _landing_tool_paths(prefix):
+        parts = [part for part in word.split("/") if part != "."]
+        if word.startswith("/") or "/" not in word or not parts or any(part in ("", "..") for part in parts):
+            return "the declared tool {!r} is not a repository-relative path, so the file it runs cannot be " \
+                   "shown to be committed".format(word)
+        pinned.append((word, "/".join(parts)))
+    where = _landing_git(cwd, "rev-parse", "--show-prefix", timeout=_LANDING_GIT_TIMEOUT)
     if where is None or where.returncode != 0:
         return "git could not locate the repository's top level"
     if where.stdout.strip():
         return "the session cwd is not the repository's top level, so {} would not run the committed " \
-               "{}".format(word, rel)
-    listing = _review_git(cwd, "ls-tree", "-z", "-l", "--full-tree", "HEAD", "--", rel,
-                          timeout=_LANDING_GIT_TIMEOUT)
+               "{}".format(pinned[0][0], pinned[0][1])
+    for _word, rel in pinned:
+        reason = _landing_file_pinned(cwd, rel)
+        if reason is not None:
+            return reason
+    return None
+
+
+def _landing_file_pinned(cwd, rel):
+    """None when HEAD carries rel as a regular file blob and the working-tree file at cwd/rel is a regular
+    file reached through no symlink whose blob id equals HEAD's, else the reason (_landing_tool_pinned)."""
+    listing = _landing_git(cwd, "ls-tree", "-z", "-l", "--full-tree", "HEAD", "--", rel,
+                           timeout=_LANDING_GIT_TIMEOUT)
     if listing is None or listing.returncode != 0:
         return "git could not list {} at HEAD".format(rel)
     head, _tab, name = listing.stdout[:-1].partition(b"\t")
@@ -50648,20 +50939,22 @@ def _landing_tool_pinned(cwd, prefix):
     return None
 
 
-def _landing_raw_surface(text, tool_base):
+def _landing_raw_surface(text, tool_bases):
     """True when raw text shows a land surface: a gh word followed later by a merge word, a pr merge pair, a
-    REST pull-request or branch merge path or a GraphQL merge mutation name (each read through
-    _landing_decoded), or (tool_base not None) the declared tool's file name. Used where the lexer cannot
-    read the command and for a shell -c, eval, ssh or stdin-argument command. Each search is one linear
-    regex scan of each reading."""
+    REST pull-request or branch merge path, a REST protected-branch ref or contents path (whatever the
+    method), a GraphQL merge or branch write mutation name (each read through _landing_decoded), or one of
+    the declared tool's file names (tool_bases, empty when no declaration names a tool). Used where the lexer
+    cannot read the command and for a shell -c, eval, ssh, interpreter program or stdin-argument command.
+    Each search is one linear regex scan of each reading (and one substring scan per tool name)."""
     for reading in _landing_decoded(text):
         if _LANDING_PR_MERGE_RE.search(reading) or _LANDING_REST_RE.search(reading) \
-                or _LANDING_GRAPHQL_RE.search(reading):
+                or _LANDING_GRAPHQL_RE.search(reading) or _LANDING_GRAPHQL_REF_RE.search(reading) \
+                or _LANDING_REST_REF_RE.search(reading):
             return True
         gh = _LANDING_GH_RE.search(reading)
         if gh is not None and _LANDING_MERGE_WORD_RE.search(reading, gh.end()):
             return True
-        if tool_base is not None and tool_base in reading:
+        if any(base in reading for base in tool_bases):
             return True
     return False
 
@@ -50697,6 +50990,224 @@ def _landing_shell_mode(argv, opaque, k):
     return "opaque" if opaque[j] else "script"
 
 
+def _landing_interp_mode(argv, opaque, k):
+    """How the interpreter at argv[k] (_LANDING_INTERP_RE) reads its program: "c" (a code option, from
+    _LANDING_INTERP_LETTERS: python -c, perl -e or -E, ruby -e, node -e or -p or --eval or --print, php -r,
+    lua -e, Rscript -e, osascript -e; and an awk's first operand, unless -f names a program file), "module"
+    (python -m), "stdin" (no operand, or an operand naming standard input), "opaque" (an option or the first
+    operand expanded at run time), or "script" (a program file the guard does not read). A letter taking a
+    value skips the next word when it ends its cluster; '--' ends the options."""
+    name = posixpath.basename(argv[k]).lower()
+    awk = _LANDING_AWK_RE.match(name) is not None
+    code, module, value = ("e", "", "Fvf") if awk else next(
+        ((c, m, v) for prefix, c, m, v in _LANDING_INTERP_LETTERS if name.startswith(prefix)), ("", "", ""))
+    j = k + 1
+    while j < len(argv):
+        word = argv[j]
+        if opaque[j]:
+            return "opaque"
+        if word == "--":
+            j += 1
+            break
+        if word.startswith("--"):
+            if word.split("=", 1)[0] in ("--eval", "--print", "--source"):
+                return "c"
+            if word in ("--version", "--help"):
+                return "script"
+            j += 1
+            continue
+        if len(word) > 1 and word[0] == "-":
+            step = 1
+            for idx, letter in enumerate(word[1:]):
+                if letter in code:
+                    return "c"
+                if letter in module:
+                    return "module"
+                if awk and letter == "f":
+                    return "script"
+                if letter in value:
+                    step = 2 if idx == len(word) - 2 else 1
+                    break
+            j += step
+            continue
+        break
+    if j >= len(argv) or argv[j] in _LANDING_STDIN_PATHS:
+        return "stdin"
+    if opaque[j]:
+        return "opaque"
+    return "c" if awk else "script"
+
+
+def _landing_sudo_shell(argv, k):
+    """True when the sudo or doas at argv[k] runs a shell reading standard input: a -s or -i option (or
+    --shell, --login) and no command word after the options. Options taking a value skip it."""
+    value = "ughpCDRTUrt" if posixpath.basename(argv[k]) == "sudo" else "uC"
+    long_value = ("--user", "--group", "--host", "--prompt", "--close-from", "--chdir", "--role", "--type",
+                  "--other-user", "--command-timeout")
+    shell, j = False, k + 1
+    while j < len(argv):
+        word = argv[j]
+        if word == "--":
+            j += 1
+            break
+        if word in ("--shell", "--login"):
+            shell = True
+            j += 1
+            continue
+        if word.startswith("--"):
+            j += 2 if word in long_value else 1
+            continue
+        if len(word) > 1 and word[0] == "-":
+            step = 1
+            for idx, letter in enumerate(word[1:]):
+                if letter in "si":
+                    shell = True
+                if letter in value:
+                    step = 2 if idx == len(word) - 2 else 1
+                    break
+            j += step
+            continue
+        break
+    return shell and j >= len(argv)
+
+
+_LANDING_GH_READ_WORDS = 64
+
+
+def _landing_gh_pr_merge(argv, opaque, k):
+    """True when some reading of the words after the gh word at argv[k] runs gh pr merge: an option word with
+    no '=' may or may not take the next word as its value (gh pr -b x merge 7), so each such next word is read
+    both ways; -R and --repo take one; '--' ends the options. At most two reading states per word, and at most
+    _LANDING_GH_READ_WORDS words are read: a reading still open after them counts as a merge (fail closed), so
+    a command of many gh words is not read once per gh word to its end."""
+    states, maybe_value, ended, j = {0}, False, False, k + 1
+    while j < len(argv) and states:
+        if j - k > _LANDING_GH_READ_WORDS:
+            return True
+        word = argv[j]
+        if not ended:
+            if word == "--":
+                ended, maybe_value, j = True, False, j + 1
+                continue
+            if word in ("-R", "--repo"):
+                maybe_value, j = False, j + 2
+                continue
+            if word.startswith("-") and not opaque[j]:
+                maybe_value, j = "=" not in word, j + 1
+                continue
+        following = set()
+        for state in states:
+            if maybe_value:
+                following.add(state)
+            if state == 0 and word == "pr":
+                following.add(1)
+            elif state == 1 and word == "merge":
+                return True
+        states, maybe_value, j = following, False, j + 1
+    return False
+
+
+def _landing_client_family(name):
+    """The option family (gh, curl, wget) of a gh or HTTP client program name, or None for the others."""
+    if name == "gh":
+        return "gh"
+    if name == "curl":
+        return "curl"
+    if name in ("wget", "wget2"):
+        return "wget"
+    return None
+
+
+def _landing_http_read(argv, names, k):
+    """True only when the gh, curl or wget call at argv[k] can be shown to be a read: no method option naming a
+    method other than GET or HEAD (_LANDING_HTTP_METHOD_OPTS, attached or '=' forms included), no option
+    sending a body, fields or a file (_LANDING_HTTP_BODY_OPTS), and, for curl, no short option cluster holding
+    d, F, T or X. Any other client (httpie, xh, hub) is never shown to be a read."""
+    family = _landing_client_family(names[k])
+    if family is None:
+        return False
+    methods, bodies = _LANDING_HTTP_METHOD_OPTS[family], _LANDING_HTTP_BODY_OPTS[family]
+    j = k + 1
+    while j < len(argv):
+        word = argv[j]
+        key, eq, value = word.partition("=")
+        if word in methods:
+            if j + 1 >= len(argv) or argv[j + 1].upper() not in ("GET", "HEAD"):
+                return False
+            j += 2
+            continue
+        if eq and key in methods and key.startswith("--"):
+            if value.upper() not in ("GET", "HEAD"):
+                return False
+        elif word in bodies or (eq and key in bodies and key.startswith("--")):
+            return False
+        elif len(word) > 2 and word[0] == "-" and word[1] != "-":
+            if family == "curl" and any(letter in word[1:] for letter in "dFTX"):
+                return False
+            if family == "gh" and word[:2] in ("-f", "-F"):
+                return False
+            if family == "gh" and word[:2] == "-X" and word[2:].upper() not in ("GET", "HEAD"):
+                return False
+        j += 1
+    return True
+
+
+def _landing_opaque_request(argv, opaque, k, family):
+    """True when a word after the gh or HTTP client at argv[k] is expanded at run time (so the path, URL,
+    method or body it carries is not read), other than the value of an option that names a header, a
+    credential, an output or a response filter (_LANDING_OPAQUE_OK), or an httpie/xh header item
+    (Name:value)."""
+    harmless = _LANDING_OPAQUE_OK.get(family, _LANDING_OPAQUE_OK["other"])
+    j = k + 1
+    while j < len(argv):
+        word = argv[j]
+        if not opaque[j] and word in harmless:
+            j += 2
+            continue
+        if opaque[j]:
+            key = word.split("=", 1)[0]
+            if not (key in harmless and key.startswith("--") and "$" not in key
+                    or family is None and re.match(r"[A-Za-z0-9-]+:(?!=)", word)):
+                return True
+        j += 1
+    return False
+
+
+_LANDING_OPAQUE_OK = {
+    "gh": frozenset(("-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "--hostname", "-p",
+                     "--preview")),
+    "curl": frozenset(("-H", "--header", "-u", "--user", "-A", "--user-agent", "-o", "--output", "-b",
+                       "--cookie", "-c", "--cookie-jar", "-w", "--write-out", "-m", "--max-time",
+                       "--oauth2-bearer", "-e", "--referer", "--connect-timeout")),
+    "wget": frozenset(("--header", "--user", "--password", "--http-user", "--http-password", "-O",
+                       "--output-document", "-U", "--user-agent", "-T", "--timeout")),
+    "other": frozenset(("-a", "--auth", "-o", "--output", "--timeout")),
+}
+
+
+def _landing_client_unread(argv, opaque, k, name):
+    """Why the request of the HTTP client at argv[k] cannot be read from the visible words, or None: a word
+    after it expanded at run time; a URL holding a glob pattern ({...} or [...], which curl expands); or a
+    request read from a file (_LANDING_CLIENT_FILE_OPTS: curl -K/--config/-T, wget -i/-e/--config/--post-file/
+    --body-file, attached or '=' forms included; an @file body or a =@file field for any client)."""
+    family = _landing_client_family(name)
+    file_opts = _LANDING_CLIENT_FILE_OPTS.get(family, ())
+    if _landing_opaque_request(argv, opaque, k, family):
+        return "an HTTP client call with a word expanded at run time, which this guard does not read"
+    for j in range(k + 1, len(argv)):
+        word = argv[j]
+        if ("/" in word and word[:1] not in "{[\"'" and any(ch in word for ch in "{}[]")):
+            return "an HTTP client URL holding a glob pattern, which this guard does not expand"
+        key = word.split("=", 1)[0]
+        attached = any(word.startswith(opt) and len(word) > len(opt) for opt in file_opts
+                       if len(opt) == 2)
+        if word in file_opts or (key in file_opts and key.startswith("--")) or attached \
+                or (family == "curl" and len(word) > 1 and word[0] == "-" and word[1] != "-" and "K" in word) \
+                or word.startswith("@") or "=@" in word or _LANDING_ATTACHED_FILE_RE.match(word):
+            return "an HTTP client request read from a file, which this guard does not read"
+    return None
+
+
 def _landing_whole_surface(command, tool_base, memo):
     """_landing_raw_surface of the whole command, computed once per call of landing_route (memo, a dict the
     caller passes for every segment), so a command of many shell or eval segments is scanned once, not once
@@ -50706,21 +51217,48 @@ def _landing_whole_surface(command, tool_base, memo):
     return memo["whole"]
 
 
-def _landing_segment_surface(seg, tool_base, command, memo):
+def _landing_env_split(argv, k):
+    """True when the env at argv[k] has a -S (or --split-string) option among its own options (before its
+    first operand or assignment), which splits a string into the command it runs."""
+    j = k + 1
+    while j < len(argv):
+        word = argv[j]
+        if word == "--" or not word.startswith("-") or len(word) < 2:
+            return False
+        if word.startswith("--split-string") or (word[1] != "-" and "S" in word):
+            return True
+        j += 2 if word in ("-u", "-C", "--unset", "--chdir") else 1
+    return False
+
+
+def _landing_segment_surface(seg, tool_bases, command, memo):
     """The land surface one lexed segment of command shows, as a short phrase, or None. Read from its argv
     (program word after any leading assignments; a word is in command position when it is the program word or
     follows a wrapper or interpreter, _LANDING_RUNNER_RE):
-    - the declared tool's file name (tool_base not None) as the program word or after a wrapper;
-    - in a gh or HTTP client call, a REST pull-request or branch merge path or a GraphQL merge mutation in any
-      word or in the segment's raw text read through _landing_decoded (so an escaped spelling is read), or a
-      GraphQL request whose body comes from a file the guard does not read (--input, a =@file field, an @file
-      body);
-    - from EVERY gh word (so a wrapper option valued gh hides nothing): a pr merge (gh options skipped, -R and
-      --repo with their values), or a subcommand expanded at run time; and, for a gh word in command position,
-      a first word that is not a gh built-in (an alias or extension, whose expansion is not read);
-    - a shell in command position that reads its commands from standard input (a pipe, a heredoc, a redirect,
-      -s), whose commands are not read; one whose -c text or first operand is expanded at run time; one whose
-      -c text shows a raw land surface anywhere in the whole command;
+    - one of the declared tool's file names (tool_bases, empty when no declaration names one) as the program
+      word or after a wrapper;
+    - in a gh or HTTP client call, a REST pull-request or branch merge path or a GraphQL merge or branch write
+      mutation in any word or in the segment's raw text read through _landing_decoded (so an escaped spelling
+      is read); a GraphQL request whose body comes from a file the guard does not read (--input, a =@file
+      field, an @file body; graphql read through the same decoding); a REST protected-branch ref or contents
+      path in a call not shown to be a read (_landing_http_read); and, for a client in command position, a
+      request the guard cannot read (_landing_client_unread: a word expanded at run time, a URL glob, a
+      request file);
+    - from EVERY gh word (so a wrapper option valued gh hides nothing): a pr merge in some reading of its
+      options (_landing_gh_pr_merge), a subcommand expanded at run time, or a gh api call with a word expanded
+      at run time (_landing_opaque_request); and, for a gh word in command position, a first word that is not a
+      gh built-in (an alias or extension, whose expansion is not read);
+    - a shell in command position (busybox's shell applet read as that shell) that reads its commands from
+      standard input (a pipe, a heredoc, a redirect, -s), whose commands are not read; one whose -c text or
+      first operand is expanded at run time; one whose -c text shows a raw land surface anywhere in the whole
+      command;
+    - an interpreter in command position (_landing_interp_mode) reading its program from standard input or
+      from a word expanded at run time, or whose program text (-c, -e and the like) shows a raw land surface
+      in the whole command;
+    - sudo or doas running a shell on standard input (-s, -i, no command); env -S;
+    - a program that runs its text as a command (_LANDING_CODE_RUNNERS) reading it from standard input, with
+      a word expanded at run time, or with a raw land surface in the whole command; a git setting whose value
+      runs a shell command (alias.<name>=!...) with the same;
     - eval or ssh with an argument expanded at run time, or with a raw land surface in the whole command;
     - xargs or parallel in command position running gh, an HTTP client, a shell, eval or the declared tool
       with words read from standard input;
@@ -50732,21 +51270,34 @@ def _landing_segment_surface(seg, tool_base, command, memo):
         i += 1
     program = names[i] if i < len(argv) else ""
     wrapped = _LANDING_RUNNER_RE.match(program) is not None
-    if tool_base is not None and tool_base in names and (program == tool_base or wrapped):
+    if tool_bases.intersection(names) and (program in tool_bases or wrapped):
         return "a spelling of the declared landing tool other than the declared command"
     gh_at = [k for k in range(i, len(names)) if names[k] == "gh"]
+    clients = [k for k in range(i, len(names)) if names[k] in _LANDING_HTTP and (k == i or wrapped)]
+    # The first gh word and the first client of each name in command position: a scan from it covers every
+    # later word, so a command of many such words is scanned a bounded number of times, not once per word.
+    firsts = sorted({names[k]: k for k in reversed(gh_at[:1] + clients)}.values())
     if gh_at or any(name in _LANDING_HTTP for name in names):
-        for word in argv:
-            surface = _landing_api_surface(word)
+        readings = [_landing_decoded(word) for word in argv]
+        for word_readings in readings:
+            surface = _landing_api_readings(word_readings)
             if surface is not None:
                 return surface
         surface = _landing_api_surface(seg.raw)
         if surface is not None:
             return surface
-        if any("graphql" in word.lower() for word in argv) and any(
+        if any("graphql" in reading.lower() for word_readings in readings for reading in word_readings) and any(
                 word == "--input" or word.startswith(("--input=", "@")) or "=@" in word for word in argv):
             return "a GraphQL request whose body is read from a file this guard does not read"
-    gh_reads = []
+        if any(_LANDING_REST_REF_RE.search(reading) for word_readings in readings[i:] for reading in word_readings) \
+                and not all(_landing_http_read(argv, names, k) for k in firsts):
+            return "a REST write to a protected branch's ref or to the repository's contents"
+        for k in firsts:
+            if names[k] in _LANDING_HTTP:
+                surface = _landing_client_unread(argv, opaque, k, names[k])
+                if surface is not None:
+                    return surface
+    gh_reads, api_read = [], False
     for k in gh_at:
         positional, positional_opaque, j = [], [], k + 1
         while j < len(argv) and len(positional) < 2:
@@ -50760,10 +51311,14 @@ def _landing_segment_surface(seg, tool_base, command, memo):
             positional.append(word)
             positional_opaque.append(opaque[j])
             j += 1
-        if positional[:2] == ["pr", "merge"]:
+        if positional[:2] == ["pr", "merge"] or _landing_gh_pr_merge(argv, opaque, k):
             return "a gh pr merge"
         if positional and (positional_opaque[0] or (positional[0] == "pr" and positional_opaque[1:2] == [True])):
             return "a gh call whose subcommand is expanded at run time"
+        if positional[:1] == ["api"] and not api_read:
+            api_read = True  # the first gh api word's scan covers every later one
+            if _landing_opaque_request(argv, opaque, k, "gh"):
+                return "a gh api call with a word expanded at run time, which this guard does not read"
         gh_reads.append((k, positional))
     for k, positional in gh_reads:
         # A gh word whose next word is gh again is a wrapper's option value (env -C gh gh ...), read above.
@@ -50772,28 +51327,64 @@ def _landing_segment_surface(seg, tool_base, command, memo):
             return "a gh alias or extension ({}), whose expansion this guard does not read".format(positional[0])
     shell_at = i if program in _LANDING_SHELLS else next(
         (k for k in range(i + 1, len(names)) if names[k] in _LANDING_SHELLS), None) if wrapped else None
+    # busybox runs its applet word: busybox sh reads like sh.
+    while shell_at is not None and names[shell_at] == "busybox" and shell_at + 1 < len(names) \
+            and names[shell_at + 1] in _LANDING_SHELLS:
+        shell_at += 1
     if shell_at is not None:
         mode = _landing_shell_mode(argv, opaque, shell_at)
         if mode == "stdin":
             return "a shell reading its commands from standard input, which this guard does not read"
         if mode == "opaque" or (mode == "c" and any(opaque[shell_at + 1:])):
             return "a shell whose commands are expanded at run time"
-        if mode == "c" and _landing_whole_surface(command, tool_base, memo):
+        if mode == "c" and _landing_whole_surface(command, tool_bases, memo):
             return "a land surface inside a shell -c argument"
+    interp_at = i if _LANDING_INTERP_RE.match(program) else next(
+        (k for k in range(i + 1, len(names)) if _LANDING_INTERP_RE.match(names[k])), None) if wrapped else None
+    if interp_at is not None:
+        mode = _landing_interp_mode(argv, opaque, interp_at)
+        if mode == "stdin":
+            return "an interpreter reading its program from standard input, which this guard does not read"
+        if mode == "opaque" or (mode == "c" and any(opaque[interp_at + 1:])):
+            return "an interpreter whose program is expanded at run time"
+        if mode == "c" and _landing_whole_surface(command, tool_bases, memo):
+            return "a land surface inside an interpreter's program text"
+    sudo_at = [k for k in range(i, len(names)) if names[k] in ("sudo", "doas") and (k == i or wrapped)]
+    if sudo_at and _landing_sudo_shell(argv, sudo_at[0]):
+        return "a sudo or doas shell reading its commands from standard input, which this guard does not read"
+    if any(names[k] == "env" and (k == i or wrapped) and _landing_env_split(argv, k) for k in range(i, len(names))):
+        return "an env -S (split-string) command line, which this guard does not split"
+    runners = [k for k in range(i, len(names)) if names[k] in _LANDING_CODE_RUNNERS and (k == i or wrapped)]
+    if runners:
+        first = runners[0]
+        rest = argv[first + 1:]
+        if names[first] in ("su", "runuser", "sg") and not any(
+                word in ("-c", "--command") or word.startswith("--command=")
+                or (len(word) > 1 and word[0] == "-" and word[1] != "-" and "c" in word) for word in rest) \
+                or names[first] in ("at", "batch") and not any(word.startswith("-f") for word in rest):
+            return "a program reading the commands it runs from standard input, which this guard does not read"
+        if any(opaque[first + 1:]):
+            return "a program that runs its text as a command, with that text expanded at run time"
+        if _landing_whole_surface(command, tool_bases, memo):
+            return "a land surface inside a program that runs its text as a command"
+    if program == "git" or (wrapped and "git" in names[i + 1:]):
+        if any(word.split("=", 1)[1:2] and word.split("=", 1)[1].startswith("!") for word in argv[i + 1:]):
+            if any(opaque[i + 1:]) or _landing_whole_surface(command, tool_bases, memo):
+                return "a land surface inside a git setting that runs a shell command (alias.<name>=!...)"
     evals = [k for k in range(i, len(names)) if names[k] in _LANDING_EVALS and (k == i or wrapped)]
     if evals:
         if any(opaque[evals[0] + 1:]):
             return "an eval or ssh whose text is expanded at run time"
-        if _landing_whole_surface(command, tool_base, memo):
+        if _landing_whole_surface(command, tool_bases, memo):
             return "a land surface inside an eval or ssh argument"
     if (program in _LANDING_STDIN_ARGS or (wrapped and any(n in _LANDING_STDIN_ARGS for n in names[i + 1:]))) \
             and any(n == "gh" or n in _LANDING_HTTP or n in _LANDING_SHELLS or n in _LANDING_EVALS
-                    or (tool_base is not None and n == tool_base) for n in names[i + 1:]):
+                    or n in tool_bases for n in names[i + 1:]):
         return "a command whose words are read from standard input, which this guard does not read"
     if any(name in _LANDING_SHELLS or name in _LANDING_EVALS for name in names) \
-            and _landing_raw_surface(seg.raw, tool_base):
+            and _landing_raw_surface(seg.raw, tool_bases):
         return "a land surface in an argument of a shell, eval or ssh word"
-    if seg.opaque_shell and _landing_raw_surface(seg.raw, tool_base):
+    if seg.opaque_shell and _landing_raw_surface(seg.raw, tool_bases):
         return "a land surface in a command expanded at run time"
     return None
 
@@ -50808,6 +51399,14 @@ def _landing_mcp_surface(tool_name, tool_input):
     part = (tool if sep else rest).lower()
     if "merge" in part:
         return "the MCP merge tool {}".format(tool_name)
+    if any(name in part for name in _LANDING_MCP_BRANCH_WRITES):
+        branch = (tool_input.get("branch", tool_input.get("ref")) if isinstance(tool_input, dict) else None)
+        if not isinstance(branch, str) or not branch.strip():
+            return "the MCP branch write {} naming no branch, so the default one".format(tool_name)
+        branch = branch.strip()
+        branch = branch[len("refs/heads/"):] if branch.startswith("refs/heads/") else branch
+        if branch in _LANDING_PROTECTED:
+            return "the MCP branch write {} to the protected branch {}".format(tool_name, branch)
     try:
         text = json.dumps(tool_input, ensure_ascii=False)
     except (TypeError, ValueError, RecursionError):
@@ -50815,6 +51414,11 @@ def _landing_mcp_surface(tool_name, tool_input):
     surface = _landing_api_surface(text)
     if surface is not None:
         return "{} in the input of {}".format(surface, tool_name)
+    method = tool_input.get("method") if isinstance(tool_input, dict) else None
+    if not (isinstance(method, str) and method.strip().upper() in ("GET", "HEAD")) and any(
+            _LANDING_REST_REF_RE.search(reading) for reading in _landing_decoded(text)):
+        return "a REST write to a protected branch's ref or to the repository's contents in the input of " \
+               "{}".format(tool_name)
     return None
 
 
@@ -50829,11 +51433,38 @@ def _landing_admitted(segments, prefix):
             and list(seg.argv[:len(prefix)]) == prefix)
 
 
+def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
+    """The land surface a Bash command shows, as a short phrase, or None: an unreadable command; where the
+    shared lexer cannot read it (lex_failed), a raw land surface (_landing_raw_surface) or any word of
+    _LANDING_RUNS_CODE_RE (a process substitution feeding bash, for one); else the first lexed segment's
+    surface (_landing_segment_surface). tool_bases is empty for the declaration-free reading landing_route
+    makes before starting any process. Starts no process."""
+    if command is None:
+        return "a Bash call with no readable command ({})".format(detail)
+    if lex_failed:
+        if _landing_raw_surface(command, tool_bases):
+            return "a land surface in a command the guard's lexer could not read"
+        if _LANDING_RUNS_CODE_RE.search(command):
+            return "a command the guard's lexer could not read that runs a shell, an interpreter, gh or an " \
+                   "HTTP client"
+        return None
+    memo = {}
+    for seg in segments or ():
+        surface = _landing_segment_surface(seg, tool_bases, command, memo)
+        if surface is not None:
+            return surface
+    return None
+
+
 def landing_route(data):
     """landing-route-guard (artbr1, prtbrn), PreToolUse on Bash|mcp__.*: deny every land action that does not
     go through the landing tool the repository declares in a COMMITTED .aiqt/landing.toml (read from HEAD by
-    _landing_declaration). Tri-state: with no declaration at HEAD nor in any other ref or reflog entry
-    (_landing_elsewhere) the guard has no effect; with a declaration that is present but malformed,
+    _landing_declaration). By construction a call that shows no land surface the declaration does not decide
+    (_landing_bash_surface with no tool names, _landing_mcp_surface) starts no process, unless the working
+    tree or index shows a declaration (_landing_armed), when HEAD's is read for its tool's spelling; a land
+    surface in a repository with no declaration costs one git process (_landing_state). Tri-state: with no
+    declaration at HEAD nor in any commit a ref or reflog entry names (_landing_elsewhere) the guard has no
+    effect; with a declaration that is present but malformed,
     unreadable, a symlink or oversized, or present elsewhere but not at HEAD, every land action is denied; with
     a valid one a land action is allowed only when the whole Bash command is one simple command whose argv
     begins with the declared prefix exactly (_landing_admitted), run from the repository's top level with the
@@ -50852,50 +51483,44 @@ def landing_route(data):
         return _deny_missing_tool_name("artbr1")
     if not isinstance(tool_name, str) or not (tool_name == "Bash" or tool_name.startswith("mcp__")):
         return _allow()  # out of scope (defensive; the matcher governs Bash and mcp__ tools)
-    surface, state, prefix = None, None, None
     cwd = data.get("cwd")
     if tool_name != "Bash":
         surface = _landing_mcp_surface(tool_name, data.get("tool_input"))
         if surface is None:
             return _allow()
-        state, prefix = _landing_declaration(cwd)
+        state, prefix, _named = _landing_state(cwd, _landing_armed(cwd))
     else:
         command, detail = _bash_command(data)
         if command is None and _bash_command_holds_nul(data):
             # bash runs only the text before a NUL, so no reading of this command is the one that runs: denied
             # whatever the declaration, as every Bash hook of the pack denies it.
             return _deny_unreadable_command("artbr1", "landing-route check", detail)
-        state, prefix = _landing_declaration(cwd)
-        named = prefix if state == "ok" else None
-        if state == "unseen":
-            state, prefix, named = _landing_elsewhere(cwd)
-        if state == "absent":
-            return _allow()
-        tool_base = posixpath.basename(_landing_tool_word(named)) if named else None
-        segments = None
-        if command is None:
-            surface = "a Bash call with no readable command ({})".format(detail)
-        else:
+        segments, lex_failed = None, False
+        if command is not None:
             try:
                 segments = _lex_command(command, skip_empty=True)
             except ValueError:
-                if _landing_raw_surface(command, tool_base):
-                    surface = "a land surface in a command the guard's lexer could not read"
+                lex_failed = True
+        # The land surfaces that do not depend on the declaration are read first, with no process started; a
+        # command showing none is allowed here unless the working tree or index shows a declaration, whose
+        # tool's spelling then needs HEAD's declaration read (_landing_armed).
+        surface = _landing_bash_surface(command, detail, segments, lex_failed, frozenset())
+        armed = surface is None and _landing_armed(cwd)
+        if surface is None and not armed:
+            return _allow()
+        state, prefix, named = _landing_state(cwd, armed)
+        if state == "absent":
+            return _allow()
         if state == "ok" and _landing_admitted(segments, prefix):
             pinned = _landing_tool_pinned(cwd, prefix)
             if pinned is None:
                 return _allow()
             surface = "the declared command, whose tool could not be shown to be HEAD's committed file " \
                       "({})".format(pinned)
-        memo = {}
-        for seg in () if surface is not None else segments or ():
-            surface = _landing_segment_surface(seg, tool_base, command, memo)
-            if surface is not None:
-                break
+        else:
+            surface = _landing_bash_surface(command, detail, segments, lex_failed, _landing_tool_bases(named))
         if surface is None:
             return _allow()
-    if state == "unseen":
-        state, prefix, _named = _landing_elsewhere(cwd)
     if state == "absent":
         return _allow()
     if state == "bad":
