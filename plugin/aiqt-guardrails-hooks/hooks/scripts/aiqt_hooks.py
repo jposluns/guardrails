@@ -50442,6 +50442,25 @@ _LANDING_RUNS_CODE_RE = re.compile(
     r"(?<![A-Za-z0-9_.-])(?:" + _LANDING_SHELL_ALT + r"|ksh93|eval|ssh|source|gh|curl|wget2?|http"
     r"|https|xhs?|hub|python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|bun|deno|php[0-9.]*"
     r"|lua[0-9.]*|[gmn]?awk|xargs|parallel|watch|script|flock|su|sudo|doas|env)(?![A-Za-z0-9_.-])")
+# Round 5 (H1): the opener of a command substitution ($( or a backquote) or a process substitution (<( or >()
+# anywhere in a command's raw text, quoted, in a redirect target or in a parameter expansion's default
+# included. The lexer keeps such text as a word or a redirect target, not as the command bash runs there, so
+# a command holding one is read like one the lexer could not read (_landing_unread_surface), never skipped.
+_LANDING_SUBST_RE = re.compile(r"\$\(|`|[<>]\(")
+# Round 5 (M1): the builtins that change the shell's working directory (_landing_tool_shaped).
+_LANDING_CD_WORDS = frozenset(("cd", "pushd", "popd", "chdir"))
+# Round 5: bash reserved words the shared lexer keeps as a segment's leading words (if true; then x, ! x,
+# while c; do x, { x; }), passed over like a leading assignment so the word after them is read as the program.
+_LANDING_RESERVED = frozenset(("!", "{", "if", "then", "else", "elif", "do", "while", "until", "coproc"))
+
+
+def _landing_program_at(argv):
+    """The index of a segment's program word: past leading assignments and bash reserved words
+    (_LANDING_RESERVED), len(argv) when there is none."""
+    i = 0
+    while i < len(argv) and (_LANDING_ASSIGN_RE.match(argv[i]) or argv[i] in _LANDING_RESERVED):
+        i += 1
+    return i
 # The protected branch names a REST ref write or an MCP branch write is read against.
 _LANDING_PROTECTED = ("main", "master")
 # Programs that build a command from words they read on standard input.
@@ -51263,7 +51282,20 @@ def _landing_raw_surface(text, tool_bases):
             return True
         if any(base in reading for base in tool_bases):
             return True
+        if any(_landing_module_spelled(reading, base) for base in tool_bases):
+            return True
     return False
+
+
+def _landing_module_spelled(text, base):
+    """Round 5 (L2): True when text runs the declared tool file base (a .py name) as a module: a -m (attached
+    or as its own word, quoted or not) naming a dotted module path whose last part is base's stem, so
+    python3 -m tools.merge_pr and, from tools/, python3 -m merge_pr alike, from any working directory."""
+    if not base.endswith(".py") or len(base) <= 3:
+        return False
+    stem = re.escape(base[:-3])
+    return re.search(r"(?<![A-Za-z0-9_])-[A-Za-z]*m[\s'\"]*(?:[A-Za-z0-9_]+\.)*" + stem + r"(?![A-Za-z0-9_.])",
+                     text) is not None
 
 
 def _landing_shell_mode(argv, opaque, k):
@@ -51544,9 +51576,54 @@ def _landing_env_split(argv, k):
 
 # Values of git options that are text git records or matches, not a command it runs (a commit message, a grep
 # pattern, a format): a land surface spelled in one is data. Every other git word is read (_landing_git_runs).
-_LANDING_GIT_TEXT_OPTS = frozenset(("-m", "--message", "-F", "--file", "--grep", "-S", "-G", "--format",
-                                    "--pretty", "--author", "--committer", "-t", "--template", "--trailer",
-                                    "--notes", "--reason"))
+# Round 5 (M2): from git's own option grammar, per subcommand (git-commit(1), git-log(1) and the others named),
+# only the options that take a text value; the same letter is a flag elsewhere (git rebase -m is --merge, git
+# grep -F is --fixed-strings) or takes only an attached value (git rebase -S<keyid>), so it hides nothing there.
+# Under a subcommand not listed, or one the guard cannot name, no option's value is passed over.
+_LANDING_GIT_LOG_TEXT = ("--grep", "-S", "-G", "--format", "--pretty", "--author", "--committer", "--notes")
+_LANDING_GIT_TEXT_OPTS = {
+    "commit": frozenset(("-m", "--message", "-F", "--file", "--author", "-t", "--template", "--trailer")),
+    "tag": frozenset(("-m", "--message", "-F", "--file")),
+    "merge": frozenset(("-m", "--message", "-F", "--file")),
+    "notes": frozenset(("-m", "--message", "-F", "--file")),
+    "stash": frozenset(("-m", "--message")),
+    "log": frozenset(_LANDING_GIT_LOG_TEXT),
+    "show": frozenset(_LANDING_GIT_LOG_TEXT),
+    "whatchanged": frozenset(_LANDING_GIT_LOG_TEXT),
+    "shortlog": frozenset(_LANDING_GIT_LOG_TEXT),
+    "rev-list": frozenset(_LANDING_GIT_LOG_TEXT),
+    "for-each-ref": frozenset(("--format",)),
+    "worktree": frozenset(("--reason",)),
+}
+# git's global options (git(1)) that take their value as the next word: the subcommand follows them.
+_LANDING_GIT_GLOBAL_VALUED = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
+                                        "--super-prefix", "--attr-source"))
+# git's global options that take no value (git(1)).
+_LANDING_GIT_GLOBAL_FLAGS = frozenset(("-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects",
+                                       "--no-lazy-fetch", "--no-optional-locks", "--no-advice",
+                                       "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+                                       "--icase-pathspecs", "--html-path", "--man-path", "--info-path"))
+
+
+def _landing_git_text_opts(argv, opaque, g):
+    """(index of the subcommand word, its text options) for the git at argv[g] (_LANDING_GIT_TEXT_OPTS): the
+    subcommand is the first word after git's global options (each read by git(1)'s grammar: a valued one
+    passes over its value, an '=' form and a known flag over itself). An unknown global option, a subcommand
+    expanded at run time, or none gives no text options, so no value is passed over."""
+    j = g + 1
+    while j < len(argv) and argv[j].startswith("-"):
+        word = argv[j]
+        if opaque[j]:
+            return len(argv), frozenset()
+        if word in _LANDING_GIT_GLOBAL_VALUED:
+            j += 2
+        elif word in _LANDING_GIT_GLOBAL_FLAGS or (word.startswith("--") and "=" in word):
+            j += 1
+        else:
+            return len(argv), frozenset()
+    if j >= len(argv) or opaque[j]:
+        return len(argv), frozenset()
+    return j, _LANDING_GIT_TEXT_OPTS.get(argv[j], frozenset())
 # git options whose value is a setting or a command line git runs: an expanded value is not read.
 _LANDING_GIT_RUN_OPTS = frozenset(("-c", "--config-env", "-x", "--exec", "--extcmd", "--tool"))
 
@@ -51557,16 +51634,19 @@ def _landing_git_runs(argv, opaque, g, tool_bases):
     core.fsmonitor, core.sshCommand, sequence.editor, an alias; a rebase -x or --exec command; a bisect run
     or submodule foreach command), and a setting or command option value (_LANDING_GIT_RUN_OPTS) or a run or
     foreach command expanded at run time. Git runs many settings' values as commands, which the guard does not
-    list one by one."""
+    list one by one. A text option is one of the subcommand's own (_landing_git_text_opts, round 5), after the
+    subcommand word only; any other option's next word is read, so an unknown option that might take a value
+    hides nothing."""
     j, runs = g + 1, False
+    sub, texts = _landing_git_text_opts(argv, opaque, g)
     while j < len(argv):
         word = argv[j]
         key = word.split("=", 1)[0]
-        if word in _LANDING_GIT_TEXT_OPTS:
+        if j > sub and word in texts:
             j += 2
             continue
-        if (word.startswith("--") and "=" in word and key in _LANDING_GIT_TEXT_OPTS) or (
-                len(word) > 2 and word[0] == "-" and word[1] != "-" and word[:2] in _LANDING_GIT_TEXT_OPTS):
+        if j > sub and ((word.startswith("--") and "=" in word and key in texts) or (
+                len(word) > 2 and word[0] == "-" and word[1] != "-" and word[:2] in texts)):
             j += 1
             continue
         # The declared tool's file names are read only in a setting or a command git runs, so git add or git
@@ -51623,9 +51703,7 @@ def _landing_segment_surface(seg, tool_bases, command, memo):
     configuration location) are made after every segment by _landing_command_surface."""
     argv, opaque = seg.argv, seg.argv_opaque
     names = [posixpath.basename(word) for word in argv]
-    i = 0
-    while i < len(argv) and _LANDING_ASSIGN_RE.match(argv[i]):
-        i += 1
+    i = _landing_program_at(argv)
     program = names[i] if i < len(argv) else ""
     wrapped = _LANDING_RUNNER_RE.match(program) is not None
     if tool_bases.intersection(names) and (program in tool_bases or wrapped):
@@ -51646,6 +51724,11 @@ def _landing_segment_surface(seg, tool_bases, command, memo):
         name = (argv[at][2:] or (argv[at + 1] if at + 1 < len(argv) else "")) if at is not None else ""
         if name.split(".", 1)[0] in _LANDING_HTTP_MODULES:
             module_client = at + (1 if argv[at] == "-m" else 0)
+        # Round 5 (L2): a module whose dotted path ends in the declared tool's stem runs the tool from some
+        # working directory (python3 -m tools.merge_pr, or python3 -m merge_pr from tools/); the segment's raw
+        # text is read, so an option cluster (python3 -Im tools.merge_pr) is read too.
+        if any(_landing_module_spelled(seg.raw, base) for base in tool_bases):
+            return "a spelling of the declared landing tool other than the declared command (run as a module)"
     gh_at = [k for k in range(i, len(names)) if names[k] == "gh"]
     clients = [k for k in range(i, len(names)) if names[k] in _LANDING_HTTP and (k == i or wrapped)]
     # The first gh word and the first client of each name in command position: a scan from it covers every
@@ -51803,11 +51886,12 @@ def _landing_mcp_surface(tool_name, tool_input):
     return None
 
 
-def _landing_admitted(segments, prefix):
+def _landing_admitted(segments, prefix, command):
     """True only when the whole Bash command, lexed into segments (None where the lexer could not read it),
     is ONE simple command (one segment, no separator after it, nothing expanded at run time) whose argv
-    begins with the declared prefix exactly."""
-    if segments is None or len(segments) != 1:
+    begins with the declared prefix exactly, and whose raw text holds no command or process substitution
+    anywhere (_LANDING_SUBST_RE: round 5, H1, so a "$(...)" redirect target is never admitted)."""
+    if segments is None or len(segments) != 1 or _LANDING_SUBST_RE.search(command):
         return False
     seg = segments[0]
     return (seg.sep_after == "" and not seg.opaque_shell and len(seg.argv) >= len(prefix)
@@ -51834,7 +51918,29 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
         surface = _landing_segment_surface(seg, tool_bases, command, memo)
         if surface is not None:
             return surface
-    return _landing_command_surface(command, segments or (), tool_bases, memo)
+    surface = _landing_command_surface(command, segments or (), tool_bases, memo)
+    if surface is not None:
+        return surface
+    return _landing_unread_surface(command, tool_bases)
+
+
+def _landing_unread_surface(command, tool_bases):
+    """Round 5 (H1): the land surface of a lexed command holding a command or process substitution anywhere
+    (_LANDING_SUBST_RE), or None. The lexer keeps a substitution's text as a word or a redirect target (a
+    double-quoted "$(...)" after '>' included), never as the command bash runs there, so such a command is read
+    as one the lexer could not read: a raw land surface anywhere in its text (_landing_raw_surface, with the
+    declared tool's file names), or a shell, interpreter, gh, HTTP client or other _LANDING_RUNS_CODE_RE word
+    at or after the first substitution's opener, is refused, never skipped. Starts no process."""
+    opener = _LANDING_SUBST_RE.search(command)
+    if opener is None:
+        return None
+    if _landing_raw_surface(command, tool_bases):
+        return "a land surface in a command holding a command or process substitution, whose command this " \
+               "guard does not read"
+    if _LANDING_RUNS_CODE_RE.search(command, opener.start()):
+        return "a command or process substitution that may run a shell, an interpreter, gh or an HTTP client, " \
+               "whose command this guard does not read"
+    return None
 
 
 _LANDING_DECLARERS = frozenset(("export", "declare", "typeset", "local", "readonly", "env"))
@@ -51864,8 +51970,9 @@ def _landing_command_surface(command, segments, tool_bases, memo):
                    "does not read"
         argv = seg.argv
         k, words = 0, []
-        while k < len(argv) and _LANDING_ASSIGN_RE.match(argv[k]):
-            words.append(argv[k])
+        while k < len(argv) and (_LANDING_ASSIGN_RE.match(argv[k]) or argv[k] in _LANDING_RESERVED):
+            if argv[k] not in _LANDING_RESERVED:
+                words.append(argv[k])
             k += 1
         if k < len(argv) and posixpath.basename(argv[k]) in _LANDING_DECLARERS:
             words.extend(word for word in argv[k + 1:] if _LANDING_ASSIGN_RE.match(word))
@@ -51885,33 +51992,85 @@ def _landing_command_surface(command, segments, tool_bases, memo):
     return None
 
 
-def _landing_tool_shaped(cwd, segments, lex_failed):
+def _landing_tool_shaped(cwd, segments, lex_failed, command=""):
     """Declaration-free and git-free: True when the command could run a file of the repository (so a declared
-    tool's spelling): the lexer could not read it, or some segment's program word (after leading assignments)
-    holds a '/' or names an entry of the session cwd, or that word is a wrapper or interpreter
-    (_LANDING_RUNNER_RE) and a later word does. Only then are the commits the checkout stands on read
-    (_landing_tips_declare) for a command with no other land surface. At most _LANDING_SHAPE_LOOKUPS words are
-    looked up in the cwd; a command needing more counts as one that could (the tip read starts no process)."""
-    if lex_failed:
+    tool's spelling): the lexer could not read it, or it holds a command or process substitution anywhere
+    (_LANDING_SUBST_RE, round 5), or some segment's program word (after leading assignments) holds a '/' or
+    names an entry of a directory the command may run in, or that word is a wrapper or interpreter
+    (_LANDING_RUNNER_RE) with any operand, or a program that runs its text as a command (_LANDING_EVALS,
+    _LANDING_CODE_RUNNERS). Round 5 (M1): the directories a word is looked up in are the session cwd and each
+    target a cd, pushd or chdir moves to (_landing_cd_target), resolved the same way from every directory
+    already in that set; a target that cannot be resolved with certainty from any of them (none, '-', a popd,
+    an expanded or '~' word, a bare name CDPATH may redirect, a directory that does not exist) counts as one
+    that could. Only then are the
+    commits the checkout stands on read (_landing_tips_declare) for a command with no other land surface. At
+    most _LANDING_SHAPE_LOOKUPS words are looked up; a command needing more counts as one that could (the tip
+    read starts no process)."""
+    if lex_failed or (isinstance(command, str) and _LANDING_SUBST_RE.search(command)):
         return True
     usable = isinstance(cwd, str) and os.path.isabs(cwd) and "\x00" not in cwd
+    dirs = [cwd] if usable else []
     lookups = 0
     for seg in segments or ():
         argv = seg.argv
-        i = 0
-        while i < len(argv) and _LANDING_ASSIGN_RE.match(argv[i]):
-            i += 1
+        i = _landing_program_at(argv)
         if i >= len(argv):
             continue
-        words = argv[i:] if _LANDING_RUNNER_RE.match(posixpath.basename(argv[i])) else argv[i:i + 1]
+        program = posixpath.basename(argv[i])
+        if program in _LANDING_CD_WORDS:
+            # Resolved from every directory the command may be in by then (a subshell's cd does not outlast
+            # it), so the set holds every directory a later word may run in.
+            targets = [_landing_cd_target(where, argv[i + 1:], seg.argv_opaque[i + 1:]) for where in dirs]
+            targets = [target for target in targets if target is not None]
+            if not targets:
+                return True
+            dirs.extend(target for target in targets if target not in dirs)
+            continue
+        if program in _LANDING_EVALS or program in _LANDING_CODE_RUNNERS:
+            return True
+        runner = _LANDING_RUNNER_RE.match(program) is not None
+        if runner and any(word and not word.startswith("-") for word in argv[i + 1:]):
+            return True
+        words = argv[i:] if runner else argv[i:i + 1]
         for word in words:
             if "/" in word:
                 return True
-            if usable and word and not word.startswith("-") and "\x00" not in word:
-                lookups += 1
-                if lookups > _LANDING_SHAPE_LOOKUPS or os.path.lexists(os.path.join(cwd, word)):
-                    return True
+            if word and not word.startswith("-") and "\x00" not in word:
+                for where in dirs:
+                    lookups += 1
+                    if lookups > _LANDING_SHAPE_LOOKUPS or os.path.lexists(os.path.join(where, word)):
+                        return True
     return False
+
+
+def _landing_cd_target(here, words, opaque):
+    """Round 5 (M1): the directory a cd, pushd or chdir with operand words (opaque, the parallel argv_opaque
+    flags) moves to from here, or None when it cannot be resolved with certainty: no usable here, no operand
+    (the home directory), an operand expanded at run time, '-' or a +N/-N stack entry, a '~' word, a relative
+    word other than '.', '..' or one starting './' or '../' (CDPATH, which the guard does not see, may
+    redirect it), or a target that is not an existing directory. Options (-L, -P, -e, -@, -n) are passed
+    over; '--' ends them."""
+    if here is None:
+        return None
+    j = 0
+    while j < len(words) and words[j].startswith("-") and words[j] != "-" and not opaque[j]:
+        j += 1
+        if words[j - 1] == "--":
+            break
+    if j >= len(words) or opaque[j]:
+        return None
+    word = words[j]
+    if not word or word == "-" or word.startswith(("~", "+", "-")) or "\x00" in word:
+        return None
+    if not (word.startswith(("/", "./", "../")) or word in (".", "..")):
+        return None
+    target = posixpath.normpath(posixpath.join(here, word))
+    try:
+        if not os.path.isdir(target):
+            return None
+    except (OSError, ValueError):
+        return None
+    return target
 
 
 _LANDING_SHAPE_LOOKUPS = 256
@@ -51972,14 +52131,14 @@ def landing_route(data):
         # Where the working tree and index show none, a command that could run a repository file reads the
         # commits the checkout stands on or just left from the object store, still with no process
         # (_landing_tips_declare), so a staged git rm or a moved HEAD does not hide the declared tool.
-        if surface is None and not armed and _landing_tool_shaped(cwd, segments, lex_failed):
+        if surface is None and not armed and _landing_tool_shaped(cwd, segments, lex_failed, command):
             armed = _landing_tips_declare(cwd)
         if surface is None and not armed:
             return _allow()
         state, prefix, named = _landing_state(cwd, armed)
         if state == "absent":
             return _allow()
-        if state == "ok" and _landing_admitted(segments, prefix):
+        if state == "ok" and _landing_admitted(segments, prefix, command):
             pinned = _landing_tool_pinned(cwd, prefix)
             if pinned is None:
                 return _allow()
