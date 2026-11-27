@@ -7802,6 +7802,8 @@ _LR_SANCTIONED = "python3 -I -B tools/merge_pr.py --pr 7 --head 0123456789abcdef
 
 
 _LR_TOOL = "#!/usr/bin/env python3\nprint('landing tool fixture')\n"
+# Inside a single-quoted shell word: close the quote, a double-quoted single quote, reopen ('"'"').
+_LR_Q = "'\"'\"'"
 
 
 def _lr_repo(path, decl=None, kind="file"):
@@ -7911,30 +7913,35 @@ def _lr_arming_rows(failures, reflogonly):
                         "got {!r} and {}".format(built, malformed))
 
 
+# The audit events (sys.audit) raised when this process starts another: subprocess.Popen (every subprocess
+# call, os.popen included) and the os-level starts that bypass it. os.posix_spawn is left out, as Popen may
+# start its child through it and would then be counted twice.
+_LR_PROCESS_EVENTS = frozenset(("subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"))
+
+
 def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
     """(lr-undeclared-*) H1: a repository with no committed declaration is inert by construction. Every git
-    process landing_route starts goes through aiqt_hooks._landing_git_runner, and every process the hook
-    module starts at all goes through aiqt_hooks.subprocess; both are replaced by counting wrappers here (the
-    real ones are restored after). An ordinary command or MCP call starts no process; a land action starts
-    exactly one git process and is allowed; it is allowed even when every git call but that one lookup fails
-    (no reflog listing is consulted); and when that lookup cannot run, it is denied (fail closed). In a
-    reftable repository (whose files are not read) the listing it falls back to is consulted, and its failure
-    denies."""
-    real_runner, real_subprocess = aiqt_hooks._landing_git_runner, aiqt_hooks.subprocess
+    process landing_route starts goes through aiqt_hooks._landing_git_runner, which is replaced by a counting
+    wrapper here (the real one is restored after); every process started at all is counted by an audit hook
+    (sys.addaudithook) on the events that start one (_LR_PROCESS_EVENTS), raised in this thread while a row is
+    decided, so no alias of the subprocess module or of its functions is taken. An ordinary command or MCP call
+    starts no process; a land action starts exactly one git process and is allowed; it is allowed even when
+    every git call but that one lookup fails (no reflog listing is consulted); and when that lookup cannot
+    run, it is denied (fail closed). In a reftable repository (whose files are not read) the listing it falls
+    back to is consulted, and its failure denies."""
+    real_runner = aiqt_hooks._landing_git_runner
     git_calls, proc_calls = [], []
     only = [None]
+    counting = [False]
+    me = threading.get_ident()
 
-    class CountingSubprocess:
-        def __getattr__(self, name):
-            return getattr(real_subprocess, name)
+    def count_processes(event, args):
+        # An audit hook cannot be removed, so it stays installed for the rest of the run and counts only while
+        # counting[0] is set, in this thread. It never raises.
+        if counting[0] and event in _LR_PROCESS_EVENTS and threading.get_ident() == me:
+            proc_calls.append(event)
 
-        def run(self, *args, **kwargs):
-            proc_calls.append(args[0] if args else kwargs.get("args"))
-            return real_subprocess.run(*args, **kwargs)
-
-        def Popen(self, *args, **kwargs):  # noqa: N802 (the subprocess name)
-            proc_calls.append(args[0] if args else kwargs.get("args"))
-            return real_subprocess.Popen(*args, **kwargs)
+    sys.addaudithook(count_processes)
 
     def counting_runner(cwd, *args, **kwargs):
         git_calls.append(args)
@@ -7966,7 +7973,7 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
         ("lr6-undeclared-push-main-one-git", "Bash", "git push origin main", None, "allow", 1),
     )
     try:
-        aiqt_hooks.subprocess = CountingSubprocess()
+        counting[0] = True
         aiqt_hooks._landing_git_runner = counting_runner
         for label, tool, command, tool_input, want, processes in rows:
             del git_calls[:], proc_calls[:]
@@ -8012,7 +8019,8 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
             failures.append("(lr-undeclared-probe-unrunnable-flip) ls -la when git cannot run: expected allow, got "
                             "{}".format(got))
     finally:
-        aiqt_hooks._landing_git_runner, aiqt_hooks.subprocess = real_runner, real_subprocess
+        counting[0] = False
+        aiqt_hooks._landing_git_runner = real_runner
     # History files over the bound count as unreadable, so a land action is denied (fail closed).
     saved_bound = aiqt_hooks._LANDING_HISTORY_MAX_BYTES
     try:
@@ -8048,7 +8056,11 @@ def _test_landing_route(failures, tmp):
     command naming it only in a text option's value; every round 5 review form (respelled openers, line
     continuations and empty expansions, unlisted interpreters, trap) is refused, and four round 5 allow rows
     now deny (lr-read-tool-named, lr-admitted-redirect, lr-pipe-filter-named, lr-gh-pr-create-named), each with
-    a flip beside it. Synthetic payloads only; no submitted command is executed, and the fixtures are local git
+    a flip beside it. Round 7 rows (lr7-*): ANSI-C and locale quotes and literal brace lists are read resolved;
+    a construct the guard does not resolve in text bash runs as a command (eval, ssh, watch, trap, a shell -c,
+    a git command value, a substitution) or in a word that decides whether a command lands is refused, as is a
+    pattern that may name the tool's file; the git data exemption names the tool only under git add, diff or
+    log; lr6-bash-c-expansion-flip now denies, with lr7-bash-c-view-flip beside it. Synthetic payloads only; no submitted command is executed, and the fixtures are local git
     repositories under tmp."""
     root = tmp / "landing-route"
     try:
@@ -8650,7 +8662,10 @@ def _test_landing_route(failures, tmp):
         ("lr6-bash-c-tool-continuation", tooledit, "bash -c 'python3 tools/merge\\\n_pr.py'", "deny:shell -c"),
         ("lr6-bash-c-empty-brace", valid, "bash -c 'gh pr mer${X}ge 8'", "deny:shell -c"),
         ("lr6-bash-c-empty-at", valid, "bash -c 'gh pr mer$@ge 8'", "deny:shell -c"),
-        ("lr6-bash-c-expansion-flip", valid, "bash -c 'gh pr view ${N}'", "allow"),
+        # Was an allow row: a parameter expansion in a shell -c text is now refused by construction
+        # (lr7-unresolved-*), whatever the text names; lr7-bash-c-view-flip keeps the allow beside it.
+        ("lr6-bash-c-expansion-flip", valid, "bash -c 'gh pr view ${N}'", "deny:in a shell -c text"),
+        ("lr7-bash-c-view-flip", valid, "bash -c 'gh pr view 8'", "allow"),
         # Round 6 (L3): an unlisted interpreter before the tool's file name, where the working tree shows the
         # declaration and, after a cd, where only the tip read finds it.
         ("lr6-coverage-tool", tooledit, "coverage run tools/merge_pr.py", "deny:names the landing surface"),
@@ -8698,6 +8713,83 @@ def _test_landing_route(failures, tmp):
         ("lr6-declared-comment", valid, _LR_SANCTIONED + " # done", "deny"),
         ("lr6-declared-input-redirect", valid, _LR_SANCTIONED + " < /dev/null", "deny"),
         ("lr6-declared-tabs-flip", valid, "python3\t-I -B tools/merge_pr.py --pr 7", "allow"),
+        # An ANSI-C ($'...') or locale ($"...") quote reads as the text it holds, in every reading, so a
+        # quote-split spelling inside an eval, shell -c, ssh, watch, trap, git value or funsub is named.
+        ("lr7-ansi-eval", valid, "eval 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny:eval or ssh argument"),
+        ("lr7-ansi-eval-escaped", valid, "eval \"gh pr mer\\$'g'e 8\"", "deny:eval or ssh argument"),
+        ("lr7-ansi-bash-c", valid, "bash -c 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-locale-eval", valid, "eval 'gh pr mer$\"g\"e 8'", "deny:eval or ssh argument"),
+        ("lr7-ansi-ssh", valid, "ssh h 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-ansi-watch", valid, "watch -n 1 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-ansi-git-c", valid, "git -c core.editor='gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 7' commit --amend",
+         "deny"),
+        ("lr7-ansi-rest", valid, "eval 'gh api -X PUT repos/o/r/pulls/7/mer$" + _LR_Q + "g" + _LR_Q + "e'",
+         "deny"),
+        ("lr7-ansi-push-main", valid, "bash -c 'git push origin ma$" + _LR_Q + "i" + _LR_Q + "n'", "deny"),
+        ("lr7-ansi-tool", tooledit, "eval 'python3 tools/merge_p$" + _LR_Q + "r" + _LR_Q + ".py'", "deny"),
+        ("lr7-ansi-trap", valid, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny:names the landing"),
+        ("lr7-ansi-trap-gh", valid, "trap \"g\\$'h' pr merge 8\" EXIT", "deny:names the landing"),
+        ("lr7-locale-trap", valid, "trap 'gh pr mer$\"g\"e 8' EXIT", "deny:names the landing"),
+        ("lr7-ansi-funsub", valid, "ls > \"${ g$'h' pr mer$'g'e 8; }\"", "deny"),
+        ("lr7-ansi-upload-pack", valid, "git ls-remote --upload-pack='gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8' .",
+         "deny"),
+        ("lr7-ansi-eval-malformed", malformed, "eval 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-ansi-trap-orphan", orphan, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny"),
+        ("lr7-ansi-flip", valid, "eval 'gh pr vi$" + _LR_Q + "e" + _LR_Q + "w 8'", "allow"),
+        # A brace expansion of a literal list is read expanded.
+        ("lr7-brace-eval", valid, "eval 'gh pr mer{g,x}e 8'", "deny:names the landing"),
+        ("lr7-brace-push", valid, "git push origin ma{i,i}n", "deny"),
+        ("lr7-brace-flip", valid, "eval 'gh pr {view,diff} 8'", "allow"),
+        # A construct the guard does not resolve (an expansion, substitution, glob or brace range) in text bash
+        # runs as a command is refused, whatever the text names.
+        ("lr7-unresolved-eval", valid, "eval 'ls *.py'", "deny:in an eval or ssh text"),
+        ("lr7-unresolved-ssh", valid, "ssh h 'ls {a..c}'", "deny:in an eval or ssh text"),
+        ("lr7-unresolved-shell", valid, "bash -c 'echo $HOME'", "deny:in a shell -c text"),
+        ("lr7-unresolved-find-shell", valid, "find . -exec sh -c 'echo $0' {} \\;", "deny:in a shell -c text"),
+        ("lr7-unresolved-trap", valid, "trap 'rm -f /tmp/x*' EXIT", "deny:in a trap action"),
+        ("lr7-unresolved-watch", valid, "watch -n 1 'ls *'", "deny:in a text a program runs as a command"),
+        ("lr7-unresolved-git-c", valid, "git -c core.pager='less -R $X' log", "deny:in a git setting"),
+        ("lr7-unresolved-upload-pack", valid, "git ls-remote --upload-pack='g?' .", "deny:in a git setting"),
+        ("lr7-unresolved-rebase-x", valid, "git rebase -x 'make $T' main", "deny:in a git setting"),
+        ("lr7-unresolved-subst", valid, "x=$(ls *.py)", "deny:in a command or process substitution"),
+        ("lr7-unresolved-procsub-nested", valid, "diff <(sort $(ls a)) b", "deny:in a command or process"),
+        ("lr7-unresolved-eval-flip", valid, "eval 'ls -la'", "allow"),
+        ("lr7-unresolved-shell-flip", valid, "bash -c 'echo hi'", "allow"),
+        ("lr7-unresolved-git-c-flip", valid, "git -c core.pager=cat log", "allow"),
+        ("lr7-unresolved-subst-flip", valid, "x=$(date)", "allow"),
+        ("lr7-unresolved-absent", absent, "eval 'ls *.py'", "allow"),
+        # ... and in a word that decides whether the command lands: the program word, a git subcommand word and
+        # any word of a git push.
+        ("lr7-unresolved-program", valid, "./scripts/lan?.sh", "deny:in the program word"),
+        ("lr7-unresolved-program-var", valid, "\"$EDITOR\" notes.txt", "deny:in the program word"),
+        ("lr7-unresolved-git-sub", valid, "git $SUB origin", "deny:in a git subcommand word"),
+        ("lr7-unresolved-push-glob", valid, "git push origin m[a]in", "deny:in a word of a git push"),
+        ("lr7-unresolved-push-var", valid, "git push origin \"$BR\"", "deny:in a word of a git push"),
+        ("lr7-unresolved-git-flip", valid, "git log --oneline -- '*.py'", "allow"),
+        # ... and in a word that may name the declared tool's file.
+        ("lr7-tool-glob", tooledit, "coverage run tools/merge_p*.py --pr 7", "deny:may name the declared landing"),
+        ("lr7-tool-glob-cd", tooledit, "cd tools && coverage run merge_p*.py", "deny:may name the declared"),
+        ("lr7-tool-glob-program", tooledit, "./tools/merge_p*.py --pr 7", "deny"),
+        ("lr7-tool-glob-flip", valid, "ls *.py", "allow"),
+        # The git data exemption names the tool only under git add, diff or log, as the residue states.
+        ("lr7-git-rm-tool", valid, "git rm tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr7-git-config-alias-tool", valid, "git config alias.l '!python3 tools/merge_pr.py --pr 7'",
+         "deny:names the landing surface"),
+        ("lr7-git-config-editor-tool", valid, "git config core.editor 'python3 tools/merge_pr.py'",
+         "deny:names the landing surface"),
+        ("lr7-git-filter-branch-tool", valid, "git filter-branch --tree-filter 'python3 tools/merge_pr.py' HEAD",
+         "deny:names the landing surface"),
+        ("lr7-git-upload-pack-tool", valid, "git ls-remote --upload-pack='python3 tools/merge_pr.py --pr 7' .",
+         "deny:names the landing surface"),
+        ("lr7-git-add-tool-flip", valid, "git add tools/merge_pr.py", "allow"),
+        ("lr7-git-diff-tool-flip", valid, "git diff tools/merge_pr.py", "allow"),
+        # Two outcomes no row covered: a shell word split by a line continuation after a substitution opener,
+        # read in the joined text; and the tool's module spelling after an unlisted program and as data.
+        ("lr7-subst-joined-shell", valid, "ls > \"$(s\\\nh land.sh)\"", "deny:may run a shell"),
+        ("lr7-module-tool-coverage", tooledit, "coverage run -m tools.merge_pr --pr 7",
+         "deny:names the landing surface (the declared landing tool)"),
+        ("lr7-module-tool-echo", valid, "echo python3 -m tools.merge_pr",
+         "deny:names the landing surface (the declared landing tool)"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
