@@ -7953,6 +7953,11 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
         ("lr-undeclared-echo-no-git", "Bash", "echo merged && cat .aiqt/landing.toml", None, "allow", 0),
         ("lr-undeclared-mcp-read-no-git", "mcp__github__get_pull_request", None, {"pullNumber": 7}, "allow", 0),
         ("lr-undeclared-land-one-git", "Bash", "gh pr merge 7", None, "allow", 1),
+        # Round 5: a cd (resolved or not) and a substitution with no listed program word arm only the git-free
+        # tip read; a substitution showing a land surface is one (one git process, allowed here).
+        ("lr-undeclared-cd-no-git", "Bash", "cd tools && ls", None, "allow", 0),
+        ("lr-undeclared-cmdsubst-no-git", "Bash", 'git commit -m "$(cat msg.txt)"', None, "allow", 0),
+        ("lr-undeclared-redirect-subst-one-git", "Bash", 'ls > "$(gh pr merge 8)"', None, "allow", 1),
         ("lr-undeclared-mcp-merge-one-git", "mcp__github__merge_pull_request", None, {"pullNumber": 7}, "allow",
          1),
     )
@@ -8177,6 +8182,19 @@ def _test_landing_route(failures, tmp):
         _git(absentpacked, "gc", "-q")
         tipslost = _lr_repo(root / "tipslost")
         (tipslost / ".git" / "ORIG_HEAD").write_text("12" * 20 + "\n", encoding="ascii")
+        # Round 5 (M3): a reftable repository (git init --ref-format=reftable, so no loose ref or packed-refs
+        # file the tip read could read instead) whose HEAD declares, with the declaration's deletion staged.
+        reftablerm = root / "reftablerm"
+        reftablerm.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", "--ref-format=reftable", str(reftablerm)], check=True,
+                       capture_output=True, timeout=30, env=git_fixture_env())
+        (reftablerm / "tools").mkdir(exist_ok=True)
+        (reftablerm / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
+        (reftablerm / ".aiqt").mkdir(exist_ok=True)
+        (reftablerm / ".aiqt" / "landing.toml").write_text(_LR_DECL, encoding="utf-8")
+        _git(reftablerm, "add", "-A")
+        _git(reftablerm, "commit", "-q", "-m", "landing declaration", env_identity=True)
+        _git(reftablerm, "rm", "-q", ".aiqt/landing.toml")
     except (OSError, subprocess.SubprocessError) as exc:
         failures.append("(lr-fixtures) could not build the landing-route fixtures: {}".format(exc))
         return
@@ -8502,6 +8520,83 @@ def _test_landing_route(failures, tmp):
         ("lr-wget2", valid, "wget2 --method=PUT https://api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
         ("lr-xhs", valid, "xhs PUT api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
         ("lr-graphql-upper", valid, "gh api GRAPHQL --input body.json", "deny:read from a file"),
+        # Round 5 (H1): a command or process substitution anywhere (a double-quoted redirect target, a
+        # parameter expansion's default) is read like a command the lexer could not read, and never admitted.
+        ("lr-redirect-subst", valid, 'ls > "$(gh pr merge 8)"', "deny:a land surface in a command holding a"),
+        ("lr-redirect-subst-append", valid, 'ls >> "$(gh pr merge 8)"', "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-amp", valid, 'ls &> "$(gh pr merge 8)"', "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-default", valid, 'ls > "${X:-$(gh pr merge 8)}"',
+         "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-rest", valid, 'true 2>"$(gh api -X PUT repos/o/r/pulls/8/merge)"',
+         "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-piped-bash", valid, "ls > \"$(echo 'gh pr merge 8' | bash)\"",
+         "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-runs-shell", valid, 'ls > "$(sh land.sh)"', "deny:may run a shell"),
+        ("lr-redirect-subst-flip", valid, 'ls > "$(date +%s).log"', "allow"),
+        ("lr-declared-redirect-subst", valid, _LR_SANCTIONED + ' > "$(gh pr merge 8)"', "deny"),
+        ("lr-declared-redirect-backquote", valid, _LR_SANCTIONED + ' > "`gh pr merge 8`"', "deny"),
+        ("lr-declared-input-subst", valid, _LR_SANCTIONED + ' < "$(gh pr merge 8)"', "deny"),
+        ("lr-declared-subst-unadmitted", valid, _LR_SANCTIONED + ' > "$(date +%s).log"',
+         "deny:a spelling of the declared"),
+        ("lr-malformed-redirect-subst", malformed, 'ls > "$(gh pr merge 8)"', "deny"),
+        ("lr-staged-rm-redirect-subst-tool", byrm, 'ls > "$(./tools/merge_pr.py --pr 7)"',
+         "deny:a land surface in a command holding"),
+        # Round 5 (M1): after a cd the declared tool is looked up in the new directory, and a target that
+        # cannot be resolved arms the tip read; every form round 1 denied stays denied.
+        ("lr-cd-and-tool", byrmedit, "cd tools && python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-semicolon-tool", byrmedit, "cd tools; python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-newline-tool", byrmedit, "cd tools\npython3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-pushd-tool", byrmedit, "pushd tools && python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-exec-tool", byrmedit, "cd tools && exec python3 merge_pr.py --pr 7",
+         "deny:a spelling of the declared"),
+        ("lr-sh-c-cd-tool", byrmedit, "sh -c 'cd tools && python3 merge_pr.py --pr 7'", "deny:shell -c"),
+        ("lr-subshell-cd-tool", byrmedit, "( cd tools && python3 merge_pr.py --pr 7 )", "deny"),
+        ("lr-detached-cd-tool", detached, "cd tools && python3 merge_pr.py --pr 7", "deny"),
+        ("lr-linked-cd-tool", linked, "cd tools && python3 merge_pr.py --pr 7", "deny"),
+        ("lr-cd-bare-name-tool", byrm, "cd tools && merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-resolved-tool", byrm, "cd ./tools && merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-expanded-tool", byrm, 'cd "$D" && merge_pr.py --pr 7', "deny:a spelling of the declared"),
+        ("lr-cd-resolved-flip", byrm, "cd ./tools && ls", "allow"),
+        ("lr-staged-rm-runner-operand", byrm, "python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-code-runner", byrm, "watch -n 1 'python3 merge_pr.py --pr 7'",
+         "deny:runs its text as a command"),
+        # Round 5 (M3): each round 4 piece the round 4 review found without a failing row.
+        ("lr-staged-rm-cwd-entry", byrm / "tools", "merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-unreadable", byrm, "./tools/merge_pr.py --pr 7 'unbalanced",
+         "deny:lexer could not read"),
+        ("lr-reftable-staged-rm-tool", reftablerm, "python3 tools/merge_pr.py --pr 7",
+         "deny:a spelling of the declared"),
+        ("lr-git-filter-branch", valid, "git filter-branch --msg-filter 'gh pr merge 7'",
+         "deny:git setting that runs a"),
+        # Round 5 (M2): a git option is a text option only by its own subcommand's grammar.
+        ("lr-git-rebase-merge-flag-exec", valid, "git rebase -m --exec='gh pr merge 7' HEAD~1",
+         "deny:git setting that runs a"),
+        ("lr-git-rebase-merge-flag-x", valid, "git rebase -m -x'gh pr merge 7' HEAD~1", "deny:git setting that runs a"),
+        ("lr-git-rebase-sign-exec", valid, "git rebase -S --exec='gh pr merge 7' HEAD~1",
+         "deny:git setting that runs a"),
+        ("lr-git-grep-fixed-open", valid, "git grep -F -O'gh pr merge 7' x", "deny:git setting that runs a"),
+        ("lr-git-unknown-global", valid, "git --frobnicate commit -m 'gh pr merge 7'", "deny:git setting that runs a"),
+        ("lr-git-global-valued-flip", valid, "git -C . commit -m 'note: gh pr merge stays denied'", "allow"),
+        ("lr-git-global-flag-flip", valid, "git --no-pager log --grep 'gh pr merge'", "allow"),
+        # Round 5 (L2): the declared tool run as a module, from the top level or from tools/.
+        ("lr-module-tool", valid, "python3 -m tools.merge_pr --pr 7", "deny:run as a module"),
+        ("lr-module-tool-subdir", valid / "sub", "python3 -m merge_pr --pr 7", "deny:run as a module"),
+        ("lr-cd-module-tool", byrm, "cd tools && python3 -m merge_pr --pr 7", "deny:run as a module"),
+        ("lr-sh-c-module-tool", valid, "sh -c 'python3 -m tools.merge_pr --pr 7'", "deny:shell -c"),
+        ("lr-module-tool-cluster", valid, "python3 -Im tools.merge_pr --pr 7", "deny:run as a module"),
+        ("lr-module-other-flip", valid, "python3 -m tools.merge_prx --pr 7", "allow"),
+        # Round 5: a bash reserved word before the program word (if/then, !, while/do, a { group) hides nothing.
+        ("lr-reserved-then-tool", valid, "if true; then python3 tools/merge_pr.py --pr 7; fi",
+         "deny:a spelling of the declared"),
+        ("lr-reserved-bang-tool", valid, "! python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-reserved-do-tool", valid, "while true; do ./tools/merge_pr.py --pr 7; done",
+         "deny:a spelling of the declared"),
+        ("lr-reserved-group-cd-tool", byrm, "{ cd tools; merge_pr.py --pr 7; }", "deny:a spelling of the declared"),
+        ("lr-reserved-if-cd-tool", byrm, "if cd tools; then merge_pr.py --pr 7; fi", "deny:a spelling of the declared"),
+        ("lr-reserved-then-assign", valid, "if true; then X='gh pr merge 7' ls; fi", "deny:a variable set to text"),
+        ("lr-reserved-for-do-tool", valid, "for x in 1; do python3 tools/merge_pr.py --pr 7; done",
+         "deny:a spelling of the declared"),
+        ("lr-reserved-flip", valid, "if true; then ls; fi", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
