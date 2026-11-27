@@ -50551,6 +50551,72 @@ def _landing_unescape_one(match):
 # one more reading (_landing_unexpanded), so gh pr mer${X}ge and gh pr mer$@ge read as gh pr merge. An ANSI-C
 # $'...' or locale $"..." quote, and a $( substitution, are not parameter expansions and stay.
 _LANDING_EXPANSION_RE = re.compile(r"\$(?:\{[^{}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])")
+# The '$' that opens an ANSI-C quote $'...' or a locale quote $"...": dropped, so the quote reads as the text it
+# holds (its escapes are decoded by _LANDING_ESCAPE_RE; a locale quote is read as its literal text, untranslated).
+_LANDING_QUOTE_DOLLAR_RE = re.compile(r"\$(?=['\"])")
+# A brace expansion of a literal list ({a,b}: no blank and no nested brace inside), which bash expands within
+# its word (mer{g,x}e is merge mergx); _landing_braced expands at most _LANDING_BRACE_WORDS words per word, over
+# at most _LANDING_DECODE_ROUNDS rounds (one brace per word per round, so nested lists expand inside out).
+_LANDING_BRACE_LIST_RE = re.compile(r"\{([^{}\s]*,[^{}\s]*)\}")
+_LANDING_BRACE_WORDS = 64
+_LANDING_BLANK_SPLIT_RE = re.compile(r"(\s+)")
+# A construct whose text the guard does not resolve, in text bash runs as a command (_landing_unresolved): a
+# '$' that opens no ANSI-C or locale quote (a parameter, arithmetic or command expansion, or a funsub), a
+# backquote, a process substitution, a glob character ('*', '?', or a '[...]' bracket expression within a word),
+# and a brace range ({a..c}, {1..9..2}).
+_LANDING_UNRESOLVED_RE = re.compile(r"\$(?!['\"])|`|[<>]\(|[*?]|\[[^\[\]\s]*\]|\{[^{}\s]*\.\.[^{}\s]*\}")
+# A brace holding a ',' with a blank or a quote inside, which _landing_braced does not expand.
+_LANDING_BRACE_OTHER_RE = re.compile(r"\{[^{}]*,[^{}]*\}")
+
+
+def _landing_ansi_resolved(text):
+    """text with the '$' of each ANSI-C ($'...') and locale ($"...") quote dropped, so the quote reads as the
+    text it holds once _landing_decode_one decodes escapes and drops quote characters (mer$'g'e and mer$"g"e
+    read as merge)."""
+    return _LANDING_QUOTE_DOLLAR_RE.sub("", text) if "$" in text else text
+
+
+def _landing_braced(text):
+    """text with each brace expansion of a literal list (_LANDING_BRACE_LIST_RE) expanded within its blank-
+    delimited word, the words it gives joined by spaces (ma{i,x}n reads as main maxn), as bash expands it. A
+    word that would give more than _LANDING_BRACE_WORDS words, or that still holds a list after
+    _LANDING_DECODE_ROUNDS rounds, keeps the rest unexpanded (_landing_unresolved refuses that in a command
+    string). Linear in the text times the bound."""
+    if "{" not in text or "," not in text:
+        return text
+    out = []
+    for token in _LANDING_BLANK_SPLIT_RE.split(text):
+        words = [token]
+        for _round in range(_LANDING_DECODE_ROUNDS):
+            step = []
+            for word in words:
+                match = _LANDING_BRACE_LIST_RE.search(word)
+                if match is None:
+                    step.append(word)
+                    continue
+                step.extend(word[:match.start()] + alt + word[match.end():] for alt in match.group(1).split(","))
+            if step == words or len(step) > _LANDING_BRACE_WORDS:
+                break
+            words = step
+        out.append(" ".join(words))
+    return "".join(out)
+
+
+def _landing_unresolved(text):
+    """True when text, which bash runs as a command (an eval, shell -c, trap, ssh or watch text, a git setting
+    or command value, or a substitution), holds a construct the guard does not fully resolve: a parameter,
+    arithmetic or command expansion, a backquote, a process substitution, a glob character, a brace range, a
+    brace list holding a blank or a quote, or one _landing_braced leaves unexpanded. ANSI-C and locale quotes
+    and literal brace lists are resolved (_landing_ansi_resolved, _landing_braced) and do not count. Read
+    whatever the quoting inside text, so a quoted '*' counts too. Linear in the text."""
+    if _LANDING_UNRESOLVED_RE.search(text) is not None:
+        return True
+    if "{" not in text:
+        return False
+    if any(_LANDING_BRACE_LIST_RE.fullmatch(match.group()) is None
+           for match in _LANDING_BRACE_OTHER_RE.finditer(text)):
+        return True
+    return _LANDING_BRACE_LIST_RE.search(_landing_braced(text)) is not None
 
 
 def _landing_joined(text):
@@ -50571,27 +50637,39 @@ def _landing_unexpanded(text):
     return text
 
 
-def _landing_decoded(text):
+def _landing_decoded(text, braces=False):
     """text and its decoded readings: the decoding (_LANDING_ESCAPE_RE above) of text with its line
     continuations joined (_landing_joined, round 6), and, where that text holds a '$', the same with every
-    parameter expansion removed first (_landing_unexpanded, round 6): a tuple of one to three strings, each
-    searched by the caller, so a reading only adds matches. Each round is linear in the text."""
+    parameter expansion removed first (_landing_unexpanded, round 6); with braces (the convergent reading,
+    _landing_names), each also with its literal brace lists expanded (_landing_braced) where that changes it;
+    and each decoded both with and without the '$' of an ANSI-C or locale quote (_landing_decode_one): a tuple
+    of strings, each searched by the caller, so a reading only adds matches. Each round is linear in the
+    text."""
     joined = _landing_joined(text)
     readings = [text]
     sources = [joined]
+    # A brace expansion of a literal list is read expanded too (mer{g,x}e reads as merge mergx), as one more
+    # source beside the joined text, so it only adds matches.
+    braced = _landing_braced(joined) if braces else joined
+    if braced != joined:
+        sources.append(braced)
     if "$" in joined:
-        bare = _landing_unexpanded(joined)
-        if bare != joined:
-            sources.append(bare)
+        for source in list(sources):
+            bare = _landing_unexpanded(source)
+            if bare != source and bare not in sources:
+                sources.append(bare)
     for source in sources:
-        decoded = _landing_decode_one(source)
-        if decoded not in readings:
-            readings.append(decoded)
+        for decoded in _landing_decode_one(source):
+            if decoded not in readings:
+                readings.append(decoded)
     return tuple(readings)
 
 
 def _landing_decode_one(text):
-    """The decoded reading of text (_LANDING_ESCAPE_RE above), for _landing_decoded."""
+    """The decoded readings of text (_LANDING_ESCAPE_RE above), for _landing_decoded: the escapes decoded,
+    quote characters dropped and dot segments resolved; and, where the escape-decoded text holds a '$' before
+    a quote, the same with that '$' dropped first (_landing_ansi_resolved), so an ANSI-C or locale quote reads
+    as its text. A tuple of one or two strings."""
     decoded = text
     for _round in range(_LANDING_DECODE_ROUNDS):
         step = _LANDING_ESCAPE_RE.sub(_landing_unescape_one, decoded)
@@ -50599,13 +50677,20 @@ def _landing_decode_one(text):
         if step == decoded:
             break
         decoded = step
-    decoded = decoded.replace("'", "").replace('"', "")
-    for _round in range(_LANDING_DECODE_ROUNDS):
-        step = _LANDING_DOTSEG_RE.sub("", decoded)
-        if step == decoded:
-            break
-        decoded = step
-    return decoded
+    variants = [decoded]
+    resolved = _landing_ansi_resolved(decoded)
+    if resolved != decoded:
+        variants.append(resolved)
+    out = []
+    for variant in variants:
+        variant = variant.replace("'", "").replace('"', "")
+        for _round in range(_LANDING_DECODE_ROUNDS):
+            step = _LANDING_DOTSEG_RE.sub("", variant)
+            if step == variant:
+                break
+            variant = step
+        out.append(variant)
+    return tuple(out)
 
 
 def _landing_api_surface(text):
@@ -51361,8 +51446,9 @@ def _landing_names(text, tool_bases):
     followed later by a merge word; a REST pull-request or branch merge path or a GraphQL merge mutation; a git
     word, a push word after it and a protected branch name after that; or one of the declared tool's file
     names, or its module spelling (tool_bases, empty when no declaration names a tool). A bare pr merge with no
-    gh word (echo pr merge) is not read here. Each search is linear in each reading."""
-    for reading in _landing_decoded(text):
+    gh word (echo pr merge) is not read here. Literal brace lists are read expanded here too (braces). Each
+    search is linear in each reading."""
+    for reading in _landing_decoded(text, braces=True):
         gh = _LANDING_GH_RE.search(reading)
         if gh is not None and _LANDING_MERGE_WORD_RE.search(reading, gh.end()):
             return "gh and a merge word"
@@ -51415,9 +51501,29 @@ def _landing_git_data(command, segments, tool_bases):
     argv, opaque = seg.argv, seg.argv_opaque
     if seg.sep_after or seg.redirects or seg.opaque_shell or any(opaque) or not argv or argv[0] != "git":
         return False
-    if _landing_names(" ".join(_landing_git_nontext(argv, opaque, 0)), frozenset()) is not None:
+    nontext = _landing_git_nontext(argv, opaque, 0)
+    if _landing_names(" ".join(nontext), frozenset()) is not None:
+        return False
+    if not _landing_git_tool_data(argv, opaque, nontext, tool_bases):
         return False
     return _landing_git_runs(argv, opaque, 0, tool_bases) is None
+
+
+# The git subcommands whose words may name the declared tool's file as data (git add, diff or log of the tool
+# file); under every other subcommand a word outside a text option's value naming it is refused.
+_LANDING_GIT_TOOL_DATA = frozenset(("add", "diff", "log"))
+
+
+def _landing_git_tool_data(argv, opaque, nontext, tool_bases):
+    """True when the plain git command at argv[0] names the declared tool (tool_bases) outside its text
+    option values (nontext, _landing_git_nontext) only under a subcommand of _LANDING_GIT_TOOL_DATA, read
+    after git's global options (_landing_git_text_opts), so git rm of the tool file, git config core.editor or
+    an alias naming it, git filter-branch running it and git ls-remote --upload-pack naming it are not data.
+    True when no such word names it."""
+    if not tool_bases or _landing_names(" ".join(nontext), tool_bases) is None:
+        return True
+    sub, _texts = _landing_git_text_opts(argv, opaque, 0)
+    return sub < len(argv) and argv[sub] in _LANDING_GIT_TOOL_DATA
 
 
 def _landing_named_surface(command, segments, tool_bases):
@@ -51985,6 +52091,200 @@ def _landing_segment_surface(seg, tool_bases, command, memo):
     return None
 
 
+# git options whose value git runs as a command line in the same call: a -c setting (any key: an editor, a
+# pager, an ssh command, an alias), the transport programs, rebase's --exec and difftool's --extcmd, and
+# filter-branch's filters; and, under the subcommands named, a short option of the same kind.
+_LANDING_GIT_STRING_OPTS = frozenset(("-c", "--upload-pack", "--receive-pack", "--exec", "--extcmd", "--env-filter",
+                                      "--tree-filter", "--index-filter", "--parent-filter", "--msg-filter",
+                                      "--commit-filter", "--tag-name-filter"))
+_LANDING_GIT_STRING_SUB_OPTS = {"rebase": ("-x",), "ls-remote": ("-u",), "clone": ("-u",)}
+
+
+def _landing_git_strings(argv, opaque, g):
+    """The values the git at argv[g] runs as a command line in this call (_LANDING_GIT_STRING_OPTS, as the
+    next word or after '='; rebase's attached -x<cmd>; the words after bisect run and submodule foreach)."""
+    sub, _texts = _landing_git_text_opts(argv, opaque, g)
+    subname = argv[sub] if sub < len(argv) else ""
+    valued = _LANDING_GIT_STRING_OPTS.union(_LANDING_GIT_STRING_SUB_OPTS.get(subname, ()))
+    out, j = [], g + 1
+    while j < len(argv):
+        word = argv[j]
+        key, eq, value = word.partition("=")
+        if word in valued and j + 1 < len(argv):
+            out.append(argv[j + 1])
+            j += 2
+            continue
+        if eq and key.startswith("--") and key in valued:
+            out.append(value)
+        elif j > sub and subname == "rebase" and word.startswith("-x") and len(word) > 2:
+            out.append(word[2:])
+        elif j > sub and (subname, word) in (("bisect", "run"), ("submodule", "foreach")):
+            out.append(" ".join(argv[j + 1:]))
+            break
+        j += 1
+    return out
+
+
+def _landing_command_strings(argv, opaque, names, i, wrapped):
+    """The texts a segment hands to bash (or a remote shell) as a command, as (kind, text) pairs: the words
+    after eval or ssh and after a program that runs its text as a command (_LANDING_CODE_RUNNERS), in command
+    position (the program word, or any word after a wrapper or interpreter); trap's words; the words after a
+    shell given a -c option cluster, wherever that shell word stands (find -exec sh -c, xargs bash -c); and the
+    command values of a git in command position (_landing_git_strings)."""
+    out = []
+    for k in range(i, len(names)):
+        name = names[k]
+        if name in _LANDING_SHELLS and any(word.startswith("-") and not word.startswith("--") and "c" in word[1:]
+                                           for word in argv[k + 1:]):
+            out.append(("a shell -c text", " ".join(argv[k + 1:])))
+            break
+        if not (k == i or wrapped):
+            continue
+        if name in _LANDING_EVALS:
+            out.append(("an eval or ssh text", " ".join(argv[k + 1:])))
+            break
+        if name in _LANDING_CODE_RUNNERS:
+            out.append(("a text a program runs as a command", " ".join(argv[k + 1:])))
+            break
+        if name == "trap":
+            out.append(("a trap action", " ".join(argv[k + 1:])))
+            break
+        if name == "git":
+            out.extend(("a git setting or command value", text) for text in _landing_git_strings(argv, opaque, k))
+            break
+    return out
+
+
+def _landing_word_unresolved(seg, k):
+    """True when word k of seg holds a construct the guard does not resolve: an unquoted expansion, glob or
+    brace by the lexer's reading (argv_opaque; a leading '~' alone does not count), or a '$' or backquote
+    anywhere in it, quoted or not."""
+    word = seg.argv[k]
+    if "$" in word or "`" in word:
+        return True
+    if not seg.argv_opaque[k]:
+        return False
+    return not (seg.argv_leading_tilde[k] and not any(ch in word for ch in "*?[{"))
+
+
+def _landing_unresolved_words(seg, names, i, wrapped):
+    """(kind, index) of each word of a lexed segment that holds a construct the guard does not resolve
+    (_landing_word_unresolved) where it decides whether the command is on the landing surface: the program
+    word (it may name gh, git or the declared tool), a git's subcommand word (it may be push), and any word of
+    a git push (it may name main or master)."""
+    argv, opaque = seg.argv, seg.argv_opaque
+    out = []
+    if i < len(argv) and _landing_word_unresolved(seg, i):
+        out.append(("the program word", i))
+    g = i if i < len(names) and names[i] == "git" else (
+        names.index("git", i + 1) if wrapped and "git" in names[i + 1:] else None)
+    if g is None:
+        return out
+    # The subcommand word, read past git's global options as _landing_git_text_opts reads them; an unresolved
+    # global option word or subcommand word may be push.
+    j = g + 1
+    while j < len(argv) and argv[j].startswith("-") and not _landing_word_unresolved(seg, j):
+        j += 2 if argv[j] in _LANDING_GIT_GLOBAL_VALUED else 1
+    if j < len(argv) and _landing_word_unresolved(seg, j):
+        out.append(("a git subcommand word", j))
+    sub, _texts = _landing_git_text_opts(argv, opaque, g)
+    if (sub < len(argv) and argv[sub] == "push") or (sub >= len(argv) and "push" in argv[g + 1:]):
+        out.extend(("a word of a git push", k) for k in range(g + 1, len(argv)) if _landing_word_unresolved(seg, k))
+    return out
+
+
+# What a word's text bash expands to something the guard does not read: read as '*' when a word is matched
+# against the declared tool's file names (_landing_tool_pattern).
+_LANDING_PATTERN_EXPANSION_RE = re.compile(r"\$\{[^{}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?$!-]|`[^`]*`?"
+                                           r"|\{[^{}\s]*\.\.[^{}\s]*\}")
+_LANDING_GLOB_PART_RE = re.compile(r"[*?]|\[[^\]]*\]")
+
+
+def _landing_tool_pattern(seg, i, tool_bases):
+    """True when a word of seg from its program word on holds a construct the guard does not resolve
+    (_landing_word_unresolved) and, read as a glob pattern (each expansion read as '*', each literal brace
+    list expanded), its last path component may match one of the declared tool's file names (tool_bases),
+    unless its literal part is empty or only the tool's extension (*, *.py), which names no file in
+    particular."""
+    if not tool_bases:
+        return False
+    for k in range(i, len(seg.argv)):
+        if not _landing_word_unresolved(seg, k):
+            continue
+        for candidate in _landing_braced(seg.argv[k]).split(" "):
+            pattern = _LANDING_PATTERN_EXPANSION_RE.sub("*", candidate.rsplit("/", 1)[-1])
+            literal = _LANDING_GLOB_PART_RE.sub("", pattern)
+            for base in tool_bases:
+                if literal in ("", posixpath.splitext(base)[1]):
+                    continue
+                if fnmatch.fnmatchcase(base, pattern):
+                    return True
+    return False
+
+
+def _landing_unresolved_surface(seg, names, i, wrapped, tool_bases):
+    """The refusal of a lexed segment holding a construct the guard does not resolve where it reads a command,
+    as a short phrase, or None: in a text bash runs as a command (_landing_command_strings, _landing_unresolved);
+    in a word that decides whether the command is on the landing surface (_landing_unresolved_words); or in a
+    word that may name the declared tool's file (_landing_tool_pattern, under a declaration naming one)."""
+    argv, opaque = seg.argv, seg.argv_opaque
+    for kind, text in _landing_command_strings(argv, opaque, names, i, wrapped):
+        if _landing_unresolved(text):
+            return "a construct this guard does not resolve (an expansion, substitution, glob or brace range) in " \
+                   "{}, which bash runs as a command".format(kind)
+    for kind, _k in _landing_unresolved_words(seg, names, i, wrapped):
+        return "a construct this guard does not resolve (an expansion, glob or brace) in {}, which decides " \
+               "whether the command lands".format(kind)
+    if _landing_tool_pattern(seg, i, tool_bases):
+        return "a pattern or expansion that may name the declared landing tool's file"
+    return None
+
+
+def _landing_subst_texts(text):
+    """The text of each outermost command or process substitution in text (_LANDING_SUBST_RE), from just after
+    its opener to just before its close: the matching ')' of $(, <( or >( and the matching '}' of a funsub,
+    counted by depth whatever the quoting, and the next backquote after a backquote. A substitution whose close
+    is not found, or whose text holds an odd number of single or of double quotes (a close may be quoted, so
+    its end is not certain), runs to the end of text. One pass over text."""
+    out, pos = [], 0
+    while True:
+        opener = _LANDING_SUBST_RE.search(text, pos)
+        if opener is None:
+            return out
+        start = opener.end()
+        if opener.group() == "`":
+            end = text.find("`", start)
+        else:
+            close = "}" if opener.group().startswith("${") else ")"
+            reopen = "{" if close == "}" else "("
+            depth, end = 1, -1
+            for at in range(start, len(text)):
+                ch = text[at]
+                if ch == reopen:
+                    depth += 1
+                elif ch == close:
+                    depth -= 1
+                    if depth == 0:
+                        end = at
+                        break
+        inner = text[start:] if end < 0 else text[start:end]
+        if end >= 0 and (inner.count("'") % 2 or inner.count('"') % 2):
+            inner, end = text[start:], -1
+        out.append(inner)
+        if end < 0:
+            return out
+        pos = end + 1
+
+
+def _landing_subst_unresolved(command):
+    """The refusal of a command holding a command or process substitution whose text (_landing_subst_texts, a
+    nested opener included) holds a construct the guard does not resolve (_landing_unresolved), or None."""
+    if not any(_landing_unresolved(inner) for inner in _landing_subst_texts(_landing_joined(command))):
+        return None
+    return "a construct this guard does not resolve (an expansion, substitution, glob or brace range) in a " \
+           "command or process substitution, which bash runs as a command"
+
+
 def _landing_mcp_surface(tool_name, tool_input):
     """The land surface an MCP tool call shows, or None: the tool name after its mcp__<server>__ prefix,
     lowercased, holds merge (whatever the server is called: a pull-request, branch or auto-merge tool alike),
@@ -52046,9 +52346,13 @@ def _landing_admitted(segments, prefix, command):
 def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
     """The land surface a Bash command shows, as a short phrase, or None: an unreadable command; where the
     shared lexer cannot read it (lex_failed), a raw land surface (_landing_raw_surface) or any word of
-    _LANDING_RUNS_CODE_RE (a process substitution feeding bash, for one); else the first lexed segment's
-    surface (_landing_segment_surface). tool_bases is empty for the declaration-free reading landing_route
-    makes before starting any process. Starts no process."""
+    _LANDING_RUNS_CODE_RE (a process substitution feeding bash, for one), or a construct it does not resolve
+    in a substitution's text (_landing_subst_unresolved); else the first lexed segment's surface
+    (_landing_segment_surface), the readings across segments, a substitution (_landing_unread_surface), a
+    construct the guard does not resolve where bash reads a command or in a word that decides whether a
+    command lands (_landing_unresolved_surface), and the convergent reading (_landing_named_surface). tool_bases
+    is empty for the declaration-free reading landing_route makes before starting any process. Starts no
+    process."""
     if command is None:
         return "a Bash call with no readable command ({})".format(detail)
     if lex_failed:
@@ -52057,7 +52361,7 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
         if _LANDING_RUNS_CODE_RE.search(command):
             return "a command the guard's lexer could not read that runs a shell, an interpreter, gh or an " \
                    "HTTP client"
-        return _landing_named_surface(command, None, tool_bases)
+        return _landing_subst_unresolved(command) or _landing_named_surface(command, None, tool_bases)
     memo = {}
     for seg in segments or ():
         surface = _landing_segment_surface(seg, tool_bases, command, memo)
@@ -52069,6 +52373,15 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases):
     surface = _landing_unread_surface(command, tool_bases)
     if surface is not None:
         return surface
+    # A construct the guard does not resolve where bash reads a command, or in a word that decides whether
+    # the command lands, is refused whatever the text names (_landing_unresolved_surface).
+    for seg in segments or ():
+        names = [posixpath.basename(word) for word in seg.argv]
+        i = _landing_program_at(seg.argv)
+        wrapped = _LANDING_RUNNER_RE.match(names[i] if i < len(names) else "") is not None
+        surface = _landing_unresolved_surface(seg, names, i, wrapped, tool_bases)
+        if surface is not None:
+            return surface
     # Round 6: the convergent reading. Whatever the readings above found, a command whose raw text names the
     # landing surface is refused unless landing_route admitted it as the declared command alone, or it names it
     # only as a plain git command's text (_landing_git_data).
@@ -52092,7 +52405,7 @@ def _landing_unread_surface(command, tool_bases):
     if _LANDING_RUNS_CODE_RE.search(joined, opener.start()):
         return "a command or process substitution that may run a shell, an interpreter, gh or an HTTP client, " \
                "whose command this guard does not read"
-    return None
+    return _landing_subst_unresolved(command)
 
 
 _LANDING_DECLARERS = frozenset(("export", "declare", "typeset", "local", "readonly", "env"))
