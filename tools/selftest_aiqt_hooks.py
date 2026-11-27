@@ -8060,8 +8060,16 @@ def _test_landing_route(failures, tmp):
     a construct the guard does not resolve in text bash runs as a command (eval, ssh, watch, trap, a shell -c,
     a git command value, a substitution) or in a word that decides whether a command lands is refused, as is a
     pattern that may name the tool's file; the git data exemption names the tool only under git add, diff or
-    log; lr6-bash-c-expansion-flip now denies, with lr7-bash-c-view-flip beside it. Synthetic payloads only; no submitted command is executed, and the fixtures are local git
-    repositories under tmp."""
+    log; lr6-bash-c-expansion-flip now denies, with lr7-bash-c-view-flip beside it. Round 8 rows (lr8-*): an
+    ANSI-C quote is decoded in full and its decoded text read again where bash runs it, and an undecodable or
+    locale quote is refused; text bash runs as a command is lexed and read as a command; every git word is read
+    wherever it stands, and a subcommand that is not a git built-in, an unknown global option, --config-env,
+    --exec-path=, a remote helper address and a variable assignment holding an expansion beside git, sudo or
+    doas are refused, as is a sudo or doas shell command holding an unresolved construct; any brace expansion
+    in command text, or in a word that may name the tool, is refused; each round 7 piece the round 7 review
+    found with no failing row has one (lr8-lf-*). lr-git-alias-flip and lr7-brace-flip now deny, with
+    lr8-*-flip rows beside them. Synthetic payloads only; no submitted command is executed, and the fixtures
+    are local git repositories under tmp."""
     root = tmp / "landing-route"
     try:
         valid = _lr_repo(root / "valid", _LR_DECL)
@@ -8529,7 +8537,8 @@ def _test_landing_route(failures, tmp):
         ("lr-parallel", valid, "parallel ::: 'gh pr merge 7'", "deny:runs its text as a command"),
         ("lr-watch-flip", valid, "watch -n 1 ls", "allow"),
         ("lr-git-alias", valid, "git -c alias.l='!gh pr merge 7' l", "deny:git setting that runs a shell"),
-        ("lr-git-alias-flip", valid, "git -c alias.l='!git status' l", "allow"),
+        # Round 8 (N-2): a subcommand that is not a git built-in is refused, whatever its alias runs.
+        ("lr-git-alias-flip", valid, "git -c alias.l='!git status' l", "deny:not a git built-in (l)"),
         ("lr-procsub-bash", valid, "bash <(base64 -d <<< Z2ggcHIgbWVyZ2UgNw==)", "deny:lexer could not read that"),
         ("lr-procsub-flip", valid, "diff <(sort a) <(sort b)", "allow"),
         # Writes to a protected branch other than a merge (M4).
@@ -8698,7 +8707,7 @@ def _test_landing_route(failures, tmp):
         ("lr6-absent-echo-mention", absent, "echo 'gh pr merge 7'", "allow"),
         ("lr6-git-push-main", valid, "git push origin main", "deny:a git push to a protected branch"),
         ("lr6-git-push-refspec", valid, "git push origin HEAD:refs/heads/main", "deny:a git push to a protected"),
-        ("lr6-git-push-alias", valid, "git -c alias.p='push origin main' p", "deny:a git push to a protected"),
+        ("lr6-git-push-alias", valid, "git -c alias.p='push origin main' p", "deny:not a git built-in (p)"),
         ("lr6-git-push-topic-flip", valid, "git push origin topic", "allow"),
         ("lr6-git-push-absent", absent, "git push origin main", "allow"),
         ("lr6-git-message-continuation-flip", valid, "git commit -m 'gh pr mer\\\nge stays data'", "allow"),
@@ -8729,7 +8738,7 @@ def _test_landing_route(failures, tmp):
         ("lr7-ansi-tool", tooledit, "eval 'python3 tools/merge_p$" + _LR_Q + "r" + _LR_Q + ".py'", "deny"),
         ("lr7-ansi-trap", valid, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny:names the landing"),
         ("lr7-ansi-trap-gh", valid, "trap \"g\\$'h' pr merge 8\" EXIT", "deny:names the landing"),
-        ("lr7-locale-trap", valid, "trap 'gh pr mer$\"g\"e 8' EXIT", "deny:names the landing"),
+        ("lr7-locale-trap", valid, "trap 'gh pr mer$\"g\"e 8' EXIT", "deny:in a trap action"),
         ("lr7-ansi-funsub", valid, "ls > \"${ g$'h' pr mer$'g'e 8; }\"", "deny"),
         ("lr7-ansi-upload-pack", valid, "git ls-remote --upload-pack='gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8' .",
          "deny"),
@@ -8737,9 +8746,11 @@ def _test_landing_route(failures, tmp):
         ("lr7-ansi-trap-orphan", orphan, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny"),
         ("lr7-ansi-flip", valid, "eval 'gh pr vi$" + _LR_Q + "e" + _LR_Q + "w 8'", "allow"),
         # A brace expansion of a literal list is read expanded.
-        ("lr7-brace-eval", valid, "eval 'gh pr mer{g,x}e 8'", "deny:names the landing"),
+        # Round 8 (L-B): any brace expansion in text bash runs as a command is refused.
+        ("lr7-brace-eval", valid, "eval 'gh pr mer{g,x}e 8'", "deny:in an eval or ssh text"),
         ("lr7-brace-push", valid, "git push origin ma{i,i}n", "deny"),
-        ("lr7-brace-flip", valid, "eval 'gh pr {view,diff} 8'", "allow"),
+        ("lr7-brace-flip", valid, "eval 'gh pr {view,diff} 8'", "deny:in an eval or ssh text"),
+        ("lr8-brace-flip", valid, "eval 'gh pr view 8'", "allow"),
         # A construct the guard does not resolve (an expansion, substitution, glob or brace range) in text bash
         # runs as a command is refused, whatever the text names.
         ("lr7-unresolved-eval", valid, "eval 'ls *.py'", "deny:in an eval or ssh text"),
@@ -8790,6 +8801,119 @@ def _test_landing_route(failures, tmp):
          "deny:names the landing surface (the declared landing tool)"),
         ("lr7-module-tool-echo", valid, "echo python3 -m tools.merge_pr",
          "deny:names the landing surface (the declared landing tool)"),
+        # Round 8 (M-A): an ANSI-C quote is decoded in full and the decoded text read again as the command bash
+        # runs; a quote that cannot be decoded whole, a locale quote, and decoded text the lexer cannot read
+        # whole are refused.
+        ("lr8-ansi-eval-dollar", valid, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny:read with its ANSI-C quotes"),
+        ("lr8-ansi-eval-subst", valid, "eval $'gh pr \\x24(printf mer; printf ge) 8'", "deny:ANSI-C quotes decoded"),
+        ("lr8-ansi-eval-backquote", valid, "eval $'gh pr mer\\x60printf g\\x60e 8'", "deny:ANSI-C quotes decoded"),
+        ("lr8-ansi-eval-glob", valid, "eval $'gh pr mer\\x3fe 8'", "deny:ANSI-C quotes decoded"),
+        ("lr8-ansi-bash-c", valid, "bash -c $'gh pr mer\\x24{X:-g}e 8'", "deny:in a shell -c text"),
+        ("lr8-ansi-trap", valid, "trap $'gh pr mer\\x24{X:-g}e 8' EXIT", "deny:in a trap action"),
+        ("lr8-ansi-git-c", valid, "git -c core.editor=$'gh pr mer\\x24{X:-g}e 7' commit --amend",
+         "deny:in a git setting"),
+        ("lr8-ansi-push", valid, "eval $'git push origin ma\\x24{X:-i}n'", "deny"),
+        ("lr8-ansi-tool", tooledit, "eval $'python3 tools/merge_p\\x24{X:-r}.py'", "deny"),
+        ("lr8-ansi-eval-malformed", malformed, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny"),
+        ("lr8-ansi-eval-orphan", orphan, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny"),
+        ("lr8-ansi-eval-absent", absent, "eval $'gh pr mer\\x24{X:-g}e 8'", "allow"),
+        ("lr8-ansi-escaped-eval", valid, "eval \"\\$'gh pr mer\\\\x24{X:-g}e 8'\"", "deny:in an eval or ssh text"),
+        ("lr8-ansi-text-glob", valid, "eval \"echo \\$'\\\\x2a'\"", "deny:in an eval or ssh text"),
+        ("lr8-ansi-unreadable", valid, "trap $'echo \\x22unclosed' EXIT", "deny:in a trap action"),
+        ("lr8-ansi-nul", valid, "echo $'a\\0b'", "deny:cannot decode whole"),
+        ("lr8-ansi-nonascii", valid, "echo $'\\xc3\\xa9'", "deny:cannot decode whole"),
+        ("lr8-locale-top", valid, "echo $\"hi\"", "deny:locale quote"),
+        ("lr8-locale-eval", valid, "eval 'echo $\"hi\"'", "deny:in an eval or ssh text"),
+        ("lr8-ansi-flip", valid, "echo $'a\\tb'", "allow"),
+        ("lr8-ansi-view-flip", valid, "eval $'gh pr vi\\x65w 8'", "allow"),
+        ("lr8-ansi-nested-flip", valid, "eval $'echo \\x24\\x27abc\\x27'", "allow"),
+        # Text bash runs as a command is lexed and read like a command: a git subcommand that is not a built-in
+        # inside it is refused, and so is text the lexer cannot read whole (a git value excepted).
+        ("lr8-text-git-alias", valid, "eval 'git lg'", "deny:in an eval or ssh text"),
+        ("lr8-text-nested-eval", valid, "eval \"eval 'git lg'\"", "deny:in an eval or ssh text"),
+        ("lr8-text-unreadable", valid, "bash -c 'echo \"unclosed'", "deny:in a shell -c text"),
+        ("lr8-text-flip", valid, "bash -c 'git status'", "allow"),
+        ("lr8-text-depth", valid, "eval " * 6 + "x", "deny:in an eval or ssh text"),
+        ("lr8-text-depth-flip", valid, "eval " * 5 + "x", "allow"),
+        ("lr8-git-value-unreadable-flip", valid, "git -c user.name=\"O'Brien\" log", "allow"),
+        # Round 8 (N-1): commands git or sudo run from settings in the same call.
+        ("lr8-git-editor-env", valid, "GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
+         "deny:in a variable assignment"),
+        ("lr8-export-editor", valid, "export GIT_EDITOR='gh pr mer${X:-g}e 7'; git commit --amend",
+         "deny:in a variable assignment"),
+        ("lr8-env-ssh-command", valid, "env GIT_SSH_COMMAND='ssh $X' git fetch", "deny:in a variable assignment"),
+        ("lr8-sudo-assign-git", valid, "sudo GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
+         "deny:in a variable assignment"),
+        ("lr8-make-assign-flip", valid, "make CFLAGS=$X && git status", "allow"),
+        ("lr8-path-git", valid, "PATH=$PATH:/x git status", "deny:in a variable assignment"),
+        ("lr8-assign-flip", valid, "GIT_PAGER=cat git log", "allow"),
+        ("lr8-assign-no-git-flip", valid, "PATH=$PATH:/x make", "allow"),
+        ("lr8-config-env", valid, "ED=vi git --config-env=core.editor=ED commit --amend", "deny:--config-env"),
+        ("lr8-config-env-word", valid, "git --config-env core.editor=ED commit --amend", "deny:--config-env"),
+        ("lr8-exec-path", valid, "git --exec-path=/tmp/x status", "deny:--exec-path"),
+        ("lr8-exec-path-flip", valid, "git --exec-path", "allow"),
+        ("lr8-sudo-shell", valid, "sudo -s 'gh pr mer${X:-g}e 8'", "deny:in a sudo or doas shell command"),
+        ("lr8-doas-shell", valid, "doas -s 'ls *'", "deny:in a sudo or doas shell command"),
+        ("lr8-sudo-shell-flip", valid, "sudo -i git status", "allow"),
+        ("lr8-difftool-x", valid, "git difftool -y -x 'gh pr mer${X:-g}e 8'", "deny:in a git setting"),
+        ("lr8-ls-remote-u-attached", valid, "git ls-remote -u'gh pr mer${X:-g}e 8' .", "deny:in a git setting"),
+        ("lr8-send-email", valid, "git send-email --sendmail-cmd='gh pr mer${X:-g}e 8'",
+         "deny:not a git built-in (send-email)"),
+        ("lr8-remote-helper", valid, "git -c protocol.ext.allow=always fetch 'ext::sh -c x'", "deny:remote helper"),
+        ("lr8-remote-helper-flip", valid, "git grep -n 'std::string'", "allow"),
+        # Round 8 (N-2): every git word is read, wherever it stands, and a subcommand that is not a git built-in
+        # (an alias or a program on PATH) is refused.
+        ("lr8-find-exec-push", valid, "find . -maxdepth 0 -exec git push origin ma${X:-i}n \\;",
+         "deny:in a word of a git push"),
+        ("lr8-chronic-push", valid, "chronic git push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr8-chronic-push-flip", valid, "chronic git push origin topic", "allow"),
+        ("lr8-find-exec-git-c", valid, "find . -exec git -c core.editor='ed $X' commit \\;", "deny:in a git setting"),
+        ("lr8-find-exec-git-flip", valid, "find . -maxdepth 0 -exec git status \\;", "allow"),
+        ("lr8-wrapped-git-then-eval", valid, "sudo -u git eval 'ls *'", "deny:in an eval or ssh text"),
+        ("lr8-alias-push", valid, "git -c alias.p=push p origin ma${X:-i}n", "deny:not a git built-in (p)"),
+        ("lr8-git-lg", valid, "git lg", "deny:not a git built-in (lg)"),
+        ("lr8-grep-git", valid, "grep git README.md", "deny:not a git built-in (README.md)"),
+        ("lr8-git-lg-absent", absent, "git lg", "allow"),
+        ("lr8-unknown-global", valid, "git --frob status", "deny:global option this guard does not know"),
+        ("lr8-unknown-global-push", valid, "git --frob push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr8-git-version-flip", valid, "git --version", "allow"),
+        ("lr8-git-version-expansion", valid, "git --version $X", "deny:in a git subcommand word"),
+        ("lr8-git-help-push", valid, "git --help push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr8-git-help-flip", valid, "git help push", "allow"),
+        ("lr8-submodule-flip", valid, "git submodule update --init", "allow"),
+        ("lr8-dashed-push", valid, "git-push origin main", "deny:a git push to a protected"),
+        ("lr8-dashed-push-path", valid, "/usr/lib/git-core/git-push origin main", "deny:a git push to a protected"),
+        ("lr8-dashed-unknown", valid, "git-lfs pull", "deny:not a git built-in (lfs)"),
+        ("lr8-dashed-push-flip", valid, "git-push origin topic", "allow"),
+        ("lr8-git-words-bound", valid, "echo " + "git " * 65, "deny:more than 64 git words"),
+        # Round 8 (L-B): a brace expansion in a word that may name the tool, or in text bash runs as a command,
+        # is refused whatever it holds; a blank inside it is not parsed.
+        ("lr8-brace-tool-blank", tooledit, "coverage run tools/merge_p{r,' '}.py", "deny:may name the declared"),
+        ("lr8-brace-module-blank", tooledit, "python3 -m tools.merge_p{r,' '}", "deny:may name the declared"),
+        ("lr8-brace-tool-blank-expansion", tooledit, "coverage run tools/merge_p{r,' '}${X}.py",
+         "deny:may name the declared"),
+        ("lr8-brace-tool-slash-expansion", tooledit, "coverage run {tools/merge_p,x}$X.py",
+         "deny:may name the declared"),
+        ("lr8-brace-coverage-module", tooledit, "coverage run -m tools.merge_p{r,' '}", "deny:may name the declared"),
+        ("lr8-brace-pytest-blank", tooledit, "python3 -m pytest tools/merge_p{r,' '}.py", "deny:may name the"),
+        ("lr8-brace-word", valid, "mkdir -p a/{b,c}", "deny:may name the declared"),
+        ("lr8-brace-word-quoted-flip", valid, "echo '{a,b}'", "allow"),
+        ("lr8-brace-word-absent", absent, "mkdir -p a/{b,c}", "allow"),
+        ("lr8-brace-text", valid, "bash -c 'echo {a,b}'", "deny:in a shell -c text"),
+        ("lr8-brace-text-flip", valid, "bash -c 'echo {}'", "allow"),
+        # L-F: the round 7 pieces that changed an outcome with no failing row, each pinned by its reason.
+        ("lr8-lf-backquote", valid, "eval 'ls `date`'", "deny:in an eval or ssh text"),
+        ("lr8-lf-procsub", valid, "eval 'diff <(ls) b'", "deny:in an eval or ssh text"),
+        ("lr8-lf-procsub-git-value", valid, "git -c core.pager='less <(ls)' log", "deny:in a git setting"),
+        ("lr8-lf-bracket", valid, "eval 'ls [ab]'", "deny:in an eval or ssh text"),
+        ("lr8-lf-brace-blank", valid, "eval 'echo {a,\" b\"}'", "deny:in an eval or ssh text"),
+        ("lr8-lf-brace-leftover", valid, "eval 'echo {a,b}{a,b}{a,b}{a,b}{a,b}'", "deny:in an eval or ssh text"),
+        ("lr8-lf-rebase-x-attached", valid, "git rebase -x'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr8-lf-foreach", valid, "git submodule foreach 'echo $name'", "deny:in a git setting"),
+        ("lr8-lf-odd-quote", valid, "x=$(echo \")\"); ls *.py", "deny:in a command or process substitution"),
+        ("lr8-lf-tilde", valid, "~/bin/tool --x", "allow"),
+        ("lr8-lf-quoted-dollar", valid, "git push origin '$BR'", "deny:in a word of a git push"),
+        ("lr8-lf-unexpanded-each-source", valid, "echo \"git push origin ma{i,x}${X}n\"", "deny:names the landing"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
