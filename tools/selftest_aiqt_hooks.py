@@ -7801,13 +7801,20 @@ _LR_DECL = ('format-version = 1\ncommand = ["python3", "-I", "-B", "tools/merge_
 _LR_SANCTIONED = "python3 -I -B tools/merge_pr.py --pr 7 --head 0123456789abcdef0123456789abcdef01234567"
 
 
+_LR_TOOL = "#!/usr/bin/env python3\nprint('landing tool fixture')\n"
+
+
 def _lr_repo(path, decl=None, kind="file"):
     """A git repository (_init_repo) whose HEAD commit carries .aiqt/landing.toml holding decl: a regular file,
     or (kind "symlink") a committed symlink to a regular file holding it; decl None commits no declaration.
-    Returns the Path."""
+    With a declaration the same commit carries the declared tool, tools/merge_pr.py (_LR_TOOL), so the
+    declared command's tool file can be shown to be HEAD's. The branch 'other' stays at the seed commit,
+    before the declaration. Returns the Path."""
     repo = _init_repo(path)
     if decl is None:
         return repo
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
     (repo / ".aiqt").mkdir(exist_ok=True)
     if kind == "symlink":
         (repo / "landing-real.toml").write_text(decl, encoding="utf-8")
@@ -7828,7 +7835,24 @@ def _lr_decide(cwd, command=None, tool="Bash", tool_input=None):
         code, stdout_obj, _stderr = aiqt_hooks.landing_route(data)
     except Exception as exc:
         return "crash: {}".format(type(exc).__name__)
-    return _reduce_result(code, stdout_obj)
+    got = _reduce_result(code, stdout_obj)
+    if got == "deny":
+        # A "deny:<text>" expectation also needs <text> in the deny reason, so a row can tell WHICH reading
+        # denied (a revert of one piece that another piece still denies changes the reason, not the decision).
+        reason = ((stdout_obj or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
+        return "deny", reason if isinstance(reason, str) else ""
+    return got
+
+
+def _lr_matches(got, want):
+    """True when a _lr_decide result meets want: "allow", "deny", or "deny:<text>" (deny with <text> in the
+    reason)."""
+    if isinstance(got, tuple):
+        _kind, reason = got
+        if want == "deny":
+            return True
+        return want.startswith("deny:") and want[len("deny:"):] in reason
+    return got == want
 
 
 def _test_landing_route(failures, tmp):
@@ -7836,8 +7860,12 @@ def _test_landing_route(failures, tmp):
     (gh pr merge, a REST merge request, a GraphQL merge mutation, an MCP merge tool) is denied unless the whole
     Bash command is one simple command whose argv begins with the declared prefix exactly; with no declaration
     the guard has no effect; a declaration that is malformed, a symlink or oversized denies every land action.
-    Each changed outcome has a row beside it whose decision does not change. Synthetic payloads only; no
-    submitted command is executed, and the fixtures are local git repositories under tmp."""
+    Round 2 rows: moving HEAD (orphan, detached, reset) does not disarm it; the admitted command must run HEAD's
+    committed tool from the top level; escaped, wrapper-hidden, stdin-shell, eval/ssh, xargs, branch-merge,
+    alias and other-client forms are denied; and each piece of the handler has a row that fails with that piece
+    reverted ("deny:<text>" rows pin the reason where another piece would still deny). Each changed outcome
+    has a row beside it whose decision does not change. Synthetic payloads only; no submitted command is
+    executed, and the fixtures are local git repositories under tmp."""
     root = tmp / "landing-route"
     try:
         valid = _lr_repo(root / "valid", _LR_DECL)
@@ -7846,6 +7874,41 @@ def _test_landing_route(failures, tmp):
         symlink = _lr_repo(root / "symlink", _LR_DECL, kind="symlink")
         oversized = _lr_repo(root / "oversized", _LR_DECL + "# " + "x" * aiqt_hooks._LANDING_MAX_BYTES + "\n")
         badversion = _lr_repo(root / "badversion", _LR_DECL.replace("format-version = 1", "format-version = true"))
+        unknownkey = _lr_repo(root / "unknownkey", _LR_DECL + "extra = 1\n")
+        emptycmd = _lr_repo(root / "emptycmd", "format-version = 1\ncommand = []\n")
+        pathtool = _lr_repo(root / "pathtool", 'format-version = 1\ncommand = ["merge-tool", "--land"]\n')
+        nongit = root / "nongit"
+        nongit.mkdir(parents=True, exist_ok=True)
+        unborn = root / "unborn"
+        unborn.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(unborn)], check=True, capture_output=True,
+                       timeout=30, env=git_fixture_env())
+        # Moving HEAD without a commit: an orphan branch (unborn HEAD), a detached HEAD at the seed commit
+        # before the declaration, and a reset of main itself to that commit (only the reflog still names the
+        # declaring commit); the absent repository detached the same way stays absent.
+        orphan = _lr_repo(root / "orphan", _LR_DECL)
+        _git(orphan, "checkout", "-q", "--orphan", "lone")
+        detached = _lr_repo(root / "detached", _LR_DECL)
+        _git(detached, "checkout", "-q", "--detach", "other")
+        reset = _lr_repo(root / "reset", _LR_DECL)
+        _git(reset, "reset", "-q", "--hard", "other")
+        absent_detached = _lr_repo(root / "absent-detached")
+        _git(absent_detached, "checkout", "-q", "--detach", "other")
+        # The working tree the admitted command resolves: a cwd below the top level, an uncommitted edit of the
+        # tool, the tool replaced by a symlink to an identical copy, and a tool HEAD does not carry (deleted by a
+        # commit, then written back untracked).
+        (valid / "sub" / "deeper").mkdir(parents=True, exist_ok=True)
+        tooledit = _lr_repo(root / "tooledit", _LR_DECL)
+        (tooledit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
+        toollink = _lr_repo(root / "toollink", _LR_DECL)
+        (toollink / "copy.py").write_text(_LR_TOOL, encoding="utf-8")
+        (toollink / "tools" / "merge_pr.py").unlink()
+        os.symlink("../copy.py", str(toollink / "tools" / "merge_pr.py"))
+        untracked = _lr_repo(root / "untracked", _LR_DECL)
+        _git(untracked, "rm", "-q", "tools/merge_pr.py")
+        _git(untracked, "commit", "-q", "-m", "drop the tool", env_identity=True)
+        (untracked / "tools").mkdir(exist_ok=True)
+        (untracked / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as exc:
         failures.append("(lr-fixtures) could not build the landing-route fixtures: {}".format(exc))
         return
@@ -7898,10 +7961,86 @@ def _test_landing_route(failures, tmp):
         ("lr-oversized", oversized, "gh pr merge 7 --squash", "deny"),
         ("lr-oversized-flip", oversized, "gh pr view 7", "allow"),
         ("lr-bad-version", badversion, "gh pr merge 7 --squash", "deny"),
+        # Round 2. Each row below fails with its own piece of the handler reverted; a "deny:<text>" row also
+        # pins which reading denied, where another piece would still deny the same command.
+        # Which declaration state denied (the reason names the check).
+        ("lr-oversized-reason", oversized, "gh pr merge 7", "deny:over the 65536-byte bound"),
+        ("lr-bad-version-reason", badversion, "gh pr merge 7", "deny:format-version is not 1"),
+        ("lr-symlink-reason", symlink, "gh pr merge 7", "deny:is a symlink"),
+        ("lr-unknown-key", unknownkey, "gh pr merge 7", "deny:unknown key(s) extra"),
+        ("lr-empty-command", emptycmd, "gh pr merge 7", "deny:command is not a non-empty list"),
+        ("lr-nongit", nongit, "gh pr merge 7", "allow"),
+        ("lr-unborn", unborn, "gh pr merge 7", "allow"),
+        ("lr-nul", absent, "gh pr view 7\x00; gh pr merge 7", "deny"),
+        # Moving HEAD does not disarm the guard (F1): another ref or a reflog entry still names a declaring
+        # commit; the same moves in a repository that never declared stay inert.
+        ("lr-orphan", orphan, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-orphan-declared-refused", orphan, _LR_SANCTIONED, "deny:a spelling of the declared"),
+        ("lr-detached", detached, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-reset-hard", reset, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-absent-detached", absent_detached, "gh pr merge 7", "allow"),
+        # The admitted command runs HEAD's committed tool from the top level, or it is refused (F2).
+        ("lr-admitted-subdir", valid / "sub" / "deeper", _LR_SANCTIONED, "deny:not the repository's top level"),
+        ("lr-admitted-tool-edited", tooledit, _LR_SANCTIONED, "deny:differs from HEAD's"),
+        ("lr-admitted-tool-edited-flip", tooledit, "gh pr view 7", "allow"),
+        ("lr-admitted-tool-symlink", toollink, _LR_SANCTIONED, "deny:reached through a symlink"),
+        ("lr-admitted-tool-untracked", untracked, _LR_SANCTIONED, "deny:HEAD carries no regular file"),
+        ("lr-admitted-path-tool", pathtool, "merge-tool --land 7", "deny:not a repository-relative path"),
+        ("lr-admitted-redirect", valid, _LR_SANCTIONED + " > land.log 2>&1", "allow"),
+        # Escaped spellings (F3): ANSI-C, JSON and percent escapes, a quote split after an escape, dot segments.
+        ("lr-graphql-ansi-c", valid, "gh api graphql -f query=$'mutation{\\x6dergePullRequest(input:{})"
+                                     "{clientMutationId}}'", "deny:GraphQL merge mutation"),
+        ("lr-graphql-ansi-c-split", valid, "gh api graphql -f query=$'mutation{\\x6derge'\"PullRequest(input:{})"
+                                           "{clientMutationId}}\"", "deny:GraphQL merge mutation"),
+        ("lr-graphql-ansi-c-flip", valid, "gh api graphql -f query=$'query{\\x76iewer{login}}'", "allow"),
+        ("lr-curl-json-escape", valid, "curl -X POST https://api.github.com/graphql -d '{\"query\":\"mutation"
+                                       "{\\u006dergePullRequest(input:{}){clientMutationId}}\"}'",
+         "deny:GraphQL merge mutation"),
+        ("lr-rest-percent", valid, "gh api -X PUT repos/o/r/pulls/7/%6derge", "deny:REST"),
+        ("lr-rest-dot-segment", valid, "curl -X PUT https://api.github.com/repos/o/r/pulls/7/./merge",
+         "deny:REST"),
+        # A wrapper option valued gh hides nothing (F4).
+        ("lr-env-c-gh", valid, "env -C gh gh pr merge 7", "deny:a gh pr merge"),
+        ("lr-time-o-gh", valid, "time -o gh gh pr merge 7", "deny:a gh pr merge"),
+        ("lr-xargs-a-gh", valid, "xargs -a gh gh pr merge 7", "deny"),
+        ("lr-env-c-gh-flip", valid, "env -C gh gh pr view 7", "allow"),
+        ("lr-gh-repo-attached", valid, "gh --repo=o/r pr merge 7", "deny:a gh pr merge"),
+        # Shells reading commands the guard cannot see (F5), eval and ssh.
+        ("lr-pipe-bash", valid, "echo 'gh pr merge 7' | bash", "deny:standard input"),
+        ("lr-heredoc-bash", valid, "bash <<'EOF'\ngh pr merge 7\nEOF", "deny:standard input"),
+        ("lr-bash-s", valid, "bash -s 7 < land.sh", "deny:standard input"),
+        ("lr-bash-dev-stdin", valid, "sudo bash /dev/stdin < land.sh", "deny:standard input"),
+        ("lr-bash-script-flip", valid, "bash scripts/build.sh", "allow"),
+        ("lr-bash-c-expanded", valid, 'bash -c "$CMD"', "deny:expanded at run time"),
+        ("lr-bash-c-repo-split", valid, "bash -c 'gh pr -R o/r merge 7'", "deny:shell -c"),
+        ("lr-bash-c-tool", valid, "bash -c 'python3 tools/merge_pr.py --pr 7'", "deny:shell -c"),
+        ("lr-bash-c-flip", valid, "bash -c 'gh pr view 7'", "allow"),
+        ("lr-eval-expanded", valid, "X='gh pr merge 7'; eval \"$X\"", "deny:eval or ssh whose text"),
+        ("lr-ssh", valid, "ssh host 'gh pr merge 7'", "deny:inside an eval or ssh argument"),
+        ("lr-ssh-flip", valid, "ssh host uptime", "allow"),
+        ("lr-xargs-gh", valid, "echo pr merge 7 | xargs gh", "deny:read from standard input"),
+        ("lr-xargs-flip", valid, "ls | xargs wc -l", "allow"),
+        ("lr-find-exec-bash", valid, "find . -exec bash -c 'gh pr merge 7' \\;", "deny:shell, eval or ssh"),
+        # Branch-merge APIs (F6).
+        ("lr-rest-merges", valid, "gh api -X POST repos/o/r/merges -f base=main -f head=topic", "deny:REST"),
+        ("lr-graphql-merge-branch", valid, "gh api graphql -f query='mutation { mergeBranch(input: {}) "
+                                           "{ clientMutationId } }'", "deny:GraphQL merge mutation"),
+        ("lr-rest-branches-flip", valid, "gh api repos/o/r/branches", "allow"),
+        # Pieces a round-1 revert left without a failing row (F7).
+        ("lr-newline-chain", valid, _LR_SANCTIONED + "\ngh pr merge 8", "deny"),
+        ("lr-backquote-in-dq", valid, _LR_SANCTIONED + ' "`gh pr merge 8`"', "deny"),
+        ("lr-background", valid, _LR_SANCTIONED + " &", "deny"),
+        ("lr-assignment-prefix", valid, "FOO=1 python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-expanded-program", valid, "$GH pr merge 7", "deny:expanded at run time"),
+        ("lr-graphql-input", valid, "gh api graphql --input body.json", "deny:read from a file"),
+        # Other clients and gh aliases (F8).
+        ("lr-hub-api", valid, "hub api -X PUT repos/o/r/pulls/7/merge", "deny:REST"),
+        ("lr-gh-alias", valid, "gh lm 7", "deny:alias or extension"),
+        ("lr-gh-builtin-flip", valid, "gh repo view o/r", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
-        if got != want:
+        if not _lr_matches(got, want):
             failures.append("({}) {!r} in the {} fixture: expected {}, got {}".format(
                 label, command, cwd.name, want, got))
     mcp_rows = (
@@ -7914,10 +8053,18 @@ def _test_landing_route(failures, tmp):
          "allow"),
         ("lr-mcp-absent", absent, "mcp__github__merge_pull_request", {"pullNumber": 7}, "allow"),
         ("lr-mcp-malformed", malformed, "mcp__github__merge_pull_request", {"pullNumber": 7}, "deny"),
+        ("lr-mcp-orphan", orphan, "mcp__github__merge_pull_request", {"pullNumber": 7},
+         "deny:moving HEAD does not disarm"),
+        ("lr-mcp-auto-merge", valid, "mcp__github__enable_auto_merge", {"pullNumber": 7}, "deny:MCP merge tool"),
+        ("lr-mcp-graphql-escaped", valid, "mcp__github__graphql",
+         {"body": '{"query":"mutation{\\u006dergePullRequest(input:{}){clientMutationId}}"}'},
+         "deny:GraphQL merge mutation"),
+        ("lr-mcp-rest-merges", valid, "mcp__github__request", {"path": "repos/o/r/merges", "method": "POST"},
+         "deny:REST"),
     )
     for label, cwd, tool, tool_input, want in mcp_rows:
         got = _lr_decide(cwd, tool=tool, tool_input=tool_input)
-        if got != want:
+        if not _lr_matches(got, want):
             failures.append("({}) the MCP call {} in the {} fixture: expected {}, got {}".format(
                 label, tool, cwd.name, want, got))
     # An uncommitted edit changes nothing: the declaration is read from HEAD, never the working tree.
@@ -7929,7 +8076,7 @@ def _test_landing_route(failures, tmp):
             ("lr-uncommitted-damage-admitted", valid, _LR_SANCTIONED, "allow"),
             ("lr-uncommitted-declaration", absent, "gh pr merge 7", "allow")):
         got = _lr_decide(cwd, command)
-        if got != want:
+        if not _lr_matches(got, want):
             failures.append("({}) {!r} with an uncommitted edit of the declaration: expected {}, got {}".format(
                 label, command, want, got))
     (valid / ".aiqt" / "landing.toml").write_text(_LR_DECL, encoding="utf-8")
@@ -11091,6 +11238,13 @@ _DEADLINE_SHAPES = {
     "landing_merge_after": lambda n, base: ("Bash", {"command": _repeat("git ", n, "; gh pr merge 7")}),
     "landing_shell_c_after": lambda n, base: ("Bash", {"command": "bash -c '" + _repeat("x ", n - 9,
                                                                                          "gh pr merge 7'")}),
+    # landing_route round 2: one GraphQL field of ANSI-C escapes (each decoded by _landing_decoded, no land
+    # surface: an allow), and a run of shell -c segments before a gh pr merge (the whole-command scan runs
+    # once, not once per segment: a deny).
+    "landing_escapes": lambda n, base: ("Bash", {"command": "gh api graphql -f query=$'" + _repeat(
+        "\\x41", n - 26, "'")}),
+    "landing_shell_segments_after": lambda n, base: ("Bash", {"command": _repeat("bash -c x; ", n,
+                                                                                 "gh pr merge 7")}),
     # Uncertain '#' shapes (_DEADLINE_HASH_SHAPES): a run of separators inside a subshell before four '#'
     # characters whose comment reading depends on context (five readings), the same with each '#' on its own
     # line (sixteen readings), inside three parentheses, inside runs of parentheses on both sides, and with a
@@ -11197,7 +11351,7 @@ _DEADLINE_CASES = {
     # landing_route runs in a repository whose HEAD commits a landing declaration (_deadline_cwd), so every
     # shape reaches the declaration read, the lex and the surface scan.
     "landing_route": ("git_words", "git_words_unbal_dq", "nest_parens", "landing_merge_after",
-                      "landing_shell_c_after"),
+                      "landing_shell_c_after", "landing_escapes", "landing_shell_segments_after"),
     "inline_errexit": ("sep_semicolon", "heredocs", "nest_parens", "cd_git_fetch_unbal", "errexit_guarded",
                        "errexit_nest_parens", "errexit_case_arms", "errexit_note_after", "errexit_unread_after"),
     "orch_ask_guard": ("ask_long",),
@@ -11229,6 +11383,7 @@ _DEADLINE_DENY_CASES = frozenset((
     ("gate_weakening", "noverify_after"), ("gate_weakening", "ansi_c_noverify_after"),
     ("git_explicit_binding", "breadth_push_after_unbal"), ("heredoc_terminator", "heredoc_near_miss_lines"),
     ("landing_route", "landing_merge_after"), ("landing_route", "landing_shell_c_after"),
+    ("landing_route", "landing_shell_segments_after"),
     ("pgrep_self_match", "pgrep_self_after"), ("protected_line", "push_force_after"),
     ("protected_line", "mirror_cfg_run_after"), ("protected_line", "procsubst_run_after")))
 # The (handler, shape) cases whose note must still arrive, each within its bound. For inline_errexit: on
