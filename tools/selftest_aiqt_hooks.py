@@ -8068,7 +8068,13 @@ def _test_landing_route(failures, tmp):
     doas are refused, as is a sudo or doas shell command holding an unresolved construct; any brace expansion
     in command text, or in a word that may name the tool, is refused; each round 7 piece the round 7 review
     found with no failing row has one (lr8-lf-*). lr-git-alias-flip and lr7-brace-flip now deny, with
-    lr8-*-flip rows beside them. Synthetic payloads only; no submitted command is executed, and the fixtures
+    lr8-*-flip rows beside them. Round 9 rows (lr9-*): an ANSI-C quote is decoded only where the shared lexer
+    reads one, so a quote in a comment or here-document body hides none, and quoting the lexer cannot read whole
+    is refused; beside git, sudo or doas only a closed list of wrappers and of variable names is allowed; each git
+    word's own run options are read, abbreviated or clustered, and an unlisted merge strategy, --template and the
+    built-ins that run a program are refused. lr8-assign-flip, lr8-chronic-push-flip and lr8-find-exec-git-flip
+    now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. Synthetic payloads
+    only; no submitted command is executed, and the fixtures
     are local git repositories under tmp."""
     root = tmp / "landing-route"
     try:
@@ -8846,7 +8852,7 @@ def _test_landing_route(failures, tmp):
          "deny:in a variable assignment"),
         ("lr8-make-assign-flip", valid, "make CFLAGS=$X && git status", "allow"),
         ("lr8-path-git", valid, "PATH=$PATH:/x git status", "deny:in a variable assignment"),
-        ("lr8-assign-flip", valid, "GIT_PAGER=cat git log", "allow"),
+        ("lr8-assign-flip", valid, "GIT_PAGER=cat git log", "deny:does not list (GIT_PAGER)"),
         ("lr8-assign-no-git-flip", valid, "PATH=$PATH:/x make", "allow"),
         ("lr8-config-env", valid, "ED=vi git --config-env=core.editor=ED commit --amend", "deny:--config-env"),
         ("lr8-config-env-word", valid, "git --config-env core.editor=ED commit --amend", "deny:--config-env"),
@@ -8866,13 +8872,14 @@ def _test_landing_route(failures, tmp):
         ("lr8-find-exec-push", valid, "find . -maxdepth 0 -exec git push origin ma${X:-i}n \\;",
          "deny:in a word of a git push"),
         ("lr8-chronic-push", valid, "chronic git push origin ma${X:-i}n", "deny:in a word of a git push"),
-        ("lr8-chronic-push-flip", valid, "chronic git push origin topic", "allow"),
+        ("lr8-chronic-push-flip", valid, "chronic git push origin topic", "deny:does not read whole (chronic)"),
         ("lr8-find-exec-git-c", valid, "find . -exec git -c core.editor='ed $X' commit \\;", "deny:in a git setting"),
-        ("lr8-find-exec-git-flip", valid, "find . -maxdepth 0 -exec git status \\;", "allow"),
+        ("lr8-find-exec-git-flip", valid, "find . -maxdepth 0 -exec git status \\;",
+         "deny:does not read whole (find)"),
         ("lr8-wrapped-git-then-eval", valid, "sudo -u git eval 'ls *'", "deny:in an eval or ssh text"),
         ("lr8-alias-push", valid, "git -c alias.p=push p origin ma${X:-i}n", "deny:not a git built-in (p)"),
         ("lr8-git-lg", valid, "git lg", "deny:not a git built-in (lg)"),
-        ("lr8-grep-git", valid, "grep git README.md", "deny:not a git built-in (README.md)"),
+        ("lr8-grep-git", valid, "grep git README.md", "deny:does not read whole (grep)"),
         ("lr8-git-lg-absent", absent, "git lg", "allow"),
         ("lr8-unknown-global", valid, "git --frob status", "deny:global option this guard does not know"),
         ("lr8-unknown-global-push", valid, "git --frob push origin ma${X:-i}n", "deny:in a word of a git push"),
@@ -8914,6 +8921,72 @@ def _test_landing_route(failures, tmp):
         ("lr8-lf-tilde", valid, "~/bin/tool --x", "allow"),
         ("lr8-lf-quoted-dollar", valid, "git push origin '$BR'", "deny:in a word of a git push"),
         ("lr8-lf-unexpanded-each-source", valid, "echo \"git push origin ma{i,x}${X}n\"", "deny:names the landing"),
+        # Round 9 (M-A): ANSI-C quotes are decoded only where the shared lexer reads them, so a quote character in
+        # a comment or a quoted here-document body no longer hides one; quoting the lexer cannot read whole is
+        # refused.
+        ("lr9-ma-comment", valid, "# it's\neval $'gh pr mer\\x24{X:-g}e 8'", "deny:in an eval or ssh text"),
+        ("lr9-ma-comment-dq", valid, "true # say \"hi\neval $'gh pr mer\\x24{X:-g}e 8'", "deny:in an eval or ssh"),
+        ("lr9-ma-heredoc", valid, "cat >/dev/null <<'EOF'\nit's\nEOF\neval $'gh pr mer\\x24{X:-g}e 8'",
+         "deny:in an eval or ssh text"),
+        ("lr9-ma-bash-c", valid, "# don't\nbash -c $'gh pr mer\\x24{X:-g}e 8'", "deny:in a shell -c text"),
+        ("lr9-ma-trap", valid, "# it's\ntrap $'gh pr mer\\x24{X:-g}e 8' EXIT", "deny:in a trap action"),
+        ("lr9-ma-git-c", valid, "# it's\ngit -c core.editor=$'gh pr mer\\x24{X:-g}e 7' commit --amend",
+         "deny:in a git setting"),
+        ("lr9-ma-rest", valid, "# it's\neval $'gh api -X PUT repos/o/r/pulls/7/mer\\x24{X:-g}e'", "deny:in an eval"),
+        ("lr9-ma-tool", tooledit, "# it's\neval $'python3 tools/merge_p\\x24{X:-r}.py'", "deny"),
+        ("lr9-ma-comment-flip", valid, "# it's\neval $'gh pr vi\\x65w 8'", "allow"),
+        ("lr9-ma-passed-comment", valid, "echo ok # caf$'\\xc3\\xa9'", "deny:cannot decode whole"),
+        ("lr9-ma-passed-heredoc", valid, "cat <<'EOF'\n$'\\xff'\nEOF", "deny:cannot decode whole"),
+        ("lr9-ma-passed-flip", valid, "echo ok # it's fine", "allow"),
+        ("lr9-ma-redirect-inexact", valid, "echo x > caf$'\\xc3\\xa9'", "deny:cannot decode whole"),
+        ("lr9-ma-unlexed", valid, "grep x <<< $'a\\tb'", "deny:cannot decode whole"),
+        ("lr9-ma-unlexed-flip", valid, "grep x <<< 'a b'", "allow"),
+        ("lr9-ma-quoted-dollar-flip", valid, "grep -E 'x$' README.md", "allow"),
+        ("lr9-ma-one-word-flip", valid, "echo $'a;rm -rf x'", "allow"),
+        # Round 9 (N-1): beside git, sudo or doas, only a closed list of wrappers may stand before them and only
+        # a closed list of variables may be set, wherever the assignment stands.
+        ("lr9-n1-chronic-env", valid, "chronic env GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
+         "deny:does not read whole (chronic)"),
+        ("lr9-n1-find-env", valid, "find . -maxdepth 0 -exec env GIT_EDITOR=ed git commit --amend \\;",
+         "deny:does not read whole (find)"),
+        ("lr9-n1-env-name", valid, "env GIT_SSH_COMMAND=ssh git fetch", "deny:does not list (GIT_SSH_COMMAND)"),
+        ("lr9-n1-sudo-name", valid, "sudo PAGER=less git log", "deny:does not list (PAGER)"),
+        ("lr9-n1-export-name", valid, "export GIT_EDITOR=vi; git commit --amend", "deny:does not list (GIT_EDITOR)"),
+        ("lr9-n1-env-option", valid, "env --frob git status", "deny:option of env this guard does not read"),
+        ("lr9-n1-sudo-edit", valid, "sudo -e git status", "deny:option of sudo this guard does not read"),
+        ("lr9-n1-chronic-sudo", valid, "chronic sudo -s git status", "deny:does not read whole (chronic)"),
+        ("lr9-n1-echo-git", valid, "echo git", "deny:does not read whole (echo)"),
+        ("lr9-n1-find-sudo-shell", valid, "find . -exec sudo -s 'ls' \\;", "deny:does not read whole (find)"),
+        ("lr9-n1-safe-flip", valid, "LC_ALL=C git log", "allow"),
+        ("lr9-n1-env-safe-flip", valid, "env TZ=UTC git log", "allow"),
+        ("lr9-n1-sudo-env-flip", valid, "sudo -u root env LANG=C git status", "allow"),
+        ("lr9-n1-timeout-flip", valid, "timeout -k 5 60 git fetch", "allow"),
+        ("lr9-n1-nice-flip", valid, "nice -n 5 git status", "allow"),
+        ("lr9-n1-sudo-push-flip", valid, "sudo git push origin topic", "allow"),
+        ("lr9-n1-command-v-flip", valid, "command -v git", "allow"),
+        ("lr9-n1-env-git-word-flip", valid, "env git commit -m X=1", "allow"),
+        ("lr9-n1-no-git-flip", valid, "PAGER=less man ls", "allow"),
+        # Round 9 (N8-G): each git word's own options are read, a run option in any abbreviation or cluster, an
+        # unlisted merge strategy, --template and the built-ins that run a program are refused.
+        ("lr9-g-later-word", valid, "git commit -m x git rebase -x'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr9-g-grep-O", valid, "git grep -O'gh pr mer${X:-g}e 8' foo", "deny:in a git setting"),
+        ("lr9-g-grep-open-files", valid, "git grep --open-files='less $X' foo", "deny:in a git setting"),
+        ("lr9-g-grep-cluster", valid, "git grep -nO'less $X' foo", "deny:in a git setting"),
+        ("lr9-g-grep-O-flip", valid, "git grep -O foo", "allow"),
+        ("lr9-g-filter-setup", valid, "git filter-branch --set 'ls *' HEAD", "deny:in a git setting"),
+        ("lr9-g-rebase-abbrev", valid, "git rebase --exe 'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr9-g-rebase-cluster", valid, "git rebase -ix 'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr9-g-rebase-flip", valid, "git rebase -x 'make test' HEAD~1", "allow"),
+        ("lr9-g-clone-config", valid, "git clone --config core.sshCommand='ssh $X' url", "deny:in a git setting"),
+        ("lr9-g-strategy", valid, "git merge -s frob topic", "deny:merge strategy"),
+        ("lr9-g-strategy-long", valid, "git rebase --strat frob main", "deny:merge strategy"),
+        ("lr9-g-strategy-flip", valid, "git merge -sours topic", "allow"),
+        ("lr9-g-signoff-flip", valid, "git cherry-pick -s abc", "allow"),
+        ("lr9-g-template", valid, "git init --templ /tmp/t", "deny:--template"),
+        ("lr9-g-template-flip", valid, "git clone --depth 1 url", "allow"),
+        ("lr9-g-remote-ext", valid, "git remote-ext x 'sh -c y'", "deny:runs a program this guard does not read"),
+        ("lr9-g-shell-options-flip", valid, "bash -O extglob -c 'git status'", "allow"),
+        ("lr9-g-shell-options", valid, "bash -O '*' -c x", "deny:in a shell -c text"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
