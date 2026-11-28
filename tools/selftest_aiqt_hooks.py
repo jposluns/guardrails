@@ -8073,7 +8073,10 @@ def _test_landing_route(failures, tmp):
     is refused; beside git, sudo or doas only a closed list of wrappers and of variable names is allowed; each git
     word's own run options are read, abbreviated or clustered, and an unlisted merge strategy, --template and the
     built-ins that run a program are refused. lr8-assign-flip, lr8-chronic-push-flip and lr8-find-exec-git-flip
-    now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. Synthetic payloads
+    now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. Round 10 rows
+    (lr10-*): in a command that runs git, sudo or doas, a variable git runs or reads to choose what it runs is
+    refused wherever it is named (for, read, mapfile, getopts, printf -v, export and every other builtin, a
+    ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. Synthetic payloads
     only; no submitted command is executed, and the fixtures
     are local git repositories under tmp."""
     root = tmp / "landing-route"
@@ -8987,6 +8990,74 @@ def _test_landing_route(failures, tmp):
         ("lr9-g-remote-ext", valid, "git remote-ext x 'sh -c y'", "deny:runs a program this guard does not read"),
         ("lr9-g-shell-options-flip", valid, "bash -O extglob -c 'git status'", "allow"),
         ("lr9-g-shell-options", valid, "bash -O '*' -c x", "deny:in a shell -c text"),
+        # Round 10 (N-1): in a command that runs git, sudo or doas, a variable from the closed list git runs or
+        # reads to choose what it runs is refused wherever it is named, outside a read of it ($NAME, ${NAME}):
+        # each form the round 9 review executed, then each builtin that sets a variable from a bare name.
+        ("lr10-n1-for-editor", valid,
+         "for GIT_EDITOR in 'gh pr mer${X:-g}e 7'; do export GIT_EDITOR; git commit --amend; done",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-printf-v", valid, "printf -v GIT_EDITOR %s 'gh pr mer${X:-g}e 7'; export GIT_EDITOR; "
+         "git commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-for-ssh", valid,
+         "for GIT_SSH_COMMAND in 'gh pr mer${X:-g}e 7'; do export GIT_SSH_COMMAND; git fetch; done",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-for-path", valid, "for PATH in /tmp/x:/usr/bin; do git status; done",
+         "deny:may run or read to choose what it runs (PATH)"),
+        ("lr10-n1-mapfile", valid, "mapfile -t GIT_EDITOR <<< 'x'; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-getopts", valid, "getopts a GIT_EDITOR; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-default", valid, ': "${GIT_EDITOR:=gh pr mer${X:-g}e 7}"; export GIT_EDITOR; git commit --amend',
+         "deny:where a builtin may set it"),
+        ("lr10-n1-default-nocolon", valid, ': "${GIT_EDITOR=vi}"; git commit --amend',
+         "deny:where a builtin may set it"),
+        ("lr10-n1-export", valid, "export GIT_EDITOR; git commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-declare", valid, "declare -x GIT_EDITOR; git commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-typeset", valid, "typeset -x PAGER; git log", "deny:where a builtin may set it"),
+        ("lr10-n1-local", valid, "f() { local GIT_DIR; git status; }; f", "deny:where a builtin may set it"),
+        ("lr10-n1-readonly", valid, "readonly PATH; git status", "deny:where a builtin may set it"),
+        ("lr10-n1-unset", valid, "unset GIT_DIR; git status", "deny:where a builtin may set it"),
+        ("lr10-n1-read", valid, "read GIT_EDITOR <<< vi; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-readarray", valid, "readarray -t GIT_EDITOR <<< x; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-printf-attached", valid, "printf -vGIT_EDITOR %s vi; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-let", valid, "let PATH=1; git status", "deny:where a builtin may set it"),
+        ("lr10-n1-arith", valid, "(( PATH = 1 )); git status", "deny:where a builtin may set it"),
+        ("lr10-n1-fd", valid, "exec {GIT_EDITOR}>/dev/null; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-wait-p", valid, "wait -p GIT_EDITOR; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-heredoc", valid, "read -r n <<EOF\nPAGER\nEOF\nprintf -v \"$n\" %s vi; export \"$n\"; git log",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-quoted", valid, "for P\"A\"TH in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-escaped", valid, "for PA\\TH in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-continued", valid, "for PA\\\nTH in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-ansi", valid, "for PA$'\\x54'H in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-eval", valid, "eval 'for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done'",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-nested-git", valid, "export GIT_EDITOR; bash -c 'git commit --amend'",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-quoted-git", valid, "export GIT_EDITOR; \"g\"it commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-sudo", valid, "printf -v SUDO_EDITOR %s vi; export SUDO_EDITOR; sudo -e /etc/hosts",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-env-u", valid, "env -u GIT_DIR git status", "deny:where a builtin may set it"),
+        ("lr10-n1-orphan", orphan, "for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-malformed", malformed, "for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done",
+         "deny"),
+        ("lr10-n1-absent-flip", absent, "for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done",
+         "allow"),
+        # The new over-deny: a listed name as data in a command that runs git.
+        ("lr10-n1-message", valid, "git commit -m 'document PATH handling'", "deny:where a builtin may set it"),
+        ("lr10-n1-grep", valid, "git log --grep=EDITOR", "deny:where a builtin may set it"),
+        ("lr10-n1-read-flip", valid, 'git -C "$HOME/repo" status', "allow"),
+        ("lr10-n1-braced-read-flip", valid, 'echo "${PATH:-x}" "${#HOME}" "${!GIT_DIR}"; git log', "allow"),
+        ("lr10-n1-safe-flip", valid, "for GIT_AUTHOR_NAME in x; do git commit -m y; done", "allow"),
+        ("lr10-n1-no-git-flip", valid, "for PATH in /usr/bin; do ls; done", "allow"),
+        ("lr10-n1-other-name-flip", valid, 'for f in a b; do git add "$f"; done', "allow"),
+        ("lr10-n1-boundary-flip", valid, "echo MY_GIT_DIR XPATH PATHS; git status", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)

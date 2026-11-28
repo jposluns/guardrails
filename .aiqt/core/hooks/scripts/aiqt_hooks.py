@@ -52840,8 +52840,9 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases, dep
     whose quoting _landing_ansi_lex cannot read whole (the lexer cannot read it, a quote it cannot decode
     exactly, a '$' before a quote in text it passes over, or a locale quote) is refused. Round 9 (N-1): in a
     command with a git, sudo or doas word, a variable assignment of a name that is not on a closed list, or
-    whose value holds a construct the guard does not resolve, is refused (_landing_assignment_surface). Starts
-    no process."""
+    whose value holds a construct the guard does not resolve, is refused (_landing_assignment_surface). Round
+    10 (N-1): in a command with a git, sudo or doas token, a variable git runs or reads to choose what it runs
+    is refused wherever it is named, outside a read of it (_landing_run_var_surface). Starts no process."""
     surface = _landing_bash_surface_read(command, detail, segments, lex_failed, tool_bases, depth)
     if surface is not None or command is None:
         return surface
@@ -52868,7 +52869,8 @@ def _landing_bash_surface_read(command, detail, segments, lex_failed, tool_bases
         if _LANDING_RUNS_CODE_RE.search(command):
             return "a command the guard's lexer could not read that runs a shell, an interpreter, gh or an " \
                    "HTTP client"
-        return _landing_subst_unresolved(command) or _landing_named_surface(command, None, tool_bases)
+        return _landing_subst_unresolved(command) or _landing_run_var_surface(command) \
+            or _landing_named_surface(command, None, tool_bases)
     memo = {}
     for seg in segments or ():
         surface = _landing_segment_surface(seg, tool_bases, command, memo)
@@ -52890,6 +52892,9 @@ def _landing_bash_surface_read(command, detail, segments, lex_failed, tool_bases
         if surface is not None:
             return surface
     surface = _landing_assignment_surface(segments or ())
+    if surface is not None:
+        return surface
+    surface = _landing_run_var_surface(command)
     if surface is not None:
         return surface
     # Round 6: the convergent reading. Whatever the readings above found, a command whose raw text names the
@@ -52958,6 +52963,76 @@ def _landing_assignment_surface(segments):
                        "expansion, or a quote it cannot decode) in a variable assignment of a command that runs " \
                        "git, sudo or doas, which may run it as a command"
     return None
+
+
+# Round 10 (N-1): the CLOSED list of variables git, sudo or doas, or a program or shell git starts, runs as a
+# command or reads to choose what it runs, beside every GIT_ name not on _LANDING_SAFE_VARS (git(1), sudo(8)
+# and bash(1) ENVIRONMENT): the programs found on PATH, the configuration files HOME and XDG_CONFIG_HOME
+# locate, the editors and pagers git and sudo start (and the commands less runs), the shell git starts and its
+# startup and trace settings (BASH_ENV, ENV, SHELLOPTS, BASHOPTS, PS4), the askpass programs, and the dynamic
+# loader's preload settings. A bash builtin sets a variable from a bare name word (export, declare, typeset,
+# local, readonly, unset, for, select, read, mapfile, readarray, getopts, printf -v, wait -p, let, an
+# arithmetic command, a {NAME}> redirect, a ${NAME:=...} expansion), so in a command that runs git, sudo or
+# doas such a name is refused wherever it stands (_landing_run_var_surface), not only after the builtins listed.
+_LANDING_RUN_VARS = frozenset(("PATH", "HOME", "XDG_CONFIG_HOME", "EDITOR", "VISUAL", "PAGER", "LESS",
+                               "LESSOPEN", "LESSCLOSE", "LV", "SHELL", "ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS",
+                               "PS4", "SSH_ASKPASS", "SUDO_ASKPASS", "SUDO_EDITOR", "LD_PRELOAD", "LD_LIBRARY_PATH",
+                               "LD_AUDIT"))
+_LANDING_RUN_VAR_RE = re.compile(r"(?<![A-Za-z0-9_])(GIT_[A-Za-z0-9_]*|{})(?![A-Za-z0-9_])".format(
+    "|".join(sorted(_LANDING_RUN_VARS))))
+_LANDING_GIT_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])(?:git|sudo|doas)(?![A-Za-z0-9_])")
+# After '${NAME' and an optional [subscript]: '=' or ':=' assigns the default, anything else only reads.
+_LANDING_BRACE_SET_RE = re.compile(r"(?:\[[^\]]*\])?:?=")
+
+
+def _landing_run_var_named(text):
+    """Round 10 (N-1): the first name in text from the closed list (_LANDING_RUN_VARS, or a GIT_ name not on
+    _LANDING_SAFE_VARS) in any form but a read of it, or None. A read is $NAME, or ${NAME...}, ${#NAME...} or
+    ${!NAME...} whose name (and subscript) is not followed by '=' or ':=' (${NAME:=x} and ${NAME=x} set it).
+    Every other occurrence counts: a bare word (export NAME, read NAME, for NAME in), an attached option value
+    (printf -vNAME), a subscript (NAME[0]), an arithmetic or let operand, a {NAME}> redirect, and the same name
+    inside a quoted argument, comment or here-document body. Linear in the text."""
+    for match in _LANDING_RUN_VAR_RE.finditer(text):
+        name, start = match.group(1), match.start(1)
+        if name in _LANDING_SAFE_VARS:
+            continue
+        if start >= 1 and text[start - 1] == "$":
+            continue
+        brace = start - 1
+        if brace >= 1 and text[brace] in "#!" and text[brace - 1] == "{":
+            brace -= 1
+        if brace >= 1 and text[brace] == "{" and text[brace - 1] == "$" \
+                and _LANDING_BRACE_SET_RE.match(text, match.end(1)) is None:
+            continue
+        return name
+    return None
+
+
+def _landing_run_var_surface(command):
+    """Round 10 (N-1): the refusal, as a short phrase, of a command that runs git, sudo or doas (a git, sudo or
+    doas token anywhere in a reading of its raw text, so a git word, /usr/bin/git, git-push and a git in text
+    bash runs as a command all count) and names a variable from the closed list (_landing_run_var_named)
+    anywhere in a reading of its raw text; or None. The readings are _landing_decoded's (continuations joined,
+    escapes and ANSI-C quotes decoded, quotes dropped), so they reach what the lexer drops or cannot read (a
+    here-document or here-string, a comment, a quoted argument), and P"A"TH, PA\\TH, PA\\<newline>TH and
+    PA$'\\x54'H read as PATH; a separate reading of the lexed words found no form they miss, so none is made.
+    A plain NAME=value assignment the guard reads is read for its name by _landing_assignment_surface first,
+    which refuses every listed name with its own reason, so this reading adds only a listed name in such an
+    assignment's value (GIT_AUTHOR_NAME='PATH fix'), an over-deny kept for one linear scan. Round 9 read only
+    assignment words, so a name set by for, read, mapfile, getopts, printf -v or another builtin and then
+    exported was not read. A name assembled at run time (an expansion, a substitution, standard input or a
+    file) is not read. Starts no process."""
+    readings = _landing_decoded(command)
+    if not any(_LANDING_GIT_TOKEN_RE.search(reading) for reading in readings):
+        return None
+    found = None
+    for reading in readings:
+        found = found or _landing_run_var_named(reading)
+    if found is None:
+        return None
+    return "a variable git, sudo or doas may run or read to choose what it runs ({}) named in a command " \
+           "that runs git, sudo or doas outside a plain assignment this guard reads, where a builtin may set " \
+           "it".format(found)
 
 
 def _landing_unread_surface(command, tool_bases):
