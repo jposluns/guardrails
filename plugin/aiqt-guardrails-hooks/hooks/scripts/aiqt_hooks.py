@@ -51996,9 +51996,14 @@ def _landing_git_runs(argv, opaque, g, tool_bases):
     foreach command expanded at run time. Git runs many settings' values as commands, which the guard does not
     list one by one. A text option is one of the subcommand's own (_landing_git_text_opts), after the
     subcommand word only; any other option's next word is read, so an unknown option that might take a value
-    hides nothing."""
+    hides nothing. A short option cluster after the subcommand word holding a letter whose value git runs or
+    reads as a setting (_LANDING_GIT_RUN_SHORT, and clone's -c) has its value attached or as the next word
+    (git clone -qc<key>=<value>, git clone -qc <key>=<value>, git rebase -ix <cmd>), as git's option parser
+    reads a cluster, so both are read as such a value."""
     j, runs = g + 1, False
     sub, texts = _landing_git_text_opts(argv, opaque, g)
+    subname = _landing_git_subcommand(argv, opaque, g)[1]
+    letters = _LANDING_GIT_RUN_SHORT.get(subname, "") + ("c" if subname == "clone" else "")
     while j < len(argv):
         word = argv[j]
         key = word.split("=", 1)[0]
@@ -52012,7 +52017,9 @@ def _landing_git_runs(argv, opaque, g, tool_bases):
         # The declared tool's file names are read only in a setting or a command git runs, so git add or git
         # diff of the tool file is not a spelling of it.
         valued = runs or argv[j - 1] in _LANDING_GIT_RUN_OPTS or key in _LANDING_GIT_RUN_OPTS \
-            or word.startswith(("-c", "-x"))
+            or word.startswith(("-c", "-x")) or any(
+                at > sub and len(argv[at]) > 1 and argv[at][0] == "-" and argv[at][1] != "-"
+                and any(letter in letters for letter in argv[at][1:]) for at in (j - 1, j))
         if _landing_raw_surface(word, tool_bases if valued else frozenset()):
             return "a land surface inside a git setting that runs a shell command or a command git runs (-c, " \
                    "--exec, a run or foreach command)"
@@ -52299,9 +52306,8 @@ def _landing_command_strings(argv, opaque, names, i, wrapped):
     shell given a -c option cluster, wherever that shell word stands (find -exec sh -c, xargs bash -c); the
     command values of every git word, wherever it stands (find -exec git, an unlisted wrapper
     such as chronic; each git word read on its own, so a later git word's own subcommand decides
-    which of its options run a command), or of a dashed git-<subcommand> in command position
-    (_landing_git_strings); and the command a sudo or doas in command position runs through a shell (-s, -i,
-    --shell, --login)."""
+    which of its options run a command), or of a dashed git word (_landing_dashed_git, _landing_git_strings);
+    and the command a sudo or doas in command position runs through a shell (-s, -i, --shell, --login)."""
     out, given, gits, gitpos = [], set(), 0, None
     for k in range(i, len(names)):
         name = names[k]
@@ -52321,15 +52327,15 @@ def _landing_command_strings(argv, opaque, names, i, wrapped):
                 out.append(("a shell -c text", " ".join(argv[k + 1:c])))
             out.append(("a shell -c text", " ".join(argv[c + 1:])))
             break
-        if name == "git" or (name.startswith("git-") and (k == i or wrapped)):
+        if name == "git" or _landing_dashed_git(name, k, i, wrapped):
             # A value two git words both read is given once, so each text is read once; past
             # _LANDING_GIT_WORDS git words the segment is refused (_landing_git_surface), so no more are read.
             gits += 1
             if gits > _LANDING_GIT_WORDS:
                 continue
             if gitpos is None:
-                gitpos = [at for at in range(k, len(names)) if names[at] == "git" or (
-                    names[at].startswith("git-") and (at == i or wrapped))]
+                gitpos = [at for at in range(k, len(names))
+                          if names[at] == "git" or _landing_dashed_git(names[at], at, i, wrapped)]
             # The first git word is read to the segment's end; a later one up to the next git word.
             end = None if gits == 1 or gits >= len(gitpos) else gitpos[gits]
             for text in _landing_git_strings(argv, opaque, k, end):
@@ -52373,7 +52379,7 @@ def _landing_unresolved_words(seg, names, i, wrapped):
     (_landing_word_unresolved) where it decides whether the command is on the landing surface: the program
     word (it may name gh, git or the declared tool), a git's global option word or subcommand word (it may be
     push), and any word of a git push (it may name main or master). Every git word is read,
-    wherever it stands (_landing_git_words), and a dashed git-push in command position is a git push."""
+    wherever it stands (_landing_git_words), and a dashed git-push (_landing_dashed_git) is a git push."""
     argv = seg.argv
     out = []
     if i < len(argv) and _landing_word_unresolved(seg, i):
@@ -52427,13 +52433,22 @@ _LANDING_GIT_HELPER_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*::")
 _LANDING_GIT_WORDS = 64
 
 
+def _landing_dashed_git(name, k, i, wrapped):
+    """Whether base name name, at index k of a segment whose program word is at index i (wrapped: whether that
+    word is a wrapper or interpreter, _LANDING_RUNNER_RE), is a dashed git word: a git-<subcommand> as the
+    program word or after a wrapper, and, wherever else it stands, a git-<built-in> (_LANDING_GIT_KNOWN), the
+    program git's exec path holds for that built-in, which find -exec, chronic or another program may run
+    (find . -exec /usr/lib/git-core/git-push origin main \\;)."""
+    return name.startswith("git-") and (k == i or wrapped or name[4:] in _LANDING_GIT_KNOWN)
+
+
 def _landing_git_words(names, i, wrapped):
     """The index of each git word of a segment from its program word on, wherever it stands
-    (find -exec git, chronic git, a data word too), and of a dashed git-<subcommand> as the program word or
-    after a wrapper; at most _LANDING_GIT_WORDS + 1 of them."""
+    (find -exec git, chronic git, a data word too), and of a dashed git word (_landing_dashed_git); at most
+    _LANDING_GIT_WORDS + 1 of them."""
     out = []
     for k in range(i, len(names)):
-        if names[k] == "git" or (names[k].startswith("git-") and (k == i or wrapped)):
+        if names[k] == "git" or _landing_dashed_git(names[k], k, i, wrapped):
             out.append(k)
             if len(out) > _LANDING_GIT_WORDS:
                 break
@@ -53192,7 +53207,11 @@ def _landing_built_option(seg, names, i):
 #   takes the same shapes, to _LANDING_DECODE_ROUNDS levels; a git setting or command value is lexed and read
 #   the same way where it shows a word the export reading reads (_landing_export_hinted);
 # - no text eval, ssh, trap or a code runner (_LANDING_CODE_RUNNERS) runs (_LANDING_SHAPE_TEXT_KINDS), whose
-#   first word is not certain or which runs later.
+#   first word is not certain or which runs later;
+# - no run of argument words that a program this guard does not read as a shell, runner or git (any other
+#   shell name, entr -s, nodemon --exec, vim -c '!...', or a program fed on standard input) may run as shell
+#   text, where that text shows a git, sudo or doas token and either a word that may export a variable or more
+#   than one command, or cannot be lexed (_landing_program_text_word).
 # A command the shared lexer cannot read is refused whole (_landing_shape_text_surface).
 _LANDING_SHAPE_RESERVED = frozenset(("!", "{", "}", "(", ")", "((", "))", "[[", "]]", "if", "then", "else", "elif",
                                      "fi", "do", "done", "while", "until", "for", "select", "case", "esac", "in",
@@ -53300,6 +53319,72 @@ def _landing_shape_shell(seg, k):
             elif letter == "c":
                 given = True
         at += 1 + valued
+    return None
+
+
+# A git, sudo or doas token that may be a program word in text a program runs: not followed by a '/', so a
+# directory such as .git/hooks or a path segment such as repos/o/r/git/refs is not one.
+_LANDING_TEXT_GIT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:git|sudo|doas)(?![A-Za-z0-9_/])")
+# A backslash and the character after it, read as a line break in text a program prints (printf '%b', echo -e).
+_LANDING_ESCAPE_ANY_RE = re.compile(r"\\.", re.S)
+
+
+def _landing_program_text_word(seg, names, i, wrapped):
+    """For a lexed segment (names: its words' base names; i: its program word's index; wrapped: whether that
+    word is a wrapper or interpreter, _LANDING_RUNNER_RE): (program word, what) where the run of its argument
+    words that this guard reads as no command or text of its own may be run by that program as shell text that
+    sets and exports a variable for a git, sudo or doas it runs, or None. A program is known as a shell or a
+    runner of shell text only by its name, and no list of those names, or of the options by which a program
+    runs its argument as a command (entr -s, nodemon --exec, vim -c '!...', a shell's own -a), can be shown
+    complete, so the words after the program word, up to the first word from which this guard reads the rest
+    as a command or a text (a git word, a shell given a -c option cluster, or eval, ssh, a code runner or a
+    sudo or doas shell in command position, whose texts keep their own reading and reason), are read joined as
+    one text, as a program may run any of them; where the
+    segment's output feeds a pipe or a file, joined by newlines, as each word may be printed as a line for a
+    shell that reads it, and a backslash or '%' in them is refused, as the program may expand it to a newline
+    or other text. Such a text only exports to a git it runs itself, so a text showing no git, sudo or doas
+    token that may be a program word (_LANDING_TEXT_GIT_RE; a path segment such as repos/o/r/git/refs or
+    .git/hooks is not one) and no ANSI-C or locale quote is passed over; one showing one is refused where it
+    shows a word that may export a variable (_landing_export_hinted), the lexer cannot read it, it holds more
+    than one command, a '(' or ')'
+    operator or a here-document (_landing_shape_lexed), or a substitution opener. One simple command (git
+    status, LANG=C git log) sets no variable a later command reads, whatever the program's options. Linear in
+    the segment; lexes the text only where it shows such a token."""
+    argv = seg.argv
+    end = len(argv)
+    for k in range(i, len(names)):
+        name = names[k]
+        if name == "git" or _landing_dashed_git(name, k, i, wrapped) or (
+                name in _LANDING_SHELLS and any(word.startswith("-") and not word.startswith("--") and "c" in word[1:]
+                                                for word in argv[k + 1:])):
+            end = k
+            break
+        if (k == i or wrapped) and (name in _LANDING_EVALS or name in _LANDING_CODE_RUNNERS or (
+                name in ("sudo", "doas") and _landing_sudo_options(argv, k)[0])):
+            end = k
+            break
+    if end <= i + 1:
+        return None
+    # A segment whose output feeds a pipe or a file may print each word as a line, and expand escapes and
+    # format directives in it (printf '%s\n', echo -e), for a shell that reads it later.
+    fed = seg.sep_after in ("|", "|&") or any(">" in redirect.op for redirect in seg.redirects)
+    text = ("\n" if fed else " ").join(argv[i + 1:end])
+    plain = _LANDING_ESCAPE_ANY_RE.sub("\n", text) if fed else text
+    plain = plain.replace("\\\n", "").translate({ord('"'): None, ord("'"): None, ord("\\"): None})
+    if "$'" not in text and '$"' not in text and _LANDING_TEXT_GIT_RE.search(plain) is None:
+        return None
+    what = "an argument text a program this guard does not read may run as shell text, showing git, sudo or " \
+           "doas and "
+    if fed and ("\\" in text or "%" in text):
+        return argv[i], what + "an escape or format directive, printed where a shell may read it"
+    if _landing_export_hinted(text):
+        return argv[i], what + "a word that may export a variable"
+    try:
+        inner = _lex_command(text, skip_empty=True)
+    except ValueError:
+        return argv[i], what + "text the lexer cannot read"
+    if len(inner) > 1 or _LANDING_SUBST_RE.search(_landing_joined(text)) or _landing_shape_lexed(text):
+        return argv[i], what + "more than one command"
     return None
 
 
@@ -53532,8 +53617,8 @@ def _landing_export_hinted(text):
     """Whether text bash runs as a command may hold a word that sets and exports a variable this guard
     refuses, so that _landing_export_segments lexes it: once its line continuations, quote characters and
     backslashes are removed, an exporting builtin's or env's name, a _LANDING_UNREAD_SETTERS builtin's or a
-    POSIX-family shell's name, or a NAME= whose name is not on _LANDING_SAFE_VARS (_LANDING_EXPORT_HINT_RE); or an ANSI-C or locale quote anywhere in it (whose decoded
-    text is not read here). Any other text (bash -c 'make && git status', bash -c 'LANG=C git log') is not
+    POSIX-family shell's name, or a NAME= whose name is not on _LANDING_SAFE_VARS (_LANDING_EXPORT_HINT_RE);
+    or an ANSI-C or locale quote anywhere in it (whose decoded text is not read here). Any other text (bash -c 'make && git status', bash -c 'LANG=C git log') is not
     lexed again for such a word, as lexing a long one a second time costs about as much as the readings
     before; a shell -c or sudo shell text that shows a git, sudo or doas token is still lexed again for its
     shape (_landing_git_hinted): measured the same way, bash -c with ls; repeated and git status at its end
@@ -53615,6 +53700,9 @@ def _landing_export_segment(seg, i, late, depth, shape):
     # hands none that does; its texts are still read for their shape.
     hinted = _landing_export_hinted(seg.raw)
     wrapped = _LANDING_RUNNER_RE.match(names[i] if i < len(names) else "") is not None
+    unread = _landing_program_text_word(seg, names, i, wrapped) if not shape else None
+    if unread is not None:
+        shape.append(("shape",) + unread)
     for kind, text in _landing_command_strings(seg.argv, seg.argv_opaque, names, i, wrapped):
         if kind in _LANDING_SHAPE_TEXT_KINDS and not shape:
             shape.append(("shape", posixpath.basename(names[i]) if i < len(names) else kind,
@@ -53681,17 +53769,21 @@ def _landing_export_surface(command, segments):
     'run $(nproc) jobs' (an opener inside single quotes), git diff <(git show HEAD:a) a, eval 'git status',
     eval 'LANG=C git log', source ./env.sh; git status, trap 'echo done' EXIT; git status, watch -n1 'set -e;
     git status', zsh -c 'git status', pwsh -Command 'git status', bash -i -c 'git status', bash -O
-    expand_aliases -c 'git status', bash -c 'for x in a; do :; done; git status' and builtin $E cd; git status.
-    In a repository with no declaration such a command is allowed, after the one git process that reads the
-    declaration state. Allowed as before: set -e; git status, set -euo pipefail; git status, set +a; git
-    status, shopt -s extglob; git status, declare +n TZ; git status, mapfile -t a < f; git status, bash -e -c
-    'git status', bash -lc 'git status', bash -e -o pipefail -O extglob --norc -c 'git status', bash -c 'git
-    commit -m "fix the local build"', bash -c 'LANG=C git log', a safe-listed name (LC_ALL=C git log, export
+    expand_aliases -c 'git status', bash -c 'for x in a; do :; done; git status' and builtin $E cd; git status;
+    the argument text of a program this guard does not read (_landing_program_text_word) adds echo 'run git
+    status; then git log', gh pr create -t 'fix git status; docs', bash script.sh 'export AIQT_X; git status'
+    and printf '%s\\n' 'fix git status' | git commit -F -. In a repository with no declaration such a command
+    is allowed, after the one git process that reads the declaration state. Allowed as before: set -e; git
+    status, set -euo pipefail; git status, set +a; git status, shopt -s extglob; git status, declare +n TZ;
+    git status, mapfile -t a < f; git status, bash -e -c 'git status', bash -lc 'git status', bash -e -o
+    pipefail -O extglob --norc -c 'git status', bash -c 'git commit -m "fix the local build"', bash -c
+    'LANG=C git log', a safe-listed name (LC_ALL=C git log, export
     LANG; git log), export -p, a bare declare -x, declare +x NAME, every command with no token or with no
     declaration, declare AIQT_Y "$n"; git status, declare -- "$n"; git status, declare '~-' AIQT_X; git
-    status, git commit -m 'a << b (c)', sudo -s git status, git rebase -x 'make test && git status' main, and
-    an exporting word as an argument of a simple command (echo export; git status, time echo export; git
-    status, time git log --grep export, command -v export; git status).
+    status, git commit -m 'a << b (c)', sudo -s git status, git rebase -x 'make test && git status' main,
+    bash-static -c 'git status', nodemon --exec 'LANG=C git status', echo 'git status' | bash-static, echo
+    'export AIQT_X=1'; git status, and an exporting word as an argument of a simple command (echo export; git
+    status, time echo export; git status, time git log --grep export, command -v export; git status).
 
     The safe list, _LANDING_SAFE_VARS, is the one exception kept to "whatever its name": those names may be
     exported beside git.
@@ -53708,8 +53800,11 @@ def _landing_export_surface(command, segments):
     nameref turned on, in a script the command runs (bash script.sh; git status), an earlier call or the
     startup files of the Bash tool's shell; and a variable exported in another language's syntax by an
     interpreter's program text (python3 -c 'import os; os.environ["NAME"]="x"; os.system("git status")', perl
-    -e '$ENV{NAME}="x"; system "git status"'). A whole command the lexer cannot read is refused by
-    _landing_shape_text_surface."""
+    -e '$ENV{NAME}="x"; system "git status"'); a program that sets variables itself, from a file or by its own
+    options, before a shell it runs whose text is one simple command (chpst -e ./vars mrsh -c 'git status');
+    and a git, sudo or doas that no token shows, spelled by a program's escapes (printf 'read NAME <
+    f\\n\\x67it status' | bash-static), as this reading is made only where a token shows. A whole command the
+    lexer cannot read is refused by _landing_shape_text_surface."""
     late, shape = [], []
     found = _landing_export_segments(segments, late, 0, shape) or (late[0] if late else None)
     found = found or (shape[0] if shape else None)

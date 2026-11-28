@@ -7816,7 +7816,12 @@ _LR_SHELL_AFTER_C = "a shell option after the -c option cluster"
 _LR_PARENS = "a subshell, a function definition, an arithmetic command, an array assignment or a substitution"
 _LR_SUBST = "a command or process substitution"
 _LR_HEREDOC = "a here-document"
-_LR_UNLEXED = "deny:a command the guard's lexer could not read (a here-string, a process substitution"
+_LR_TEXT = "an argument text a program this guard does not read may run as shell text, showing git, sudo or doas and "
+_LR_TEXT_EXPORT = _LR_TEXT + "a word that may export a variable"
+_LR_TEXT_MANY = _LR_TEXT + "more than one command"
+_LR_TEXT_UNLEXED = _LR_TEXT + "text the lexer cannot read"
+_LR_TEXT_ESCAPE = _LR_TEXT + "an escape or format directive, printed where a shell may read it"
+_LR_UNLEXED ="deny:a command the guard's lexer could not read (a here-string, a process substitution"
 
 
 def _lr_repo(path, decl=None, kind="file"):
@@ -8119,7 +8124,13 @@ def _test_landing_route(failures, tmp):
     builtins, texts eval, ssh and code runners run, shells and shell options this guard does not classify, a
     command the lexer cannot read), as does each form a review of the export rule found it allowing, with no-git
     and undeclared flip rows that stay allowed; the lr-shape-overdeny-* rows pin the measured over-deny, the
-    former allow rows that the allow list now refuses. Each has flip rows beside it that stay allowed.
+    former allow rows that the allow list now refuses. Each has flip rows beside it that stay allowed. The
+    lr-shape-program-text-* rows: the argument words of a program this guard does not read as a shell, a runner
+    or git (a shell under another name, entr -s, nodemon --exec, vim -c '!...', a program whose output a shell
+    may read) are read as shell text, refused where it shows git, sudo or doas and a word that may export, more
+    than one command or text the lexer cannot read, or, fed to a pipe or a file, an escape or a format
+    directive; each piece has a row that fails with it reverted, and the texts the guard reads itself keep their
+    reading.
     Synthetic payloads only; no submitted command is executed, and the fixtures are local git repositories
     under tmp."""
     root = tmp / "landing-route"
@@ -9715,12 +9726,107 @@ def _test_landing_route(failures, tmp):
         ("lr-shape-after-c-absent-flip", absent, "bash -c -a 'read AIQT_X < f; git status'", "allow"),
         ("lr-shape-history-absent-flip", absent, "history -s 'export AIQT_X=1'; fc -s; git status", "allow"),
         ("lr-shape-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix the build\nEOF", "allow"),
+        # A program this guard does not read as a shell, a runner or git, given argument words it may run as
+        # shell text (a shell under any other name, entr -s, nodemon --exec, vim -c '!...', or a program whose
+        # output a shell may read): refused where that text shows git, sudo or doas and a word that may export,
+        # more than one command or text the lexer cannot read, or, fed to a pipe or a file, an escape or a format
+        # directive.
+        ("lr-shape-program-text-shell-name", valid, "bash-static -c 'export AIQT_X=1; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash-static")),
+        ("lr-shape-program-text-shell-allexport", valid, "bash-static -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "bash-static")),
+        ("lr-shape-program-text-shell-path", valid, "/usr/bin/lksh -a -c 'read AIQT_X < f && git status'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "/usr/bin/lksh")),
+        ("lr-shape-program-text-shell-newline", valid, "mksh-static -a -c 'read AIQT_X < f\ngit status'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "mksh-static")),
+        ("lr-shape-program-text-rc", valid, "rc -c 'AIQT_X=1; git status'", _LR_SHAPE.format(_LR_TEXT_EXPORT, "rc")),
+        ("lr-shape-program-text-sudo", valid, "sudo bash-static -c 'export AIQT_X=1; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "sudo")),
+        ("lr-shape-program-text-sudo-token", valid, "bash-static -c 'AIQT_X=1; sudo -E true'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash-static")),
+        ("lr-shape-program-text-find-exec", valid, "find . -exec bosh -c -a 'read AIQT_X < f; git status' \\;",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "find")),
+        ("lr-shape-program-text-inner", valid, "bash -c \"bash-static -c 'export AIQT_X=1; git status'\"",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash-static")),
+        ("lr-shape-program-text-entr", valid, "entr -s 'export AIQT_X=1; git status' < files.txt",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "entr")),
+        ("lr-shape-program-text-attached", valid, "nodemon --exec='export AIQT_X; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "nodemon")),
+        ("lr-shape-program-text-assignment", valid, "watchexec -- 'AIQT_X=1 git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "watchexec")),
+        ("lr-shape-program-text-vim", valid, "vim -es -c '!read AIQT_X < f; git status' -c q",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "vim")),
+        ("lr-shape-program-text-unlexed", valid, "foo -c 'read AIQT_X < f; git status \"'",
+         _LR_SHAPE.format(_LR_TEXT_UNLEXED, "foo")),
+        ("lr-shape-program-text-subst", valid, "foo -c 'git status `id`'", _LR_SHAPE.format(_LR_TEXT_MANY, "foo")),
+        ("lr-shape-program-text-heredoc", valid, "foo -c 'mrsh <<\"E\"\nread AIQT_X < f\ngit status\nE'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "foo")),
+        ("lr-shape-program-text-fed-words", valid, "echo 'read AIQT_X < f' 'git status' | bash-static",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "echo")),
+        ("lr-shape-program-text-fed-file", valid, "echo 'read AIQT_X < f' 'git status' > run.sh",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "echo")),
+        ("lr-shape-program-text-fed-escape", valid, "echo -e 'read AIQT_X < f\\n' 'git status' | bash-static",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "echo")),
+        ("lr-shape-program-text-fed-format", valid, "printf '%s %s' 'read AIQT_X < f;' 'git status' | bash-static",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
+        ("lr-shape-program-text-fed-escaped-git", valid,
+         "printf 'read AIQT_X < f\\ngit status\\n' | bash-static; git log -1",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
+        ("lr-shape-program-text-ansi-c", valid, "foo -c \"read AIQT_X < f; \\$'\\\\x67'it status\"; git log -1",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "foo")),
+        ("lr-shape-program-text-ssh-reason", valid, "ssh host 'set -e; git status'",
+         _LR_SHAPE.format("an eval or ssh text whose first word is not certain or which runs later", "ssh")),
+        # The texts this guard reads itself keep their reading (a git word's values, a shell -c text, a sudo or
+        # doas shell); one simple command, a safe-listed name, a text with no git, sudo or doas program word,
+        # data and no declaration stay allowed.
+        ("lr-shape-program-text-git-word-flip", valid, "git commit -m 'export AIQT_X=1; git status'", "allow"),
+        ("lr-shape-program-text-shell-c-flip", valid, "bash -c 'git status; git log -1'", "allow"),
+        ("lr-shape-program-text-sudo-shell-flip", valid, "sudo -s 'git status; git log -1'", "allow"),
+        ("lr-shape-program-text-one-command-flip", valid, "bash-static -c 'git status'", "allow"),
+        ("lr-shape-program-text-safe-flip", valid, "nodemon --exec 'LANG=C git status'", "allow"),
+        ("lr-shape-program-text-no-git-flip", valid, "entr -s 'export AIQT_X=1; make test' < files.txt; git status",
+         "allow"),
+        ("lr-shape-program-text-data-flip", valid, "echo 'export AIQT_X=1'; git status", "allow"),
+        ("lr-shape-program-text-git-dir-flip", valid, "grep -n AIQT_X= .git/config; git status", "allow"),
+        ("lr-shape-program-text-fed-one-flip", valid, "echo 'git status' | bash-static", "allow"),
+        ("lr-shape-program-text-absent-flip", absent, "bash-static -c 'export AIQT_X=1; git status'", "allow"),
+        # A dashed git-<built-in> is a git word wherever it stands, so a program before it is read by the
+        # wrapper list and a git push there by the push reading (git's exec path holds git-push, which find
+        # -exec, chronic or any other program may run); another name starting git- stays data.
+        ("lr-git-dashed-find-exec", valid, "find . -exec /usr/lib/git-core/git-push origin ma${X:-i}n \\;",
+         "deny:in a word of a git push"),
+        ("lr-git-dashed-chronic", valid, "chronic /usr/lib/git-core/git-push origin ma${X:-i}n",
+         "deny:in a word of a git push"),
+        ("lr-git-dashed-relative", valid, "foo ./git-push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr-git-dashed-wrapper-list", valid, "chronic /usr/lib/git-core/git-status",
+         "deny:a program this guard does not read whole (chronic)"),
+        ("lr-git-dashed-other-name-flip", valid, "ls git-push-notes.md docs/git-config.txt; git status", "allow"),
+        ("lr-git-dashed-absent-flip", absent, "chronic /usr/lib/git-core/git-status", "allow"),
+        ("lr-git-dashed-overdeny-man", valid, "man git-push", "deny:a program this guard does not read whole (man)"),
+        # A short option cluster holding a letter whose value git runs or reads as a setting (clone -c, rebase
+        # -x) has that value attached or as the next word, as git's option parser reads a cluster.
+        ("lr-git-clone-cluster-attached", valid, "git clone -qccore.sshCommand=\"$CMD\" ssh://h/r",
+         "deny:expanded at run time"),
+        ("lr-git-clone-cluster-next-word", valid, "git clone -qc core.sshCommand=\"$CMD\" ssh://h/r",
+         "deny:expanded at run time"),
+        ("lr-git-clone-cluster-plain-flip", valid, "git clone -qccore.autocrlf=input ssh://h/r", "allow"),
+        ("lr-git-clone-cluster-url-flip", valid, "git clone -qc core.autocrlf=input \"$URL\"", "allow"),
+        ("lr-git-tag-cluster-flip", valid, "git tag -s -u \"$KEY\" v1", "allow"),
+        ("lr-git-clone-cluster-absent-flip", absent, "git clone -qccore.sshCommand=\"$CMD\" ssh://h/r", "allow"),
         # Measured over-deny of the allow list: ordinary commands beside git now refused.
         ("lr-shape-overdeny-for-add", valid, 'for f in a b; do git add "$f"; done',
          _LR_SHAPE.format(_LR_COMPOUND, "for")),
         ("lr-shape-overdeny-for-safe", valid, "for GIT_AUTHOR_NAME in x; do git commit -m y; done",
          _LR_SHAPE.format(_LR_COMPOUND, "for")),
         ("lr-shape-overdeny-heredoc-read", valid, "git commit -F - <<EOF\nuses $PATH\nEOF", _LR_UNLEXED),
+        ("lr-shape-overdeny-program-text-echo", valid, "echo 'run git status; then git log'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "echo")),
+        ("lr-shape-overdeny-program-text-gh", valid, "gh pr create -t 'fix git status; docs'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "gh")),
+        ("lr-shape-overdeny-program-text-script", valid, "bash script.sh 'export AIQT_X; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash")),
+        ("lr-shape-overdeny-program-text-message", valid, "printf '%s\\n' 'fix git status' | git commit -F -",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
