@@ -8078,8 +8078,11 @@ def _test_landing_route(failures, tmp):
     refused wherever it is named (for, read, mapfile, getopts, printf -v, export and every other builtin, a
     ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. Round 11 rows (lr11-*):
     each name the round 11 derivation adds to that list is refused, and the measured over-deny (a here-document
-    message, a git token that is only data) is pinned, with lr11-*-flip rows beside them. Synthetic payloads
-    only; no submitted command is executed, and the fixtures
+    message, a git token that is only data) is pinned, with lr11-*-flip rows beside them. The lr-export-* rows:
+    in a command that runs git, sudo or doas, a variable set and exported in any form the guard parses is
+    refused whatever its name (a name on the closed list of safe names excepted), also where the lexer cannot
+    read the command, with the same commands without git and lr-export-*-flip rows beside them allowed.
+    Synthetic payloads only; no submitted command is executed, and the fixtures
     are local git repositories under tmp."""
     root = tmp / "landing-route"
     try:
@@ -9086,6 +9089,78 @@ def _test_landing_route(failures, tmp):
         ("lr11-n1-gitignore-flip", valid, "cat .gitignore; echo PATH", "allow"),
         ("lr11-n1-longer-word-flip", valid, "git commit -m 'XDISPLAY DISPLAYS TERM_PROGRAMS'", "allow"),
         ("lr11-n1-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix PATH handling\nEOF", "allow"),
+        # A variable a command that runs git, sudo or doas sets and exports is refused whatever its name, in each
+        # form the guard parses (_landing_export_surface): a bare name after export, declare, typeset, readonly
+        # or local with -x, a function, an expanded name, then each NAME=value form where git runs in text bash
+        # runs (beside a git word the closed list of assignments refuses such a name first); each also with no
+        # git, which stays allowed. Where the lexer cannot read the command, the raw text is read instead
+        # (_landing_export_text_surface). Each refusing row allows with both readings removed.
+        ("lr-export-bare", valid, "export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-declare", valid, "declare -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-typeset", valid, "typeset -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-readonly", valid, "readonly -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-local", valid, "f() { local -x AIQT_X; git status; }; f", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-function", valid, "f() { :; }; export -f f; git status", "deny:does not list (f) exported"),
+        ("lr-export-builtin", valid, "builtin export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-time", valid, "time export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-expanded", valid, 'for n in AIQT_X; do export "$n"; done; git status',
+         "deny:does not list ($n) exported"),
+        ("lr-export-browser", valid, "export BROWSER; git help -w git", "deny:does not list (BROWSER) exported"),
+        ("lr-export-manopt", valid, "export MANOPT; git help git", "deny:does not list (MANOPT) exported"),
+        ("lr-export-term", valid, "declare -x TERM; git commit --amend", "deny:does not list (TERM) exported"),
+        ("lr-export-programfiles", valid, "export PROGRAMFILES; git difftool",
+         "deny:does not list (PROGRAMFILES) exported"),
+        ("lr-export-assign", valid, "export AIQT_X=1; bash -c 'git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-declare-assign", valid, "declare -x AIQT_X=1; eval 'git status'",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-typeset-assign", valid, "typeset -x AIQT_X=1; bash -c 'git status'",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-readonly-assign", valid, "readonly -x AIQT_X=1; bash -c 'git status'",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-local-assign", valid, "f() { local -x AIQT_X=1; bash -c 'git status'; }; f",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-env", valid, "env AIQT_X=1 bash -c 'git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-prefix", valid, "AIQT_X=1 bash -c 'git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-inner", valid, "bash -c 'export AIQT_X; git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-inner-prefix", valid, "eval 'AIQT_X=1 git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-inner-quoted", valid, "bash -c 'ex\"p\"ort AIQT_X; git status'",
+         "deny:does not list (AIQT_X) exported"),
+        # The over-deny as measured: a git command value, a token that is only data, and export -n.
+        ("lr-export-git-value", valid, "git rebase -x 'CI=1 make test' main", "deny:does not list (CI) exported"),
+        ("lr-export-token-data", valid, "export CI; ls .git/hooks", "deny:does not list (CI) exported"),
+        ("lr-export-unset-export", valid, "export -n AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-text-herestring", valid, "read AIQT_X <<< v; export AIQT_X; git status",
+         "deny:may export a variable (export)"),
+        ("lr-export-text-prefix", valid, "AIQT_X=1 git status\necho \"x", "deny:may export a variable (AIQT_X)"),
+        ("lr-export-text-message", valid, "git commit -F - <<< 'fix the local build'",
+         "deny:may export a variable (local)"),
+        ("lr-export-bare-no-git-flip", valid, "export AIQT_X; ls", "allow"),
+        ("lr-export-declare-no-git-flip", valid, "declare -x AIQT_X; ls", "allow"),
+        ("lr-export-typeset-no-git-flip", valid, "typeset -x AIQT_X; ls", "allow"),
+        ("lr-export-readonly-no-git-flip", valid, "readonly -x AIQT_X; ls", "allow"),
+        ("lr-export-local-no-git-flip", valid, "f() { local -x AIQT_X; ls; }; f", "allow"),
+        ("lr-export-function-no-git-flip", valid, "f() { :; }; export -f f; ls", "allow"),
+        ("lr-export-builtin-no-git-flip", valid, "builtin export AIQT_X; ls", "allow"),
+        ("lr-export-time-no-git-flip", valid, "time export AIQT_X; ls", "allow"),
+        ("lr-export-expanded-no-git-flip", valid, 'for n in AIQT_X; do export "$n"; done; ls', "allow"),
+        ("lr-export-assign-no-git-flip", valid, "export AIQT_X=1; bash -c 'ls'", "allow"),
+        ("lr-export-declare-assign-no-git-flip", valid, "declare -x AIQT_X=1; eval 'ls'", "allow"),
+        ("lr-export-typeset-assign-no-git-flip", valid, "typeset -x AIQT_X=1; bash -c 'ls'", "allow"),
+        ("lr-export-readonly-assign-no-git-flip", valid, "readonly -x AIQT_X=1; bash -c 'ls'", "allow"),
+        ("lr-export-local-assign-no-git-flip", valid, "f() { local -x AIQT_X=1; bash -c 'ls'; }; f", "allow"),
+        ("lr-export-env-no-git-flip", valid, "env AIQT_X=1 bash -c 'ls'", "allow"),
+        ("lr-export-prefix-no-git-flip", valid, "AIQT_X=1 bash -c 'ls'", "allow"),
+        ("lr-export-inner-no-git-flip", valid, "bash -c 'export AIQT_X; ls'", "allow"),
+        ("lr-export-inner-prefix-no-git-flip", valid, "eval 'AIQT_X=1 ls'", "allow"),
+        ("lr-export-inner-quoted-no-git-flip", valid, "bash -c 'ex\"p\"ort AIQT_X; ls'", "allow"),
+        ("lr-export-inner-safe-flip", valid, "bash -c 'LANG=C git log'", "allow"),
+        ("lr-export-text-herestring-no-git-flip", valid, "read AIQT_X <<< v; export AIQT_X; ls", "allow"),
+        ("lr-export-text-message-flip", valid, "git commit -F - <<< 'fix the build'", "allow"),
+        ("lr-export-safe-flip", valid, "export LANG; git log", "allow"),
+        ("lr-export-unexport-flip", valid, "declare +x AIQT_X; git status", "allow"),
+        ("lr-export-print-flip", valid, "export -p; git status", "allow"),
+        ("lr-export-git-value-flip", valid, "git rebase -x 'make test' main", "allow"),
+        ("lr-export-absent-flip", absent, "export AIQT_X; git status", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)

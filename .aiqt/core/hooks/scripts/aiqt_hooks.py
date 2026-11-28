@@ -52842,7 +52842,12 @@ def _landing_bash_surface(command, detail, segments, lex_failed, tool_bases, dep
     command with a git, sudo or doas word, a variable assignment of a name that is not on a closed list, or
     whose value holds a construct the guard does not resolve, is refused (_landing_assignment_surface). Round
     10 (N-1): in a command with a git, sudo or doas token, a variable git runs or reads to choose what it runs
-    is refused wherever it is named, outside a read of it (_landing_run_var_surface). Starts no process."""
+    is refused wherever it is named, outside a read of it (_landing_run_var_surface). In a command with a git,
+    sudo or doas token, a variable set and exported in any form the guard parses (export, declare, typeset,
+    local or readonly with -x, env or a wrapper, an assignment before a program, also in text bash runs as a
+    command) is refused whatever its name, unless that name is on the closed list _LANDING_SAFE_VARS
+    (_landing_export_surface); where the lexer cannot read the command, an exporting builtin's word or a
+    NAME=value word in its raw text is refused instead (_landing_export_text_surface). Starts no process."""
     surface = _landing_bash_surface_read(command, detail, segments, lex_failed, tool_bases, depth)
     if surface is not None or command is None:
         return surface
@@ -52870,7 +52875,7 @@ def _landing_bash_surface_read(command, detail, segments, lex_failed, tool_bases
             return "a command the guard's lexer could not read that runs a shell, an interpreter, gh or an " \
                    "HTTP client"
         return _landing_subst_unresolved(command) or _landing_run_var_surface(command) \
-            or _landing_named_surface(command, None, tool_bases)
+            or _landing_named_surface(command, None, tool_bases) or _landing_export_text_surface(command)
     memo = {}
     for seg in segments or ():
         surface = _landing_segment_surface(seg, tool_bases, command, memo)
@@ -52900,7 +52905,12 @@ def _landing_bash_surface_read(command, detail, segments, lex_failed, tool_bases
     # Round 6: the convergent reading. Whatever the readings above found, a command whose raw text names the
     # landing surface is refused unless landing_route admitted it as the declared command alone, or it names it
     # only as a plain git command's text (_landing_git_data).
-    return _landing_named_surface(command, segments, tool_bases)
+    surface = _landing_named_surface(command, segments, tool_bases)
+    if surface is not None:
+        return surface
+    # Read last, so a command an earlier reading refuses keeps its reason: any variable the command sets and
+    # exports, whatever its name (_landing_export_surface).
+    return _landing_export_surface(command, segments or ())
 
 
 _LANDING_CONFIG_RUNNERS = frozenset(("sudo", "doas"))
@@ -52998,6 +53008,14 @@ def _landing_assignment_surface(segments):
 # SUDO_UID, SESSIONNAME, MSYSTEM) are left out because no source on this host says git reads them to choose
 # a program; BROWSER, MANOPT and man(1)'s other variables are left out because man(1) could not be read here,
 # and no BROWSER is read in git-web--browse.
+# This list no longer decides whether an exported variable is refused: _landing_export_surface refuses every
+# variable a command that runs git, sudo or doas sets and exports in a form this guard parses, whatever its
+# name, unless it is on _LANDING_SAFE_VARS (so BROWSER, MANOPT, TERM and the PROGRAMFILES names, left out
+# above, are refused there too). The list is kept whole for what that rule does not read: a name set by a
+# builtin that does not export it (for, read, mapfile, getopts, printf -v, let, an arithmetic command, a
+# {NAME}> redirect, ${NAME:=...}, local or declare without -x, unset), which changes what git sees when the
+# variable is already exported, and a name in text that sets nothing. Every name on it is refused in those
+# forms, which the export rule does not cover, so no name is removed.
 _LANDING_RUN_VARS = frozenset(("PATH", "HOME", "XDG_CONFIG_HOME", "EDITOR", "VISUAL", "PAGER", "LESS",
                                "LESSOPEN", "LESSCLOSE", "LV", "SHELL", "ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS",
                                "PS4", "SSH_ASKPASS", "SUDO_ASKPASS", "SUDO_EDITOR", "LD_PRELOAD", "LD_LIBRARY_PATH",
@@ -53074,6 +53092,162 @@ def _landing_run_var_surface(command):
     return "a variable git, sudo or doas may run or read to choose what it runs ({}) named in a command " \
            "that runs git, sudo or doas outside a plain assignment this guard reads, where a builtin may set " \
            "it".format(found)
+
+
+# The builtins that export a variable: export always, the others with an x in an option word.
+_LANDING_EXPORTERS = frozenset(("export", "declare", "typeset", "local", "readonly"))
+# Words that run the builtin named after them in the same shell (command export X, builtin declare -x X, and
+# the time keyword, time export X).
+_LANDING_BUILTIN_RUNNERS = frozenset(("command", "builtin", "time"))
+
+
+def _landing_exported_words(seg, names, i):
+    """Each word of a lexed segment (names: its words' base names; i: its program word's index,
+    _landing_program_at) that sets and exports a variable, in every form this guard parses as one:
+    - a NAME=value before the segment's program word, which bash exports to that program (a segment with no
+      program word sets a shell variable only, read by _landing_assignment_surface);
+    - each operand of export, whatever its options (export NAME, export NAME=value, export -f NAME, which
+      exports a function as a variable, and a word that is no plain name, such as "$n"), and each operand of
+      declare, typeset, local or readonly where an option word holds an x (declare -x, -gx, -rx; readonly -x,
+      which bash 5.3 refuses as an invalid option, is read the same way), also after command, builtin or time;
+    - each NAME=value after env or another wrapper (sudo X=1 git) before the segment's first git word, as
+      _landing_assignment_words reads it.
+    A word starting with '-' or '+' is an option, not an operand."""
+    argv = seg.argv
+    if i >= len(argv):
+        return []
+    j = i
+    while j < len(names) and (names[j] in _LANDING_BUILTIN_RUNNERS or (j > i and argv[j].startswith("-"))):
+        j += 1
+    if j < len(names) and names[j] in _LANDING_EXPORTERS:
+        words = [word for word in argv[:i] if _LANDING_ASSIGN_RE.match(word)]
+        operands = argv[j + 1:]
+        if names[j] == "export" or any(word.startswith("-") and "x" in word for word in operands):
+            words.extend(word for word in operands if word and word[0] not in "-+")
+        return words
+    return [word for word, named in _landing_assignment_words(seg) if named]
+
+
+# A word that may set and export a variable, in text read with its line continuations, quote characters and
+# backslashes removed: an exporting builtin's or env's name, or a NAME= (or NAME+=) at the start of a name,
+# the name captured.
+_LANDING_EXPORT_HINT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:export|declare|typeset|local|readonly|env)"
+                                     r"(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\+?=")
+
+
+def _landing_export_hinted(text):
+    """Whether text bash runs as a command may hold a word that sets and exports a variable this guard
+    refuses, so that _landing_export_segments lexes it: once its line continuations, quote characters and
+    backslashes are removed, an exporting builtin's or env's name, or a NAME= whose name is not on
+    _LANDING_SAFE_VARS (_LANDING_EXPORT_HINT_RE); or an ANSI-C or locale quote anywhere in it (whose decoded
+    text is not read here). Any other text (bash -c 'make && git status', bash -c 'LANG=C git log') is not
+    lexed again, as lexing a long one a second time costs about as much as the readings before. Measured
+    in-process on the thread CPU clock at 1 MB (least of three calls, landing_route in a declaring fixture),
+    without and then with this reading: bash -c with ls; repeated, 7.25 to 7.45 s and 7.32 s; with LANG=C ls;
+    repeated, 7.34 to 7.46 s and 7.43 s. A long text that shows such a word is lexed again and can pass the
+    8-second deadline, where main() fails the call closed. Linear in the text."""
+    if "$'" in text or '$"' in text:
+        return True
+    plain = text.replace("\\\n", "").translate({ord('"'): None, ord("'"): None, ord("\\"): None})
+    return any(match.group(1) is None or match.group(1) not in _LANDING_SAFE_VARS
+               for match in _LANDING_EXPORT_HINT_RE.finditer(plain))
+
+
+def _landing_export_segments(segments, depth=0):
+    """The first word of the lexed segments that sets and exports a variable not on _LANDING_SAFE_VARS
+    (_landing_exported_words), or None, read in each segment and, the same way, in each text a segment hands
+    to bash as a command (_landing_command_strings: an eval, shell -c, sudo shell, trap or code-runner text,
+    and a git setting or command value), to _LANDING_DECODE_ROUNDS levels; a text that shows no such word
+    (_landing_export_hinted) or that the lexer cannot read is passed over here."""
+    for seg in segments:
+        names = [posixpath.basename(word) for word in seg.argv]
+        i = _landing_program_at(seg.argv)
+        for word in _landing_exported_words(seg, names, i):
+            name = word.partition("=")[0].rstrip("+") if _LANDING_ASSIGN_RE.match(word) else word
+            if name not in _LANDING_SAFE_VARS:
+                return name
+        # Each text the segment hands to bash is made of its words, so a segment whose raw text shows no such
+        # word hands none that does.
+        if depth >= _LANDING_DECODE_ROUNDS or not _landing_export_hinted(seg.raw):
+            continue
+        wrapped = _LANDING_RUNNER_RE.match(names[i] if i < len(names) else "") is not None
+        for _kind, text in _landing_command_strings(seg.argv, seg.argv_opaque, names, i, wrapped):
+            if not _landing_export_hinted(text):
+                continue
+            try:
+                inner = _lex_command(text, skip_empty=True)
+            except ValueError:
+                continue
+            found = _landing_export_segments(inner, depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _landing_export_surface(command, segments):
+    """The refusal, as a short phrase, of a command that runs git, sudo or doas (a git, sudo or doas token in a
+    reading of its raw text, as _landing_run_var_surface reads it) and sets and exports a variable whose name
+    is not on _LANDING_SAFE_VARS, whatever that name is (_landing_export_segments); or None. No list of the
+    names git, or a program git starts, reads can be shown complete, so the name is not looked up in one.
+    Starts no process.
+
+    Over-deny, measured (landing_route on synthetic payloads in a declared and an undeclared fixture): under a
+    declaration, where no earlier reading has refused, these ordinary commands are now refused: export NAME;
+    git status for any name off the safe list (export NODE_ENV; git status), declare -x NAME, typeset -x NAME,
+    readonly -x NAME and local -x NAME beside git, export -f fn; git status, export -n NAME; git status (which
+    removes the export), a NAME=value before a shell, eval or other program whose text runs git (NODE_ENV=test
+    bash -c 'npm test && git status', export CI=1; bash -c 'git status'), a NAME=value inside a git command value
+    (git rebase -x 'CI=1 make test' main), and the same beside a git, sudo or doas token that is only data
+    (export CI; ls .git/hooks). Allowed as before: a safe-listed name (LC_ALL=C git log, export LANG; git log),
+    export -p, a bare declare -x, declare +x NAME, and every command with no token or with no declaration.
+
+    Residual, not read: a variable exported by means this guard does not parse: set -a or set -o allexport
+    before a plain or builtin assignment; a name already exported in the inherited environment that a builtin
+    sets without exporting it (read NAME, for NAME in, printf -v NAME), unless the name is on _LANDING_RUN_VARS
+    (_landing_run_var_surface); a text bash runs as a command that the lexer cannot read, or that stands more
+    than _LANDING_DECODE_ROUNDS levels down; an assignment inside a git -c setting's value (read as one
+    key=value word); a variable set in a sourced file, a script the command runs, an earlier call or the
+    startup files of the Bash tool's shell; and an exporting builtin reached through a word other than
+    command, builtin or time. A whole command the lexer cannot read is read by _landing_export_text_surface."""
+    found = _landing_export_segments(segments)
+    if found is None:
+        return None
+    if not any(_LANDING_GIT_TOKEN_RE.search(reading) for reading in _landing_decoded(command)):
+        return None
+    return "a variable this guard does not list ({}) exported in a command that runs git, sudo or doas (by " \
+           "export, by declare, typeset, local or readonly with -x, by env or a wrapper, or by an assignment " \
+           "before a program), which git or a program it starts may read whatever its name".format(found)
+
+
+# Where the lexer cannot read a command: an exporting builtin's word, and a NAME=value word standing where a
+# word starts (after a blank, ';', '&', '|', '(', ')', '{', '}' or '!', or at the start).
+_LANDING_EXPORT_WORD_RE = re.compile(r"(?<![A-Za-z0-9_./-])(?:export|declare|typeset|local|readonly)"
+                                     r"(?![A-Za-z0-9_./-])")
+_LANDING_ASSIGN_TEXT_RE = re.compile(r"(?<![^\s;&|(){}!])([A-Za-z_][A-Za-z0-9_]*)\+?=")
+
+
+def _landing_export_text_surface(command):
+    """The refusal, as a short phrase, of a command the shared lexer cannot read (a here-string, an unclosed
+    quote, an unquoted here-document holding a substitution, a {NAME}> redirect) that runs git, sudo or doas
+    (_landing_export_surface's token reading) and may export a variable: a reading of its raw text
+    (_landing_decoded) holds export, declare, typeset, local or readonly as a word, or a NAME=value word whose
+    name is not on _LANDING_SAFE_VARS; or None. No segment is read there, so the form is not parsed and these
+    words count wherever they stand, data included (an env word is refused there already). Over-deny, measured:
+    git commit -F - <<< 'fix the local build' and git commit -F - <<< 'set CI=1 in the job' are refused under
+    a declaration. Linear in the text; starts no process."""
+    readings = _landing_decoded(command)
+    if not any(_LANDING_GIT_TOKEN_RE.search(reading) for reading in readings):
+        return None
+    for reading in readings:
+        word = _LANDING_EXPORT_WORD_RE.search(reading)
+        found = word.group(0) if word is not None else next(
+            (match.group(1) for match in _LANDING_ASSIGN_TEXT_RE.finditer(reading)
+             if match.group(1) not in _LANDING_SAFE_VARS), None)
+        if found is not None:
+            return "a command the guard's lexer could not read that runs git, sudo or doas and holds a word that " \
+                   "may export a variable ({}), which git or a program it starts may read whatever its " \
+                   "name".format(found)
+    return None
 
 
 def _landing_unread_surface(command, tool_bases):
