@@ -8081,7 +8081,12 @@ def _test_landing_route(failures, tmp):
     message, a git token that is only data) is pinned, with lr11-*-flip rows beside them. The lr-export-* rows:
     in a command that runs git, sudo or doas, a variable set and exported in any form the guard parses is
     refused whatever its name (a name on the closed list of safe names excepted), also where the lexer cannot
-    read the command, with the same commands without git and lr-export-*-flip rows beside them allowed.
+    read the command, with the same commands without git and lr-export-*-flip rows beside them allowed; and
+    what that reading cannot parse fails closed: a function body after the function keyword is read (and
+    refused when no compound command opens it), an option word of declare, typeset, local or readonly built
+    by expansion is refused, a word that may export after the first word of a text whose start word is not
+    certain (eval, ssh, a code runner, or a text whose first word is an option) is refused, and so is a text
+    nested deeper than the guard reads, each with flip rows beside it that stay allowed.
     Synthetic payloads only; no submitted command is executed, and the fixtures
     are local git repositories under tmp."""
     root = tmp / "landing-route"
@@ -9134,6 +9139,52 @@ def _test_landing_route(failures, tmp):
         ("lr-export-text-prefix", valid, "AIQT_X=1 git status\necho \"x", "deny:may export a variable (AIQT_X)"),
         ("lr-export-text-message", valid, "git commit -F - <<< 'fix the local build'",
          "deny:may export a variable (local)"),
+        # What the export reading cannot read fails closed: a body after the function keyword is read from its
+        # first word, and refused when no compound command opens it; an option word of declare, typeset, local
+        # or readonly built by expansion; a word that may export after the first word of a text whose start
+        # word the guard cannot be sure of; and a text nested deeper than the guard reads.
+        ("lr-export-function-keyword", valid, "function f { export BROWSER=x; }; f; git help -w git",
+         "deny:does not list (BROWSER) exported"),
+        ("lr-export-function-keyword-declare", valid, "function f { declare -x TERM; }; f; git status",
+         "deny:does not list (TERM) exported"),
+        ("lr-export-function-body-unread", valid, "function f export AIQT_X; git status",
+         "deny:whose body this guard does not read export by export"),
+        ("lr-export-option-default", valid, "for BROWSER in x; do declare ${ZZE:--x} BROWSER; git status; done",
+         "deny:built by expansion (${ZZE:--x})"),
+        ("lr-export-option-typeset", valid, "for BROWSER in x; do typeset ${ZZE:--x} BROWSER; git status; done",
+         "deny:built by expansion (${ZZE:--x})"),
+        ("lr-export-option-local", valid, "f() { local ${E:--x} AIQT_X; git status; }; f",
+         "deny:built by expansion (${E:--x})"),
+        ("lr-export-option-dash", valid, "declare -$E AIQT_X; git status", "deny:built by expansion (-$E)"),
+        ("lr-export-option-quoted", valid, 'for n in AIQT_X; do declare "$n"; done; git status',
+         "deny:built by expansion ($n)"),
+        ("lr-export-start-watch", valid, "watch -n1 'export BROWSER=x; git help -w git'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read from the word where"),
+        ("lr-export-start-su", valid, "su -c 'export AIQT_X=x; git status' root",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-su-user-first", valid, "su root -c 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-flock", valid, "flock /tmp/l -c 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-sg", valid, "sg grp -c 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-tmux", valid, "tmux new -d 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-ssh", valid, "ssh host 'export AIQT_X=x; git status'",
+         "deny:(export) in an eval or ssh text this guard cannot re-read"),
+        ("lr-export-start-assign", valid, "watch -n1 'make CFLAGS=-O2 && git status'",
+         "deny:(CFLAGS=-O2) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-shell-option", valid, "bash -c -e 'export AIQT_X; git status'",
+         "deny:(export) in a shell -c text this guard cannot re-read"),
+        ("lr-export-start-eval-dashes", valid, "eval -- 'export AIQT_X; git status'",
+         "deny:(export) in an eval or ssh text this guard cannot re-read"),
+        ("lr-export-start-trap-dashes", valid, "trap -- 'export AIQT_X' EXIT; git status",
+         "deny:(export) in a trap action this guard cannot re-read"),
+        ("lr-export-start-eval-local", valid, "eval 'git commit -m local'",
+         "deny:(local) in an eval or ssh text this guard cannot re-read"),
+        ("lr-export-deep", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; git status''',
+         "deny:an eval or ssh text nested more than 4 levels down"),
         ("lr-export-bare-no-git-flip", valid, "export AIQT_X; ls", "allow"),
         ("lr-export-declare-no-git-flip", valid, "declare -x AIQT_X; ls", "allow"),
         ("lr-export-typeset-no-git-flip", valid, "typeset -x AIQT_X; ls", "allow"),
@@ -9161,6 +9212,21 @@ def _test_landing_route(failures, tmp):
         ("lr-export-print-flip", valid, "export -p; git status", "allow"),
         ("lr-export-git-value-flip", valid, "git rebase -x 'make test' main", "allow"),
         ("lr-export-absent-flip", absent, "export AIQT_X; git status", "allow"),
+        ("lr-export-function-keyword-flip", valid, "function f { :; }; f; git status", "allow"),
+        ("lr-export-function-keyword-no-git-flip", valid, "function f { export BROWSER=x; }; f; ls", "allow"),
+        ("lr-export-function-body-unread-no-git-flip", valid, "function f export AIQT_X; ls", "allow"),
+        ("lr-export-option-after-operand-flip", valid, 'declare AIQT_Y "$n"; git status', "allow"),
+        ("lr-export-option-dashes-flip", valid, 'declare -- "$n"; git status', "allow"),
+        ("lr-export-option-no-git-flip", valid, 'for n in AIQT_X; do declare "$n"; done; ls', "allow"),
+        ("lr-export-start-sure-flip", valid, "bash -c 'git commit -m \"fix the local build\"'", "allow"),
+        ("lr-export-start-safe-flip", valid, "eval 'LANG=C git log'", "allow"),
+        ("lr-export-start-no-git-flip", valid, "watch -n1 'export BROWSER=x; ls'", "allow"),
+        ("lr-export-deep-flip", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'true'\\\\\\\"\\\"\""; git status''', "allow"),
+        ("lr-export-deep-no-git-flip", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; ls''', "allow"),
+        ("lr-export-function-absent-flip", absent, "function f { export BROWSER=x; }; f; git help -w git",
+         "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)

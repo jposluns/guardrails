@@ -53004,10 +53004,14 @@ def _landing_assignment_surface(segments):
 # the shell itself), FILTER_BRANCH_SQUELCH_WARNING (a warning only), and every other name the scripts read
 # (assigned by a script, read only in a comment, in Perl text or in the vimdiff tool's own test cases, or a
 # revision label, GITHEAD_<sha1> in git-merge-octopus; none chooses a program). The git binary's
-# other bare upper-case strings that look like such names (MANPATH, INFOPATH, XDG_CACHE_HOME, TERM, COLUMNS,
+# other bare upper-case strings that look like such names (MANPATH, INFOPATH, XDG_CACHE_HOME, COLUMNS,
 # SUDO_UID, SESSIONNAME, MSYSTEM) are left out because no source on this host says git reads them to choose
 # a program; BROWSER, MANOPT and man(1)'s other variables are left out because man(1) could not be read here,
-# and no BROWSER is read in git-web--browse.
+# and no BROWSER is read in git-web--browse. TERM is not left out on the ground that git does not read it (a
+# review of this list reported a measurement that it does): every export of TERM beside git is refused by
+# _landing_export_surface, so this list would add only the forms that set it without exporting it, which
+# change what git sees only where TERM is already exported; it stays off the list so that a mention of TERM
+# beside git (git log --grep TERM, a commit message naming it) is not refused for those forms alone.
 # This list no longer decides whether an exported variable is refused: _landing_export_surface refuses every
 # variable a command that runs git, sudo or doas sets and exports in a form this guard parses, whatever its
 # name, unless it is on _LANDING_SAFE_VARS (so BROWSER, MANOPT, TERM and the PROGRAMFILES names, left out
@@ -53112,7 +53116,9 @@ def _landing_exported_words(seg, names, i):
       which bash 5.3 refuses as an invalid option, is read the same way), also after command, builtin or time;
     - each NAME=value after env or another wrapper (sudo X=1 git) before the segment's first git word, as
       _landing_assignment_words reads it.
-    A word starting with '-' or '+' is an option, not an operand."""
+    A word starting with '-' or '+' is an option, not an operand. An option word built by expansion is read
+    by _landing_built_option, and the body of a function defined with the function keyword by
+    _landing_function_body."""
     argv = seg.argv
     if i >= len(argv):
         return []
@@ -53126,6 +53132,84 @@ def _landing_exported_words(seg, names, i):
             words.extend(word for word in operands if word and word[0] not in "-+")
         return words
     return [word for word, named in _landing_assignment_words(seg) if named]
+
+
+# The characters that build a word by expansion: a parameter expansion or a substitution ('$', a backquote), a
+# brace expansion and a glob. An option word of declare, typeset, local or readonly holding one may expand to
+# -x, and an operand starting with one may expand to an option word.
+_LANDING_BUILT_CHARS = "$`{*?["
+
+
+def _landing_built_option(seg, names, i):
+    """The first option word, built by expansion, of declare, typeset, local or readonly in a lexed segment
+    (also after command, builtin or time, as _landing_exported_words reads it), or None. bash reads a builtin's
+    words as options up to the first word that does not start with '-' or '+', or up to '--'; a word there
+    that holds a _LANDING_BUILT_CHARS character and starts with '-', '+' or one of those characters may expand
+    to -x (declare ${E:--x} NAME, declare -$E NAME, declare {-x,} NAME, declare "$n" with n set to -x), so
+    bash may export the operands after it, which the guard cannot read. export is not read here, as each of
+    its operands is refused whatever its options (_landing_exported_words)."""
+    argv = seg.argv
+    j = i
+    while j < len(names) and (names[j] in _LANDING_BUILTIN_RUNNERS or (j > i and argv[j].startswith("-"))):
+        j += 1
+    if j >= len(names) or names[j] not in _LANDING_EXPORTERS or names[j] == "export":
+        return None
+    for word in argv[j + 1:]:
+        if word == "--":
+            return None
+        if word and word[0] in "-+" + _LANDING_BUILT_CHARS and any(ch in word for ch in _LANDING_BUILT_CHARS):
+            return word
+        if not word or word[0] not in "-+":
+            return None
+    return None
+
+
+# The words that may open a function's body, a compound command, after 'function NAME': the body's segment is
+# read like that compound command's own (a '(' body, '()' and a body on a later line stand in segments of their
+# own, read as every segment is).
+_LANDING_FUNCTION_BODY = frozenset(("{", "(", "((", "[[", "if", "while", "until", "for", "select", "case"))
+
+
+def _landing_function_body(seg, i):
+    """For a lexed segment whose program word (i, _landing_program_at) is the function keyword followed by a
+    name and at least one more word: the segment with 'function NAME' removed, so the function's body is read
+    from its first word, as that compound command's own segment would be (the shared lexer keeps
+    'function f {' and the body's first command as one segment, while it splits 'f() {' and 'function f() {'
+    before the body); False when the word after the name opens no compound command the guard reads
+    (_LANDING_FUNCTION_BODY), so the body is not read export by export and the definition is refused
+    (_landing_export_segments); the segment itself otherwise."""
+    body = i + 2
+    if body >= len(seg.argv) or seg.argv[i] != "function":
+        return seg
+    if seg.argv[body] not in _LANDING_FUNCTION_BODY:
+        return False
+    return seg._replace(argv=seg.argv[:i] + seg.argv[body:],
+                        argv_opaque=seg.argv_opaque[:i] + seg.argv_opaque[body:],
+                        argv_leading_tilde=seg.argv_leading_tilde[:i] + seg.argv_leading_tilde[body:])
+
+
+# The kinds of text (_landing_command_strings) a program may take from a word after its own options, a host or
+# another operand (ssh HOST, watch -n1, su -c TEXT USER, flock FILE -c, sg GROUP -c, tmux new -d), so the
+# guard cannot tell which word the text starts at; eval has the same kind as ssh. Any other text but a git
+# value is read as starting there too when its first word starts with '-' (bash -c -e TEXT, eval -- TEXT,
+# trap -- TEXT SIGNAL).
+_LANDING_UNSURE_START_KINDS = frozenset(("an eval or ssh text", "a text a program runs as a command"))
+
+
+def _landing_unsure_word(inner):
+    """In the first segment of a lexed text whose start word the guard cannot be sure of
+    (_LANDING_UNSURE_START_KINDS), the first word after its first that may start a command exporting a
+    variable this guard refuses, or None: an exporting builtin's name (_LANDING_EXPORTERS), env, the function
+    keyword, or a NAME=value whose name is not on _LANDING_SAFE_VARS. Each later segment of the text is read
+    as every segment is. Linear in the segment."""
+    argv = inner[0].argv if inner else []
+    for word in argv[1:]:
+        name = posixpath.basename(word)
+        if name in _LANDING_EXPORTERS or name in ("env", "function"):
+            return word
+        if _LANDING_ASSIGN_RE.match(word) and word.partition("=")[0].rstrip("+") not in _LANDING_SAFE_VARS:
+            return word
+    return None
 
 
 # A word that may set and export a variable, in text read with its line continuations, quote characters and
@@ -53153,34 +53237,76 @@ def _landing_export_hinted(text):
                for match in _LANDING_EXPORT_HINT_RE.finditer(plain))
 
 
-def _landing_export_segments(segments, depth=0):
+def _landing_export_segments(segments, late, depth=0):
     """The first word of the lexed segments that sets and exports a variable not on _LANDING_SAFE_VARS
-    (_landing_exported_words), or None, read in each segment and, the same way, in each text a segment hands
-    to bash as a command (_landing_command_strings: an eval, shell -c, sudo shell, trap or code-runner text,
-    and a git setting or command value), to _LANDING_DECODE_ROUNDS levels; a text that shows no such word
-    (_landing_export_hinted) or that the lexer cannot read is passed over here."""
+    (_landing_exported_words), as an ("export", name, "") triple, or None, read in each segment and, the same
+    way, in each text a segment hands to bash as a command (_landing_command_strings: an eval, ssh, shell -c,
+    sudo shell, trap or code-runner text, and a git setting or command value), to _LANDING_DECODE_ROUNDS
+    levels; a text that shows no such word (_landing_export_hinted) is passed over. What the guard cannot read
+    that way fails closed: the first such finding is appended to late, as a (form, word, kind) triple (kind
+    names the text, '' in a segment itself), and the reading goes on, so a command the word reading refuses
+    keeps that reason:
+    - "export": the same word in the body of a function defined with the function keyword, read from the
+      body's first word (_landing_function_body);
+    - "function": a function keyword whose body opens no compound command the guard reads;
+    - "option": an option word of declare, typeset, local or readonly built by expansion
+      (_landing_built_option);
+    - "start": a word that may start an exporting command after the first word of a text whose start word
+      the guard cannot be sure of (_landing_unsure_word);
+    - "unread": a text, other than a git value, that the lexer cannot read (a git value the lexer cannot read
+      is passed over, as it is not always a command);
+    - "deep": a text nested more than _LANDING_DECODE_ROUNDS levels down."""
     for seg in segments:
-        names = [posixpath.basename(word) for word in seg.argv]
         i = _landing_program_at(seg.argv)
-        for word in _landing_exported_words(seg, names, i):
-            name = word.partition("=")[0].rstrip("+") if _LANDING_ASSIGN_RE.match(word) else word
-            if name not in _LANDING_SAFE_VARS:
-                return name
-        # Each text the segment hands to bash is made of its words, so a segment whose raw text shows no such
-        # word hands none that does.
-        if depth >= _LANDING_DECODE_ROUNDS or not _landing_export_hinted(seg.raw):
+        found = _landing_export_segment(seg, i, late, depth)
+        if found is not None:
+            return found
+        body = _landing_function_body(seg, i)
+        if body is False and not late:
+            late.append(("function", seg.argv[i + 1], ""))
+        elif body is not False and body is not seg:
+            found = _landing_export_segment(body, _landing_program_at(body.argv), late, depth)
+            if found is not None and not late:
+                late.append(found)
+    return None
+
+
+def _landing_export_segment(seg, i, late, depth):
+    """One lexed segment's reading for _landing_export_segments (i: its program word's index)."""
+    names = [posixpath.basename(word) for word in seg.argv]
+    for word in _landing_exported_words(seg, names, i):
+        name = word.partition("=")[0].rstrip("+") if _LANDING_ASSIGN_RE.match(word) else word
+        if name not in _LANDING_SAFE_VARS:
+            return "export", name, ""
+    built = _landing_built_option(seg, names, i)
+    if built is not None and not late:
+        late.append(("option", built, ""))
+    # Each text the segment hands to bash is made of its words, so a segment whose raw text shows no such word
+    # hands none that does.
+    if not _landing_export_hinted(seg.raw):
+        return None
+    wrapped = _LANDING_RUNNER_RE.match(names[i] if i < len(names) else "") is not None
+    for kind, text in _landing_command_strings(seg.argv, seg.argv_opaque, names, i, wrapped):
+        if not _landing_export_hinted(text):
             continue
-        wrapped = _LANDING_RUNNER_RE.match(names[i] if i < len(names) else "") is not None
-        for _kind, text in _landing_command_strings(seg.argv, seg.argv_opaque, names, i, wrapped):
-            if not _landing_export_hinted(text):
-                continue
-            try:
-                inner = _lex_command(text, skip_empty=True)
-            except ValueError:
-                continue
-            found = _landing_export_segments(inner, depth + 1)
-            if found is not None:
-                return found
+        if depth >= _LANDING_DECODE_ROUNDS:
+            if not late:
+                late.append(("deep", "", kind))
+            continue
+        try:
+            inner = _lex_command(text, skip_empty=True)
+        except ValueError:
+            if kind != _LANDING_GIT_VALUE_KIND and not late:
+                late.append(("unread", "", kind))
+            continue
+        found = _landing_export_segments(inner, late, depth + 1)
+        if found is not None:
+            return found
+        first = inner[0].argv[0] if inner and inner[0].argv else ""
+        if kind != _LANDING_GIT_VALUE_KIND and (kind in _LANDING_UNSURE_START_KINDS or first.startswith("-")):
+            word = _landing_unsure_word(inner)
+            if word is not None and not late:
+                late.append(("start", word, kind))
     return None
 
 
@@ -53198,25 +53324,57 @@ def _landing_export_surface(command, segments):
     removes the export), a NAME=value before a shell, eval or other program whose text runs git (NODE_ENV=test
     bash -c 'npm test && git status', export CI=1; bash -c 'git status'), a NAME=value inside a git command value
     (git rebase -x 'CI=1 make test' main), and the same beside a git, sudo or doas token that is only data
-    (export CI; ls .git/hooks). Allowed as before: a safe-listed name (LC_ALL=C git log, export LANG; git log),
-    export -p, a bare declare -x, declare +x NAME, and every command with no token or with no declaration.
+    (export CI; ls .git/hooks). What the reading cannot parse fails closed (_landing_export_segments), so these
+    are refused too: eval 'git commit -m local' (local after the first word of a text whose start word is not
+    certain), watch -n1 'make CFLAGS=-O2 && git status', for n in AIQT_X; do declare "$n"; done; git status
+    (no -x, but "$n" may expand to -x), function f export AIQT_X; git status (which bash rejects as a syntax
+    error), and an eval five levels down holding an export word beside git. Allowed as before: a safe-listed
+    name (LC_ALL=C git log, export LANG; git log), export -p, a bare declare -x, declare +x NAME, every command
+    with no token or with no declaration, bash -c 'git commit -m "fix the local build"' (its text starts at a
+    certain word), eval 'LANG=C git log', declare AIQT_Y "$n"; git status and declare -- "$n"; git status (no
+    option word after the first operand or '--'), function f { :; }; f; git status, and the same five-level
+    eval holding no exporting word.
+
+    The safe list, _LANDING_SAFE_VARS, is the one exception kept to "whatever its name": those names may be
+    exported beside git.
 
     Residual, not read: a variable exported by means this guard does not parse: set -a or set -o allexport
-    before a plain or builtin assignment; a name already exported in the inherited environment that a builtin
-    sets without exporting it (read NAME, for NAME in, printf -v NAME), unless the name is on _LANDING_RUN_VARS
-    (_landing_run_var_surface); a text bash runs as a command that the lexer cannot read, or that stands more
-    than _LANDING_DECODE_ROUNDS levels down; an assignment inside a git -c setting's value (read as one
-    key=value word); a variable set in a sourced file, a script the command runs, an earlier call or the
-    startup files of the Bash tool's shell; and an exporting builtin reached through a word other than
-    command, builtin or time. A whole command the lexer cannot read is read by _landing_export_text_surface."""
-    found = _landing_export_segments(segments)
+    before a builtin assignment (set -a; read NAME < f; git status), or before a plain assignment inside a text
+    bash runs as a command (bash -c 'set -a; NAME=1; git status'); at the top level, set -a; NAME=1; git status
+    is refused by _landing_assignment_surface; a name already exported in the inherited environment that a
+    builtin sets without exporting it (read NAME, for NAME in, printf -v NAME), unless the name is on
+    _LANDING_RUN_VARS (_landing_run_var_surface); a git setting or command value the lexer cannot read (git
+    rebase -x "export NAME; echo 'a" main), which is not always a command; an assignment inside a git -c
+    setting's value (read as one key=value word); a variable set in a sourced file, a script the command runs,
+    an earlier call or the startup files of the Bash tool's shell; and an exporting builtin reached through a
+    word other than command, builtin or time (alias e=export; e NAME; git status). Each of these examples was
+    measured as allowed under a declaration. A whole command the lexer cannot read is read by
+    _landing_export_text_surface."""
+    late = []
+    found = _landing_export_segments(segments, late) or (late[0] if late else None)
     if found is None:
         return None
     if not any(_LANDING_GIT_TOKEN_RE.search(reading) for reading in _landing_decoded(command)):
         return None
-    return "a variable this guard does not list ({}) exported in a command that runs git, sudo or doas (by " \
-           "export, by declare, typeset, local or readonly with -x, by env or a wrapper, or by an assignment " \
-           "before a program), which git or a program it starts may read whatever its name".format(found)
+    form, word, kind = found
+    if form == "export":
+        return "a variable this guard does not list ({}) exported in a command that runs git, sudo or doas (by " \
+               "export, by declare, typeset, local or readonly with -x, by env or a wrapper, or by an assignment " \
+               "before a program), which git or a program it starts may read whatever its name".format(word)
+    if form == "option":
+        return "an option word of declare, typeset, local or readonly built by expansion ({}), which bash may " \
+               "run as -x, in a command that runs git, sudo or doas".format(word)
+    if form == "function":
+        return "a shell function definition ({}) whose body this guard does not read export by export, in a " \
+               "command that runs git, sudo or doas".format(word)
+    if form == "start":
+        return "a word that may export a variable ({}) in {} this guard cannot re-read from the word where it " \
+               "starts, in a command that runs git, sudo or doas".format(word, kind)
+    if form == "unread":
+        return "{} that this guard's lexer cannot read and that may export a variable, in a command that runs " \
+               "git, sudo or doas".format(kind)
+    return "{} nested more than {} levels down, which this guard does not read, that may export a variable, in " \
+           "a command that runs git, sudo or doas".format(kind, _LANDING_DECODE_ROUNDS)
 
 
 # Where the lexer cannot read a command: an exporting builtin's word, and a NAME=value word standing where a
