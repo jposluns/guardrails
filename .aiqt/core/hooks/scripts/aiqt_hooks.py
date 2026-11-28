@@ -53255,14 +53255,22 @@ def _landing_unplaced_word(seg):
       with no compound command after its name.
     Each later command of the segment's text stands in a segment of its own and is read the same way. Linear
     in the segment."""
+    k = _landing_unplaced_at(seg, _LANDING_DECLARERS)
+    return None if k is None else seg.argv[k]
+
+
+def _landing_unplaced_at(seg, programs):
+    """The index of the first word of a lexed segment named (by its base name) for a program in programs that
+    the readings have not placed, read as _landing_unplaced_word reads _LANDING_DECLARERS; or None. Linear in
+    the segment."""
     argv = seg.argv
     # A word's base name is the text after its last '/' (posixpath.basename); a segment with no such word
     # (most segments) is passed over before its command position is read.
-    if _LANDING_DECLARERS.isdisjoint(argv) and not any(
-            "/" in word and word.rpartition("/")[2] in _LANDING_DECLARERS for word in argv):
+    if programs.isdisjoint(argv) and not any(
+            "/" in word and word.rpartition("/")[2] in programs for word in argv):
         return None
     p = _landing_command_position(seg)
-    first = next((k for k in range(p, len(argv)) if argv[k].rpartition("/")[2] in _LANDING_DECLARERS), None)
+    first = next((k for k in range(p, len(argv)) if argv[k].rpartition("/")[2] in programs), None)
     if first is None:
         return None
     if first == p:
@@ -53271,11 +53279,182 @@ def _landing_unplaced_word(seg):
         while j < len(argv) and (posixpath.basename(argv[j]) in _LANDING_BUILTIN_RUNNERS
                                  or (j > i and argv[j].startswith("-"))):
             j += 1
-        return None if p == j else argv[p]
+        return None if p == j else p
     if argv[p] not in _LANDING_NOT_SIMPLE and not _landing_word_unresolved(seg, p) \
             and not seg.argv_leading_tilde[p]:
         return None
-    return argv[first]
+    return first
+
+
+# The builtins with an option by which bash exports a variable the export reading does not see set and
+# exported under its own name (bash(1) SHELL BUILTIN COMMANDS): declare, typeset or local with n in an option
+# word makes a name a reference to another variable (a nameref), so export NAME or NAME=value then exports that
+# other variable whatever NAME is; mapfile or readarray with -C runs a callback text in this shell with the index
+# and the line read appended, so the input decides what it runs; set, or shopt -o, turning on allexport (-a)
+# exports every variable a later assignment or builtin sets, and keyword (-k) exports the assignment words
+# after a command's name. A POSIX-family shell started with -a, -k, -o allexport or -o keyword does the same in
+# the text it runs (_LANDING_ALLEXPORT_SHELL_RE; fish, csh, pwsh, elvish and xonsh text is read with bash's
+# grammar or not at all, so their options are not read).
+_LANDING_NAMEREF_DECLARERS = frozenset(("declare", "typeset", "local"))
+_LANDING_CALLBACK_READERS = frozenset(("mapfile", "readarray"))
+_LANDING_EXPORT_OPTIONS = frozenset(("allexport", "keyword"))
+_LANDING_UNREAD_SETTERS = _LANDING_NAMEREF_DECLARERS | _LANDING_CALLBACK_READERS | frozenset(("set", "shopt"))
+_LANDING_ALLEXPORT_SHELL_RE = re.compile(r"(?:r?bash|r?sh|zsh|dash|ksh|mksh|pdksh|oksh|loksh|ash|hush|yash|posh"
+                                         r"|osh|ysh)(?:-?[0-9][0-9.]*)?(?:\.exe)?\Z", re.I)
+
+
+def _landing_built_word(seg, k):
+    """True when word k of a lexed segment may expand to an option word, as _landing_built_option reads one:
+    it starts with an unquoted tilde prefix, or it holds a _LANDING_BUILT_CHARS character and starts with '-',
+    '+' or one of those characters."""
+    word = seg.argv[k]
+    return bool(seg.argv_leading_tilde[k]) or (bool(word) and word[0] in "-+" + _LANDING_BUILT_CHARS
+                                               and any(ch in word for ch in _LANDING_BUILT_CHARS))
+
+
+def _landing_nameref_operand(seg, k):
+    """For declare, typeset or local at word k of a lexed segment: its first operand where any later word is an
+    option word holding n (declare -n NAME=TARGET, typeset -gn NAME, local -n NAME, also after '--'), whatever
+    NAME is, as NAME then stands for another variable; or None. declare -n with no operand only lists."""
+    argv = seg.argv
+    if not any(word.startswith("-") and "n" in word for word in argv[k + 1:]):
+        return None
+    return next((word for word in argv[k + 1:] if word and word[0] not in "-+"), None)
+
+
+def _landing_callback_option(seg, k):
+    """For mapfile or readarray at word k of a lexed segment: the first later word that starts with '-' and
+    holds C (-C TEXT, -tC TEXT, -CTEXT, also after another option's value, as -d x -C TEXT), or that is built
+    by expansion (_landing_built_word, so it may expand to one); or None."""
+    for at in range(k + 1, len(seg.argv)):
+        word = seg.argv[at]
+        if (word.startswith("-") and "C" in word) or _landing_built_word(seg, at):
+            return word
+    return None
+
+
+def _landing_export_option(seg, k):
+    """For set or shopt at word k of a lexed segment: the first later word that turns on allexport or keyword,
+    or that is built by expansion (_landing_built_word), or None. set is read up to its first word that is no
+    option ('-' and '--' end the options): an option word starting with '-' that holds a or k (set -a, set -ek,
+    set -oallexport), or the value after an option word holding o, starting with '-', that names allexport or
+    keyword (set -o allexport, set -euo keyword); bash takes no abbreviation of a -o name. shopt is read in
+    every later word: an allexport or keyword operand (shopt -s -o allexport)."""
+    argv = seg.argv
+    if posixpath.basename(argv[k]) == "shopt":
+        return next((argv[at] for at in range(k + 1, len(argv))
+                     if argv[at] in _LANDING_EXPORT_OPTIONS or _landing_built_word(seg, at)), None)
+    at = k + 1
+    while at < len(argv):
+        word = argv[at]
+        if word in ("-", "--"):
+            return None
+        if _landing_built_word(seg, at):
+            return word
+        if len(word) < 2 or word[0] not in "-+":
+            return None
+        if word[0] == "-" and ("a" in word or "k" in word):
+            return word
+        if "o" in word:
+            at += 1
+            if at < len(argv) and word[0] == "-" and (argv[at] in _LANDING_EXPORT_OPTIONS
+                                                      or _landing_built_word(seg, at)):
+                return argv[at]
+        at += 1
+    return None
+
+
+def _landing_shell_export_option(seg, k):
+    """For a POSIX-family shell word at word k of a lexed segment (_LANDING_ALLEXPORT_SHELL_RE), read as
+    _landing_shell_mode reads its options: the first option word starting with '-' that holds a or k (bash -a -c,
+    sh -ac, bash -kc), the value after an option word starting with '-' and ending in o that names allexport or
+    keyword (bash -o allexport -c), or an option word built by expansion (_landing_built_word); or None. The
+    options end at '--', at the first word that is no option, and after a cluster holding c."""
+    argv = seg.argv
+    at = k + 1
+    while at < len(argv):
+        word = argv[at]
+        if word == "--":
+            return None
+        if word in ("--rcfile", "--init-file"):
+            at += 2
+            continue
+        if word.startswith("--"):
+            at += 1
+            continue
+        if _landing_built_word(seg, at):
+            return word
+        if len(word) < 2 or word[0] not in "-+":
+            return None
+        if word[0] == "-" and ("a" in word or "k" in word):
+            return word
+        if "c" in word:
+            return None
+        if word[-1] in "oO":
+            at += 1
+            if at < len(argv) and word[0] == "-" and word[-1] == "o" and (
+                    argv[at] in _LANDING_EXPORT_OPTIONS or _landing_built_word(seg, at)):
+                return argv[at]
+        at += 1
+    return None
+
+
+def _landing_setter_word(seg, k):
+    """For a word of _LANDING_UNREAD_SETTERS at index k of a lexed segment (by its base name), the later word by
+    which it may make bash export a variable the export reading does not see (_landing_nameref_operand,
+    _landing_callback_option, _landing_export_option), or None."""
+    name = posixpath.basename(seg.argv[k]) if k < len(seg.argv) else ""
+    if name in _LANDING_NAMEREF_DECLARERS:
+        return _landing_nameref_operand(seg, k)
+    if name in _LANDING_CALLBACK_READERS:
+        return _landing_callback_option(seg, k)
+    if name in ("set", "shopt"):
+        return _landing_export_option(seg, k)
+    return None
+
+
+def _landing_setter_found(seg, names, i):
+    """The first (program name, word) of a lexed segment (names: its words' base names; i: its program word's
+    index) by which bash may export a variable the export reading does not see: a _LANDING_UNREAD_SETTERS
+    builtin at the program word, also after command, builtin or time, as _landing_exported_words reads
+    export (_landing_setter_word); or a POSIX-family shell word anywhere from the program word on, as
+    _landing_command_strings reads a shell, started with an option that turns on allexport or keyword
+    (_landing_shell_export_option); or None. Such a builtin anywhere else in the segment is read by
+    _landing_export_segments through _landing_unplaced_at. Linear in the segment."""
+    j = i
+    while j < len(names) and (names[j] in _LANDING_BUILTIN_RUNNERS or (j > i and seg.argv[j].startswith("-"))):
+        j += 1
+    if j < len(names) and names[j] in _LANDING_UNREAD_SETTERS:
+        word = _landing_setter_word(seg, j)
+        if word is not None:
+            return names[j], word
+    for k in range(i, len(names)):
+        if _LANDING_ALLEXPORT_SHELL_RE.match(names[k]):
+            word = _landing_shell_export_option(seg, k)
+            if word is not None:
+                return names[k], word
+    return None
+
+
+def _landing_unplaced_setter(seg):
+    """The (program name, word) of a _LANDING_UNREAD_SETTERS builtin that the readings do not place in a lexed
+    segment (_landing_unplaced_at: time { set -a; }, coproc ZC { mapfile -C TEXT a; }) with a later word by
+    which it may make bash export a variable (_landing_setter_word), or None."""
+    at = _landing_unplaced_at(seg, _LANDING_UNREAD_SETTERS)
+    word = _landing_setter_word(seg, at) if at is not None else None
+    return None if word is None else (posixpath.basename(seg.argv[at]), word)
+
+
+def _landing_passed_function(seg):
+    """The word after the first function keyword that _landing_command_position passes over in a lexed segment
+    (time function g {, time -p function g {, time ! function g {), or None: in a function body read after the
+    function keyword, such a keyword defines a function inside the function, whose body is not read again."""
+    argv = seg.argv
+    p = _landing_command_position(seg)
+    k = next((at for at in range(min(p, len(argv))) if argv[at] == "function"), None)
+    if k is None:
+        return None
+    return argv[k + 1] if k + 1 < len(argv) else "function"
 
 
 # The kinds of text (_landing_command_strings) a program may take from a word after its own options, a host or
@@ -53290,30 +53469,37 @@ def _landing_unsure_word(inner):
     """In the first segment of a lexed text whose start word the guard cannot be sure of
     (_LANDING_UNSURE_START_KINDS), the first word after its first that may start a command exporting a
     variable this guard refuses, or None: an exporting builtin's name (_LANDING_EXPORTERS), env, the function
-    keyword, or a NAME=value whose name is not on _LANDING_SAFE_VARS. Each later segment of the text is read
-    as every segment is. Linear in the segment."""
+    keyword, a NAME=value whose name is not on _LANDING_SAFE_VARS, or a _LANDING_UNREAD_SETTERS builtin's name
+    with a later word by which it may make bash export a variable (_landing_setter_word: ssh host set -a, eval
+    -- mapfile -C TEXT). Each later segment of the text is read as every segment is. Linear in the segment."""
     argv = inner[0].argv if inner else []
-    for word in argv[1:]:
+    for k in range(1, len(argv)):
+        word = argv[k]
         name = posixpath.basename(word)
         if name in _LANDING_EXPORTERS or name in ("env", "function"):
             return word
         if _LANDING_ASSIGN_RE.match(word) and word.partition("=")[0].rstrip("+") not in _LANDING_SAFE_VARS:
             return word
+        if name in _LANDING_UNREAD_SETTERS and _landing_setter_word(inner[0], k) is not None:
+            return word
     return None
 
 
 # A word that may set and export a variable, in text read with its line continuations, quote characters and
-# backslashes removed: an exporting builtin's or env's name, or a NAME= (or NAME+=) at the start of a name,
-# the name captured.
-_LANDING_EXPORT_HINT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:export|declare|typeset|local|readonly|env)"
+# backslashes removed: an exporting builtin's or env's name, a _LANDING_UNREAD_SETTERS builtin's or a
+# POSIX-family shell's name (_landing_setter_found), or a NAME= (or NAME+=) at the start of a name, the name
+# captured.
+_LANDING_EXPORT_HINT_RE = re.compile(r"(?<![A-Za-z0-9_])(?:export|declare|typeset|local|readonly|env|mapfile"
+                                     r"|readarray|set|shopt|(?:r?bash|r?sh|zsh|dash|ksh|mksh|pdksh|oksh|loksh"
+                                     r"|ash|hush|yash|posh|osh|ysh)(?:-?[0-9][0-9.]*)?)"
                                      r"(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\+?=")
 
 
 def _landing_export_hinted(text):
     """Whether text bash runs as a command may hold a word that sets and exports a variable this guard
     refuses, so that _landing_export_segments lexes it: once its line continuations, quote characters and
-    backslashes are removed, an exporting builtin's or env's name, or a NAME= whose name is not on
-    _LANDING_SAFE_VARS (_LANDING_EXPORT_HINT_RE); or an ANSI-C or locale quote anywhere in it (whose decoded
+    backslashes are removed, an exporting builtin's or env's name, a _LANDING_UNREAD_SETTERS builtin's or a
+    POSIX-family shell's name, or a NAME= whose name is not on _LANDING_SAFE_VARS (_LANDING_EXPORT_HINT_RE); or an ANSI-C or locale quote anywhere in it (whose decoded
     text is not read here). Any other text (bash -c 'make && git status', bash -c 'LANG=C git log') is not
     lexed again, as lexing a long one a second time costs about as much as the readings before. Measured
     in-process on the thread CPU clock at 1 MB (least of three calls, landing_route in a declaring fixture),
@@ -53339,8 +53525,9 @@ def _landing_export_segments(segments, late, depth=0):
     - "export": the same word in the body of a function defined with the function keyword, read from the
       body's first word (_landing_function_body);
     - "function": a function keyword whose body opens no compound command the guard reads, or a function
-      keyword at the program word of a body read that way (a function defined inside the function, whose own
-      body is not read again);
+      keyword at the program word of a body read that way or passed over before its command position
+      (_landing_passed_function: time function g {), each a function defined inside the function, whose own
+      body is not read again;
     - "option": an option word of declare, typeset, local or readonly built by expansion, a tilde prefix
       included (_landing_built_option);
     - "position": an export, declare, typeset, local, readonly or env word that the readings above do not
@@ -53348,6 +53535,11 @@ def _landing_export_segments(segments, late, depth=0):
       (_landing_unplaced_word), so the rule stays complete by construction for every form bash's grammar
       allows before a command (time, coproc NAME, function NAME, a word built by expansion after command,
       builtin or time);
+    - "setter": a word by which a builtin may make bash export a variable the "export" reading does not see
+      (_landing_setter_found, and _landing_unplaced_at for such a builtin it does not place): a nameref
+      declaration (declare -n NAME=TARGET, whatever NAME is), a mapfile or readarray -C callback, set or shopt
+      -o turning on allexport or keyword, a POSIX-family shell started with one of those, or such an option
+      word built by expansion;
     - "start": a word that may start an exporting command after the first word of a text whose start word
       the guard cannot be sure of (_landing_unsure_word);
     - "unread": a text, other than a git value, that the lexer cannot read (a git value the lexer cannot read
@@ -53372,9 +53564,19 @@ def _landing_export_segments(segments, late, depth=0):
                 late.append(("function", body.argv[k + 1] if k + 1 < len(body.argv) else "function", ""))
         # An exporting word the readings above do not place, read in the segment they read (a body read after
         # the function keyword stands for its segment).
-        word = _landing_unplaced_word(seg if body is False or body is seg else body)
+        target = seg if body is False or body is seg else body
+        word = _landing_unplaced_word(target)
         if word is not None and not late:
             late.append(("position", word, ""))
+        # A function keyword the command position reading passes over in such a body defines a function inside
+        # the function too (function f { time function g { :; }; }), so it is refused.
+        inner_name = _landing_passed_function(body) if body is not False and body is not seg else None
+        if inner_name is not None and not late:
+            late.append(("function", inner_name, ""))
+        # A nameref, callback or allexport builtin the readings above do not place (time { set -a; }).
+        setter = _landing_unplaced_setter(target)
+        if setter is not None and not late:
+            late.append(("setter", setter[1], setter[0]))
     return None
 
 
@@ -53388,6 +53590,9 @@ def _landing_export_segment(seg, i, late, depth):
     built = _landing_built_option(seg, names, i)
     if built is not None and not late:
         late.append(("option", built, ""))
+    setter = _landing_setter_found(seg, names, i)
+    if setter is not None and not late:
+        late.append(("setter", setter[1], setter[0]))
     # Each text the segment hands to bash is made of its words, so a segment whose raw text shows no such word
     # hands none that does.
     if not _landing_export_hinted(seg.raw):
@@ -53421,7 +53626,8 @@ def _landing_export_surface(command, segments):
     """The refusal, as a short phrase, of a command that runs git, sudo or doas (a git, sudo or doas token in a
     reading of its raw text, as _landing_run_var_surface reads it) and sets and exports a variable whose name
     is not on _LANDING_SAFE_VARS, whatever that name is, or holds an exporting builtin's or env's name where
-    the reading does not place it (_landing_export_segments); or None. No list of the
+    the reading does not place it, or a builtin option by which bash may export a variable the reading does
+    not see (_landing_export_segments); or None. No list of the
     names git, or a program git starts, reads can be shown complete, so the name is not looked up in one.
     Starts no process.
 
@@ -53444,8 +53650,14 @@ def _landing_export_surface(command, segments):
     where it exports nothing: for x in export; do :; done; git status and for v in local remote; do git fetch
     "$v"; done (a for head), case export in x) ;; esac; git status, command $E ls export; git status (an
     argument after a program word built by expansion), time { export LANG; }; git log (a safe name where no
-    command position is parsed) and f() { time { local AIQT_Y; }; git status; }; f (local with no -x). Allowed
-    as before: a safe-listed name (LC_ALL=C git log, export LANG; git log), export -p, a bare declare -x,
+    command position is parsed) and f() { time { local AIQT_Y; }; git status; }; f (local with no -x); and a
+    builtin option by which bash may export a variable the reading does not see (_landing_setter_found), also
+    where it exports nothing git reads: set -a; LANG=C; git log (a safe name), declare -n TZ=LANG; git log (a
+    nameref to a safe name), mapfile -t $o a < f; git status (a word built by expansion, which may be -C),
+    and, where the lexer cannot read the command, mapfile -t a <<< v; git status (mapfile with no -C). Allowed
+    as before: set -e; git status, set -euo pipefail; git status, set +a; git status, shopt -s extglob; git
+    status, declare +n TZ; git status, mapfile -t a < f; git status, bash -e -c 'git status', bash -lc 'git
+    status', function f { time { :; }; }; git status, a safe-listed name (LC_ALL=C git log, export LANG; git log), export -p, a bare declare -x,
     declare +x NAME, every command with no token or with no declaration, bash -c 'git commit -m "fix the local
     build"' (its text starts at a certain word), eval 'LANG=C git log', declare AIQT_Y "$n"; git status and
     declare -- "$n"; git status (no option word after the first operand or '--'), declare '~-' AIQT_X; git
@@ -53457,23 +53669,25 @@ def _landing_export_surface(command, segments):
     The safe list, _LANDING_SAFE_VARS, is the one exception kept to "whatever its name": those names may be
     exported beside git.
 
-    Residual, not read: a variable exported by means this guard does not parse: set -a or set -o allexport
-    before a builtin assignment (set -a; read NAME < f; git status), or before a plain assignment inside a text
-    bash runs as a command (bash -c 'set -a; NAME=1; git status'); at the top level, set -a; NAME=1; git status
-    is refused by _landing_assignment_surface; a name already exported in the inherited environment that a
-    builtin sets without exporting it (read NAME, for NAME in, printf -v NAME), unless the name is on
-    _LANDING_RUN_VARS (_landing_run_var_surface); a git setting or command value the lexer cannot read (git
-    rebase -x "export NAME; echo 'a" main), which is not always a command; an assignment inside a git -c
-    setting's value (read as one key=value word); a variable set in a sourced file, a script the command runs,
-    an earlier call or the startup files of the Bash tool's shell; a variable exported in another language's
-    syntax by a text a program runs, which this guard reads with bash's grammar or not at all (fish -c
-    'set -gx NAME x; git status', csh -c 'setenv NAME x; git status', python3 -c 'import os;
-    os.environ["NAME"]="x"; os.system("git status")', perl -e '$ENV{NAME}="x"; system "git status"'); and an
-    exporting builtin whose name no word of the text spells: one reached through an alias (alias e=export; e
-    NAME; git status) or named only at run time by a value the guard does not read (read n < f; command "$n"
+    Residual, not read: a variable exported by means this guard does not parse: a name already exported in
+    the inherited environment that a builtin sets without exporting it (read NAME, for NAME in, printf -v
+    NAME), unless the name is on _LANDING_RUN_VARS (_landing_run_var_surface); a git setting or command value
+    the lexer cannot read (git rebase -x "export NAME; echo 'a" main), which is not always a command; an
+    assignment inside a git -c setting's value (read as one key=value word); a variable set, or allexport,
+    keyword or a nameref turned on, in a sourced file, a script the command runs, an earlier call or the
+    startup files of the Bash tool's shell; a variable exported in another language's syntax by a text a
+    program runs, which this guard reads with bash's grammar or not at all (fish -c 'set -gx NAME x; git
+    status', csh -c 'setenv NAME x; git status', python3 -c 'import os; os.environ["NAME"]="x";
+    os.system("git status")', perl -e '$ENV{NAME}="x"; system "git status"'); and an exporting builtin, or a
+    _LANDING_UNREAD_SETTERS builtin with an option _landing_setter_word reads, whose name no word of the text
+    spells: one reached through an alias (alias e=export; e NAME; git status, alias s=set; s -a; read NAME <
+    f; git status) or named only at run time by a value the guard does not read (read n < f; command "$n"
     NAME; git status). Each of these examples was measured as allowed under a declaration. An exporting
     builtin's or env's name that does stand as a word is refused wherever the reading does not place it
-    (_landing_unplaced_word). A whole command the lexer cannot read is read by _landing_export_text_surface."""
+    (_landing_unplaced_word), and so are a nameref declaration, a mapfile or readarray callback, set or shopt
+    -o turning on allexport or keyword, and a POSIX-family shell started with one of those
+    (_landing_setter_found, _landing_unplaced_setter). A whole command the lexer cannot read is read by
+    _landing_export_text_surface."""
     late = []
     found = _landing_export_segments(segments, late) or (late[0] if late else None)
     if found is None:
@@ -53494,6 +53708,10 @@ def _landing_export_surface(command, segments):
     if form == "position":
         return "an exporting builtin's or env's name ({}) where this guard does not read it as a command it " \
                "parses or as an argument of one, in a command that runs git, sudo or doas".format(word)
+    if form == "setter":
+        return "a word ({}) by which {} may make the shell export a variable this guard does not read as exported (a " \
+               "nameref, a mapfile or readarray callback, or allexport or keyword turned on), in a command that " \
+               "runs git, sudo or doas".format(word, kind)
     if form == "start":
         return "a word that may export a variable ({}) in {} this guard cannot re-read from the word where it " \
                "starts, in a command that runs git, sudo or doas".format(word, kind)
@@ -53509,6 +53727,15 @@ def _landing_export_surface(command, segments):
 _LANDING_EXPORT_WORD_RE = re.compile(r"(?<![A-Za-z0-9_./-])(?:export|declare|typeset|local|readonly)"
                                      r"(?![A-Za-z0-9_./-])")
 _LANDING_ASSIGN_TEXT_RE = re.compile(r"(?<![^\s;&|(){}!])([A-Za-z_][A-Za-z0-9_]*)\+?=")
+# Where the lexer cannot read a command, the words by which a builtin may make bash export a variable
+# (_landing_setter_found): mapfile, readarray or allexport as a word; a -o (or a cluster ending in o) before
+# keyword; and set, shopt or a POSIX-family shell before an option word holding a or k, or before a word built
+# by expansion, after any other option words.
+_LANDING_SETTER_TEXT_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])(?:mapfile|readarray|allexport)(?![A-Za-z0-9_./-])"
+    r"|(?<![A-Za-z0-9_./-])-[A-Za-z]*o\s+keyword(?![A-Za-z0-9_./-])"
+    r"|(?<![A-Za-z0-9_./-])(?:set|shopt|(?:r?bash|r?sh|zsh|dash|ksh|mksh|pdksh|oksh|loksh|ash|hush|yash|posh|osh"
+    r"|ysh)(?:-?[0-9][0-9.]*)?)(?:\s+[-+][A-Za-z]+)*\s+(?:-[A-Za-z]*[ak]|[-+]?[$`{~])")
 
 
 def _landing_export_text_surface(command):
@@ -53516,10 +53743,11 @@ def _landing_export_text_surface(command):
     quote, an unquoted here-document holding a substitution, a {NAME}> redirect) that runs git, sudo or doas
     (_landing_export_surface's token reading) and may export a variable: a reading of its raw text
     (_landing_decoded) holds export, declare, typeset, local or readonly as a word, or a NAME=value word whose
-    name is not on _LANDING_SAFE_VARS; or None. No segment is read there, so the form is not parsed and these
-    words count wherever they stand, data included (an env word is refused there already). Over-deny, measured:
-    git commit -F - <<< 'fix the local build' and git commit -F - <<< 'set CI=1 in the job' are refused under
-    a declaration. Linear in the text; starts no process."""
+    name is not on _LANDING_SAFE_VARS; or, in any reading after those, a word by which a builtin may make bash
+    export a variable (_landing_setter_text); or None. No segment is read there, so the form is not parsed and
+    these words count wherever they stand, data included (an env word is refused there already). Over-deny,
+    measured: git commit -F - <<< 'fix the local build' and git commit -F - <<< 'set CI=1 in the job' are
+    refused under a declaration. Linear in the text; starts no process."""
     readings = _landing_decoded(command)
     if not any(_LANDING_GIT_TOKEN_RE.search(reading) for reading in readings):
         return None
@@ -53532,7 +53760,20 @@ def _landing_export_text_surface(command):
             return "a command the guard's lexer could not read that runs git, sudo or doas and holds a word that " \
                    "may export a variable ({}), which git or a program it starts may read whatever its " \
                    "name".format(found)
+    found = next((word for word in map(_landing_setter_text, readings) if word is not None), None)
+    if found is not None:
+        return "a command the guard's lexer could not read that runs git, sudo or doas and holds a word by which " \
+               "a builtin may make bash export a variable ({}), which git or a program it starts may read " \
+               "whatever its name".format(found)
     return None
+
+
+def _landing_setter_text(reading):
+    """The first match of _LANDING_SETTER_TEXT_RE in a reading of a command the lexer cannot read (mapfile,
+    readarray, allexport, -o keyword, set -a, set -k, bash -a, set followed by a word built by expansion), or
+    None. Linear in the text."""
+    match = _LANDING_SETTER_TEXT_RE.search(reading)
+    return None if match is None else match.group(0)
 
 
 def _landing_unread_surface(command, tool_bases):
