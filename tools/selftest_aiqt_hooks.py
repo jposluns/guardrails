@@ -8130,7 +8130,9 @@ def _test_landing_route(failures, tmp):
     may read) are read as shell text, refused where it shows git, sudo or doas and a word that may export, more
     than one command or text the lexer cannot read, or, fed to a pipe or a file, an escape or a format
     directive; each piece has a row that fails with it reverted, and the texts the guard reads itself keep their
-    reading.
+    reading. The lr-residual-* rows pin the current outcome of each form the export rule's residual discloses
+    (allowed where it says the form is not seen, refused where it names a refusal), so that a later fix shows as
+    a changed outcome.
     Synthetic payloads only; no submitted command is executed, and the fixtures are local git repositories
     under tmp."""
     root = tmp / "landing-route"
@@ -9827,6 +9829,47 @@ def _test_landing_route(failures, tmp):
          _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash")),
         ("lr-shape-overdeny-program-text-message", valid, "printf '%s\\n' 'fix git status' | git commit -F -",
          _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
+        # An interpreter's or filter's program text or data showing git and more than one command.
+        ("lr-shape-overdeny-program-text-python", valid,
+         "python3 -c 'import subprocess; subprocess.run([\"git\", \"status\"])'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "python3")),
+        ("lr-shape-overdeny-program-text-python-data", valid,
+         "python3 -c 'import os; print(os.getcwd()); print(\"git\")'", _LR_SHAPE.format(_LR_TEXT_MANY, "python3")),
+        ("lr-shape-overdeny-program-text-awk", valid, "awk 'BEGIN { system(\"git status\"); print 1 }'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "awk")),
+        ("lr-shape-overdeny-program-text-grep", valid, "grep -e 'git status; x' notes.txt",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "grep")),
+        ("lr-shape-overdeny-program-text-sed", valid, "sed -n '/git status/p; /x/p' notes.txt",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "sed")),
+        ("lr-shape-overdeny-program-text-curl", valid, "curl -d 'git status; x' https://example.invalid/",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "curl")),
+        # The disclosed residual, pinned at its current outcome so that a later fix shows as a changed outcome.
+        # A name on the shell list with a single-dash option word holding c anywhere after it ends the
+        # argument-text reading, so the later words are not read for an export (a land surface still is).
+        ("lr-residual-shell-c-later", valid, "foo sh -c x 'export AIQT_X=1; git status'", "allow"),
+        ("lr-residual-shell-c-later-vim", valid, "vim -es sh -c q '+!export AIQT_X=1; git status'", "allow"),
+        ("lr-residual-shell-c-later-surface", valid, "foo sh -c x 'gh pr merge 7'",
+         "deny:a land surface in an argument of a shell, eval or ssh word"),
+        # A git built by a glob or an expansion in an argument text shows no token, so it is not read; the same
+        # text in bash -c is refused as a construct the guard does not resolve.
+        ("lr-residual-built-git-glob", valid, "bash-static -c 'export AIQT_X=1; g?t status'; git log -1", "allow"),
+        ("lr-residual-built-git-expansion", valid, "bash-static -c 'export AIQT_X=1; G=gi; ${G}t status'", "allow"),
+        ("lr-residual-built-git-bash", valid, "bash -c 'export AIQT_X=1; g?t status'",
+         "deny:a construct this guard does not resolve"),
+        # An export in another language's syntax: one shell command is not read; more than one is refused.
+        ("lr-residual-interpreter-one-command", valid, "perl -e '$ENV{NAME}=\"x\", system \"git status\"'", "allow"),
+        ("lr-residual-interpreter-perl", valid, "perl -e '$ENV{NAME}=\"x\"; system \"git status\"'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "perl")),
+        ("lr-residual-interpreter-python", valid,
+         "python3 -c 'import os; os.environ[\"NAME\"]=\"x\"; os.system(\"git status\")'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "python3")),
+        # MANOPT and BROWSER are not on the run-variable list: set without an export beside git help, allowed.
+        ("lr-residual-help-manopt", valid, "read MANOPT < f; git help log", "allow"),
+        ("lr-residual-help-browser", valid, "read BROWSER < f; git help -w log", "allow"),
+        ("lr-residual-help-export", valid, "export MANOPT=x; git help log",
+         "deny:a variable this guard does not list (MANOPT)"),
+        # A repository with no committed declaration (this pack's own included): the guard has no effect.
+        ("lr-residual-undeclared", absent, "gh pr merge 7", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)

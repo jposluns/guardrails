@@ -53189,7 +53189,9 @@ def _landing_built_option(seg, names, i):
 
 # THE ACCEPTED SHAPES, an allow list. In a command that runs git, sudo or doas (the token reading of
 # _landing_export_surface), the export readings are trusted only on the shapes this guard parses whole, so every
-# other shape is refused by default, without a list of the forms that may hide an export:
+# other shape is refused by default, without a list of the forms that may hide an export. This narrows those forms
+# but does not close them: the residual of _landing_export_surface lists forms that hide an export inside an
+# accepted shape and are allowed. The accepted shapes:
 # - a list of pipelines of simple commands: segments joined by ';', '&&', '||', '|', '|&', '&' or a newline,
 #   never by a '(' or ')' the shared lexer reads as an operator (a subshell, a function definition, an
 #   arithmetic command, an array assignment, a command or arithmetic substitution), with no here-document
@@ -53210,8 +53212,10 @@ def _landing_built_option(seg, names, i):
 #   first word is not certain or which runs later;
 # - no run of argument words that a program this guard does not read as a shell, runner or git (any other
 #   shell name, entr -s, nodemon --exec, vim -c '!...', or a program fed on standard input) may run as shell
-#   text, where that text shows a git, sudo or doas token and either a word that may export a variable or more
-#   than one command, or cannot be lexed (_landing_program_text_word).
+#   text, where that text shows a literal git, sudo or doas token and either a word that may export a variable
+#   or more than one command, or cannot be lexed (_landing_program_text_word); the run ends at the first word
+#   from which the guard reads the rest itself, a name on its shell list with a single-dash option word holding
+#   c anywhere after it included, so the words after such a name are not read for an export.
 # A command the shared lexer cannot read is refused whole (_landing_shape_text_surface).
 _LANDING_SHAPE_RESERVED = frozenset(("!", "{", "}", "(", ")", "((", "))", "[[", "]]", "if", "then", "else", "elif",
                                      "fi", "do", "done", "while", "until", "for", "select", "case", "esac", "in",
@@ -53337,16 +53341,18 @@ def _landing_program_text_word(seg, names, i, wrapped):
     runner of shell text only by its name, and no list of those names, or of the options by which a program
     runs its argument as a command (entr -s, nodemon --exec, vim -c '!...', a shell's own -a), can be shown
     complete, so the words after the program word, up to the first word from which this guard reads the rest
-    as a command or a text (a git word, a shell given a -c option cluster, or eval, ssh, a code runner or a
-    sudo or doas shell in command position, whose texts keep their own reading and reason), are read joined as
-    one text, as a program may run any of them; where the
-    segment's output feeds a pipe or a file, joined by newlines, as each word may be printed as a line for a
-    shell that reads it, and a backslash or '%' in them is refused, as the program may expand it to a newline
-    or other text. Such a text only exports to a git it runs itself, so a text showing no git, sudo or doas
-    token that may be a program word (_LANDING_TEXT_GIT_RE; a path segment such as repos/o/r/git/refs or
-    .git/hooks is not one) and no ANSI-C or locale quote is passed over; one showing one is refused where it
-    shows a word that may export a variable (_landing_export_hinted), the lexer cannot read it, it holds more
-    than one command, a '(' or ')'
+    as a command or a text (a git word, a name on _LANDING_SHELLS with a single-dash option word holding c
+    anywhere after it, even one that is not its own, or eval, ssh, a code runner or a sudo or doas shell in
+    command position, whose texts keep their own reading and reason), are read joined as one text, as a
+    program may run any of them; the words after such a shell name are not read here (foo sh -c x 'export
+    AIQT_X=1; git status' is allowed); where the segment's output feeds a pipe or a file, joined by newlines,
+    as each word may be printed as a line for a shell that reads it, and a backslash or '%' in them is
+    refused, as the program may expand it to a newline or other text. Such a text only exports to a git it
+    runs itself, so a text showing no git, sudo or doas token that may be a program word (_LANDING_TEXT_GIT_RE;
+    a path segment such as repos/o/r/git/refs or .git/hooks is not one) and no ANSI-C or locale quote is
+    passed over, a git built by a glob or expansion included (bash-static -c 'export AIQT_X=1; g?t status';
+    git log -1 is allowed); one showing one is refused where it shows a word that may export a variable
+    (_landing_export_hinted), the lexer cannot read it, it holds more than one command, a '(' or ')'
     operator or a here-document (_landing_shape_lexed), or a substitution opener. One simple command (git
     status, LANG=C git log) sets no variable a later command reads, whatever the program's options. Linear in
     the segment; lexes the text only where it shows such a token."""
@@ -53618,8 +53624,9 @@ def _landing_export_hinted(text):
     refuses, so that _landing_export_segments lexes it: once its line continuations, quote characters and
     backslashes are removed, an exporting builtin's or env's name, a _LANDING_UNREAD_SETTERS builtin's or a
     POSIX-family shell's name, or a NAME= whose name is not on _LANDING_SAFE_VARS (_LANDING_EXPORT_HINT_RE);
-    or an ANSI-C or locale quote anywhere in it (whose decoded text is not read here). Any other text (bash -c 'make && git status', bash -c 'LANG=C git log') is not
-    lexed again for such a word, as lexing a long one a second time costs about as much as the readings
+    or an ANSI-C or locale quote anywhere in it (whose decoded text is not read here). Any other text (bash
+    -c 'make && git status', bash -c 'LANG=C git log') is not lexed again for such a word, as lexing a long
+    one a second time costs about as much as the readings
     before; a shell -c or sudo shell text that shows a git, sudo or doas token is still lexed again for its
     shape (_landing_git_hinted): measured the same way, bash -c with ls; repeated and git status at its end
     took 14.09 s (7.51 s before that reading), past the deadline, so such a call is refused, while the same
@@ -53772,7 +53779,11 @@ def _landing_export_surface(command, segments):
     expand_aliases -c 'git status', bash -c 'for x in a; do :; done; git status' and builtin $E cd; git status;
     the argument text of a program this guard does not read (_landing_program_text_word) adds echo 'run git
     status; then git log', gh pr create -t 'fix git status; docs', bash script.sh 'export AIQT_X; git status'
-    and printf '%s\\n' 'fix git status' | git commit -F -. In a repository with no declaration such a command
+    and printf '%s\\n' 'fix git status' | git commit -F -, and an interpreter's or filter's program text or
+    data among them: python3 -c 'import subprocess; subprocess.run(["git", "status"])', python3 -c 'import os;
+    print(os.getcwd()); print("git")', awk 'BEGIN { system("git status"); print 1 }', grep -e 'git status;
+    x' notes.txt, sed -n '/git status/p; /x/p' notes.txt and curl -d 'git status; x'
+    https://example.invalid/. In a repository with no declaration such a command
     is allowed, after the one git process that reads the declaration state. Allowed as before: set -e; git
     status, set -euo pipefail; git status, set +a; git status, shopt -s extglob; git status, declare +n TZ;
     git status, mapfile -t a < f; git status, bash -e -c 'git status', bash -lc 'git status', bash -e -o
@@ -53790,7 +53801,8 @@ def _landing_export_surface(command, segments):
 
     Residual: in a command that runs git, sudo or doas this guard accepts only THE ACCEPTED SHAPES, simple
     commands, pipelines and lists of them with every word before the program word classified, and refuses
-    everything else. What it does not see within them, each example measured as allowed under a declaration: a
+    every other shape its readings see; they do not see every form. What it does not see within them, each
+    example measured as allowed under a declaration: a
     name already exported in the inherited environment that a builtin sets without exporting it (read NAME <
     f; git status, printf -v NAME x; git status), unless the name is on _LANDING_RUN_VARS
     (_landing_run_var_surface); a git setting or command value that shows no word the export reading reads,
@@ -53799,12 +53811,25 @@ def _landing_export_surface(command, segments):
     inside a git -c setting's value (read as one key=value word); a variable set, or allexport, keyword or a
     nameref turned on, in a script the command runs (bash script.sh; git status), an earlier call or the
     startup files of the Bash tool's shell; and a variable exported in another language's syntax by an
-    interpreter's program text (python3 -c 'import os; os.environ["NAME"]="x"; os.system("git status")', perl
-    -e '$ENV{NAME}="x"; system "git status"'); a program that sets variables itself, from a file or by its own
-    options, before a shell it runs whose text is one simple command (chpst -e ./vars mrsh -c 'git status');
-    and a git, sudo or doas that no token shows, spelled by a program's escapes (printf 'read NAME <
-    f\\n\\x67it status' | bash-static), as this reading is made only where a token shows. A whole command the
-    lexer cannot read is refused by _landing_shape_text_surface."""
+    interpreter's program text that reads as one shell command (perl -e '$ENV{NAME}="x", system "git
+    status"'; the same text with ';' in place of ',', and python3 -c 'import os; os.environ["NAME"]="x";
+    os.system("git status")', are refused as more than one command); a program that sets variables itself,
+    from a file or by its own options, before a shell it runs whose text is one simple command (chpst -e
+    ./vars mrsh -c 'git status'); and a git, sudo or doas that no token shows, spelled by a program's escapes
+    (printf 'read NAME < f\\n\\x67it status' | bash-static), as this reading is made only where a token
+    shows. A git that no literal token shows in a program's argument text, spelled by a glob, an expansion or
+    a substitution, is not read either (bash-static -c 'export AIQT_X=1; g?t status'; git log -1,
+    bash-static -c 'export AIQT_X=1; G=gi; ${G}t status', rc -c 'AIQT_X=1; g?t status'; git log -1, entr -s
+    'export AIQT_X=1; g?t status' < files.txt; git log -1), while bash -c with the same text is refused as a
+    construct the guard does not resolve. The argument-text reading (_landing_program_text_word) stops at a
+    word whose base name is on _LANDING_SHELLS when a single-dash option word holding c stands anywhere after
+    it, and reads only that shell's -c text, so the program's later argument words are not read for an export
+    (foo sh -c x 'export AIQT_X=1; git status', vim -es sh -c q '+!export AIQT_X=1; git status', nodemon -w
+    sh -c x --exec 'export AIQT_X=1; git status'), though a land surface in them is still refused (foo sh -c
+    x 'gh pr merge 7'). MANOPT and BROWSER, which man(1) or a browser launcher may read when git help starts
+    one, are not on _LANDING_RUN_VARS, so a builtin that sets one without exporting it is allowed beside git
+    help (read MANOPT < f; git help log, read BROWSER < f; git help -w log), while export MANOPT=x; git help
+    log is refused. A whole command the lexer cannot read is refused by _landing_shape_text_surface."""
     late, shape = [], []
     found = _landing_export_segments(segments, late, 0, shape) or (late[0] if late else None)
     found = found or (shape[0] if shape else None)
@@ -54018,9 +54043,10 @@ _LANDING_SHAPE_LOOKUPS = 256
 
 
 def landing_route(data):
-    """landing-route-guard (artbr1, prtbrn), PreToolUse on Bash|mcp__.*: deny every land action that does not
-    go through the landing tool the repository declares in a COMMITTED .aiqt/landing.toml (read from HEAD by
-    _landing_declaration). By construction a call that shows no land surface the declaration does not decide
+    """landing-route-guard (artbr1, prtbrn), PreToolUse on Bash|mcp__.*: deny each land action its readings
+    below see that does not go through the landing tool the repository declares in a COMMITTED
+    .aiqt/landing.toml (read from HEAD by _landing_declaration); the manifest residue lists the forms they do
+    not see. By construction a call that shows no land surface the declaration does not decide
     (_landing_bash_surface with no tool names, _landing_mcp_surface) starts no process, unless the working
     tree or index shows a declaration (_landing_armed), or the command could run a repository file
     (_landing_tool_shaped) and a commit the checkout stands on or just left carries one (_landing_tips_declare,
