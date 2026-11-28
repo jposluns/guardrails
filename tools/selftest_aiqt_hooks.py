@@ -8076,7 +8076,9 @@ def _test_landing_route(failures, tmp):
     now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. Round 10 rows
     (lr10-*): in a command that runs git, sudo or doas, a variable git runs or reads to choose what it runs is
     refused wherever it is named (for, read, mapfile, getopts, printf -v, export and every other builtin, a
-    ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. Synthetic payloads
+    ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. Round 11 rows (lr11-*):
+    each name the round 11 derivation adds to that list is refused, and the measured over-deny (a here-document
+    message, a git token that is only data) is pinned, with lr11-*-flip rows beside them. Synthetic payloads
     only; no submitted command is executed, and the fixtures
     are local git repositories under tmp."""
     root = tmp / "landing-route"
@@ -9058,6 +9060,32 @@ def _test_landing_route(failures, tmp):
         ("lr10-n1-no-git-flip", valid, "for PATH in /usr/bin; do ls; done", "allow"),
         ("lr10-n1-other-name-flip", valid, 'for f in a b; do git add "$f"; done', "allow"),
         ("lr10-n1-boundary-flip", valid, "echo MY_GIT_DIR XPATH PATHS; git status", "allow"),
+        # Round 11 (N-1): each name added to the closed list, refused by its own name (each row allows with that
+        # name dropped from _LANDING_RUN_VARS), then the over-deny as measured: a here-document message, a git
+        # token that is only data, and the reads and other words beside them that stay allowed.
+        ("lr11-n1-manpager", valid, "for MANPAGER in vi; do export MANPAGER; git help git; done",
+         "deny:choose what it runs (MANPAGER)"),
+        ("lr11-n1-merge-tools-dir", valid, "printf -v MERGE_TOOLS_DIR %s /tmp/x; export MERGE_TOOLS_DIR; git difftool",
+         "deny:choose what it runs (MERGE_TOOLS_DIR)"),
+        ("lr11-n1-display", valid, "export DISPLAY; git difftool", "deny:choose what it runs (DISPLAY)"),
+        ("lr11-n1-gnome-session", valid, "declare -x GNOME_DESKTOP_SESSION_ID; git difftool",
+         "deny:choose what it runs (GNOME_DESKTOP_SESSION_ID)"),
+        ("lr11-n1-kde-session", valid, "read KDE_FULL_SESSION <<< true; export KDE_FULL_SESSION; git help -w git",
+         "deny:choose what it runs (KDE_FULL_SESSION)"),
+        ("lr11-n1-security-session", valid, "export SECURITYSESSIONID; git help -w git",
+         "deny:choose what it runs (SECURITYSESSIONID)"),
+        ("lr11-n1-term-program", valid, "typeset -x TERM_PROGRAM; git help -w git",
+         "deny:choose what it runs (TERM_PROGRAM)"),
+        ("lr11-n1-new-name-message", valid, "git commit -m 'fix DISPLAY detection'",
+         "deny:choose what it runs (DISPLAY)"),
+        ("lr11-n1-heredoc-message", valid, "git commit -F - <<'EOF'\nfix PATH handling\nEOF",
+         "deny:choose what it runs (PATH)"),
+        ("lr11-n1-quoted-token", valid, "echo 'git PATH'", "deny:choose what it runs (PATH)"),
+        ("lr11-n1-dotgit-token", valid, "ls .git/hooks; echo PATH", "deny:choose what it runs (PATH)"),
+        ("lr11-n1-heredoc-read-flip", valid, "git commit -F - <<EOF\nuses $PATH\nEOF", "allow"),
+        ("lr11-n1-gitignore-flip", valid, "cat .gitignore; echo PATH", "allow"),
+        ("lr11-n1-longer-word-flip", valid, "git commit -m 'XDISPLAY DISPLAYS TERM_PROGRAMS'", "allow"),
+        ("lr11-n1-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix PATH handling\nEOF", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)

@@ -52974,10 +52974,35 @@ def _landing_assignment_surface(segments):
 # local, readonly, unset, for, select, read, mapfile, readarray, getopts, printf -v, wait -p, let, an
 # arithmetic command, a {NAME}> redirect, a ${NAME:=...} expansion), so in a command that runs git, sudo or
 # doas such a name is refused wherever it stands (_landing_run_var_surface), not only after the builtins listed.
+# Round 11 (N-1) derivation, re-runnable offline against git 2.53.0 (git --exec-path is /usr/lib/git-core): list
+# every upper-case name a text file under the exec path reads ($NAME or ${NAME...}), drop the GIT_ names (read
+# above) and the names a script assigns itself, and keep each one the scripts read to choose a program to run:
+#   git-mergetool--lib:3    : ${MERGE_TOOLS_DIR=$(git --exec-path)/mergetools}
+#   git-mergetool--lib:247  . "$MERGE_TOOLS_DIR/$tool"            (the mergetool script sourced is chosen)
+#   git-mergetool--lib:110  if test -n "$DISPLAY"                 (mergetool.guiDefault=auto picks a GUI tool)
+#   git-mergetool--lib:354  if test -n "$DISPLAY"                 (adds the GUI merge tools to the candidates)
+#   git-mergetool--lib:356  if test -n "$GNOME_DESKTOP_SESSION_ID" (orders the candidate merge tools)
+#   git-mergetool--lib:366  case "${VISUAL:-$EDITOR}" in          (orders vimdiff, nvimdiff, emerge)
+#   git-web--browse:114     if test -n "$DISPLAY"; then           (graphical or terminal browser candidates)
+#   git-web--browse:116     if test "$KDE_FULL_SESSION" = "true"; then
+#   git-web--browse:123     if test -n "$SECURITYSESSIONID" || test -n "$TERM_PROGRAM"   (adds open)
+#   git-sh-setup:156        for vardef in LESS=FRX LV=-c          (the pager settings, already listed)
+# MANPAGER: git help runs man, which runs the program MANPAGER names; added on the orchestrator's reading of
+# that source, as this host's man is the minimized-system stub and no man(1) or git manual page is installed
+# (man -w git prints the unminimize notice), so neither is quoted here. Left out, each with its reason: TMPDIR
+# (mergetools/p4merge:36, a temporary file's directory), BASH_VERSION and ZSH_VERSION (git-sh-prompt, set by
+# the shell itself), FILTER_BRANCH_SQUELCH_WARNING (a warning only), and every other name the scripts read
+# (assigned by a script, read only in a comment, in Perl text or in the vimdiff tool's own test cases, or a
+# revision label, GITHEAD_<sha1> in git-merge-octopus; none chooses a program). The git binary's
+# other bare upper-case strings that look like such names (MANPATH, INFOPATH, XDG_CACHE_HOME, TERM, COLUMNS,
+# SUDO_UID, SESSIONNAME, MSYSTEM) are left out because no source on this host says git reads them to choose
+# a program; BROWSER, MANOPT and man(1)'s other variables are left out because man(1) could not be read here,
+# and no BROWSER is read in git-web--browse.
 _LANDING_RUN_VARS = frozenset(("PATH", "HOME", "XDG_CONFIG_HOME", "EDITOR", "VISUAL", "PAGER", "LESS",
                                "LESSOPEN", "LESSCLOSE", "LV", "SHELL", "ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS",
                                "PS4", "SSH_ASKPASS", "SUDO_ASKPASS", "SUDO_EDITOR", "LD_PRELOAD", "LD_LIBRARY_PATH",
-                               "LD_AUDIT"))
+                               "LD_AUDIT", "MANPAGER", "MERGE_TOOLS_DIR", "DISPLAY", "GNOME_DESKTOP_SESSION_ID",
+                               "KDE_FULL_SESSION", "SECURITYSESSIONID", "TERM_PROGRAM"))
 _LANDING_RUN_VAR_RE = re.compile(r"(?<![A-Za-z0-9_])(GIT_[A-Za-z0-9_]*|{})(?![A-Za-z0-9_])".format(
     "|".join(sorted(_LANDING_RUN_VARS))))
 _LANDING_GIT_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])(?:git|sudo|doas)(?![A-Za-z0-9_])")
@@ -53021,7 +53046,23 @@ def _landing_run_var_surface(command):
     assignment's value (GIT_AUTHOR_NAME='PATH fix'), an over-deny kept for one linear scan. Round 9 read only
     assignment words, so a name set by for, read, mapfile, getopts, printf -v or another builtin and then
     exported was not read. A name assembled at run time (an expansion, a substitution, standard input or a
-    file) is not read. Starts no process."""
+    file) is not read.
+
+    Round 11, the over-deny as measured (landing_route on synthetic payloads in a declared and an undeclared
+    fixture; the reading is unchanged): under a declaration, where no earlier reading has refused, a command
+    whose name is only data is refused when both hold, in any reading (one may hold in one reading and one in
+    another). (1) A lower-case git, sudo or doas with no letter, digit or '_' either side stands anywhere, data
+    included: echo 'git PATH', ls .git/hooks; echo PATH, echo my-git PATH and echo 'use sudo for PATH' are
+    refused, while .gitignore, legit, digit and GIT are no token. (2) A listed name or a GIT_ name off
+    _LANDING_SAFE_VARS (GIT_ alone and GIT_AUTHOR_NAMES included), in upper case, with no letter, digit or '_'
+    either side, stands where it is not a read: in a commit message (single-, double- or unquoted, -m or a -F
+    here-document or here-string), a quoted argument (git log --grep='EDITOR', git add 'docs/HOME.md'), a
+    here-document body with a quoted or an unquoted delimiter, a comment, another segment (echo 'PATH notes'
+    > notes.txt; git add notes.txt), next to '.', '/' or '-' (docs/PATH.md, PATH-handling), after '${ ', and
+    in a spelling a reading decodes to the name ($'PATH', P%41TH, PA\\TH, 'PA''TH', '$'PATH). Passed over: a
+    read ($PATH, \\$PATH, ${PATH}, ${PATH:-x}, ${PATH-x}, ${#HOME}, also in a single-quoted message or an
+    unquoted here-document), path or Path, a longer word (XPATH, PATHS, MY_PATH, PATH_X), a safe-listed name,
+    and the same commands with no token or with no declaration. Starts no process."""
     readings = _landing_decoded(command)
     if not any(_LANDING_GIT_TOKEN_RE.search(reading) for reading in readings):
         return None

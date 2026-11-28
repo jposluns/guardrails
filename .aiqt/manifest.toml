@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "cddd5b2f6eeb97d7a325f2a04ae26ccc6c1fcaea5afad2c01fb8c450d1b00d67"
+tree-sha256 = "4941832cb9ed937b22928871613b472f69d61dfb2d0c537c3935bc9d0f3b9a1c"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -97,8 +97,8 @@ sha256 = "0ef26561bb7fd33f9f68a38b9ba9947ed2be5df154e26eeb1e2b0e5a16c7a87f"
 
 [[sources]]
 path = ".aiqt/core/hooks/manifest.toml"
-bytes = 681379
-sha256 = "b3e63f65c14ad64b3e8b0d31cec084847e8a9c88813ac7f3cd1981a50eb52032"
+bytes = 681821
+sha256 = "b3ebc11f1c95b313a746e1b37aaff99f1470ac3308525dca0f95140072ee0b9b"
 
 [[sources]]
 path = ".aiqt/core/hooks/preview.toml"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3611341
-sha256 = "61196f072182b83479b4c7be741765e805aa4da2c9e460dd1c7cd386af34a5c1"
+bytes = 3615536
+sha256 = "c269aff94d7a3fcdabd571b729e9ec4887bfe52544246410515ddbc56b15177a"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -842,8 +842,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1504664
-sha256 = "da80522772e9203079729ce0fd4cf7fc21bfdc186e917cb2a293d0a917bca1ef"
+bytes = 1505548
+sha256 = "72709c380d0f69416fc03b8f7a7c575e81135d5156e1b64bfb444c4b4f992b7f"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -2462,8 +2462,8 @@ sha256 = "b845e896ec04415f73c65ed5c52ccd0e03db62bc889f8d9a1e5cc72c196117c4"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 860954
-sha256 = "1f5a3eec9c7a6b696b1a5abcad64d00ad675b1e081e4f74a0338106e2d6bf0cf"
+bytes = 861396
+sha256 = "a1abc18ab08b642f1efed3089f7399419898c4560f5a0e3ac0d44a5b8c333eb8"
 
 [[sources]]
 path = "GEMINI.md"
@@ -3612,8 +3612,8 @@ sha256 = "814aa1f86f647c6f4cfcaba97aca8a7d24a45f26e676e189bebe00e0092895b8"
 
 [[sources]]
 path = "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3611341
-sha256 = "61196f072182b83479b4c7be741765e805aa4da2c9e460dd1c7cd386af34a5c1"
+bytes = 3615536
+sha256 = "c269aff94d7a3fcdabd571b729e9ec4887bfe52544246410515ddbc56b15177a"
 
 [[sources]]
 path = "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"
@@ -4067,8 +4067,8 @@ sha256 = "dd0e5f2a6402329e70ad8e81e5cd63557683e24044cd3eb16686a60eaf81cae6"
 
 [[sources]]
 path = "site/enforcement.html"
-bytes = 929527
-sha256 = "c46a70b53d8f88d2922879a82ee62953d6126cdb9c391753b961e419224c615d"
+bytes = 929969
+sha256 = "547a16862e16607f32bd4468bf097fbe235c2ffe129a4d996d2d70840ec7b797"
 
 [[sources]]
 path = "site/evidence.html"
@@ -4832,8 +4832,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3226097
-sha256 = "5eaa830e1e356d536a2729521e10143f3a954668418524cb7e3ffff9c2c124a9"
+bytes = 3228550
+sha256 = "3ddeb6433da796798feb7317f9b490f51f2d1f8553f7386fa5578dba3be22362"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
