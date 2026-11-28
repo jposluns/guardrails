@@ -53195,6 +53195,89 @@ def _landing_function_body(seg, i):
                         argv_leading_tilde=seg.argv_leading_tilde[:i] + seg.argv_leading_tilde[body:])
 
 
+def _landing_command_position(seg):
+    """The index of the word at a lexed segment's command position, read with bash's grammar for the words
+    that may stand before a simple command's program word: leading assignments, the reserved words
+    _LANDING_RESERVED passes over (!, {, if, then, else, elif, do, while, until), the time keyword with its -p
+    and -- words, 'function NAME' and 'coproc NAME' before a word that opens a compound command
+    (_LANDING_FUNCTION_BODY), a coproc keyword before any other word (coproc then runs that word as a simple
+    command), each in any order; then command, builtin or time with the option words after them, as
+    _landing_exported_words passes over them. len(argv) when no word is left. Where every word passed over is
+    one _landing_program_at and _landing_exported_words pass over, this is the index those readings reach.
+    Linear in the segment."""
+    argv = seg.argv
+    k = 0
+    while k < len(argv):
+        word = argv[k]
+        if _LANDING_ASSIGN_RE.match(word) or (word in _LANDING_RESERVED and word != "coproc"):
+            k += 1
+        elif word == "time":
+            k += 1
+            while k < len(argv) and argv[k] in ("-p", "--"):
+                k += 1
+        elif word in ("function", "coproc") and k + 2 < len(argv) and argv[k + 2] in _LANDING_FUNCTION_BODY:
+            k += 2
+        elif word == "coproc":
+            k += 1
+        else:
+            break
+    start = k
+    while k < len(argv) and (posixpath.basename(argv[k]) in _LANDING_BUILTIN_RUNNERS
+                             or (k > start and argv[k].startswith("-"))):
+        k += 1
+    return k
+
+
+# The words at a segment's command position (_landing_command_position) that start no simple command: a
+# compound command's own words and the words that end or continue one (a for, select or case head, [[ and ((
+# with their closers, and }, ), fi, done, esac and in), and a function or coproc keyword the grammar reading
+# does not pass over (a function keyword with no compound command after its name).
+_LANDING_NOT_SIMPLE = frozenset(("for", "select", "case", "in", "esac", "[[", "]]", "((", "))", "}", ")", "fi",
+                                 "done", "function", "coproc", "time"))
+
+
+def _landing_unplaced_word(seg):
+    """The first word of a lexed segment named for a program that may set and export a variable
+    (_LANDING_DECLARERS: export, declare, typeset, local, readonly, env; read by its base name after quote
+    removal, so 'export' NAME counts, as bash runs it as the builtin) that this guard has not read either as
+    that program at a command position it parses or as an argument of a simple command it parses; or None.
+    The segment's command position (_landing_command_position) decides:
+    - such a word there is read only where _landing_exported_words reads export, declare, typeset, local or
+      readonly and _landing_assignment_words reads env: at the program word (_landing_program_at) or after
+      command, builtin or time there; at any other command position (time { export NAME, time ! export NAME,
+      time function g { export NAME, coproc NAME { export NAME, coproc NAME while export NAME) it is returned;
+    - a program word there that holds no construct the guard does not resolve (_landing_word_unresolved, a
+      leading tilde included) and is no word of _LANDING_NOT_SIMPLE starts a simple command whose later words
+      are its arguments (echo export, git commit -m local, time git log --grep declare), so None is returned;
+    - otherwise the first such word from the command position on is returned wherever it stands: after a
+      word built by expansion (command $E export NAME, which bash runs as command export NAME when E is unset
+      or empty; "$E" export NAME), in a for, select or case head, in [[ or ((, and after a function keyword
+      with no compound command after its name.
+    Each later command of the segment's text stands in a segment of its own and is read the same way. Linear
+    in the segment."""
+    argv = seg.argv
+    # A word's base name is the text after its last '/' (posixpath.basename); a segment with no such word
+    # (most segments) is passed over before its command position is read.
+    if _LANDING_DECLARERS.isdisjoint(argv) and not any(
+            "/" in word and word.rpartition("/")[2] in _LANDING_DECLARERS for word in argv):
+        return None
+    p = _landing_command_position(seg)
+    first = next((k for k in range(p, len(argv)) if argv[k].rpartition("/")[2] in _LANDING_DECLARERS), None)
+    if first is None:
+        return None
+    if first == p:
+        i = _landing_program_at(argv)
+        j = i
+        while j < len(argv) and (posixpath.basename(argv[j]) in _LANDING_BUILTIN_RUNNERS
+                                 or (j > i and argv[j].startswith("-"))):
+            j += 1
+        return None if p == j else argv[p]
+    if argv[p] not in _LANDING_NOT_SIMPLE and not _landing_word_unresolved(seg, p) \
+            and not seg.argv_leading_tilde[p]:
+        return None
+    return argv[first]
+
+
 # The kinds of text (_landing_command_strings) a program may take from a word after its own options, a host or
 # another operand (ssh HOST, watch -n1, su -c TEXT USER, flock FILE -c, sg GROUP -c, tmux new -d), so the
 # guard cannot tell which word the text starts at; eval has the same kind as ssh. Any other text but a git
@@ -53260,6 +53343,11 @@ def _landing_export_segments(segments, late, depth=0):
       body is not read again);
     - "option": an option word of declare, typeset, local or readonly built by expansion, a tilde prefix
       included (_landing_built_option);
+    - "position": an export, declare, typeset, local, readonly or env word that the readings above do not
+      place at a command position they parse or as an argument of a simple command they parse
+      (_landing_unplaced_word), so the rule stays complete by construction for every form bash's grammar
+      allows before a command (time, coproc NAME, function NAME, a word built by expansion after command,
+      builtin or time);
     - "start": a word that may start an exporting command after the first word of a text whose start word
       the guard cannot be sure of (_landing_unsure_word);
     - "unread": a text, other than a git value, that the lexer cannot read (a git value the lexer cannot read
@@ -53282,6 +53370,11 @@ def _landing_export_segments(segments, late, depth=0):
             # f { function g { export NAME; }; g; }); that inner body is not read again, so it is refused.
             if k < len(body.argv) and body.argv[k] == "function" and not late:
                 late.append(("function", body.argv[k + 1] if k + 1 < len(body.argv) else "function", ""))
+        # An exporting word the readings above do not place, read in the segment they read (a body read after
+        # the function keyword stands for its segment).
+        word = _landing_unplaced_word(seg if body is False or body is seg else body)
+        if word is not None and not late:
+            late.append(("position", word, ""))
     return None
 
 
@@ -53327,7 +53420,8 @@ def _landing_export_segment(seg, i, late, depth):
 def _landing_export_surface(command, segments):
     """The refusal, as a short phrase, of a command that runs git, sudo or doas (a git, sudo or doas token in a
     reading of its raw text, as _landing_run_var_surface reads it) and sets and exports a variable whose name
-    is not on _LANDING_SAFE_VARS, whatever that name is (_landing_export_segments); or None. No list of the
+    is not on _LANDING_SAFE_VARS, whatever that name is, or holds an exporting builtin's or env's name where
+    the reading does not place it (_landing_export_segments); or None. No list of the
     names git, or a program git starts, reads can be shown complete, so the name is not looked up in one.
     Starts no process.
 
@@ -53342,14 +53436,23 @@ def _landing_export_surface(command, segments):
     are refused too: eval 'git commit -m local' (local after the first word of a text whose start word is not
     certain), watch -n1 'make CFLAGS=-O2 && git status', for n in AIQT_X; do declare "$n"; done; git status
     (no -x, but "$n" may expand to -x), for OLDPWD in -x; do declare ~- AIQT_X; done; git status (~- expands
-    to $OLDPWD), function f export AIQT_X; git status (which bash rejects as a syntax error), function f
-    { function g { :; }; }; git status (a function defined inside a function body, whose body is not read
-    again), and an eval five levels down holding an export word beside git. Allowed as before: a safe-listed
-    name (LC_ALL=C git log, export LANG; git log), export -p, a bare declare -x, declare +x NAME, every command
-    with no token or with no declaration, bash -c 'git commit -m "fix the local build"' (its text starts at a
-    certain word), eval 'LANG=C git log', declare AIQT_Y "$n"; git status and declare -- "$n"; git status (no
-    option word after the first operand or '--'), function f { :; }; f; git status, and the same five-level
-    eval holding no exporting word.
+    to $OLDPWD), declare ~ AIQT_X; git status, declare ~1 AIQT_X; git status and declare ~root AIQT_X; git
+    status (each tilde prefix expands to a directory, which may be -x), function f export AIQT_X; git status
+    (which bash rejects as a syntax error), function f { function g { :; }; }; git status (a function defined
+    inside a function body, whose body is not read again), an eval five levels down holding an export word
+    beside git, and an exporting builtin's or env's name the reading does not place (_landing_unplaced_word)
+    where it exports nothing: for x in export; do :; done; git status and for v in local remote; do git fetch
+    "$v"; done (a for head), case export in x) ;; esac; git status, command $E ls export; git status (an
+    argument after a program word built by expansion), time { export LANG; }; git log (a safe name where no
+    command position is parsed) and f() { time { local AIQT_Y; }; git status; }; f (local with no -x). Allowed
+    as before: a safe-listed name (LC_ALL=C git log, export LANG; git log), export -p, a bare declare -x,
+    declare +x NAME, every command with no token or with no declaration, bash -c 'git commit -m "fix the local
+    build"' (its text starts at a certain word), eval 'LANG=C git log', declare AIQT_Y "$n"; git status and
+    declare -- "$n"; git status (no option word after the first operand or '--'), declare '~-' AIQT_X; git
+    status, function f { :; }; f; git status, the same five-level eval holding no exporting word, and an
+    exporting word as an argument of a simple command the reading parses (echo export; git status, time
+    { echo export; }; git status, time git log --grep export, coproc ZC { echo export; }; git status, command
+    -v export; git status).
 
     The safe list, _LANDING_SAFE_VARS, is the one exception kept to "whatever its name": those names may be
     exported beside git.
@@ -53366,10 +53469,11 @@ def _landing_export_surface(command, segments):
     syntax by a text a program runs, which this guard reads with bash's grammar or not at all (fish -c
     'set -gx NAME x; git status', csh -c 'setenv NAME x; git status', python3 -c 'import os;
     os.environ["NAME"]="x"; os.system("git status")', perl -e '$ENV{NAME}="x"; system "git status"'); and an
-    exporting builtin reached through a word other than command, builtin or time (alias e=export; e NAME; git
-    status). Each of these examples was
-    measured as allowed under a declaration. A whole command the lexer cannot read is read by
-    _landing_export_text_surface."""
+    exporting builtin whose name no word of the text spells: one reached through an alias (alias e=export; e
+    NAME; git status) or named only at run time by a value the guard does not read (read n < f; command "$n"
+    NAME; git status). Each of these examples was measured as allowed under a declaration. An exporting
+    builtin's or env's name that does stand as a word is refused wherever the reading does not place it
+    (_landing_unplaced_word). A whole command the lexer cannot read is read by _landing_export_text_surface."""
     late = []
     found = _landing_export_segments(segments, late) or (late[0] if late else None)
     if found is None:
@@ -53387,6 +53491,9 @@ def _landing_export_surface(command, segments):
     if form == "function":
         return "a shell function definition ({}) whose body this guard does not read export by export, in a " \
                "command that runs git, sudo or doas".format(word)
+    if form == "position":
+        return "an exporting builtin's or env's name ({}) where this guard does not read it as a command it " \
+               "parses or as an argument of one, in a command that runs git, sudo or doas".format(word)
     if form == "start":
         return "a word that may export a variable ({}) in {} this guard cannot re-read from the word where it " \
                "starts, in a command that runs git, sudo or doas".format(word, kind)
