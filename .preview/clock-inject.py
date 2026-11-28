@@ -30,13 +30,17 @@ instant and `EST` otherwise (that hook's zone_label). Residual: the prefix is th
 a message composed later passes that hook only within its 10-minute window.
 
 Coverage. Registered under PostToolUse it fires after a tool call that SUCCEEDED; registered under
-PostToolUseFailure it fires after a tool call that started and FAILED. The emitted hookEventName is the
-incoming payload's hook_event_name when that is PostToolUseFailure, otherwise PostToolUse, so it matches the
-event as the hooks contract requires whenever the payload was parsed. Input that was not parsed (over 8 MiB,
-or not a JSON object) carries no event name it can read, so it is answered as PostToolUse, which does not
-match a PostToolUseFailure call (test_oversized_input_answers_as_post_tool_use). Both registrations are
-needed for both outcomes. Neither event fires for a tool call rejected before execution (an unknown tool, input failing validation, or a permission denial), so such
-calls, and any stretch of prose with no tool call, see no fresh reading.
+PostToolUseFailure it fires after a tool call that started and FAILED; registered under UserPromptSubmit it
+fires when a user prompt is submitted, so a turn that begins from a user prompt starts with a fresh reading.
+The emitted hookEventName is the incoming payload's hook_event_name when that is exactly PostToolUseFailure or
+UserPromptSubmit, otherwise PostToolUse, so it matches the event as the hooks contract requires whenever the
+payload was parsed. Input that was not parsed (over 8 MiB, or not a JSON object) carries no event name it can
+read, so it is answered as PostToolUse, which does not match a PostToolUseFailure or UserPromptSubmit call
+(test_oversized_input_answers_as_post_tool_use). Each event fires only where it is registered: the two tool
+registrations are needed for both tool outcomes, and the UserPromptSubmit registration for the turn start.
+Under UserPromptSubmit an exit 2 blocks the prompt, so the interpreter guard's exit 2 (see Contract) would
+refuse every prompt there. Neither tool event fires for a tool call rejected before execution (an unknown tool, input failing validation, or a permission denial), so such
+calls, and any stretch of prose with no tool call after the prompt, see no fresh reading.
 
 Elapsed resolution. The lease file is env AIQT_LEASE_FILE when it is set to a non-empty value (a legacy
 spelling is accepted as a fallback, see _cfg); otherwise there is NO lease and the elapsed segment is
@@ -139,7 +143,7 @@ import stat
 
 LEASE_MAX_BYTES = 1 << 20
 _SESS_RE = re.compile(r"[A-Za-z0-9]{1,32}-(\d{8}T\d{6}Z)")
-_EVENTS = ("PostToolUse", "PostToolUseFailure")
+_EVENTS = ("PostToolUse", "PostToolUseFailure", "UserPromptSubmit")
 
 
 def _cfg(name, env=None):
@@ -948,6 +952,37 @@ def _self_test():
             self.assertEqual(json.loads(out)["hookSpecificOutput"]["hookEventName"], "PostToolUse")
             rc, out = run_main(json.dumps({"hook_event_name": "Bogus"}))
             self.assertEqual(json.loads(out)["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+
+        def test_user_prompt_submit_emits_one_clock_line(self):
+            # a turn that begins from a user prompt gets the clock, answered under its own event name: exactly one
+            # stdout line, one hookSpecificOutput object of exactly these two keys, holding exactly one CLOCK line
+            rc, out = run_main(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello"}))
+            self.assertEqual(rc, 0)
+            lines = out.splitlines()
+            self.assertEqual(len(lines), 1, out)
+            obj = json.loads(lines[0])
+            self.assertEqual(list(obj), ["hookSpecificOutput"])
+            hso = obj["hookSpecificOutput"]
+            self.assertEqual(sorted(hso), ["additionalContext", "hookEventName"])
+            self.assertEqual(hso["hookEventName"], "UserPromptSubmit")
+            ctx = hso["additionalContext"]
+            self.assertRegex(clock_of(ctx), line_re)
+            self.assertEqual([ln for ln in ctx.split("\n") if ln.startswith("CLOCK")], [clock_of(ctx)])
+
+        def test_unlisted_event_names_fall_back_to_post_tool_use(self):
+            # only the exact name UserPromptSubmit is echoed (the control below); unknown, near-miss, non-string
+            # and absent event names are all answered as PostToolUse
+            def event_of(payload):
+                rc, out = run_main(json.dumps(payload))
+                self.assertEqual(rc, 0)
+                return json.loads(out)["hookSpecificOutput"]["hookEventName"]
+            self.assertEqual(event_of({"hook_event_name": "UserPromptSubmit"}), "UserPromptSubmit")
+            for name in ("Bogus", "", "userpromptsubmit", "USERPROMPTSUBMIT", "UserPromptSubmit ", " UserPromptSubmit",
+                         "UserPromptSubmitted", "UserPrompt", "User Prompt Submit", "UserPromptSubmit\n",
+                         "PreToolUse", "Stop", "SessionStart", None, 0, 1, True, ["UserPromptSubmit"],
+                         {"UserPromptSubmit": 1}):
+                self.assertEqual(event_of({"hook_event_name": name, "prompt": "hello"}), "PostToolUse", repr(name))
+            self.assertEqual(event_of({"prompt": "hello"}), "PostToolUse")
 
         def test_oversized_input_answers_as_post_tool_use(self):
             # input over 8 MiB is discarded unparsed, so its event name is unknown: the reply names PostToolUse,
