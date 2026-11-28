@@ -7858,7 +7858,7 @@ def _lr_matches(got, want):
 
 
 def _lr_arming_rows(failures, reflogonly):
-    """(lr-armed-*) Round 4 (N5): each index signal of _landing_armed arms the tool-spelling read on its own,
+    """(lr-armed-*) Each index signal of _landing_armed arms the tool-spelling read on its own,
     in a repository whose working tree, index and tips show no declaration but whose branch reflog names a
     declaring commit (so only an armed read finds it): a split index (a sharedindex file), an index that
     cannot be read (a directory in its place), and an index over the bound. Each is undone after its row.
@@ -7960,14 +7960,14 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
         ("lr-undeclared-echo-no-git", "Bash", "echo merged && cat .aiqt/landing.toml", None, "allow", 0),
         ("lr-undeclared-mcp-read-no-git", "mcp__github__get_pull_request", None, {"pullNumber": 7}, "allow", 0),
         ("lr-undeclared-land-one-git", "Bash", "gh pr merge 7", None, "allow", 1),
-        # Round 5: a cd (resolved or not) and a substitution with no listed program word arm only the git-free
+        # A cd (resolved or not) and a substitution with no listed program word arm only the git-free
         # tip read; a substitution showing a land surface is one (one git process, allowed here).
         ("lr-undeclared-cd-no-git", "Bash", "cd tools && ls", None, "allow", 0),
         ("lr-undeclared-cmdsubst-no-git", "Bash", 'git commit -m "$(cat msg.txt)"', None, "allow", 0),
         ("lr-undeclared-redirect-subst-one-git", "Bash", 'ls > "$(gh pr merge 8)"', None, "allow", 1),
         ("lr-undeclared-mcp-merge-one-git", "mcp__github__merge_pull_request", None, {"pullNumber": 7}, "allow",
          1),
-        # Round 6: a command naming the landing surface (a mention, a push to a protected branch) is a land
+        # A command naming the landing surface (a mention, a push to a protected branch) is a land
         # surface, so it costs the one lookup and is allowed here.
         ("lr6-undeclared-mention-one-git", "Bash", "echo 'gh pr merge 7'", None, "allow", 1),
         ("lr6-undeclared-push-main-one-git", "Bash", "git push origin main", None, "allow", 1),
@@ -7983,7 +7983,7 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
                                 "got {} with {} git call(s) {!r} and {} process(es)".format(
                                     label, command or tool, want, processes, got, len(git_calls), git_calls,
                                     len(proc_calls)))
-        # Round 4 (N1): a command that could run a repository file reads the checkout's tips from the object
+        # A command that could run a repository file reads the checkout's tips from the object
         # store, loose or packed, with no process; an object the store lacks (here ORIG_HEAD's) asks git.
         for label, cwd, command, processes in (
                 ("lr-undeclared-relative-tool-no-git", absent, "./tools/merge_pr.py --pr 7", 0),
@@ -7996,7 +7996,7 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
                 failures.append("({}) {!r} in a repository with no declaration: expected allow with {} "
                                 "process(es), got {} with {} git call(s) {!r} and {} process(es)".format(
                                     label, command, processes, got, len(git_calls), git_calls, len(proc_calls)))
-        # Only the one cat-file lookup is answered: a guard that consulted a ref or reflog listing (round 2's
+        # Only the one cat-file lookup is answered: a guard that consulted a ref or reflog listing (an earlier
         # rev-list) would read its failure as an unusable declaration and deny.
         only[0] = "cat-file"
         del git_calls[:]
@@ -8038,55 +8038,56 @@ def _test_landing_route(failures, tmp):
     (gh pr merge, a REST merge request, a GraphQL merge mutation, an MCP merge tool) is denied unless the whole
     Bash command is one simple command whose argv begins with the declared prefix exactly; with no declaration
     the guard has no effect; a declaration that is malformed, a symlink or oversized denies every land action.
-    Round 2 rows: moving HEAD (orphan, detached, reset) does not disarm it; the admitted command must run HEAD's
+    Moving HEAD (orphan, detached, reset) does not disarm it; the admitted command must run HEAD's
     committed tool from the top level; escaped, wrapper-hidden, stdin-shell, eval/ssh, xargs, branch-merge,
     alias and other-client forms are denied; and each piece of the handler has a row that fails with that piece
     reverted ("deny:<text>" rows pin the reason where another piece would still deny). Each changed outcome
-    has a row beside it whose decision does not change. Round 3 rows: a repository with no declaration starts
+    has a row beside it whose decision does not change. A repository with no declaration starts
     no process on an ordinary call and one on a land surface (_lr_process_rows); the HEAD-move defence reads
     each ref and reflog source from the repository's files; requests built at run time, globbed or read from
     a file, a gh pr value option before merge, programs that run their argument or standard input as code, and
-    protected-branch writes other than a merge are denied. Round 4 rows: a staged git rm, a moved HEAD and a
+    protected-branch writes other than a merge are denied. A staged git rm, a moved HEAD and a
     linked worktree no longer hide the declared tool's spelling (the git-free tip read, with its process
     counts in _lr_process_rows and its index signals in _lr_arming_rows); unlisted shells and readers fed
     land text, git settings and arguments git runs, variables holding land text, and requests read through
-    curl variables, a moved client configuration or python3 -m httpie are denied; and each round-3 piece the
-    round-3 review found without a failing row has one. Round 6 rows (lr6-*): the shape changes, so a command
+    curl variables, a moved client configuration or python3 -m httpie are denied; and each piece an earlier
+    review found without a failing row has one. The lr6-* rows: the shape changes, so a command
     naming the landing surface is refused unless it is the declared command alone as plain words or a plain git
-    command naming it only in a text option's value; every round 5 review form (respelled openers, line
-    continuations and empty expansions, unlisted interpreters, trap) is refused, and four round 5 allow rows
+    command naming it only in a text option's value; every reviewed form (respelled openers, line
+    continuations and empty expansions, unlisted interpreters, trap) is refused, and four former allow rows
     now deny (lr-read-tool-named, lr-admitted-redirect, lr-pipe-filter-named, lr-gh-pr-create-named), each with
-    a flip beside it. Round 7 rows (lr7-*): ANSI-C and locale quotes and literal brace lists are read resolved;
+    a flip beside it. The lr7-* rows: ANSI-C and locale quotes and literal brace lists are read resolved;
     a construct the guard does not resolve in text bash runs as a command (eval, ssh, watch, trap, a shell -c,
     a git command value, a substitution) or in a word that decides whether a command lands is refused, as is a
     pattern that may name the tool's file; the git data exemption names the tool only under git add, diff or
-    log; lr6-bash-c-expansion-flip now denies, with lr7-bash-c-view-flip beside it. Round 8 rows (lr8-*): an
+    log; lr6-bash-c-expansion-flip now denies, with lr7-bash-c-view-flip beside it. The lr8-* rows: an
     ANSI-C quote is decoded in full and its decoded text read again where bash runs it, and an undecodable or
     locale quote is refused; text bash runs as a command is lexed and read as a command; every git word is read
     wherever it stands, and a subcommand that is not a git built-in, an unknown global option, --config-env,
     --exec-path=, a remote helper address and a variable assignment holding an expansion beside git, sudo or
     doas are refused, as is a sudo or doas shell command holding an unresolved construct; any brace expansion
-    in command text, or in a word that may name the tool, is refused; each round 7 piece the round 7 review
+    in command text, or in a word that may name the tool, is refused; each earlier piece a review
     found with no failing row has one (lr8-lf-*). lr-git-alias-flip and lr7-brace-flip now deny, with
-    lr8-*-flip rows beside them. Round 9 rows (lr9-*): an ANSI-C quote is decoded only where the shared lexer
+    lr8-*-flip rows beside them. The lr9-* rows: an ANSI-C quote is decoded only where the shared lexer
     reads one, so a quote in a comment or here-document body hides none, and quoting the lexer cannot read whole
     is refused; beside git, sudo or doas only a closed list of wrappers and of variable names is allowed; each git
     word's own run options are read, abbreviated or clustered, and an unlisted merge strategy, --template and the
     built-ins that run a program are refused. lr8-assign-flip, lr8-chronic-push-flip and lr8-find-exec-git-flip
-    now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. Round 10 rows
-    (lr10-*): in a command that runs git, sudo or doas, a variable git runs or reads to choose what it runs is
+    now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. The lr10-*
+    rows: in a command that runs git, sudo or doas, a variable git runs or reads to choose what it runs is
     refused wherever it is named (for, read, mapfile, getopts, printf -v, export and every other builtin, a
-    ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. Round 11 rows (lr11-*):
-    each name the round 11 derivation adds to that list is refused, and the measured over-deny (a here-document
+    ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. The lr11-* rows:
+    each name a later derivation adds to that list is refused, and the measured over-deny (a here-document
     message, a git token that is only data) is pinned, with lr11-*-flip rows beside them. The lr-export-* rows:
     in a command that runs git, sudo or doas, a variable set and exported in any form the guard parses is
     refused whatever its name (a name on the closed list of safe names excepted), also where the lexer cannot
     read the command, with the same commands without git and lr-export-*-flip rows beside them allowed; and
     what that reading cannot parse fails closed: a function body after the function keyword is read (and
-    refused when no compound command opens it), an option word of declare, typeset, local or readonly built
-    by expansion is refused, a word that may export after the first word of a text whose start word is not
-    certain (eval, ssh, a code runner, or a text whose first word is an option) is refused, and so is a text
-    nested deeper than the guard reads, each with flip rows beside it that stay allowed.
+    refused when no compound command opens it, or when a function keyword stands at its program word), an
+    option word of declare, typeset, local or readonly built by expansion (a tilde prefix included) is
+    refused, a word that may export after the first word of a text whose start word is not certain (eval,
+    ssh, a code runner, or a text whose first word is an option) is refused, and so is a text nested deeper
+    than the guard reads, each with flip rows beside it that stay allowed.
     Synthetic payloads only; no submitted command is executed, and the fixtures
     are local git repositories under tmp."""
     root = tmp / "landing-route"
@@ -8132,7 +8133,7 @@ def _test_landing_route(failures, tmp):
         _git(untracked, "commit", "-q", "-m", "drop the tool", env_identity=True)
         (untracked / "tools").mkdir(exist_ok=True)
         (untracked / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
-        # Round 3. Where the HEAD-move defence finds a declaring commit with no process (_landing_history): a
+        # Where the HEAD-move defence finds a declaring commit with no process (_landing_history): a
         # linked worktree at the seed commit (the main worktree's reflog), a branch never checked out here
         # whose reflogs are expired (its loose ref), the same after git pack-refs (packed-refs), and a commit
         # that deletes the declaration (the reflog still names the declaring commit: an intended over-deny).
@@ -8196,7 +8197,7 @@ def _test_landing_route(failures, tmp):
             _git(repo, "add", "-A")
             _git(repo, "commit", "-q", "-m", "landing config", env_identity=True)
         (configedit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
-        # Round 4 (N1). HEAD still declares but the working tree and index show none (a staged git rm), with
+        # HEAD still declares but the working tree and index show none (a staged git rm), with
         # the tool as committed and edited, and the same after git gc (packed objects and refs); and a
         # declaration the checkout's tips no longer show (reset, then 18 further HEAD reflog entries), which
         # only the branch reflog names.
@@ -8230,7 +8231,7 @@ def _test_landing_route(failures, tmp):
         _git(absentpacked, "gc", "-q")
         tipslost = _lr_repo(root / "tipslost")
         (tipslost / ".git" / "ORIG_HEAD").write_text("12" * 20 + "\n", encoding="ascii")
-        # Round 5 (M3): a reftable repository (git init --ref-format=reftable, so no loose ref or packed-refs
+        # A reftable repository (git init --ref-format=reftable, so no loose ref or packed-refs
         # file the tip read could read instead) whose HEAD declares, with the declaration's deletion staged.
         reftablerm = root / "reftablerm"
         reftablerm.mkdir(parents=True, exist_ok=True)
@@ -8276,8 +8277,8 @@ def _test_landing_route(failures, tmp):
         ("lr-near-miss-absolute", valid, "python3 -I -B /abs/tools/merge_pr.py --pr 7", "deny"),
         ("lr-compound", valid, _LR_SANCTIONED + " && gh pr merge 8", "deny"),
         ("lr-compound-tail", valid, _LR_SANCTIONED + "; echo done", "deny"),
-        # Round 6: a command naming the declared tool's file is refused unless it is the declared command alone
-        # (round 5 allowed this read; the Read tool reads the file).
+        # A command naming the declared tool's file is refused unless it is the declared command alone
+        # (the Read tool reads the file).
         ("lr-read-tool-named", valid, "cat tools/merge_pr.py", "deny:names the landing surface"),
         ("lr-read-tool-flip", valid, "cat tools/build.py", "allow"),
         # runtime-built and unreadable commands
@@ -8298,7 +8299,7 @@ def _test_landing_route(failures, tmp):
         ("lr-oversized", oversized, "gh pr merge 7 --squash", "deny"),
         ("lr-oversized-flip", oversized, "gh pr view 7", "allow"),
         ("lr-bad-version", badversion, "gh pr merge 7 --squash", "deny"),
-        # Round 2. Each row below fails with its own piece of the handler reverted; a "deny:<text>" row also
+        # Each row below fails with its own piece of the handler reverted; a "deny:<text>" row also
         # pins which reading denied, where another piece would still deny the same command.
         # Which declaration state denied (the reason names the check).
         ("lr-oversized-reason", oversized, "gh pr merge 7", "deny:over the 65536-byte bound"),
@@ -8323,8 +8324,7 @@ def _test_landing_route(failures, tmp):
         ("lr-admitted-tool-symlink", toollink, _LR_SANCTIONED, "deny:reached through a symlink"),
         ("lr-admitted-tool-untracked", untracked, _LR_SANCTIONED, "deny:HEAD carries no regular file"),
         ("lr-admitted-path-tool", pathtool, "merge-tool --land 7", "deny:not a repository-relative path"),
-        # Round 6: the declared command is admitted only alone, so a redirect after it is refused (round 5 allowed
-        # it).
+        # The declared command is admitted only alone, so a redirect after it is refused.
         ("lr-admitted-redirect", valid, _LR_SANCTIONED + " > land.log 2>&1", "deny"),
         ("lr-admitted-redirect-flip", valid, _LR_SANCTIONED, "allow"),
         # Escaped spellings (F3): ANSI-C, JSON and percent escapes, a quote split after an escape, dot segments.
@@ -8366,7 +8366,7 @@ def _test_landing_route(failures, tmp):
         ("lr-graphql-merge-branch", valid, "gh api graphql -f query='mutation { mergeBranch(input: {}) "
                                            "{ clientMutationId } }'", "deny:GraphQL merge mutation"),
         ("lr-rest-branches-flip", valid, "gh api repos/o/r/branches", "allow"),
-        # Pieces a round-1 revert left without a failing row (F7).
+        # Pieces an earlier revert left without a failing row.
         ("lr-newline-chain", valid, _LR_SANCTIONED + "\ngh pr merge 8", "deny"),
         ("lr-backquote-in-dq", valid, _LR_SANCTIONED + ' "`gh pr merge 8`"', "deny"),
         ("lr-background", valid, _LR_SANCTIONED + " &", "deny"),
@@ -8377,7 +8377,7 @@ def _test_landing_route(failures, tmp):
         ("lr-hub-api", valid, "hub api -X PUT repos/o/r/pulls/7/merge", "deny:REST"),
         ("lr-gh-alias", valid, "gh lm 7", "deny:alias or extension"),
         ("lr-gh-builtin-flip", valid, "gh repo view o/r", "allow"),
-        # Round 3. The HEAD-move defence reads the repository's ref and reflog files (H1): the main worktree's
+        # The HEAD-move defence reads the repository's ref and reflog files: the main worktree's
         # reflog from a linked worktree, a loose branch ref, a packed ref; a deletion by commit stays denied
         # (an intended over-deny, L1); a ref store it cannot read denies (fail closed).
         ("lr-linked-worktree", linked, "gh pr merge 7", "deny:moving HEAD does not disarm"),
@@ -8394,9 +8394,9 @@ def _test_landing_route(failures, tmp):
         # A spelling of the tool alone reads HEAD only where the working tree or index shows a declaration.
         ("lr-armed-by-worktree", bytree, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
         ("lr-armed-by-index", byindex, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
-        # Round 4 (N1): a spelling of the declared tool alone, where neither the working tree nor the index
+        # A spelling of the declared tool alone, where neither the working tree nor the index
         # shows a declaration, reads the commits the checkout stands on or just left from the object store
-        # with no process (round 3 allowed lr-detached-tool-by-tip as lr-detached-tool-unarmed).
+        # with no process (lr-detached-tool-by-tip was once allowed as lr-detached-tool-unarmed).
         ("lr-detached-tool-by-tip", detached, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
         ("lr-detached-gh-armed-flip", detached, "gh pr merge 7", "deny:moving HEAD does not disarm"),
         ("lr-staged-rm-tool", byrm, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
@@ -8469,7 +8469,7 @@ def _test_landing_route(failures, tmp):
         ("lr-unlisted-reader-heredoc", valid, "myrunner <<'EOF'\ngh pr merge 7\nEOF", "deny:redirects a program's"),
         ("lr-unlisted-reader-redirect", valid, "printf 'gh pr merge 7' > l.sh; myrunner < l.sh",
          "deny:redirects a program's"),
-        # Round 6: gh and a later merge word name the landing surface wherever they stand (round 5 allowed this).
+        # Gh and a later merge word name the landing surface wherever they stand.
         ("lr-pipe-filter-named", valid, "gh pr view 7 | grep merge", "deny:names the landing surface"),
         ("lr-pipe-filter-flip", valid, "gh pr view 7 | grep title", "allow"),
         ("lr-heredoc-data-flip", valid, "cat <<'EOF'\nhello\nEOF", "allow"),
@@ -8519,12 +8519,12 @@ def _test_landing_route(failures, tmp):
         # gh pr with a value option before merge (M2).
         ("lr-gh-pr-body-before-merge", valid, "gh pr -b x merge 7", "deny:a gh pr merge"),
         ("lr-gh-pr-match-before-merge", valid, "gh pr --match-head-commit abc merge 7", "deny:a gh pr merge"),
-        # Round 6: a merge word after gh names the landing surface even as a title (round 5 allowed this).
+        # A merge word after gh names the landing surface even as a title.
         ("lr-gh-pr-create-named", valid, "gh pr create -t merge -b body", "deny:names the landing surface"),
         ("lr-gh-pr-create-flip", valid, "gh pr create -t release -b body", "allow"),
         ("lr-gh-pr-read-bound", valid, "gh pr " + "-x " * 70 + "view 7", "deny:a gh pr merge"),
         ("lr-gh-pr-read-bound-flip", valid, "gh pr view 7 " + "-x " * 70, "allow"),
-        # Programs that run their argument or standard input as code (M3), and the shell names of round 2 (M5).
+        # Programs that run their argument or standard input as code, and the further listed shell names.
         ("lr-busybox-sh", valid, "echo 'gh pr merge 7' | busybox sh", "deny:standard input"),
         ("lr-busybox-alone", valid, "echo 'gh pr merge 7' | busybox", "deny:standard input"),
         ("lr-ash", valid, "echo 'gh pr merge 7' | ash", "deny:standard input"),
@@ -8556,7 +8556,7 @@ def _test_landing_route(failures, tmp):
         ("lr-parallel", valid, "parallel ::: 'gh pr merge 7'", "deny:runs its text as a command"),
         ("lr-watch-flip", valid, "watch -n 1 ls", "allow"),
         ("lr-git-alias", valid, "git -c alias.l='!gh pr merge 7' l", "deny:git setting that runs a shell"),
-        # Round 8 (N-2): a subcommand that is not a git built-in is refused, whatever its alias runs.
+        # A subcommand that is not a git built-in is refused, whatever its alias runs.
         ("lr-git-alias-flip", valid, "git -c alias.l='!git status' l", "deny:not a git built-in (l)"),
         ("lr-procsub-bash", valid, "bash <(base64 -d <<< Z2ggcHIgbWVyZ2UgNw==)", "deny:lexer could not read that"),
         ("lr-procsub-flip", valid, "diff <(sort a) <(sort b)", "allow"),
@@ -8575,11 +8575,11 @@ def _test_landing_route(failures, tmp):
                                          "{ clientMutationId } }'", "deny:GraphQL branch write"),
         ("lr-graphql-commit-on-branch", valid, "gh api graphql -f query='mutation { createCommitOnBranch(input: "
                                                "{}) { clientMutationId } }'", "deny:GraphQL branch write"),
-        # Client names round 2 added with no row (M5).
+        # Client names added earlier with no row.
         ("lr-wget2", valid, "wget2 --method=PUT https://api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
         ("lr-xhs", valid, "xhs PUT api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
         ("lr-graphql-upper", valid, "gh api GRAPHQL --input body.json", "deny:read from a file"),
-        # Round 5 (H1): a command or process substitution anywhere (a double-quoted redirect target, a
+        # A command or process substitution anywhere (a double-quoted redirect target, a
         # parameter expansion's default) is read like a command the lexer could not read, and never admitted.
         ("lr-redirect-subst", valid, 'ls > "$(gh pr merge 8)"', "deny:a land surface in a command holding a"),
         ("lr-redirect-subst-append", valid, 'ls >> "$(gh pr merge 8)"', "deny:a land surface in a command holding"),
@@ -8600,8 +8600,8 @@ def _test_landing_route(failures, tmp):
         ("lr-malformed-redirect-subst", malformed, 'ls > "$(gh pr merge 8)"', "deny"),
         ("lr-staged-rm-redirect-subst-tool", byrm, 'ls > "$(./tools/merge_pr.py --pr 7)"',
          "deny:a land surface in a command holding"),
-        # Round 5 (M1): after a cd the declared tool is looked up in the new directory, and a target that
-        # cannot be resolved arms the tip read; every form round 1 denied stays denied.
+        # After a cd the declared tool is looked up in the new directory, and a target that
+        # cannot be resolved arms the tip read; every form denied before stays denied.
         ("lr-cd-and-tool", byrmedit, "cd tools && python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
         ("lr-cd-semicolon-tool", byrmedit, "cd tools; python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
         ("lr-cd-newline-tool", byrmedit, "cd tools\npython3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
@@ -8619,7 +8619,7 @@ def _test_landing_route(failures, tmp):
         ("lr-staged-rm-runner-operand", byrm, "python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
         ("lr-staged-rm-code-runner", byrm, "watch -n 1 'python3 merge_pr.py --pr 7'",
          "deny:runs its text as a command"),
-        # Round 5 (M3): each round 4 piece the round 4 review found without a failing row.
+        # Each piece an earlier review found without a failing row.
         ("lr-staged-rm-cwd-entry", byrm / "tools", "merge_pr.py --pr 7", "deny:a spelling of the declared"),
         ("lr-staged-rm-unreadable", byrm, "./tools/merge_pr.py --pr 7 'unbalanced",
          "deny:lexer could not read"),
@@ -8627,7 +8627,7 @@ def _test_landing_route(failures, tmp):
          "deny:a spelling of the declared"),
         ("lr-git-filter-branch", valid, "git filter-branch --msg-filter 'gh pr merge 7'",
          "deny:git setting that runs a"),
-        # Round 5 (M2): a git option is a text option only by its own subcommand's grammar.
+        # A git option is a text option only by its own subcommand's grammar.
         ("lr-git-rebase-merge-flag-exec", valid, "git rebase -m --exec='gh pr merge 7' HEAD~1",
          "deny:git setting that runs a"),
         ("lr-git-rebase-merge-flag-x", valid, "git rebase -m -x'gh pr merge 7' HEAD~1", "deny:git setting that runs a"),
@@ -8637,14 +8637,14 @@ def _test_landing_route(failures, tmp):
         ("lr-git-unknown-global", valid, "git --frobnicate commit -m 'gh pr merge 7'", "deny:git setting that runs a"),
         ("lr-git-global-valued-flip", valid, "git -C . commit -m 'note: gh pr merge stays denied'", "allow"),
         ("lr-git-global-flag-flip", valid, "git --no-pager log --grep 'gh pr merge'", "allow"),
-        # Round 5 (L2): the declared tool run as a module, from the top level or from tools/.
+        # The declared tool run as a module, from the top level or from tools/.
         ("lr-module-tool", valid, "python3 -m tools.merge_pr --pr 7", "deny:run as a module"),
         ("lr-module-tool-subdir", valid / "sub", "python3 -m merge_pr --pr 7", "deny:run as a module"),
         ("lr-cd-module-tool", byrm, "cd tools && python3 -m merge_pr --pr 7", "deny:run as a module"),
         ("lr-sh-c-module-tool", valid, "sh -c 'python3 -m tools.merge_pr --pr 7'", "deny:shell -c"),
         ("lr-module-tool-cluster", valid, "python3 -Im tools.merge_pr --pr 7", "deny:run as a module"),
         ("lr-module-other-flip", valid, "python3 -m tools.merge_prx --pr 7", "allow"),
-        # Round 5: a bash reserved word before the program word (if/then, !, while/do, a { group) hides nothing.
+        # A bash reserved word before the program word (if/then, !, while/do, a { group) hides nothing.
         ("lr-reserved-then-tool", valid, "if true; then python3 tools/merge_pr.py --pr 7; fi",
          "deny:a spelling of the declared"),
         ("lr-reserved-bang-tool", valid, "! python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
@@ -8656,7 +8656,7 @@ def _test_landing_route(failures, tmp):
         ("lr-reserved-for-do-tool", valid, "for x in 1; do python3 tools/merge_pr.py --pr 7; done",
          "deny:a spelling of the declared"),
         ("lr-reserved-flip", valid, "if true; then ls; fi", "allow"),
-        # Round 6 (H1): the round 5 review's respelled openers, a backslash-newline after '$' and bash 5.3's
+        # Respelled openers, a backslash-newline after '$' and bash 5.3's
         # ${ ...; } and ${| ...; }, after any command and after the declared command, in each declaration state.
         ("lr6-split-opener-redirect", valid, 'ls > "$\\\n(gh pr merge 8)"', "deny"),
         ("lr6-split-opener-rest", valid, 'true 2>"$\\\n(gh api -X PUT repos/o/r/pulls/8/merge)"', "deny"),
@@ -8677,7 +8677,7 @@ def _test_landing_route(failures, tmp):
         ("lr6-funsub-runs-shell", valid, 'ls > "${ sh land.sh; }"', "deny:may run a shell"),
         ("lr6-split-opener-runs-shell", valid, 'ls > "$\\\n(sh land.sh)"', "deny:may run a shell"),
         ("lr6-param-default-flip", valid, 'ls > "${X:-out}.log"', "allow"),
-        # Round 6 (M-A): a line continuation or an empty expansion inside a shell -c, eval, ssh, watch or git
+        # A line continuation or an empty expansion inside a shell -c, eval, ssh, watch or git
         # setting text.
         ("lr6-bash-c-continuation", valid, "bash -c 'gh pr mer\\\nge 8'", "deny:shell -c"),
         ("lr6-eval-continuation", valid, "eval 'gh pr mer\\\nge 8'", "deny:inside an eval or ssh argument"),
@@ -8694,7 +8694,7 @@ def _test_landing_route(failures, tmp):
         # (lr7-unresolved-*), whatever the text names; lr7-bash-c-view-flip keeps the allow beside it.
         ("lr6-bash-c-expansion-flip", valid, "bash -c 'gh pr view ${N}'", "deny:in a shell -c text"),
         ("lr7-bash-c-view-flip", valid, "bash -c 'gh pr view 8'", "allow"),
-        # Round 6 (L3): an unlisted interpreter before the tool's file name, where the working tree shows the
+        # An unlisted interpreter before the tool's file name, where the working tree shows the
         # declaration and, after a cd, where only the tip read finds it.
         ("lr6-coverage-tool", tooledit, "coverage run tools/merge_pr.py", "deny:names the landing surface"),
         ("lr6-python-t-tool", tooledit, "python3.13t tools/merge_pr.py --pr 7", "deny:names the landing surface"),
@@ -8709,11 +8709,11 @@ def _test_landing_route(failures, tmp):
         ("lr6-coverage-other-flip", tooledit, "coverage run tools/build.py", "allow"),
         ("lr6-staged-rm-split-opener-tool", byrm, 'ls > "$\\\n(./tools/merge_pr.py --pr 7)"', "deny"),
         ("lr6-unreadable-push-main", valid, "git push origin main 'unbalanced", "deny:names the landing surface"),
-        # Round 6 (L4): trap with a land command, and trap before the declared command.
+        # Trap with a land command, and trap before the declared command.
         ("lr6-trap-land", valid, "trap 'gh pr merge 8' EXIT", "deny:names the landing surface"),
         ("lr6-trap-declared", valid, "trap 'echo done' EXIT; " + _LR_SANCTIONED, "deny"),
         ("lr6-trap-flip", valid, "trap 'echo done' EXIT", "allow"),
-        # Round 6: the convergent shape. A mention of the landing surface is refused wherever it stands, unless
+        # The convergent shape. A mention of the landing surface is refused wherever it stands, unless
         # it is a plain git command's text option value; a bare pr merge with no gh word is not a mention.
         ("lr6-echo-mention", valid, "echo 'gh pr merge 7'", "deny:names the landing surface"),
         ("lr6-grep-mention", valid, "grep -n 'gh pr merge' notes.txt", "deny:names the landing surface"),
@@ -8733,7 +8733,7 @@ def _test_landing_route(failures, tmp):
         ("lr6-git-message-piped", valid, "git commit -m 'gh pr merge stays denied' | cat", "deny"),
         ("lr6-git-message-subst", valid, 'git commit -m "gh pr merge $(date)"', "deny"),
         ("lr6-git-log-tool-flip", valid, "git log --oneline -- tools/merge_pr.py", "allow"),
-        # Round 6: the declared command is admitted only as plain words alone.
+        # The declared command is admitted only as plain words alone.
         ("lr6-declared-pipe", valid, _LR_SANCTIONED + " | tee land.log", "deny"),
         ("lr6-declared-quoted", valid, "python3 -I -B tools/merge_pr.py --pr '7'", "deny"),
         ("lr6-declared-continuation", valid, "python3 -I -B tools/merge_pr.py \\\n--pr 7", "deny"),
@@ -8765,7 +8765,7 @@ def _test_landing_route(failures, tmp):
         ("lr7-ansi-trap-orphan", orphan, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny"),
         ("lr7-ansi-flip", valid, "eval 'gh pr vi$" + _LR_Q + "e" + _LR_Q + "w 8'", "allow"),
         # A brace expansion of a literal list is read expanded.
-        # Round 8 (L-B): any brace expansion in text bash runs as a command is refused.
+        # Any brace expansion in text bash runs as a command is refused.
         ("lr7-brace-eval", valid, "eval 'gh pr mer{g,x}e 8'", "deny:in an eval or ssh text"),
         ("lr7-brace-push", valid, "git push origin ma{i,i}n", "deny"),
         ("lr7-brace-flip", valid, "eval 'gh pr {view,diff} 8'", "deny:in an eval or ssh text"),
@@ -8820,7 +8820,7 @@ def _test_landing_route(failures, tmp):
          "deny:names the landing surface (the declared landing tool)"),
         ("lr7-module-tool-echo", valid, "echo python3 -m tools.merge_pr",
          "deny:names the landing surface (the declared landing tool)"),
-        # Round 8 (M-A): an ANSI-C quote is decoded in full and the decoded text read again as the command bash
+        # An ANSI-C quote is decoded in full and the decoded text read again as the command bash
         # runs; a quote that cannot be decoded whole, a locale quote, and decoded text the lexer cannot read
         # whole are refused.
         ("lr8-ansi-eval-dollar", valid, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny:read with its ANSI-C quotes"),
@@ -8855,7 +8855,7 @@ def _test_landing_route(failures, tmp):
         ("lr8-text-depth", valid, "eval " * 6 + "x", "deny:in an eval or ssh text"),
         ("lr8-text-depth-flip", valid, "eval " * 5 + "x", "allow"),
         ("lr8-git-value-unreadable-flip", valid, "git -c user.name=\"O'Brien\" log", "allow"),
-        # Round 8 (N-1): commands git or sudo run from settings in the same call.
+        # Commands git or sudo run from settings in the same call.
         ("lr8-git-editor-env", valid, "GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
          "deny:in a variable assignment"),
         ("lr8-export-editor", valid, "export GIT_EDITOR='gh pr mer${X:-g}e 7'; git commit --amend",
@@ -8880,7 +8880,7 @@ def _test_landing_route(failures, tmp):
          "deny:not a git built-in (send-email)"),
         ("lr8-remote-helper", valid, "git -c protocol.ext.allow=always fetch 'ext::sh -c x'", "deny:remote helper"),
         ("lr8-remote-helper-flip", valid, "git grep -n 'std::string'", "allow"),
-        # Round 8 (N-2): every git word is read, wherever it stands, and a subcommand that is not a git built-in
+        # Every git word is read, wherever it stands, and a subcommand that is not a git built-in
         # (an alias or a program on PATH) is refused.
         ("lr8-find-exec-push", valid, "find . -maxdepth 0 -exec git push origin ma${X:-i}n \\;",
          "deny:in a word of a git push"),
@@ -8906,7 +8906,7 @@ def _test_landing_route(failures, tmp):
         ("lr8-dashed-unknown", valid, "git-lfs pull", "deny:not a git built-in (lfs)"),
         ("lr8-dashed-push-flip", valid, "git-push origin topic", "allow"),
         ("lr8-git-words-bound", valid, "echo " + "git " * 65, "deny:more than 64 git words"),
-        # Round 8 (L-B): a brace expansion in a word that may name the tool, or in text bash runs as a command,
+        # A brace expansion in a word that may name the tool, or in text bash runs as a command,
         # is refused whatever it holds; a blank inside it is not parsed.
         ("lr8-brace-tool-blank", tooledit, "coverage run tools/merge_p{r,' '}.py", "deny:may name the declared"),
         ("lr8-brace-module-blank", tooledit, "python3 -m tools.merge_p{r,' '}", "deny:may name the declared"),
@@ -8921,7 +8921,7 @@ def _test_landing_route(failures, tmp):
         ("lr8-brace-word-absent", absent, "mkdir -p a/{b,c}", "allow"),
         ("lr8-brace-text", valid, "bash -c 'echo {a,b}'", "deny:in a shell -c text"),
         ("lr8-brace-text-flip", valid, "bash -c 'echo {}'", "allow"),
-        # L-F: the round 7 pieces that changed an outcome with no failing row, each pinned by its reason.
+        # Earlier pieces that changed an outcome with no failing row, each pinned by its reason.
         ("lr8-lf-backquote", valid, "eval 'ls `date`'", "deny:in an eval or ssh text"),
         ("lr8-lf-procsub", valid, "eval 'diff <(ls) b'", "deny:in an eval or ssh text"),
         ("lr8-lf-procsub-git-value", valid, "git -c core.pager='less <(ls)' log", "deny:in a git setting"),
@@ -8934,7 +8934,7 @@ def _test_landing_route(failures, tmp):
         ("lr8-lf-tilde", valid, "~/bin/tool --x", "allow"),
         ("lr8-lf-quoted-dollar", valid, "git push origin '$BR'", "deny:in a word of a git push"),
         ("lr8-lf-unexpanded-each-source", valid, "echo \"git push origin ma{i,x}${X}n\"", "deny:names the landing"),
-        # Round 9 (M-A): ANSI-C quotes are decoded only where the shared lexer reads them, so a quote character in
+        # ANSI-C quotes are decoded only where the shared lexer reads them, so a quote character in
         # a comment or a quoted here-document body no longer hides one; quoting the lexer cannot read whole is
         # refused.
         ("lr9-ma-comment", valid, "# it's\neval $'gh pr mer\\x24{X:-g}e 8'", "deny:in an eval or ssh text"),
@@ -8956,7 +8956,7 @@ def _test_landing_route(failures, tmp):
         ("lr9-ma-unlexed-flip", valid, "grep x <<< 'a b'", "allow"),
         ("lr9-ma-quoted-dollar-flip", valid, "grep -E 'x$' README.md", "allow"),
         ("lr9-ma-one-word-flip", valid, "echo $'a;rm -rf x'", "allow"),
-        # Round 9 (N-1): beside git, sudo or doas, only a closed list of wrappers may stand before them and only
+        # Beside git, sudo or doas, only a closed list of wrappers may stand before them and only
         # a closed list of variables may be set, wherever the assignment stands.
         ("lr9-n1-chronic-env", valid, "chronic env GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
          "deny:does not read whole (chronic)"),
@@ -8979,7 +8979,7 @@ def _test_landing_route(failures, tmp):
         ("lr9-n1-command-v-flip", valid, "command -v git", "allow"),
         ("lr9-n1-env-git-word-flip", valid, "env git commit -m X=1", "allow"),
         ("lr9-n1-no-git-flip", valid, "PAGER=less man ls", "allow"),
-        # Round 9 (N8-G): each git word's own options are read, a run option in any abbreviation or cluster, an
+        # Each git word's own options are read, a run option in any abbreviation or cluster, an
         # unlisted merge strategy, --template and the built-ins that run a program are refused.
         ("lr9-g-later-word", valid, "git commit -m x git rebase -x'make $T' HEAD~1", "deny:in a git setting"),
         ("lr9-g-grep-O", valid, "git grep -O'gh pr mer${X:-g}e 8' foo", "deny:in a git setting"),
@@ -9000,9 +9000,9 @@ def _test_landing_route(failures, tmp):
         ("lr9-g-remote-ext", valid, "git remote-ext x 'sh -c y'", "deny:runs a program this guard does not read"),
         ("lr9-g-shell-options-flip", valid, "bash -O extglob -c 'git status'", "allow"),
         ("lr9-g-shell-options", valid, "bash -O '*' -c x", "deny:in a shell -c text"),
-        # Round 10 (N-1): in a command that runs git, sudo or doas, a variable from the closed list git runs or
+        # In a command that runs git, sudo or doas, a variable from the closed list git runs or
         # reads to choose what it runs is refused wherever it is named, outside a read of it ($NAME, ${NAME}):
-        # each form the round 9 review executed, then each builtin that sets a variable from a bare name.
+        # each form a review executed, then each builtin that sets a variable from a bare name.
         ("lr10-n1-for-editor", valid,
          "for GIT_EDITOR in 'gh pr mer${X:-g}e 7'; do export GIT_EDITOR; git commit --amend; done",
          "deny:where a builtin may set it"),
@@ -9068,7 +9068,7 @@ def _test_landing_route(failures, tmp):
         ("lr10-n1-no-git-flip", valid, "for PATH in /usr/bin; do ls; done", "allow"),
         ("lr10-n1-other-name-flip", valid, 'for f in a b; do git add "$f"; done', "allow"),
         ("lr10-n1-boundary-flip", valid, "echo MY_GIT_DIR XPATH PATHS; git status", "allow"),
-        # Round 11 (N-1): each name added to the closed list, refused by its own name (each row allows with that
+        # Each name added to the closed list, refused by its own name (each row allows with that
         # name dropped from _LANDING_RUN_VARS), then the over-deny as measured: a here-document message, a git
         # token that is only data, and the reads and other words beside them that stay allowed.
         ("lr11-n1-manpager", valid, "for MANPAGER in vi; do export MANPAGER; git help git; done",
@@ -9185,6 +9185,39 @@ def _test_landing_route(failures, tmp):
         ("lr-export-deep", valid,
          r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; git status''',
          "deny:an eval or ssh text nested more than 4 levels down"),
+        # A function defined with the function keyword at the program word of such a body is refused, as its
+        # own body is not read again; an option word starting with an unquoted tilde prefix is built by
+        # expansion (~- is $OLDPWD, ~+ is $PWD).
+        ("lr-export-function-nested", valid,
+         "function f { function g { export AIQT_X=x; }; g; }; f; git status",
+         "deny:a shell function definition (g) whose body this guard does not read"),
+        ("lr-export-function-nested-declare", valid,
+         "function f { function g { declare -x TERM; }; g; }; f; git status",
+         "deny:a shell function definition (g) whose body this guard does not read"),
+        ("lr-export-function-nested-bang", valid,
+         "function f { ! function g { export AIQT_X=x; }; g; }; f; git status",
+         "deny:a shell function definition (g) whose body this guard does not read"),
+        ("lr-export-function-nested-group", valid,
+         "function f { { function g { export AIQT_X=x; }; }; g; }; f; git status",
+         "deny:a shell function definition (g) whose body this guard does not read"),
+        ("lr-export-function-nested-if", valid,
+         "function f if function g { export AIQT_X=x; }; then g; fi; f; git status",
+         "deny:a shell function definition (g) whose body this guard does not read"),
+        ("lr-export-function-nested-shell", valid,
+         "bash -c 'function f { function g { export AIQT_X=x; }; g; }; f; git status'",
+         "deny:a shell function definition (g) whose body this guard does not read"),
+        ("lr-export-option-tilde-oldpwd", valid, "for OLDPWD in -x; do declare ~- AIQT_X; done; git status",
+         "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-typeset", valid, "for OLDPWD in -x; do typeset ~- AIQT_X; done; git status",
+         "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-printf", valid, "printf -v OLDPWD -- -x; declare ~- AIQT_X; git status",
+         "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-pwd", valid, "for PWD in -x; do declare ~+ AIQT_X; done; git status",
+         "deny:built by expansion (~+)"),
+        ("lr-export-option-tilde-local", valid,
+         "f() { local ~- AIQT_X; git status; }; for OLDPWD in -x; do f; done", "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-shell", valid,
+         "bash -c 'for OLDPWD in -x; do declare ~- AIQT_X; done; git status'", "deny:built by expansion (~-)"),
         ("lr-export-bare-no-git-flip", valid, "export AIQT_X; ls", "allow"),
         ("lr-export-declare-no-git-flip", valid, "declare -x AIQT_X; ls", "allow"),
         ("lr-export-typeset-no-git-flip", valid, "typeset -x AIQT_X; ls", "allow"),
@@ -9227,6 +9260,15 @@ def _test_landing_route(failures, tmp):
          r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; ls''', "allow"),
         ("lr-export-function-absent-flip", absent, "function f { export BROWSER=x; }; f; git help -w git",
          "allow"),
+        ("lr-export-function-nested-no-git-flip", valid,
+         "function f { function g { export AIQT_X=x; }; g; }; f; ls", "allow"),
+        ("lr-export-function-nested-later-flip", valid, "function f { :; function g { :; }; }; f; git status",
+         "allow"),
+        ("lr-export-option-tilde-quoted-flip", valid, "declare '~-' AIQT_X; git status", "allow"),
+        ("lr-export-option-tilde-operand-flip", valid, "declare AIQT_Y ~-; git status", "allow"),
+        ("lr-export-option-tilde-no-git-flip", valid, "for OLDPWD in -x; do declare ~- AIQT_X; done; ls", "allow"),
+        # Exports in another language's syntax are residual (read with bash's grammar or not at all).
+        ("lr-export-residual-fish", valid, "fish -c 'set -gx AIQT_X x; git status'", "allow"),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
@@ -9251,7 +9293,7 @@ def _test_landing_route(failures, tmp):
          "deny:GraphQL merge mutation"),
         ("lr-mcp-rest-merges", valid, "mcp__github__request", {"path": "repos/o/r/merges", "method": "POST"},
          "deny:REST"),
-        # Round 3: MCP writes to a protected branch (M4), and an undeclared repository's MCP merge (H1).
+        # MCP writes to a protected branch, and an undeclared repository's MCP merge.
         ("lr-mcp-push-main", valid, "mcp__github__push_files", {"branch": "main", "files": []},
          "deny:to the protected branch main"),
         ("lr-mcp-push-topic-flip", valid, "mcp__github__push_files", {"branch": "topic", "files": []}, "allow"),
@@ -9265,7 +9307,7 @@ def _test_landing_route(failures, tmp):
          {"query": "mutation { updateRef(input: {}) { clientMutationId } }"}, "deny:GraphQL branch write"),
         ("lr-mcp-reftable", reftablemoved, "mcp__github__merge_pull_request", {"pullNumber": 7},
          "deny:moving HEAD does not disarm"),
-        # Round 4 (N5): a branch spelled as a full ref name.
+        # A branch spelled as a full ref name.
         ("lr-mcp-push-full-ref", valid, "mcp__github__push_files", {"branch": "refs/heads/main", "files": []},
          "deny:to the protected branch main"),
     )
@@ -12447,7 +12489,7 @@ _DEADLINE_SHAPES = {
     "landing_merge_after": lambda n, base: ("Bash", {"command": _repeat("git ", n, "; gh pr merge 7")}),
     "landing_shell_c_after": lambda n, base: ("Bash", {"command": "bash -c '" + _repeat("x ", n - 9,
                                                                                          "gh pr merge 7'")}),
-    # landing_route round 2: one GraphQL field of ANSI-C escapes (each decoded by _landing_decoded, no land
+    # landing_route: one GraphQL field of ANSI-C escapes (each decoded by _landing_decoded, no land
     # surface: an allow), and a run of shell -c segments before a gh pr merge (the whole-command scan runs
     # once, not once per segment: a deny).
     "landing_escapes": lambda n, base: ("Bash", {"command": "gh api graphql -f query=$'" + _repeat(
