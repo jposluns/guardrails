@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""PostToolUse and PostToolUseFailure hook (all tools): inject the real clock into the assistant's context.
+"""PostToolUse, PostToolUseFailure and UserPromptSubmit hook: inject the real clock into the context.
 
 Input bound: at most 8 MiB plus one byte of stdin is read; input over 8 MiB is discarded unparsed and fails
 open like malformed input (the clock is still emitted, with hookEventName PostToolUse, see Coverage).
 
 Motivated by an assistant composing console timestamps and "Session elapsed HH:MM" footers from its own
 sense of time instead of reading the clock, drifting up to 4h40m ahead (timestamp-from-clock;
-claims-rest-on-observation). After a tool call that ran, it emits a short additionalContext of two lines from
-ONE reading of the process clock, for example:
+claims-rest-on-observation). After a tool call that ran, or when a user prompt is submitted, it emits a short
+additionalContext of two lines from ONE reading of the process clock, for example:
 
     CLOCK (read by hook, authoritative): 2026-09-23 13:45:02 EDT | 2026-09-23T17:45:02Z | session elapsed 03:27
     CONSOLE PREFIX (copy exactly): [2026-09-23 13:45 EDT]
@@ -26,7 +26,7 @@ Console prefix. The CLOCK line always comes first. The CONSOLE PREFIX line is th
 a consuming checkout's console hook, require-console-timestamp.py, accepts, ready to copy: the same instant as the
 CLOCK line, in ZONE, FLOORED to the minute (the seconds are dropped, never rounded up, since that hook refuses
 a stamp later than the entry's own minute), labeled `EDT` when the zone observes daylight saving time at that
-instant and `EST` otherwise (that hook's zone_label). Residual: the prefix is the minute of the tool call, so
+instant and `EST` otherwise (that hook's zone_label). Residual: the prefix is the minute of the reading, so
 a message composed later passes that hook only within its 10-minute window.
 
 Coverage. Registered under PostToolUse it fires after a tool call that SUCCEEDED; registered under
@@ -36,11 +36,13 @@ The emitted hookEventName is the incoming payload's hook_event_name when that is
 UserPromptSubmit, otherwise PostToolUse, so it matches the event as the hooks contract requires whenever the
 payload was parsed. Input that was not parsed (over 8 MiB, or not a JSON object) carries no event name it can
 read, so it is answered as PostToolUse, which does not match a PostToolUseFailure or UserPromptSubmit call
-(test_oversized_input_answers_as_post_tool_use). Each event fires only where it is registered: the two tool
+(test_oversized_input_answers_as_post_tool_use, test_oversized_user_prompt_submit_answers_as_post_tool_use).
+Each event fires only where it is registered: the two tool
 registrations are needed for both tool outcomes, and the UserPromptSubmit registration for the turn start.
-Under UserPromptSubmit an exit 2 blocks the prompt, so the interpreter guard's exit 2 (see Contract) would
-refuse every prompt there. Neither tool event fires for a tool call rejected before execution (an unknown tool, input failing validation, or a permission denial), so such
-calls, and any stretch of prose with no tool call after the prompt, see no fresh reading.
+Under UserPromptSubmit an exit 2 blocks the prompt, so the interpreter guard exits 1 (see Contract), a
+non-blocking error on all three events: the prompt goes ahead with no clock line. Neither tool event fires
+for a tool call rejected before execution (an unknown tool, input failing validation, or a permission denial),
+so such calls, and any stretch of prose with no tool call after the prompt, see no fresh reading.
 
 Elapsed resolution. The lease file is env AIQT_LEASE_FILE when it is set to a non-empty value (a legacy
 spelling is accepted as a fallback, see _cfg); otherwise there is NO lease and the elapsed segment is
@@ -77,13 +79,18 @@ NEVER fails the tool: any error at all exits 0, including an argument, stdin, or
 payload is evaluated. The one exception to exit 0 is an interpreter older than Python 3.14 that can start the
 hook: the guard at the top of this file reads no input, writes one line beginning
 `error: clock-inject.py requires Python 3.14 or newer` to stderr (a best-effort write: the exit does
-not depend on it) and exits 2. Under PostToolUse and
-PostToolUseFailure the tool call has already run, so that exit blocks nothing: the line reaches the assistant
-and no clock line is added. These exits hold while the hook's output (its diagnostic on stderr, and what it
-prints on stdout) can be written and flushed. A failing output stream can change the exit status and can lose
-output, a decision included; a separate fix in progress addresses this. An older interpreter that cannot start
-the hook never reaches the guard and fails with Python's own error first; .preview/README.md (Installing a
-hook, step 4) describes those cases. The payload is read as BYTES and parsed by json.loads, so its decoding
+not depend on it) and exits 1, which every event this hook uses treats as a non-blocking error: after a
+tool call (PostToolUse, PostToolUseFailure) the call has already run, and on UserPromptSubmit the prompt goes
+ahead; either way no clock line is added. It does not exit 2: on UserPromptSubmit exit 2 blocks the prompt,
+so a sub-floor interpreter would refuse every prompt (.aiqt/core/python-floor.toml lists this file under
+nonblocking-surfaces, so the floor gate holds the guard at exit 1). These exits hold while the hook's output
+(its diagnostic on stderr, and what it prints on stdout) can be written and flushed. A failing output stream
+can change the exit status and can lose output, a decision included; a separate fix in progress addresses
+this. An older interpreter that cannot start the hook never reaches the guard and fails with Python's own
+error first: one that predates the -I option exits 2, which after a tool call blocks nothing (the call has
+already run) but on UserPromptSubmit blocks every prompt, and one that accepts -I but cannot compile this file
+exits 1, with the same effect as the guard; .preview/README.md (Installing a hook, step 4) describes those
+cases. The payload is read as BYTES and parsed by json.loads, so its decoding
 does not depend on the process locale. Unparseable hook input still emits the clock line under PostToolUse (the clock does not
 depend on the payload). An error writing the output (a closed or full stdout) is swallowed and the hook
 still exits 0; if the stream cannot even be pointed at /dev/null, the hook ends at once with
@@ -92,7 +99,8 @@ AIQT_HOOKS_WORKER=1 (legacy spellings are also accepted, see _is_worker), exits 
 distorts worker output; it writes one warning line to stderr, which on exit 0 reaches only the
 host's debug log.
 In-session subagents are deliberately NOT skipped (there is no agent_id check): they benefit from the true
-time too, and this hook only adds context, it never blocks.
+time too, and this hook only adds context, it never blocks: its own code exits only 0 or the guard's
+non-blocking 1 (only an interpreter too old to start it, above, can exit 2).
 
 RESIDUAL COVERAGE. This INFORMS; it enforces nothing. The model can
 still ignore the line or mis-copy it; the companion Stop hook (stamp-truth-stop.py) is the check. The line
@@ -111,6 +119,9 @@ bullet, a numbered list) is not a field, so a later line in a recognized form is
 covered are exactly those listed under Coverage.
 
 Self-test: python3 -I -S -B clock-inject.py --self-test
+It writes files only under one directory it creates in the temporary directory Python's tempfile names (TMPDIR
+when set), and removes that directory when it ends; the one other path it opens for writing is /dev/full, a
+device that refuses every write, used as a failing stdout.
 Run beside its sibling hooks, the self-test also checks that the code shared verbatim with them is identical.
 Run alone (a single-hook install), those sibling-parity checks are SKIPPED, not passed, each naming the absent
 sibling; with env AIQT_HOOKS_REQUIRE_SIBLINGS=1 an absent sibling FAILS them instead (for a repository gate). A
@@ -133,7 +144,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
         sys.stderr.flush()
     except BaseException:
         pass
-    os._exit(2)
+    os._exit(1)
 
 import datetime
 import json
@@ -815,6 +826,12 @@ def _self_test():
             os.environ.clear()
             os.environ.update(old_env)
 
+    def scratch_dir(prefix):
+        """A fresh directory for one test's files, under root: every file the self-test writes lies under root,
+        the one directory it creates in the temporary directory tempfile names (TMPDIR when set), never under a
+        fixed path such as /dev/shm, and root is removed when the run ends."""
+        return tempfile.mkdtemp(prefix=prefix, dir=root)
+
     class T(unittest.TestCase):
 
         def test_alternate_stdin_bound(self):
@@ -842,8 +859,7 @@ def _self_test():
                 sys.stdin = old
 
         def setUp(self):
-            base = "/dev/shm" if os.path.isdir("/dev/shm") else None
-            self.tmp = tempfile.mkdtemp(prefix="clk.", dir=base)
+            self.tmp = scratch_dir("clk.")
             self.lease = os.path.join(self.tmp, "lease.md")
             self._env = {k: os.environ.pop(k, None) for k in ("AIQT_LEASE_FILE", "ORCH_LEASE_FILE",
                                                                "CLAUDE_PROJECT_DIR")}
@@ -995,6 +1011,86 @@ def _self_test():
                 obj = json.loads(out)
                 self.assertEqual(obj["hookSpecificOutput"]["hookEventName"], want, len(text))
                 self.assertRegex(clock_of(obj["hookSpecificOutput"]["additionalContext"]), line_re)
+
+        def test_oversized_user_prompt_submit_answers_as_post_tool_use(self):
+            # the Coverage paragraph: a UserPromptSubmit payload over 8 MiB is discarded unparsed, so it is answered
+            # as PostToolUse, still with exit 0 and one stdout line holding one CLOCK line; the same payload under
+            # the bound is the control. The padded payload is valid JSON past the bound, so only the bound makes it
+            # unparsed; the long prompt is cut by the bounded read as well
+            small = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello"})
+            for text, want in ((small + " " * 16, "UserPromptSubmit"),
+                               (small + " " * STDIN_MAX_BYTES, "PostToolUse"),
+                               (json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "x" * STDIN_MAX_BYTES}),
+                                "PostToolUse")):
+                rc, out = run_main(text)
+                self.assertEqual(rc, 0, len(text))
+                lines = out.splitlines()
+                self.assertEqual(len(lines), 1, len(text))
+                hso = json.loads(lines[0])["hookSpecificOutput"]
+                self.assertEqual(hso["hookEventName"], want, len(text))
+                self.assertRegex(clock_of(hso["additionalContext"]), line_re)
+
+        def test_floor_guard_exits_1_never_2(self):
+            # under a patched interpreter version below the floor the guard refuses before reading input: exit 1,
+            # a non-blocking error on all three events (exit 2 would block every prompt under UserPromptSubmit),
+            # one stderr line and nothing on stdout; the unpatched control runs the same file and adds the clock
+            env = {k: v for k, v in os.environ.items() if k not in ("AIQT_HOOKS_WORKER", "ORCH_WORKER",
+                                                               "ORCH_VERIFY_OWNER")}
+            env["AIQT_LEASE_FILE"] = os.path.join(self.tmp, "no-lease.md")  # never the host's real lease
+            code = ("import sys\n"
+                    "p = sys.argv[1]\n"
+                    "if sys.argv[2] == 'old':\n"
+                    "    sys.version_info = (3, 13, 9, 'final', 0)\n"
+                    "with open(p, encoding='utf-8') as f:\n"
+                    "    src = f.read()\n"
+                    "exec(compile(src, p, 'exec'), {'__name__': '__main__', '__file__': p})\n")
+            payload = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello"})
+            for version in ("old", "current"):
+                p = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code, os.path.abspath(__file__), version],
+                                   input=payload, capture_output=True, text=True, env=env, timeout=30)
+                if version == "old":
+                    self.assertEqual((p.returncode, p.stdout), (1, ""), p.stderr)
+                    self.assertTrue(p.stderr.startswith("error: clock-inject.py requires Python 3.14 or newer; "
+                                                        "this is Python 3.13.9 "), p.stderr)
+                    self.assertEqual(p.stderr.count("\n"), 1, p.stderr)
+                else:
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    hso = json.loads(p.stdout)["hookSpecificOutput"]
+                    self.assertEqual(hso["hookEventName"], "UserPromptSubmit")
+                    self.assertRegex(clock_of(hso["additionalContext"]), line_re)
+
+        def test_files_stay_under_own_temporary_directory(self):
+            # every file the self-test writes lies under root, which it created in the temporary directory tempfile
+            # names (TMPDIR when set), never under a fixed path such as /dev/shm
+            self.assertEqual(os.path.dirname(root), tempfile.gettempdir())
+            self.assertTrue(os.path.basename(root).startswith("clock-inject-selftest."), root)
+            self.assertTrue(os.path.isdir(root), root)
+            for d in (self.tmp, scratch_dir("row.")):
+                self.assertEqual(os.path.dirname(d), root, d)
+
+        def test_temporary_directory_follows_tmpdir(self):
+            # in a child whose TMPDIR is a fresh directory, the row above runs and passes, so the child's root was
+            # made there, and the child leaves that directory empty, so its root was removed when its run ended
+            given = scratch_dir("tmpdir.")
+            env = dict(os.environ)
+            env["TMPDIR"] = given
+            code = ("import importlib.util as u, json, unittest\n"
+                    "s = u.spec_from_file_location('m', %r)\n"
+                    "m = u.module_from_spec(s)\n"
+                    "s.loader.exec_module(m)\n"
+                    "unittest.TestLoader.loadTestsFromTestCase = lambda self, tc: unittest.TestSuite("
+                    "[tc('test_files_stay_under_own_temporary_directory')])\n"
+                    "box, run = [], unittest.TextTestRunner.run\n"
+                    "unittest.TextTestRunner.run = lambda self, t: box.append(run(self, t)) or box[-1]\n"
+                    "rc = m._self_test()\n"
+                    "r = box[0]\n"
+                    "print(json.dumps([rc, r.testsRun, len(r.skipped), len(r.failures), len(r.errors)]))\n"
+                    ) % (os.path.abspath(__file__),)
+            p = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code], env=env, capture_output=True,
+                               text=True, timeout=120)
+            self.assertTrue(p.stdout.strip(), p.stderr)
+            self.assertEqual(json.loads(p.stdout.strip().splitlines()[-1]), [0, 1, 0, 0, 0], p.stderr)
+            self.assertEqual(os.listdir(given), [])
 
         def test_worker_kill_switch_silent(self):
             for env in ({"AIQT_HOOKS_WORKER": "1"}, {"ORCH_WORKER": "1"}):
@@ -1505,8 +1601,7 @@ def _self_test():
             sibling-parity tests in a child interpreter with AIQT_HOOKS_REQUIRE_SIBLINGS set to `value` (None:
             unset, whatever the caller has), and return ([rc, run, skipped, failures, errors], child stderr).
             With `dangling`, each sibling is a symlink to a missing target: it EXISTS but cannot be read."""
-            base = "/dev/shm" if os.path.isdir("/dev/shm") else None
-            d = tempfile.mkdtemp(prefix="sib.", dir=base)
+            d = scratch_dir("sib.")
             try:
                 me = os.path.join(d, os.path.basename(os.path.abspath(__file__)))
                 shutil.copyfile(os.path.abspath(__file__), me)
@@ -1562,7 +1657,11 @@ def _self_test():
                 got, err = self._parity_in_copy(self.PARITY_SIBLINGS, value)
                 self.assertEqual(got, [0, n, 0, 0, 0], (value, err))
 
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestLoader().loadTestsFromTestCase(T))
+    root = tempfile.mkdtemp(prefix="clock-inject-selftest.")
+    try:
+        result = unittest.TextTestRunner(verbosity=2).run(unittest.TestLoader().loadTestsFromTestCase(T))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
     return 0 if result.wasSuccessful() else 1
 
 
