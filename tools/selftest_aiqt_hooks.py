@@ -7804,6 +7804,19 @@ _LR_SANCTIONED = "python3 -I -B tools/merge_pr.py --pr 7 --head 0123456789abcdef
 _LR_TOOL = "#!/usr/bin/env python3\nprint('landing tool fixture')\n"
 # Inside a single-quoted shell word: close the quote, a double-quoted single quote, reopen ('"'"').
 _LR_Q = "'\"'\"'"
+# The deny reasons of the accepted-shape reading of landing_route (THE ACCEPTED SHAPES in the hook), for
+# "deny:<text>" rows: _LR_SHAPE.format(what, word), the kinds of what, and a command the lexer cannot read.
+_LR_SHAPE = "deny:a command shape this guard does not parse whole ({}: {})"
+_LR_COMPOUND = "a compound command, coproc or reserved word"
+_LR_BUILT = "a program word built by expansion"
+_LR_EVAL = "a builtin that runs text as commands or changes what a later word runs"
+_LR_SHELL_GRAMMAR = "a shell whose grammar or options this guard does not read as bash's"
+_LR_SHELL_OPTION = "a shell option this guard does not classify"
+_LR_SHELL_AFTER_C = "a shell option after the -c option cluster"
+_LR_PARENS = "a subshell, a function definition, an arithmetic command, an array assignment or a substitution"
+_LR_SUBST = "a command or process substitution"
+_LR_HEREDOC = "a here-document"
+_LR_UNLEXED = "deny:a command the guard's lexer could not read (a here-string, a process substitution"
 
 
 def _lr_repo(path, decl=None, kind="file"):
@@ -7961,9 +7974,12 @@ def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
         ("lr-undeclared-mcp-read-no-git", "mcp__github__get_pull_request", None, {"pullNumber": 7}, "allow", 0),
         ("lr-undeclared-land-one-git", "Bash", "gh pr merge 7", None, "allow", 1),
         # A cd (resolved or not) and a substitution with no listed program word arm only the git-free
-        # tip read; a substitution showing a land surface is one (one git process, allowed here).
+        # tip read; a substitution showing a land surface is one (one git process, allowed here). A substitution
+        # beside a git word is outside the accepted shapes, a surface the declaration decides, so it costs one
+        # git process here (the measured cost of the allow list in a repository with no declaration).
         ("lr-undeclared-cd-no-git", "Bash", "cd tools && ls", None, "allow", 0),
-        ("lr-undeclared-cmdsubst-no-git", "Bash", 'git commit -m "$(cat msg.txt)"', None, "allow", 0),
+        ("lr-undeclared-cmdsubst-no-git", "Bash", 'echo "$(cat msg.txt)" > notes.txt', None, "allow", 0),
+        ("lr-undeclared-cmdsubst-git-one-git", "Bash", 'git commit -m "$(cat msg.txt)"', None, "allow", 1),
         ("lr-undeclared-redirect-subst-one-git", "Bash", 'ls > "$(gh pr merge 8)"', None, "allow", 1),
         ("lr-undeclared-mcp-merge-one-git", "mcp__github__merge_pull_request", None, {"pullNumber": 7}, "allow",
          1),
@@ -8087,19 +8103,25 @@ def _test_landing_route(failures, tmp):
     option word of declare, typeset, local or readonly built by expansion (a tilde prefix included) is
     refused, a word that may export after the first word of a text whose start word is not certain (eval,
     ssh, a code runner, or a text whose first word is an option) is refused, and so is a text nested deeper
-    than the guard reads, each with flip rows beside it that stay allowed. The lr-export-position-* rows: an
-    export, declare, typeset, local, readonly or env word that the reading does not place at a command
-    position it parses or as an argument of a simple command it parses is refused, in each form bash's grammar
-    allows before a command (time before a compound command or a function keyword, a named coproc, a word
-    built by expansion after command, builtin or time), with flip rows and the measured over-deny beside them.
-    The lr-export-nameref-*, lr-export-callback-*, lr-export-allexport-* and lr-export-keyword-* rows: a
-    builtin option by which bash exports a variable the export reading does not see (a nameref declaration
-    whatever its name, a mapfile or readarray -C callback, set or shopt -o turning on allexport or keyword, a
-    POSIX-family shell started with one of those, or such an option word built by expansion) is refused
-    wherever the word stands, also in text bash runs and where the lexer cannot read the command; and the
-    lr-export-function-time-* rows refuse a function keyword after time in a function body. Each has flip rows
-    beside it that stay allowed. Synthetic payloads only; no submitted command is executed, and the fixtures
-    are local git repositories under tmp."""
+    than the guard reads, each with flip rows beside it that stay allowed. The lr-export-position-* rows: each
+    form bash's grammar allows before a command (time before a compound command or a function keyword, a named
+    coproc, a word built by expansion after command, builtin or time) is refused as a shape outside the
+    accepted ones, with flip rows and the measured over-deny beside them. The lr-export-nameref-*,
+    lr-export-callback-*, lr-export-allexport-* and lr-export-keyword-* rows: a builtin option by which bash
+    exports a variable the export reading does not see (a nameref declaration whatever its name, a mapfile or
+    readarray -C callback, set or shopt -o turning on allexport or keyword, a POSIX-family shell started with
+    one of those, or such an option word built by expansion) is refused, also in text bash runs; and the
+    lr-export-function-time-* rows refuse a function keyword after time in a function body. The lr-shape-*
+    rows: in a command that runs git, sudo or doas only simple commands, pipelines and lists of them, each
+    word before the program word classified, are accepted (an allow list); each accepted shape has an allowed
+    row, each shape family of bash's grammar outside it a refused row (compound commands, function
+    definitions, coproc, here-documents and here-strings, process and command substitutions, eval-like
+    builtins, texts eval, ssh and code runners run, shells and shell options this guard does not classify, a
+    command the lexer cannot read), as does each form a review of the export rule found it allowing, with no-git
+    and undeclared flip rows that stay allowed; the lr-shape-overdeny-* rows pin the measured over-deny, the
+    former allow rows that the allow list now refuses. Each has flip rows beside it that stay allowed.
+    Synthetic payloads only; no submitted command is executed, and the fixtures are local git repositories
+    under tmp."""
     root = tmp / "landing-route"
     try:
         valid = _lr_repo(root / "valid", _LR_DECL)
@@ -9074,9 +9096,9 @@ def _test_landing_route(failures, tmp):
         ("lr10-n1-grep", valid, "git log --grep=EDITOR", "deny:where a builtin may set it"),
         ("lr10-n1-read-flip", valid, 'git -C "$HOME/repo" status', "allow"),
         ("lr10-n1-braced-read-flip", valid, 'echo "${PATH:-x}" "${#HOME}" "${!GIT_DIR}"; git log', "allow"),
-        ("lr10-n1-safe-flip", valid, "for GIT_AUTHOR_NAME in x; do git commit -m y; done", "allow"),
+        ("lr10-n1-safe-flip", valid, "read GIT_AUTHOR_NAME < f; git commit -m y", "allow"),
         ("lr10-n1-no-git-flip", valid, "for PATH in /usr/bin; do ls; done", "allow"),
-        ("lr10-n1-other-name-flip", valid, 'for f in a b; do git add "$f"; done', "allow"),
+        ("lr10-n1-other-name-flip", valid, 'read f < list; git add "$f"', "allow"),
         ("lr10-n1-boundary-flip", valid, "echo MY_GIT_DIR XPATH PATHS; git status", "allow"),
         # Each name added to the closed list, refused by its own name (each row allows with that
         # name dropped from _LANDING_RUN_VARS), then the over-deny as measured: a here-document message, a git
@@ -9100,7 +9122,7 @@ def _test_landing_route(failures, tmp):
          "deny:choose what it runs (PATH)"),
         ("lr11-n1-quoted-token", valid, "echo 'git PATH'", "deny:choose what it runs (PATH)"),
         ("lr11-n1-dotgit-token", valid, "ls .git/hooks; echo PATH", "deny:choose what it runs (PATH)"),
-        ("lr11-n1-heredoc-read-flip", valid, "git commit -F - <<EOF\nuses $PATH\nEOF", "allow"),
+        ("lr11-n1-heredoc-read-flip", valid, 'git commit -m "uses $PATH"', "allow"),
         ("lr11-n1-gitignore-flip", valid, "cat .gitignore; echo PATH", "allow"),
         ("lr11-n1-longer-word-flip", valid, "git commit -m 'XDISPLAY DISPLAYS TERM_PROGRAMS'", "allow"),
         ("lr11-n1-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix PATH handling\nEOF", "allow"),
@@ -9108,8 +9130,8 @@ def _test_landing_route(failures, tmp):
         # form the guard parses (_landing_export_surface): a bare name after export, declare, typeset, readonly
         # or local with -x, a function, an expanded name, then each NAME=value form where git runs in text bash
         # runs (beside a git word the closed list of assignments refuses such a name first); each also with no
-        # git, which stays allowed. Where the lexer cannot read the command, the raw text is read instead
-        # (_landing_export_text_surface). Each refusing row allows with both readings removed.
+        # git, which stays allowed. Where the lexer cannot read the command, it is refused whole beside git
+        # (_landing_shape_text_surface). Each refusing row allows with its reading removed.
         ("lr-export-bare", valid, "export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
         ("lr-export-declare", valid, "declare -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
         ("lr-export-typeset", valid, "typeset -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
@@ -9144,21 +9166,19 @@ def _test_landing_route(failures, tmp):
         ("lr-export-git-value", valid, "git rebase -x 'CI=1 make test' main", "deny:does not list (CI) exported"),
         ("lr-export-token-data", valid, "export CI; ls .git/hooks", "deny:does not list (CI) exported"),
         ("lr-export-unset-export", valid, "export -n AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
-        ("lr-export-text-herestring", valid, "read AIQT_X <<< v; export AIQT_X; git status",
-         "deny:may export a variable (export)"),
-        ("lr-export-text-prefix", valid, "AIQT_X=1 git status\necho \"x", "deny:may export a variable (AIQT_X)"),
-        ("lr-export-text-message", valid, "git commit -F - <<< 'fix the local build'",
-         "deny:may export a variable (local)"),
-        # What the export reading cannot read fails closed: a body after the function keyword is read from its
-        # first word, and refused when no compound command opens it; an option word of declare, typeset, local
-        # or readonly built by expansion; a word that may export after the first word of a text whose start
-        # word the guard cannot be sure of; and a text nested deeper than the guard reads.
+        ("lr-export-text-herestring", valid, "read AIQT_X <<< v; export AIQT_X; git status", _LR_UNLEXED),
+        ("lr-export-text-prefix", valid, "AIQT_X=1 git status\necho \"x", _LR_UNLEXED),
+        ("lr-export-text-message", valid, "git commit -F - <<< 'fix the local build'", _LR_UNLEXED),
+        # What the export reading cannot read fails closed: a function keyword is outside the accepted shapes;
+        # an option word of declare, typeset, local or readonly built by expansion; a word that may export after
+        # the first word of a text whose start word the guard cannot be sure of; and a text nested deeper than
+        # the guard reads.
         ("lr-export-function-keyword", valid, "function f { export BROWSER=x; }; f; git help -w git",
-         "deny:does not list (BROWSER) exported"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-keyword-declare", valid, "function f { declare -x TERM; }; f; git status",
-         "deny:does not list (TERM) exported"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-body-unread", valid, "function f export AIQT_X; git status",
-         "deny:whose body this guard does not read export by export"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-option-default", valid, "for BROWSER in x; do declare ${ZZE:--x} BROWSER; git status; done",
          "deny:built by expansion (${ZZE:--x})"),
         ("lr-export-option-typeset", valid, "for BROWSER in x; do typeset ${ZZE:--x} BROWSER; git status; done",
@@ -9195,27 +9215,27 @@ def _test_landing_route(failures, tmp):
         ("lr-export-deep", valid,
          r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; git status''',
          "deny:an eval or ssh text nested more than 4 levels down"),
-        # A function defined with the function keyword at the program word of such a body is refused, as its
-        # own body is not read again; an option word starting with an unquoted tilde prefix is built by
-        # expansion (~- is $OLDPWD, ~+ is $PWD).
+        # A function defined inside a function body is outside the accepted shapes, as every function
+        # definition is; an option word starting with an unquoted tilde prefix is built by expansion (~- is
+        # $OLDPWD, ~+ is $PWD).
         ("lr-export-function-nested", valid,
          "function f { function g { export AIQT_X=x; }; g; }; f; git status",
-         "deny:a shell function definition (g) whose body this guard does not read"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-nested-declare", valid,
          "function f { function g { declare -x TERM; }; g; }; f; git status",
-         "deny:a shell function definition (g) whose body this guard does not read"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-nested-bang", valid,
          "function f { ! function g { export AIQT_X=x; }; g; }; f; git status",
-         "deny:a shell function definition (g) whose body this guard does not read"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-nested-group", valid,
          "function f { { function g { export AIQT_X=x; }; }; g; }; f; git status",
-         "deny:a shell function definition (g) whose body this guard does not read"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-nested-if", valid,
          "function f if function g { export AIQT_X=x; }; then g; fi; f; git status",
-         "deny:a shell function definition (g) whose body this guard does not read"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-nested-shell", valid,
          "bash -c 'function f { function g { export AIQT_X=x; }; g; }; f; git status'",
-         "deny:a shell function definition (g) whose body this guard does not read"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-option-tilde-oldpwd", valid, "for OLDPWD in -x; do declare ~- AIQT_X; done; git status",
          "deny:built by expansion (~-)"),
         ("lr-export-option-tilde-typeset", valid, "for OLDPWD in -x; do typeset ~- AIQT_X; done; git status",
@@ -9232,88 +9252,86 @@ def _test_landing_route(failures, tmp):
         ("lr-export-option-tilde-stack", valid, "declare ~1 AIQT_X; git status", "deny:built by expansion (~1)"),
         ("lr-export-option-tilde-user", valid, "declare ~root AIQT_X; git status",
          "deny:built by expansion (~root)"),
-        # An exporting word the reading does not place at a command position it parses, or as an argument of a
-        # simple command it parses, is refused (_landing_unplaced_word), in each form bash's grammar allows before
-        # a command: time (with -p, --, ! and an assignment after it) before a compound command or a function
-        # keyword, a named coproc before a compound command, and a word built by expansion after command,
-        # builtin or time (an empty $E leaves command export NAME). Each allows with that reading removed.
+        # Each form bash's grammar allows before a command that an earlier reading refused export word by export
+        # word (time before a compound command or a function keyword, time with ! or an assignment after it, a
+        # named coproc, a word built by expansion after command, builtin or time) is outside the accepted
+        # shapes, so the shape reading refuses it whatever the word is.
         ("lr-export-position-time-group", valid, "time { export AIQT_X; }; git status",
-         "deny:exporting builtin's or env's name (export) where this guard does not read it"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-p-group", valid, "time -p { declare -x AIQT_X; }; git status",
-         "deny:exporting builtin's or env's name (declare)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-dashes", valid, "time -p -- { typeset -x AIQT_X; }; git status",
-         "deny:exporting builtin's or env's name (typeset)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-bang", valid, "time ! export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "!")),
         ("lr-export-position-time-while", valid, "time while export AIQT_X; do git status; break; done",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "while")),
         ("lr-export-position-time-until", valid, "time until export AIQT_X; do git status; done",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "until")),
         ("lr-export-position-time-if", valid, "time if export AIQT_X; then git status; fi",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "if")),
         ("lr-export-position-time-function", valid, "time function g { export AIQT_X; }; g; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-position-time-function-nested", valid,
          "function f { time function g { export AIQT_X; }; g; }; f; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-position-time-in-group", valid, "{ time { export AIQT_X; }; }; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-bang-time", valid, "! time { export AIQT_X; }; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-assign", valid, "time LANG=C export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format("an assignment after command, builtin or time", "LANG=C")),
         ("lr-export-position-time-local", valid, "f() { time { local -x AIQT_X; }; git status; }; f",
-         "deny:exporting builtin's or env's name (local)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-readonly", valid, "time { readonly -x AIQT_X; }; git status",
-         "deny:exporting builtin's or env's name (readonly)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-shell", valid, "bash -c 'time { export AIQT_X; }; git status'",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-coproc-group", valid, "coproc ZC { export AIQT_X=x; git status; }",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-declare", valid, "coproc ZC { declare -x AIQT_X=x; git status; }",
-         "deny:exporting builtin's or env's name (declare)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-later-git", valid, "coproc ZC { export AIQT_X=x; }; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-while", valid, "coproc ZC while export AIQT_X; do git status; break; done",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-until", valid, "coproc ZC until export AIQT_X; do git status; done",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-if", valid, "coproc ZC if export AIQT_X; then git status; fi",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-time", valid, "coproc ZC { time { export AIQT_X; }; }; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-shell", valid, "bash -c 'coproc ZC { export AIQT_X=x; git status; }'",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-command-expansion", valid, "command $E export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         ("lr-export-position-builtin-expansion", valid, "builtin $E export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         ("lr-export-position-time-expansion", valid, "time $E export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         ("lr-export-position-command-expansion-declare", valid, "command $E declare -x AIQT_X; git status",
-         "deny:exporting builtin's or env's name (declare)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         ("lr-export-position-command-quoted-expansion", valid, 'command "$E" export AIQT_X; git status',
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         ("lr-export-position-command-braced-expansion", valid, "command ${E} export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "${E}")),
         ("lr-export-position-command-option-expansion", valid, "command -p $E export AIQT_X; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         ("lr-export-position-builtin-dashes-expansion", valid, "builtin -- $E typeset -x AIQT_X; git status",
-         "deny:exporting builtin's or env's name (typeset)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
         # The over-deny as measured: an exporting word in a for or case head, an argument after a program word
-        # built by expansion, and a safe name or a local with no -x where no command position is parsed.
+        # built by expansion, and a safe name or a local with no -x in a compound command.
         ("lr-export-position-for-head", valid, "for x in export; do :; done; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
         ("lr-export-position-for-local", valid, 'for v in local remote; do git fetch "$v"; done',
-         "deny:exporting builtin's or env's name (local)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
         ("lr-export-position-case-head", valid, "case export in x) ;; esac; git status",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "case")),
         ("lr-export-position-expansion-argument", valid, "command $E ls export; git status",
-         "deny:exporting builtin's or env's name (export)"),
-        ("lr-export-position-time-safe", valid, "time { export LANG; }; git log",
-         "deny:exporting builtin's or env's name (export)"),
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-time-safe", valid, "time { export LANG; }; git log", _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-position-time-local-plain", valid, "f() { time { local AIQT_Y; }; git status; }; f",
-         "deny:exporting builtin's or env's name (local)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-bare-no-git-flip", valid, "export AIQT_X; ls", "allow"),
         ("lr-export-declare-no-git-flip", valid, "declare -x AIQT_X; ls", "allow"),
         ("lr-export-typeset-no-git-flip", valid, "typeset -x AIQT_X; ls", "allow"),
@@ -9335,44 +9353,54 @@ def _test_landing_route(failures, tmp):
         ("lr-export-inner-quoted-no-git-flip", valid, "bash -c 'ex\"p\"ort AIQT_X; ls'", "allow"),
         ("lr-export-inner-safe-flip", valid, "bash -c 'LANG=C git log'", "allow"),
         ("lr-export-text-herestring-no-git-flip", valid, "read AIQT_X <<< v; export AIQT_X; ls", "allow"),
-        ("lr-export-text-message-flip", valid, "git commit -F - <<< 'fix the build'", "allow"),
+        ("lr-shape-overdeny-text-message", valid, "git commit -F - <<< 'fix the build'", _LR_UNLEXED),
+        ("lr-export-text-message-flip", valid, "git commit -F msg.txt", "allow"),
         ("lr-export-safe-flip", valid, "export LANG; git log", "allow"),
         ("lr-export-unexport-flip", valid, "declare +x AIQT_X; git status", "allow"),
         ("lr-export-print-flip", valid, "export -p; git status", "allow"),
         ("lr-export-git-value-flip", valid, "git rebase -x 'make test' main", "allow"),
         ("lr-export-absent-flip", absent, "export AIQT_X; git status", "allow"),
-        ("lr-export-function-keyword-flip", valid, "function f { :; }; f; git status", "allow"),
+        ("lr-shape-overdeny-function-keyword", valid, "function f { :; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-keyword-no-git-flip", valid, "function f { export BROWSER=x; }; f; ls", "allow"),
         ("lr-export-function-body-unread-no-git-flip", valid, "function f export AIQT_X; ls", "allow"),
         ("lr-export-option-after-operand-flip", valid, 'declare AIQT_Y "$n"; git status', "allow"),
         ("lr-export-option-dashes-flip", valid, 'declare -- "$n"; git status', "allow"),
         ("lr-export-option-no-git-flip", valid, 'for n in AIQT_X; do declare "$n"; done; ls', "allow"),
         ("lr-export-start-sure-flip", valid, "bash -c 'git commit -m \"fix the local build\"'", "allow"),
-        ("lr-export-start-safe-flip", valid, "eval 'LANG=C git log'", "allow"),
+        ("lr-shape-overdeny-eval-safe", valid, "eval 'LANG=C git log'", _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-export-start-safe-flip", valid, "bash -c 'LANG=C git log'", "allow"),
         ("lr-export-start-no-git-flip", valid, "watch -n1 'export BROWSER=x; ls'", "allow"),
+        ("lr-shape-overdeny-eval-deep", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'true'\\\\\\\"\\\"\""; git status''',
+         _LR_SHAPE.format(_LR_EVAL, "eval")),
         ("lr-export-deep-flip", valid,
-         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'true'\\\\\\\"\\\"\""; git status''', "allow"),
+         r'''bash -c "bash -c \"bash -c \\\"bash -c \\\\\\\"true\\\\\\\"\\\"\""; git status''', "allow"),
         ("lr-export-deep-no-git-flip", valid,
          r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; ls''', "allow"),
         ("lr-export-function-absent-flip", absent, "function f { export BROWSER=x; }; f; git help -w git",
          "allow"),
         ("lr-export-function-nested-no-git-flip", valid,
          "function f { function g { export AIQT_X=x; }; g; }; f; ls", "allow"),
-        ("lr-export-function-nested-later-flip", valid, "function f { :; function g { :; }; }; f; git status",
-         "allow"),
+        ("lr-shape-overdeny-function-nested-later", valid, "function f { :; function g { :; }; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-option-tilde-quoted-flip", valid, "declare '~-' AIQT_X; git status", "allow"),
         ("lr-export-option-tilde-operand-flip", valid, "declare AIQT_Y ~-; git status", "allow"),
         ("lr-export-option-tilde-no-git-flip", valid, "for OLDPWD in -x; do declare ~- AIQT_X; done; ls", "allow"),
         ("lr-export-position-time-group-no-git-flip", valid, "time { export AIQT_X; }; ls", "allow"),
         ("lr-export-position-time-group-absent-flip", absent, "time { export AIQT_X; }; git status", "allow"),
-        ("lr-export-position-time-argument-flip", valid, "time { echo export; }; git status", "allow"),
+        ("lr-shape-overdeny-time-group-argument", valid, "time { echo export; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-argument-flip", valid, "time echo export; git status", "allow"),
         ("lr-export-position-time-git-flip", valid, "time git log --grep export", "allow"),
         ("lr-export-position-time-p-git-flip", valid, "time -p git commit -m local", "allow"),
         ("lr-export-position-time-function-no-git-flip", valid, "time function g { export AIQT_X; }; g; ls",
          "allow"),
-        ("lr-export-position-coproc-argument-flip", valid, "coproc ZC { echo export; }; git status", "allow"),
+        ("lr-shape-overdeny-coproc-argument", valid, "coproc ZC { echo export; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-coproc-no-git-flip", valid, "coproc ZC { export AIQT_X=x; }; ls", "allow"),
-        ("lr-export-position-coproc-simple-flip", valid, "coproc git log --grep export", "allow"),
+        ("lr-shape-overdeny-coproc-simple", valid, "coproc git log --grep export",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-position-command-print-flip", valid, "command -v export; git status", "allow"),
         ("lr-export-position-command-p-flip", valid, "command -p export -p; git status", "allow"),
         ("lr-export-position-time-command-flip", valid, "time command export -p; git status", "allow"),
@@ -9380,7 +9408,7 @@ def _test_landing_route(failures, tmp):
         ("lr-export-position-message-flip", valid, "git commit -m 'export the local build'", "allow"),
         ("lr-export-position-command-expansion-no-git-flip", valid, "command $E export AIQT_X; ls", "allow"),
         # A builtin option by which bash exports a variable the export reading does not see set and exported
-        # under its own name fails closed (_landing_setter_found, _landing_unplaced_setter): a nameref declared
+        # under its own name fails closed (_landing_setter_found): a nameref declared
         # by declare, typeset or local with n in an option word, whatever its name (export LANG then exports
         # the target); a mapfile or readarray -C callback; set or shopt -o turning on allexport or keyword; a
         # POSIX-family shell started with one of those; and such an option word built by expansion. Each
@@ -9426,9 +9454,9 @@ def _test_landing_route(failures, tmp):
         ("lr-export-callback-command", valid, "command mapfile -C eval a < f; git status",
          "deny:(-C) by which mapfile"),
         ("lr-export-callback-time-group", valid, "time { readarray -C eval a < f; }; git status",
-         "deny:(-C) by which readarray"),
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-callback-coproc", valid, "coproc ZC { mapfile -C eval a < f; }; git status",
-         "deny:(-C) by which mapfile"),
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
         ("lr-export-callback-shell", valid, "bash -c 'mapfile -C eval -c 1 a < f; git status'",
          "deny:(-C) by which mapfile"),
         ("lr-export-callback-built", valid, "mapfile -t $o a < f; git status", "deny:($o) by which mapfile"),
@@ -9447,7 +9475,7 @@ def _test_landing_route(failures, tmp):
         ("lr-export-allexport-command", valid, "command set -a; git status", "deny:(-a) by which set"),
         ("lr-export-allexport-builtin", valid, "builtin set -a; git status", "deny:(-a) by which set"),
         ("lr-export-allexport-time", valid, "time set -a; git status", "deny:(-a) by which set"),
-        ("lr-export-allexport-time-group", valid, "time { set -a; }; git status", "deny:(-a) by which set"),
+        ("lr-export-allexport-time-group", valid, "time { set -a; }; git status", _LR_SHAPE.format(_LR_COMPOUND, "{")),
         ("lr-export-allexport-built", valid, "set $o; git status", "deny:($o) by which set"),
         ("lr-export-allexport-built-value", valid, "set -o $o; git status", "deny:($o) by which set"),
         ("lr-export-allexport-shopt", valid, "shopt -s -o allexport; git status",
@@ -9469,29 +9497,28 @@ def _test_landing_route(failures, tmp):
          "deny:(-a) by which sh"),
         ("lr-export-allexport-shell-nested", valid, "sh -c 'sh -a -c \"read AIQT_X < f; git status\"'",
          "deny:(-a) by which sh"),
-        # Where the lexer cannot read the command, these words count wherever they stand (measured over-deny:
-        # mapfile with no -C is refused there too).
-        ("lr-export-allexport-unread", valid, "set -a; read AIQT_X <<< v; git status",
-         "deny:may make bash export a variable (set -a)"),
-        ("lr-export-callback-unread-plain", valid, "mapfile -t a <<< v; git status",
-         "deny:may make bash export a variable (mapfile)"),
+        # Where the lexer cannot read the command, it is refused whole beside git (measured over-deny: mapfile
+        # with no -C is refused there too).
+        ("lr-export-allexport-unread", valid, "set -a; read AIQT_X <<< v; git status", _LR_UNLEXED),
+        ("lr-export-callback-unread-plain", valid, "mapfile -t a <<< v; git status", _LR_UNLEXED),
         # Measured over-deny: a safe name exported under allexport, and a nameref to a safe name beside git.
         ("lr-export-allexport-safe", valid, "set -a; LANG=C; git log", "deny:(-a) by which set"),
         ("lr-export-nameref-safe", valid, "declare -n TZ=LANG; git log", "deny:(TZ=LANG) by which declare"),
-        # A function keyword passed over before the command position of a body read after the function keyword
-        # defines a function inside the function, whose body is not read again.
+        # A function defined inside a function body after time is outside the accepted shapes.
         ("lr-export-function-time-nested", valid, "function f { time function g { :; }; }; git status",
-         "deny:shell function definition (g)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-time-p-nested", valid, "function f { time -p function g { :; }; }; git status",
-         "deny:shell function definition (g)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-function-time-bang-nested", valid, "function f { time ! function g { :; }; }; git status",
-         "deny:shell function definition (g)"),
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
         ("lr-export-nameref-no-git-flip", valid, "declare -n TZ=AIQT_X; export TZ=x; ls", "allow"),
         ("lr-export-nameref-absent-flip", absent, "declare -n TZ=AIQT_X; export TZ=x; git status", "allow"),
         ("lr-export-nameref-off-flip", valid, "declare +n TZ; git status", "allow"),
         ("lr-export-nameref-list-flip", valid, "declare -n; git status", "allow"),
         ("lr-export-callback-plain-flip", valid, "mapfile -t a < f; git status", "allow"),
-        ("lr-export-callback-start-plain-flip", valid, "eval -- 'mapfile -t a < f'; git status", "allow"),
+        ("lr-shape-overdeny-eval-plain", valid, "eval -- 'mapfile -t a < f'; git status",
+         _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-export-callback-start-plain-flip", valid, "bash -c 'mapfile -t a < f'; git status", "allow"),
         ("lr-export-callback-no-git-flip", valid, "mapfile -C eval -c 1 a < f; ls", "allow"),
         ("lr-export-callback-absent-flip", absent, "mapfile -C eval -c 1 a < f; git status", "allow"),
         ("lr-export-callback-argument-flip", valid, "echo mapfile -C eval; git status", "allow"),
@@ -9499,8 +9526,13 @@ def _test_landing_route(failures, tmp):
         ("lr-export-allexport-pipefail-flip", valid, "set -euo pipefail; git status", "allow"),
         ("lr-export-allexport-off-flip", valid, "set +a; git status", "allow"),
         ("lr-export-allexport-positional-flip", valid, "set -- -a; git status", "allow"),
-        ("lr-export-allexport-time-group-flip", valid, "time { set -e; }; git status", "allow"),
-        ("lr-export-allexport-start-flip", valid, "watch -n1 'set -e; git status'", "allow"),
+        ("lr-shape-overdeny-time-group-errexit", valid, "time { set -e; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-allexport-time-group-flip", valid, "time set -e; git status", "allow"),
+        ("lr-shape-overdeny-watch-errexit", valid, "watch -n1 'set -e; git status'",
+         _LR_SHAPE.format("a text a program runs as a command whose first word is not certain or which runs later",
+                          "watch")),
+        ("lr-export-allexport-start-flip", valid, "bash -c 'set -e; git status'", "allow"),
         ("lr-export-allexport-argument-flip", valid, "echo set -a; git status", "allow"),
         ("lr-export-allexport-message-flip", valid, "git commit -m 'set -a in the script'", "allow"),
         ("lr-export-allexport-no-git-flip", valid, "set -a; read AIQT_X < f; ls", "allow"),
@@ -9508,16 +9540,187 @@ def _test_landing_route(failures, tmp):
         ("lr-export-allexport-shopt-flip", valid, "shopt -s extglob; git status", "allow"),
         ("lr-export-allexport-shell-flip", valid, "bash -e -c 'git status'", "allow"),
         ("lr-export-allexport-shell-login-flip", valid, "bash -lc 'git status'", "allow"),
-        ("lr-export-allexport-pwsh-flip", valid, "pwsh -Command 'git status'", "allow"),
-        ("lr-export-allexport-unread-flip", valid, "read AIQT_Y <<< v; git status", "allow"),
-        ("lr-export-function-time-top-flip", valid, "time function g { :; }; git status", "allow"),
-        ("lr-export-function-time-group-flip", valid, "function f { time { :; }; }; git status", "allow"),
+        ("lr-shape-overdeny-pwsh", valid, "pwsh -Command 'git status'", _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "pwsh")),
+        ("lr-export-allexport-pwsh-flip", valid, "pwsh -Command 'ls'", "allow"),
+        ("lr-shape-overdeny-herestring", valid, "read AIQT_Y <<< v; git status", _LR_UNLEXED),
+        ("lr-export-allexport-unread-flip", valid, "read AIQT_Y < v; git status", "allow"),
+        ("lr-shape-overdeny-time-function", valid, "time function g { :; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-time-top-flip", valid, "time g; git status", "allow"),
+        ("lr-shape-overdeny-function-time-group", valid, "function f { time { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-time-group-flip", valid, "time -p git status", "allow"),
         ("lr-export-function-time-nested-no-git-flip", valid, "function f { time function g { :; }; }; ls",
          "allow"),
         ("lr-export-function-time-nested-absent-flip", absent, "function f { time function g { :; }; }; git status",
          "allow"),
-        # Exports in another language's syntax are residual (read with bash's grammar or not at all).
-        ("lr-export-residual-fish", valid, "fish -c 'set -gx AIQT_X x; git status'", "allow"),
+        # A shell whose text is not bash's is outside the accepted shapes beside git (it was residual).
+        ("lr-export-residual-fish", valid, "fish -c 'set -gx AIQT_X x; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "fish")),
+        ("lr-export-residual-fish-no-git-flip", valid, "fish -c 'set -gx AIQT_X x; ls'", "allow"),
+        # THE ACCEPTED SHAPES (the lr-shape-* rows). In a command that runs git, sudo or doas only simple
+        # commands, pipelines and lists of them are accepted, each word before the program word classified;
+        # every other shape is refused by default. Accepted, each allowed:
+        ("lr-shape-simple", valid, "git status", "allow"),
+        ("lr-shape-list-semicolon", valid, "git status; git log -1", "allow"),
+        ("lr-shape-list-and-or", valid, "git diff --quiet && git status || echo changed", "allow"),
+        ("lr-shape-list-newline", valid, "git status\ngit log -1", "allow"),
+        ("lr-shape-background", valid, "git fetch origin topic &", "allow"),
+        ("lr-shape-pipeline", valid, "git log --oneline | head -n 3", "allow"),
+        ("lr-shape-pipeline-stderr", valid, "git log |& cat", "allow"),
+        ("lr-shape-bang", valid, "! git diff --quiet", "allow"),
+        ("lr-shape-assignment", valid, "LC_ALL=C git log -1", "allow"),
+        ("lr-shape-time", valid, "time -p git log -1", "allow"),
+        ("lr-shape-command", valid, "command -v git; command git status", "allow"),
+        ("lr-shape-builtin", valid, "builtin cd sub && git status", "allow"),
+        ("lr-shape-redirect", valid, "git log -1 > log.txt 2>&1", "allow"),
+        ("lr-shape-comment", valid, "git status # check first", "allow"),
+        ("lr-shape-cd", valid, "cd sub && git status", "allow"),
+        ("lr-shape-message-heredoc-text", valid, "git commit -m 'a << b (c)'", "allow"),
+        ("lr-shape-shell-text", valid, "bash -c 'git status && git log -1'", "allow"),
+        ("lr-shape-shell-options", valid, "bash -e -o pipefail -O extglob --norc -c 'git status'", "allow"),
+        ("lr-shape-shell-script", valid, "bash script.sh; git status", "allow"),
+        ("lr-shape-sudo-shell", valid, "sudo -s git status", "allow"),
+        ("lr-shape-git-value", valid, "git rebase -x 'make test && git status' main", "allow"),
+        ("lr-shape-wrapper", valid, "timeout 10 git fetch origin topic", "allow"),
+        # Refused, one row for each shape family of bash's grammar (bash(1) SHELL GRAMMAR), each beside git:
+        ("lr-shape-group", valid, "{ git status; }", _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-subshell", valid, "( git status )", _LR_SHAPE.format(_LR_PARENS, "(")),
+        ("lr-shape-subshell-newline", valid, "(git status\n)", _LR_SHAPE.format(_LR_PARENS, "(")),
+        ("lr-shape-if", valid, "if true; then git status; fi", _LR_SHAPE.format(_LR_COMPOUND, "if")),
+        ("lr-shape-while", valid, "while false; do :; done; git status", _LR_SHAPE.format(_LR_COMPOUND, "while")),
+        ("lr-shape-until", valid, "until true; do :; done; git status", _LR_SHAPE.format(_LR_COMPOUND, "until")),
+        ("lr-shape-for", valid, "for x in a; do git status; done", _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-select", valid, "select x in a; do break; done; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "select")),
+        ("lr-shape-case", valid, "case a in x) git status;; esac", _LR_SHAPE.format(_LR_COMPOUND, "case")),
+        ("lr-shape-arith", valid, "(( 1 )) && git status", _LR_SHAPE.format(_LR_PARENS, "(")),
+        ("lr-shape-function-posix", valid, "f() { :; }; git status", _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-function-keyword", valid, "function f { :; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-coproc", valid, "coproc git log", _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-shape-closer", valid, "git status; }", _LR_SHAPE.format(_LR_COMPOUND, "}")),
+        ("lr-shape-time-built", valid, "time $E git log", "deny"),
+        ("lr-shape-command-option", valid, "command -x export AIQT_X; git status", "deny"),
+        ("lr-shape-builtin-built", valid, "builtin $E cd; git status", _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-shape-program-built", valid, 'read n < f; command "$n" AIQT_X; git status',
+         _LR_SHAPE.format(_LR_BUILT, "$n")),
+        ("lr-shape-time-assign", valid, "time LANG=C git log; git status",
+         "deny"),
+        ("lr-shape-heredoc-quoted", valid, "git commit -F - <<'EOF'\nfix the build\nEOF",
+         _LR_SHAPE.format(_LR_HEREDOC, "<<")),
+        ("lr-shape-heredoc-pipe", valid, "cat <<'EOF' | git commit -F -\nmsg\nEOF",
+         _LR_SHAPE.format(_LR_HEREDOC, "<<")),
+        ("lr-shape-heredoc-unquoted", valid, "git commit -F - <<EOF\nfix the build\nEOF", _LR_UNLEXED),
+        ("lr-shape-herestring", valid, "git commit -F - <<< 'fix the build'", _LR_UNLEXED),
+        ("lr-shape-procsubst-in", valid, "git diff --no-index <(git show HEAD:a) a", _LR_UNLEXED),
+        ("lr-shape-procsubst-out", valid, "git log > >(cat)", _LR_UNLEXED),
+        ("lr-shape-cmdsubst", valid, 'git commit -m "$(cat msg.txt)"', _LR_SHAPE.format(_LR_SUBST, "$(")),
+        ("lr-shape-backquote", valid, 'git commit -m "`cat msg.txt`"', _LR_SHAPE.format(_LR_SUBST, "`")),
+        ("lr-shape-arith-subst", valid, "echo $((1+2)); git status", _LR_SHAPE.format(_LR_SUBST, "$(")),
+        ("lr-shape-array", valid, "a=(1 2); git status", "deny"),
+        ("lr-shape-eval", valid, "eval 'git status'", _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-shape-source", valid, "source ./env.sh; git status", _LR_SHAPE.format(_LR_EVAL, "source")),
+        ("lr-shape-dot", valid, ". ./env.sh; git status", _LR_SHAPE.format(_LR_EVAL, ".")),
+        ("lr-shape-trap", valid, "trap 'echo done' EXIT; git status", _LR_SHAPE.format(_LR_EVAL, "trap")),
+        ("lr-shape-alias", valid, "alias e=export; e AIQT_X; git status", _LR_SHAPE.format(_LR_EVAL, "alias")),
+        ("lr-shape-alias-set", valid, "alias s=set; s -a; read AIQT_X < f; git status",
+         _LR_SHAPE.format(_LR_EVAL, "alias")),
+        ("lr-shape-enable", valid, "enable -n export; git status", _LR_SHAPE.format(_LR_EVAL, "enable")),
+        ("lr-shape-ssh", valid, "ssh host 'git status'", "deny"),
+        ("lr-shape-watch", valid, "watch -n1 'git status'", "deny"),
+        ("lr-shape-shell-zsh", valid, "zsh -c 'git status'", _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-shell-busybox", valid, "busybox sh -c 'git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "busybox")),
+        ("lr-shape-shell-csh", valid, "csh -c 'setenv AIQT_X x; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "csh")),
+        ("lr-shape-shell-interactive", valid, "bash -i -c 'git status'", _LR_SHAPE.format(_LR_SHELL_OPTION, "-i")),
+        ("lr-shape-shell-shopt", valid, "bash -O expand_aliases -c 'git status'",
+         _LR_SHAPE.format(_LR_SHELL_OPTION, "expand_aliases")),
+        ("lr-shape-shell-rcfile", valid, "bash --rcfile f -c 'git status'",
+         _LR_SHAPE.format(_LR_SHELL_OPTION, "--rcfile")),
+        ("lr-shape-shell-text-compound", valid, "bash -c 'for x in a; do :; done; git status'",
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-shell-text-if", valid, "bash -c 'if true; then git status; fi'",
+         _LR_SHAPE.format(_LR_COMPOUND, "if")),
+        ("lr-shape-git-value-compound", valid, "git rebase -x 'time { export AIQT_X; }; git status' main",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-quoted-subst", valid, "git commit -m 'run $(nproc) jobs'", _LR_SHAPE.format(_LR_SUBST, "$(")),
+        # The forms a review of the export rule found it allowing, each refused. A shell keeps reading its options
+        # after -c, so bash -c -a TEXT turns on allexport:
+        ("lr-shape-after-c-c-then-a", valid, "bash -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-c-then-o", valid, "bash -c -o allexport 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-o")),
+        ("lr-shape-after-c-c-then-a-for", valid, "bash -c -a 'for AIQT_X in v; do :; done; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-cluster-then-a", valid, "bash -ec -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-c-then-a-dashes", valid, "bash -c -a -- 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-sudo", valid, "sudo bash -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-find-exec", valid, "find . -exec sh -c -a 'read AIQT_X < f; git status' \\;",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-sh", valid, "sh -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        # history -s writes text to the history list and fc runs it in this shell:
+        ("lr-shape-history-history-fc", valid, "history -s 'export AIQT_X=1'; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-and", valid, "history -s 'export AIQT_X=1' && fc -s && git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-unquoted", valid, "history -s export AIQT_X=1; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-declare", valid, "history -s 'declare -gx AIQT_X=1'; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-fc-e", valid, "fc -e : ; git status", _LR_SHAPE.format(_LR_EVAL, "fc")),
+        ("lr-shape-history-history-nameref", valid, "history -s 'declare -n TZ=AIQT_X'; fc -s; export TZ=1; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-allexport", valid, "history -s 'set -a'; fc -s; read AIQT_X < f; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-callback", valid, "history -s 'mapfile -C export a < f'; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        # A function defined inside a function body, in any position:
+        ("lr-shape-inner-function-then", valid, "function f { if true; then function g { :; }; fi; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-inner-function-posix-inner", valid, "f() { g() { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-inner-function-keyword-posix-inner", valid, "function f { g() { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-inner-function-and", valid, "function f { true && function g { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-inner-function-subshell", valid, "function f { ( function g { :; } ); }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        # zsh's spellings of allexport:
+        ("lr-shape-zsh-zsh-o", valid, "zsh -o ALL_EXPORT -c 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-zsh-zsh-set", valid, "zsh -c 'set -o ALL_EXPORT; read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-zsh-zsh-no", valid, "zsh -c 'set +o NO_ALL_EXPORT; read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-zsh-zsh-setopt", valid, "zsh -c 'setopt allexport; read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        # Each refused shape stays allowed with no git, sudo or doas token, and with no declaration.
+        ("lr-shape-group-no-git-flip", valid, "{ ls; }", "allow"),
+        ("lr-shape-for-no-git-flip", valid, "for x in a; do ls; done", "allow"),
+        ("lr-shape-function-no-git-flip", valid, "f() { :; }; ls", "allow"),
+        ("lr-shape-heredoc-no-git-flip", valid, "cat <<'EOF'\nmsg\nEOF", "allow"),
+        ("lr-shape-herestring-no-git-flip", valid, "cat <<< 'msg'", "allow"),
+        ("lr-shape-cmdsubst-no-git-flip", valid, 'echo "$(cat msg.txt)"', "allow"),
+        ("lr-shape-eval-no-git-flip", valid, "eval 'ls'", "allow"),
+        ("lr-shape-after-c-no-git-flip", valid, "bash -c -a 'read AIQT_X < f; ls'", "allow"),
+        ("lr-shape-history-no-git-flip", valid, "history -s 'export AIQT_X=1'; fc -s; ls", "allow"),
+        ("lr-shape-zsh-no-git-flip", valid, "zsh -c 'setopt allexport; read AIQT_X < f; ls'", "allow"),
+        ("lr-shape-for-absent-flip", absent, "for x in a; do git status; done", "allow"),
+        ("lr-shape-after-c-absent-flip", absent, "bash -c -a 'read AIQT_X < f; git status'", "allow"),
+        ("lr-shape-history-absent-flip", absent, "history -s 'export AIQT_X=1'; fc -s; git status", "allow"),
+        ("lr-shape-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix the build\nEOF", "allow"),
+        # Measured over-deny of the allow list: ordinary commands beside git now refused.
+        ("lr-shape-overdeny-for-add", valid, 'for f in a b; do git add "$f"; done',
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-overdeny-for-safe", valid, "for GIT_AUTHOR_NAME in x; do git commit -m y; done",
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-overdeny-heredoc-read", valid, "git commit -F - <<EOF\nuses $PATH\nEOF", _LR_UNLEXED),
     )
     for label, cwd, command, want in rows:
         got = _lr_decide(cwd, command)
