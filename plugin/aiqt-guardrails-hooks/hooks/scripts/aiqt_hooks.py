@@ -53813,7 +53813,10 @@ def _landing_export_surface(command, segments):
     startup files of the Bash tool's shell; and a variable exported in another language's syntax by an
     interpreter's program text that reads as one shell command (perl -e '$ENV{NAME}="x", system "git
     status"'; the same text with ';' in place of ',', and python3 -c 'import os; os.environ["NAME"]="x";
-    os.system("git status")', are refused as more than one command); a program that sets variables itself,
+    os.system("git status")', are refused as more than one command), or that reads as more than one command
+    but shows no literal git token, its git built in that language from pieces such as joined strings
+    (python3 -c 'import os; os.environ["NAME"]="x"; os.system("g" + "it status")'; git log -1); a program
+    that sets variables itself,
     from a file or by its own options, before a shell it runs whose text is one simple command (chpst -e
     ./vars mrsh -c 'git status'); and a git, sudo or doas that no token shows, spelled by a program's escapes
     (printf 'read NAME < f\\n\\x67it status' | bash-static), as this reading is made only where a token
