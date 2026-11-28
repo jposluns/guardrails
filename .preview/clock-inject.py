@@ -122,7 +122,8 @@ lease: for a resumed or continued session, or a transcript that predates the cur
 elapsed; a transcript whose first 256 KiB holds no complete record with a top-level timestamp (a huge
 first record, say) leaves elapsed unknown. A lease field in an unrecognized form (`Active-session**:`, a `+`
 bullet, a numbered list) is not a field, so a later line in a recognized form is read instead. The events
-covered are exactly those listed under Coverage.
+covered are exactly those listed under Coverage. Hook input that was not parsed (over 8 MiB, unreadable, not
+JSON, or not a JSON object) gets no clock line on any event, so that tool call or prompt sees no fresh reading.
 
 Self-test: python3 -I -S -B clock-inject.py --self-test
 It writes files only under one directory it creates in the temporary directory Python's tempfile names (TMPDIR

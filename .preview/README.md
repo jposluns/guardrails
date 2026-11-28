@@ -255,7 +255,7 @@ files are served from this repository's main branch; for a raw download, use
 | File | SHA-256 | Link |
 |---|---|---|
 | `char-policy-write.py` | `6529312e9dadd856353294d8774f09f02525f1a65b71598d88843140617894dc` | [char-policy-write.py](char-policy-write.py) |
-| `clock-inject.py` | `bbc5d7de28ff979a021b343aa70a377a42b6a545d0cd136f870b198cd40b6e00` | [clock-inject.py](clock-inject.py) |
+| `clock-inject.py` | `0d5c4117c9613e2f3ce01065c9ddc1ab9b2b8061bb459b8147d06a531ec1d67d` | [clock-inject.py](clock-inject.py) |
 | `constraint-reread.py` | `5f8ffc633993ebb9b84b1c858b5d03fa94511c30cc1624f6c2813a0e3268a9fb` | [constraint-reread.py](constraint-reread.py) |
 | `future-stamp-write.py` | `7f36677587e0dfecd277e57f1f39c3bfae92e1206b464625734868d87b7b40f6` | [future-stamp-write.py](future-stamp-write.py) |
 | `pattern-self-match.py` | `84bcb120cc1d30df845e4c2f77d7033a1bb9af473b9a0ffd336a622ae67fe6cd` | [pattern-self-match.py](pattern-self-match.py) |
@@ -607,7 +607,9 @@ section of its opening docstring. Read that section before relying on a hook; in
   wrong readings, and elapsed time is only as right as the lease; `transcript elapsed` counts from the
   transcript's first entry, so it overstates a resumed session. The CONSOLE PREFIX line is the minute of
   the reading (the tool call or the prompt), so a message composed much later carries an old stamp. It does
-  not fire for a tool call rejected before it ran, or across a stretch of prose with no tool call.
+  not fire for a tool call rejected before it ran, or across a stretch of prose with no tool call. Hook
+  input it did not parse (over 8 MiB, unreadable, not JSON, or not a JSON object) gets no clock line on
+  any event.
 - **`stamp-truth-stop.py`** checks only timestamps written with an explicit zone; an unzoned, 12-hour, or
   natural-language time is not checked. A fabricated time in a code span, a code block, a `>` quote line,
   or within three words after a scheduling word passes. A genuinely future time mentioned in plain prose without a
