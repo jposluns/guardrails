@@ -28,8 +28,13 @@ records, background polling loops, existing working-record files, and commands t
 pattern, and `char-policy-write.py` applies your repository's own character policy to file writes; it backs
 no rule in the pack and claims none. Each one is a discipline guard against accidental drift, not a
 security boundary, and each one fails open: if the hook hits an error or input it cannot evaluate, it gets
-out of the way rather than blocking your work. Two exceptions block instead: an interpreter older than
-Python 3.14, described with the launch line below, and, on the six `PreToolUse` hooks, a deny decision that
+out of the way rather than blocking your work. Three exceptions can block instead, each described with the
+launch line below. First, on an interpreter older than Python 3.14 the six `PreToolUse` hooks deny every
+tool call they check; the other four hooks then exit with a non-blocking error and block nothing. Second,
+Python itself exits 2 before any hook code runs when the interpreter is too old to accept the `-I` option
+or cannot open the hook file a settings entry names (moved, deleted, or unreadable); that blocks on every
+event where exit 2 blocks, including each prompt for the three hooks registered on `UserPromptSubmit`.
+Third, on the six `PreToolUse` hooks, a deny decision that
 cannot be written to standard output and flushed (a full device, a closed pipe), where the hook exits 2
 rather than let a decided deny dissolve into a silent allow (a lost deny blocks, never allows; a lost
 advisory note still allows with exit 0). Each file states
@@ -51,7 +56,9 @@ the authority, and the summary further down this page only points to it.
   event name is unknown the reply names `PostToolUse`, even after a `PostToolUseFailure` call or for a
   `UserPromptSubmit` prompt. Input that is
   not valid JSON is answered the same way. The freshest time value in context
-  is then a real reading, not one the model composed. It informs; it blocks nothing. Events:
+  is then a real reading, not one the model composed. It informs, and its own code blocks nothing; Python
+  can still exit 2 before the hook runs (an interpreter too old for `-I`, or a hook file it cannot open),
+  which blocks every prompt on `UserPromptSubmit` (see the launch line below). Events:
   `PostToolUse` (after a tool call that succeeded), `PostToolUseFailure` (after one that started and
   failed), and `UserPromptSubmit` (when you submit a prompt); register the first two to cover both tool
   outcomes, and add `UserPromptSubmit` so a turn that starts from your prompt starts with a fresh reading.
@@ -248,7 +255,7 @@ files are served from this repository's main branch; for a raw download, use
 | File | SHA-256 | Link |
 |---|---|---|
 | `char-policy-write.py` | `6529312e9dadd856353294d8774f09f02525f1a65b71598d88843140617894dc` | [char-policy-write.py](char-policy-write.py) |
-| `clock-inject.py` | `586192ddb01f96470a0244727254ca63dea1d0106d93db87526a5e363107d002` | [clock-inject.py](clock-inject.py) |
+| `clock-inject.py` | `8596c5fe12aa40f7f23b0b994ae06b6b9fd45380238157f7b73933f02490184a` | [clock-inject.py](clock-inject.py) |
 | `constraint-reread.py` | `5f8ffc633993ebb9b84b1c858b5d03fa94511c30cc1624f6c2813a0e3268a9fb` | [constraint-reread.py](constraint-reread.py) |
 | `future-stamp-write.py` | `7f36677587e0dfecd277e57f1f39c3bfae92e1206b464625734868d87b7b40f6` | [future-stamp-write.py](future-stamp-write.py) |
 | `pattern-self-match.py` | `84bcb120cc1d30df845e4c2f77d7033a1bb9af473b9a0ffd336a622ae67fe6cd` | [pattern-self-match.py](pattern-self-match.py) |
@@ -349,7 +356,11 @@ fails and report it; do not work around a failed check.
      tool call the launch guard does not skip is denied; for `clock-inject.py` (`PostToolUse`,
      `PostToolUseFailure`, and `UserPromptSubmit`) the exit is 1, a non-blocking error, so the tool call
      has already run or the prompt goes ahead, and no clock line is added (exit 2 would block every
-     prompt); for `stamp-truth-stop.py` (`Stop`), `constraint-reread.py` (`SessionStart`,
+     prompt). That choice has a cost after a tool call: there, exit 2 feeds the hook's standard error back
+     to the assistant (the hooks reference cited in `.aiqt/core/hooks/scripts/aiqt_hooks.py`), and this page
+     does not establish that exit 1 does, so do not rely on the assistant to report the error line; test the
+     hook yourself after you install it. `rerun-pass-check.py` makes the same trade on its tool events. For
+     `stamp-truth-stop.py` (`Stop`), `constraint-reread.py` (`SessionStart`,
      `PreCompact`, `UserPromptSubmit`, and `Stop`), and `rerun-pass-check.py` (`PostToolUse`,
      `PostToolUseFailure`, `UserPromptSubmit`, and `Stop`) the exit is 1, a non-blocking error, so no
      reminder or note is added and every stop goes ahead unchecked (exit 2 would block the stop, and the
@@ -363,7 +374,13 @@ fails and report it; do not work around a failed check.
      `char-policy-write.py`, which use them, and exits 1. Exit 1 is a non-blocking error on these hooks'
      events, so a `PreToolUse` hook then allows every tool call unchecked; exit 2 on `Stop` blocks the
      stop, and the hook's own block cap never runs, and exit 2 on `UserPromptSubmit` blocks the prompt.
-     If you see any of these errors, upgrade Python or remove the hook's entry.
+     If you see any of these errors, upgrade Python or remove the hook's entry. Python also exits 2,
+     before any hook code runs, when it cannot open the file an entry names (a moved, deleted, or
+     unreadable hook file), with the same effect by event: every matching tool call is denied on
+     `PreToolUse`, every stop is blocked on `Stop`, and every prompt is blocked on `UserPromptSubmit`
+     (`clock-inject.py`, `constraint-reread.py`, and `rerun-pass-check.py`); after a tool call it blocks
+     nothing. A directory at that path makes Python exit 1 instead, a non-blocking error. Before you move,
+     rename, or delete a hook file, remove or update its entries.
    - In JSON, each `"` inside the command is written `\"`, as in the entries below. The `timeout` value is
      the most seconds Claude Code lets one run of the hook take.
 

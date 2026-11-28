@@ -89,8 +89,11 @@ can change the exit status and can lose output, a decision included; a separate 
 this. An older interpreter that cannot start the hook never reaches the guard and fails with Python's own
 error first: one that predates the -I option exits 2, which after a tool call blocks nothing (the call has
 already run) but on UserPromptSubmit blocks every prompt, and one that accepts -I but cannot compile this file
-exits 1, with the same effect as the guard; .preview/README.md (Installing a hook, step 4) describes those
-cases. The payload is read as BYTES and parsed by json.loads, so its decoding
+exits 1, with the same effect as the guard. Python also exits 2 before any of this file runs when it cannot
+open the file the registered command names (moved, deleted, or unreadable), which on UserPromptSubmit blocks
+every prompt until the file is restored or the entry is removed; a directory at that path exits 1 instead.
+.preview/README.md (Installing a hook, step 4) describes those cases.
+The payload is read as BYTES and parsed by json.loads, so its decoding
 does not depend on the process locale. Unparseable hook input still emits the clock line under PostToolUse (the clock does not
 depend on the payload). An error writing the output (a closed or full stdout) is swallowed and the hook
 still exits 0; if the stream cannot even be pointed at /dev/null, the hook ends at once with
@@ -99,8 +102,9 @@ AIQT_HOOKS_WORKER=1 (legacy spellings are also accepted, see _is_worker), exits 
 distorts worker output; it writes one warning line to stderr, which on exit 0 reaches only the
 host's debug log.
 In-session subagents are deliberately NOT skipped (there is no agent_id check): they benefit from the true
-time too, and this hook only adds context, it never blocks: its own code exits only 0 or the guard's
-non-blocking 1 (only an interpreter too old to start it, above, can exit 2).
+time too, and this hook only adds context: its own code exits only 0 or the guard's non-blocking 1, so it
+never blocks. Python's own error before this code runs can still exit 2 (an interpreter too old to start
+it, or a hook file it cannot open, both above), and on UserPromptSubmit that blocks the prompt.
 
 RESIDUAL COVERAGE. This INFORMS; it enforces nothing. The model can
 still ignore the line or mis-copy it; the companion Stop hook (stamp-truth-stop.py) is the check. The line
@@ -832,6 +836,8 @@ def _self_test():
         fixed path such as /dev/shm, and root is removed when the run ends."""
         return tempfile.mkdtemp(prefix=prefix, dir=root)
 
+    parity_dirs = []  # every directory _parity_in_copy made, in order
+
     class T(unittest.TestCase):
 
         def test_alternate_stdin_bound(self):
@@ -1091,6 +1097,50 @@ def _self_test():
             self.assertTrue(p.stdout.strip(), p.stderr)
             self.assertEqual(json.loads(p.stdout.strip().splitlines()[-1]), [0, 1, 0, 0, 0], p.stderr)
             self.assertEqual(os.listdir(given), [])
+
+        def test_sibling_parity_copy_stays_under_own_temporary_directory(self):
+            # the sibling-parity copy is made under root too, like setUp's and every row's directory, and is
+            # removed when the copy's run ends
+            before = len(parity_dirs)
+            got, err = self._parity_in_copy((), None)
+            self.assertEqual(got[0], 0, err)
+            self.assertEqual(len(parity_dirs), before + 1, parity_dirs)
+            d = parity_dirs[-1]
+            self.assertEqual(os.path.dirname(d), root, d)
+            self.assertFalse(os.path.lexists(d), d)
+
+        def test_every_temporary_directory_is_made_under_root(self):
+            # a source scan of this file: the only calls that make a temporary file or directory are root's own
+            # mkdtemp and scratch_dir's mkdtemp under root, and no directory is made at a literal path, so no
+            # helper (setUp, the sibling-parity copy, or a future one) can write under a fixed path such as /dev/shm
+            import ast
+            with open(os.path.abspath(__file__), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            makers = {"mkdtemp", "mkstemp", "mktemp", "NamedTemporaryFile", "TemporaryDirectory", "TemporaryFile",
+                      "SpooledTemporaryFile"}
+            found, literal_dirs, stack = [], [], []
+
+            class Scan(ast.NodeVisitor):
+                def visit_FunctionDef(self, node):
+                    stack.append(node.name)
+                    self.generic_visit(node)
+                    stack.pop()
+
+                def visit_Call(self, node):
+                    f = node.func
+                    name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+                    where = stack[-1] if stack else "<module>"
+                    if name in makers:
+                        kw = {k.arg: ast.unparse(k.value) for k in node.keywords}
+                        found.append((where, name, kw.get("dir"), len(node.args)))
+                    if (name in ("mkdir", "makedirs") and node.args and isinstance(node.args[0], ast.Constant)
+                            and isinstance(node.args[0].value, str)):
+                        literal_dirs.append((where, node.args[0].value))
+                    self.generic_visit(node)
+            Scan().visit(tree)
+            self.assertEqual(sorted(found), [("_self_test", "mkdtemp", None, 0),
+                                             ("scratch_dir", "mkdtemp", "root", 0)])
+            self.assertEqual(literal_dirs, [])
 
         def test_worker_kill_switch_silent(self):
             for env in ({"AIQT_HOOKS_WORKER": "1"}, {"ORCH_WORKER": "1"}):
@@ -1600,8 +1650,10 @@ def _self_test():
             """Copy this file (and `siblings`, found beside it) into a fresh directory, run ONLY the copy's
             sibling-parity tests in a child interpreter with AIQT_HOOKS_REQUIRE_SIBLINGS set to `value` (None:
             unset, whatever the caller has), and return ([rc, run, skipped, failures, errors], child stderr).
-            With `dangling`, each sibling is a symlink to a missing target: it EXISTS but cannot be read."""
+            With `dangling`, each sibling is a symlink to a missing target: it EXISTS but cannot be read. Each
+            directory it makes is recorded in parity_dirs, so a row can check where it was made."""
             d = scratch_dir("sib.")
+            parity_dirs.append(d)
             try:
                 me = os.path.join(d, os.path.basename(os.path.abspath(__file__)))
                 shutil.copyfile(os.path.abspath(__file__), me)
