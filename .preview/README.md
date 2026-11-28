@@ -51,12 +51,12 @@ the authority, and the summary further down this page only points to it.
   America/Toronto zone from the system zone database whatever the process zone (`TZ`); the zone is loaded
   once per reading and both lines use that one result. When that zone entry
   is missing or cannot be loaded, the CLOCK line uses the process zone instead and the CONSOLE PREFIX line is
-  left out. Hook input over 8 MiB is discarded unparsed (the hook reads at most 8 MiB plus one byte); the
-  clock line is still added, without elapsed time from the transcript, and because the discarded input's
-  event name is unknown the reply names `PostToolUse`, even after a `PostToolUseFailure` call or for a
-  `UserPromptSubmit` prompt. Input that is
-  not valid JSON is answered the same way. The freshest time value in context
-  is then a real reading, not one the model composed. It informs, and its own code blocks nothing; Python
+  left out. Hook input over 8 MiB is discarded unparsed (the hook reads at most 8 MiB plus one byte);
+  because the discarded input's event name is unknown, the hook then adds no clock line at all (it exits 0
+  with nothing on standard output) rather than answer under an event name that might not match the call.
+  Input that cannot be read, is not valid JSON, or is not a JSON object is handled the same way; a JSON
+  object whose event name is missing or unknown still gets the clock line, under `PostToolUse`. Whenever
+  the line is added, the freshest time value in context is a real reading, not one the model composed. It informs, and its own code blocks nothing; Python
   can still exit 2 before the hook runs (an interpreter too old for `-I`, or a hook file it cannot open),
   which blocks every prompt on `UserPromptSubmit` (see the launch line below). Events:
   `PostToolUse` (after a tool call that succeeded), `PostToolUseFailure` (after one that started and
@@ -255,7 +255,7 @@ files are served from this repository's main branch; for a raw download, use
 | File | SHA-256 | Link |
 |---|---|---|
 | `char-policy-write.py` | `6529312e9dadd856353294d8774f09f02525f1a65b71598d88843140617894dc` | [char-policy-write.py](char-policy-write.py) |
-| `clock-inject.py` | `8596c5fe12aa40f7f23b0b994ae06b6b9fd45380238157f7b73933f02490184a` | [clock-inject.py](clock-inject.py) |
+| `clock-inject.py` | `bbc5d7de28ff979a021b343aa70a377a42b6a545d0cd136f870b198cd40b6e00` | [clock-inject.py](clock-inject.py) |
 | `constraint-reread.py` | `5f8ffc633993ebb9b84b1c858b5d03fa94511c30cc1624f6c2813a0e3268a9fb` | [constraint-reread.py](constraint-reread.py) |
 | `future-stamp-write.py` | `7f36677587e0dfecd277e57f1f39c3bfae92e1206b464625734868d87b7b40f6` | [future-stamp-write.py](future-stamp-write.py) |
 | `pattern-self-match.py` | `84bcb120cc1d30df845e4c2f77d7033a1bb9af473b9a0ffd336a622ae67fe6cd` | [pattern-self-match.py](pattern-self-match.py) |

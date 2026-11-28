@@ -2,7 +2,7 @@
 """PostToolUse, PostToolUseFailure and UserPromptSubmit hook: inject the real clock into the context.
 
 Input bound: at most 8 MiB plus one byte of stdin is read; input over 8 MiB is discarded unparsed and fails
-open like malformed input (the clock is still emitted, with hookEventName PostToolUse, see Coverage).
+open like malformed input (exit 0 with nothing on stdout, so no clock line is added, see Coverage).
 
 Motivated by an assistant composing console timestamps and "Session elapsed HH:MM" footers from its own
 sense of time instead of reading the clock, drifting up to 4h40m ahead (timestamp-from-clock;
@@ -34,9 +34,11 @@ PostToolUseFailure it fires after a tool call that started and FAILED; registere
 fires when a user prompt is submitted, so a turn that begins from a user prompt starts with a fresh reading.
 The emitted hookEventName is the incoming payload's hook_event_name when that is exactly PostToolUseFailure or
 UserPromptSubmit, otherwise PostToolUse, so it matches the event as the hooks contract requires whenever the
-payload was parsed. Input that was not parsed (over 8 MiB, or not a JSON object) carries no event name it can
-read, so it is answered as PostToolUse, which does not match a PostToolUseFailure or UserPromptSubmit call
-(test_oversized_input_answers_as_post_tool_use, test_oversized_user_prompt_submit_answers_as_post_tool_use).
+payload was parsed. Input that was not parsed (over 8 MiB, unreadable, not JSON, or not a JSON object) carries
+no event name it can read, so the hook adds no context for it: it exits 0 with nothing on stdout, rather than
+answer under an event name that might not match the call (test_oversized_input_emits_nothing,
+test_malformed_input_emits_nothing). A parsed JSON object whose event name is absent or not listed above is
+still answered as PostToolUse.
 Each event fires only where it is registered: the two tool
 registrations are needed for both tool outcomes, and the UserPromptSubmit registration for the turn start.
 Under UserPromptSubmit an exit 2 blocks the prompt, so the interpreter guard exits 1 (see Contract), a
@@ -94,8 +96,8 @@ open the file the registered command names (moved, deleted, or unreadable), whic
 every prompt until the file is restored or the entry is removed; a directory at that path exits 1 instead.
 .preview/README.md (Installing a hook, step 4) describes those cases.
 The payload is read as BYTES and parsed by json.loads, so its decoding
-does not depend on the process locale. Unparseable hook input still emits the clock line under PostToolUse (the clock does not
-depend on the payload). An error writing the output (a closed or full stdout) is swallowed and the hook
+does not depend on the process locale. Unparseable hook input adds no context: the hook exits 0 with nothing on
+stdout (see Coverage). An error writing the output (a closed or full stdout) is swallowed and the hook
 still exits 0; if the stream cannot even be pointed at /dev/null, the hook ends at once with
 os._exit(0), so no exit-time flush can fail it. Kill-switch: a subordinate worker process, detected as env
 AIQT_HOOKS_WORKER=1 (legacy spellings are also accepted, see _is_worker), exits 0 with no stdout, so it never
@@ -124,7 +126,8 @@ covered are exactly those listed under Coverage.
 
 Self-test: python3 -I -S -B clock-inject.py --self-test
 It writes files only under one directory it creates in the temporary directory Python's tempfile names (TMPDIR
-when set), and removes that directory when it ends; the one other path it opens for writing is /dev/full, a
+when set), and removes that directory when it ends; each sibling-parity child it starts is given a directory
+under that one as its TMPDIR, so the child's own self-test directory lies under it too. The one other path it opens for writing is /dev/full, a
 device that refuses every write, used as a failing stdout.
 Run beside its sibling hooks, the self-test also checks that the code shared verbatim with them is identical.
 Run alone (a single-hook install), those sibling-parity checks are SKIPPED, not passed, each naming the absent
@@ -721,10 +724,12 @@ def main(argv):
         try:
             # Oversized input follows the same fail-open path as malformed JSON.
             payload = _read_payload()
-            if not isinstance(payload, dict):
-                payload = {}
         except Exception:
-            payload = {}
+            payload = None
+        if not isinstance(payload, dict):
+            # input that was not parsed (over 8 MiB, unreadable, not JSON, or not a JSON object) carries no event
+            # name to read: add no context (exit 0, nothing on stdout) rather than context under a guessed event
+            return 0
         event = payload.get("hook_event_name")
         event = event if event in _EVENTS else "PostToolUse"
         tp = payload.get("transcript_path") if isinstance(payload.get("transcript_path"), str) else None
@@ -951,12 +956,18 @@ def _self_test():
             rc, out = run_main(json.dumps({"tool_name": "Bash", "cwd": proj}), {"CLAUDE_PROJECT_DIR": proj})
             self.assertNotIn("elapsed", json.loads(out)["hookSpecificOutput"]["additionalContext"])
 
-        def test_garbage_input_emits_and_exits_0(self):
-            rc, out = run_main("}{ not json", {"AIQT_LEASE_FILE": self.lease})
+        def test_malformed_input_emits_nothing(self):
+            # input that is not a JSON object carries no event name the hook can read, so it adds no context: exit 0
+            # and nothing on stdout, whatever event fired (the Coverage paragraph); the parsed object is the control
+            for text in ("}{ not json", '{"hook_event_name": "UserPromptSubmit", "prompt": "hello"',
+                         '["UserPromptSubmit"]', '"UserPromptSubmit"', "7", "null", ""):
+                self.assertEqual(run_main(text, {"AIQT_LEASE_FILE": self.lease}), (0, ""), repr(text))
+            rc, out = run_main(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello"}),
+                               {"AIQT_LEASE_FILE": self.lease})
             self.assertEqual(rc, 0)
-            obj = json.loads(out)
-            self.assertEqual(obj["hookSpecificOutput"]["hookEventName"], "PostToolUse")
-            self.assertRegex(clock_of(obj["hookSpecificOutput"]["additionalContext"]), line_re)
+            hso = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual(hso["hookEventName"], "UserPromptSubmit")
+            self.assertRegex(clock_of(hso["additionalContext"]), line_re)
 
         def test_payload_with_lease_emits_elapsed(self):
             with open(self.lease, "w") as f:
@@ -1006,35 +1017,24 @@ def _self_test():
                 self.assertEqual(event_of({"hook_event_name": name, "prompt": "hello"}), "PostToolUse", repr(name))
             self.assertEqual(event_of({"prompt": "hello"}), "PostToolUse")
 
-        def test_oversized_input_answers_as_post_tool_use(self):
-            # input over 8 MiB is discarded unparsed, so its event name is unknown: the reply names PostToolUse,
-            # even for a PostToolUseFailure call (the docstring's Coverage paragraph and the README say so)
-            small = json.dumps({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash"})
-            for text, want in ((small + " " * 16, "PostToolUseFailure"),
-                               (small + " " * STDIN_MAX_BYTES, "PostToolUse")):
-                rc, out = run_main(text)
-                self.assertEqual(rc, 0)
-                obj = json.loads(out)
-                self.assertEqual(obj["hookSpecificOutput"]["hookEventName"], want, len(text))
-                self.assertRegex(clock_of(obj["hookSpecificOutput"]["additionalContext"]), line_re)
-
-        def test_oversized_user_prompt_submit_answers_as_post_tool_use(self):
-            # the Coverage paragraph: a UserPromptSubmit payload over 8 MiB is discarded unparsed, so it is answered
-            # as PostToolUse, still with exit 0 and one stdout line holding one CLOCK line; the same payload under
-            # the bound is the control. The padded payload is valid JSON past the bound, so only the bound makes it
-            # unparsed; the long prompt is cut by the bounded read as well
-            small = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello"})
-            for text, want in ((small + " " * 16, "UserPromptSubmit"),
-                               (small + " " * STDIN_MAX_BYTES, "PostToolUse"),
-                               (json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "x" * STDIN_MAX_BYTES}),
-                                "PostToolUse")):
-                rc, out = run_main(text)
-                self.assertEqual(rc, 0, len(text))
+        def test_oversized_input_emits_nothing(self):
+            # the Coverage paragraph: input over 8 MiB is discarded unparsed, so its event name is unknown and the
+            # hook adds no context, exit 0 and nothing on stdout, for a UserPromptSubmit or PostToolUseFailure call
+            # alike; the same payload under the bound is the control, answered under its own event name with one
+            # stdout line holding one CLOCK line. The padded payload is valid JSON past the bound, so only the bound
+            # makes it unparsed; the long prompt is cut by the bounded read as well
+            for small in (json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello"}),
+                          json.dumps({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash"})):
+                rc, out = run_main(small + " " * 16)
+                self.assertEqual(rc, 0, small)
                 lines = out.splitlines()
-                self.assertEqual(len(lines), 1, len(text))
+                self.assertEqual(len(lines), 1, small)
                 hso = json.loads(lines[0])["hookSpecificOutput"]
-                self.assertEqual(hso["hookEventName"], want, len(text))
+                self.assertEqual(hso["hookEventName"], json.loads(small)["hook_event_name"], small)
                 self.assertRegex(clock_of(hso["additionalContext"]), line_re)
+                self.assertEqual(run_main(small + " " * STDIN_MAX_BYTES), (0, ""), small)
+            big = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "x" * STDIN_MAX_BYTES})
+            self.assertEqual(run_main(big), (0, ""))
 
         def test_floor_guard_exits_1_never_2(self):
             # under a patched interpreter version below the floor the guard refuses before reading input: exit 1,
@@ -1100,7 +1100,8 @@ def _self_test():
 
         def test_sibling_parity_copy_stays_under_own_temporary_directory(self):
             # the sibling-parity copy is made under root too, like setUp's and every row's directory, and is
-            # removed when the copy's run ends
+            # removed when the copy's run ends; the child's temporary directory is that copy's directory, so the
+            # child's own self-test directory is made inside it, never beside root
             before = len(parity_dirs)
             got, err = self._parity_in_copy((), None)
             self.assertEqual(got[0], 0, err)
@@ -1108,11 +1109,14 @@ def _self_test():
             d = parity_dirs[-1]
             self.assertEqual(os.path.dirname(d), root, d)
             self.assertFalse(os.path.lexists(d), d)
+            self.assertIn("child tempdir: " + d + "\n", err)
 
         def test_every_temporary_directory_is_made_under_root(self):
-            # a source scan of this file: the only calls that make a temporary file or directory are root's own
-            # mkdtemp and scratch_dir's mkdtemp under root, and no directory is made at a literal path, so no
-            # helper (setUp, the sibling-parity copy, or a future one) can write under a fixed path such as /dev/shm
+            # a source scan of this file: the only calls to a tempfile maker (mkdtemp, mkstemp, mktemp and the
+            # Temporary*File and TemporaryDirectory classes) are root's own mkdtemp and scratch_dir's mkdtemp under
+            # root, and no mkdir or makedirs call is given a string literal as its path. Residual: a directory made
+            # at a computed path (os.makedirs(os.path.join(<fixed>, "x")), Path(<fixed>).mkdir()) or a file opened
+            # for writing at a fixed path is not caught by this scan
             import ast
             with open(os.path.abspath(__file__), encoding="utf-8") as f:
                 tree = ast.parse(f.read())
@@ -1559,9 +1563,8 @@ def _self_test():
             rc, out = run_main(stream)
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out)["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure")
-            stream = io.TextIOWrapper(io.BytesIO(b"\xff\xfe{"), encoding="ascii")  # undecodable: fails open
-            rc, out = run_main(stream)
-            self.assertEqual((rc, json.loads(out)["hookSpecificOutput"]["hookEventName"]), (0, "PostToolUse"))
+            stream = io.TextIOWrapper(io.BytesIO(b"\xff\xfe{"), encoding="ascii")  # undecodable: fails open, silent
+            self.assertEqual(run_main(stream), (0, ""))
 
         def test_emit_rescue_failure_exits_0(self):
             code = ("import importlib.util as u, io;s=u.spec_from_file_location('m',%r);m=u.module_from_spec(s);"
@@ -1587,13 +1590,15 @@ def _self_test():
             class Unreadable:
                 def read(self, *a):
                     raise OSError("unreadable stdin")
-            for stdin, argv in ((Unreadable(), ("clock-inject.py",)), ("[1, 2]", ("clock-inject.py",)),
-                                ('"text"', ("clock-inject.py",)), ("{}", [None, 3])):
-                rc, out = run_main(stdin, argv=argv)
-                self.assertEqual(rc, 0, (stdin, argv))
-                obj = json.loads(out)["hookSpecificOutput"]
-                self.assertEqual(obj["hookEventName"], "PostToolUse")
-                self.assertRegex(clock_of(obj["additionalContext"]), line_re)
+            # stdin that cannot be read, or that is not a JSON object, has no event name to read: exit 0, silent
+            for stdin in (Unreadable(), "[1, 2]", '"text"'):
+                self.assertEqual(run_main(stdin), (0, ""), stdin)
+            # an argv whose second item is not --self-test runs the hook as usual: a parsed object gets the clock
+            rc, out = run_main("{}", argv=[None, 3])
+            self.assertEqual(rc, 0)
+            obj = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual(obj["hookEventName"], "PostToolUse")
+            self.assertRegex(clock_of(obj["additionalContext"]), line_re)
             for argv in (None, 7):  # argv that cannot be inspected fails open: exit 0, silent, nothing evaluated
                 self.assertEqual(run_main("{}", argv=argv), (0, ""), argv)
 
@@ -1651,7 +1656,9 @@ def _self_test():
             sibling-parity tests in a child interpreter with AIQT_HOOKS_REQUIRE_SIBLINGS set to `value` (None:
             unset, whatever the caller has), and return ([rc, run, skipped, failures, errors], child stderr).
             With `dangling`, each sibling is a symlink to a missing target: it EXISTS but cannot be read. Each
-            directory it makes is recorded in parity_dirs, so a row can check where it was made."""
+            directory it makes is recorded in parity_dirs, so a row can check where it was made. The child's TMPDIR
+            is that directory, so the copy's own self-test directory is made inside it, under root, and the child
+            names its temporary directory on stderr."""
             d = scratch_dir("sib.")
             parity_dirs.append(d)
             try:
@@ -1663,9 +1670,10 @@ def _self_test():
                     for sib in self.PARITY_SIBLINGS:
                         os.symlink(os.path.join(d, "no-such-target"), os.path.join(d, sib))
                 env = {k: v for k, v in os.environ.items() if k != "AIQT_HOOKS_REQUIRE_SIBLINGS"}
+                env["TMPDIR"] = d
                 if value is not None:
                     env["AIQT_HOOKS_REQUIRE_SIBLINGS"] = value
-                code = ("import importlib.util as u, json, unittest\n"
+                code = ("import importlib.util as u, json, sys, tempfile, unittest\n"
                         "s = u.spec_from_file_location('m', %r)\n"
                         "m = u.module_from_spec(s)\n"
                         "s.loader.exec_module(m)\n"
@@ -1676,6 +1684,7 @@ def _self_test():
                         "unittest.TextTestRunner.run = lambda self, t: box.append(run(self, t)) or box[-1]\n"
                         "rc = m._self_test()\n"
                         "r = box[0]\n"
+                        "sys.stderr.write('child tempdir: ' + tempfile.gettempdir() + '\\n')\n"
                         "print(json.dumps([rc, r.testsRun, len(r.skipped), len(r.failures), len(r.errors)]))\n"
                         ) % (me, self.PARITY_TESTS)
                 p = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code], env=env, capture_output=True,
