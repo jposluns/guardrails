@@ -20191,8 +20191,9 @@ def _heredoc_text_mark_failures():
 # carrying the shipped .aiqt/gensrc.json, whose unscoped tree entry .claude/rules/aiqt/ has a parent directory.
 # Each command holds a write the guard cannot clear, so it denies where the text names that entry and notes
 # where it does not. A path run written straight after an expansion ($ in any form, a backquote), a quote, a
-# tilde, a brace or a backslash is an unknown prefix that may spell .claude/rules/, so the aiqt after it is a
-# mention; a literal prefix naming another directory is still none. Each row is (label, expected, command).
+# tilde, a brace, a backslash, a special-parameter character after a $ (@ * ? ! #) or a glob character (* ? [ ])
+# is an unknown prefix that may spell .claude/rules/, so the aiqt after it is a mention; a literal prefix naming
+# another directory is still none. Each row is (label, expected, command).
 _GB_PREFIX_CASES = (
     ("(gb-pf-dollar) an unquoted $R before /aiqt/ is an unknown prefix, so the mention denies", "deny",
      "echo x > $R/aiqt/a.md"),
@@ -20228,17 +20229,94 @@ _GB_PREFIX_CASES = (
      "notes", "allow-note", "echo x > $R plugin/aiqt/a.md"),
     ("(gb-pf-control-fits) a literal prefix that fits the entry's parent still denies", "deny",
      "F=rules/aiqt/a.md; echo x > \"$F\""),
+    # The special-parameter and glob spellings: each failed open to a note before the prefix rule read the
+    # character before the run as unknown.
+    ("(gb-pf-at) a run after $@ is an unknown prefix (set -- .c makes it .claude), so the mention denies", "deny",
+     "set -- .c; echo x > $@laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-pf-star) a run after $* is an unknown prefix, so the mention denies", "deny",
+     "set -- .c; echo x > $*laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-pf-at-deeper) a run after $@ deeper in the path is an unknown prefix, so the mention denies", "deny",
+     "set -- .claude/rule; echo x > $@s/aiqt/00-project-integrity.md"),
+    ("(gb-pf-glob-star) a run after a glob * (.* matches .claude) is an unknown prefix, so the mention denies",
+     "deny", "echo x > .*laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-pf-glob-question) a run after a glob ? is an unknown prefix, so the mention denies", "deny",
+     "echo x > .?laude/rules/aiqt/a.md"),
+    ("(gb-pf-glob-bracket) a run after a glob bracket expression is an unknown prefix, so the mention denies",
+     "deny", "echo x > .[c]laude/rules/aiqt/a.md"),
+    ("(gb-pf-glob-bracket-word) a run after a bracket expression opening its word ([.] matches .) is an unknown "
+     "prefix, so the mention denies", "deny", "echo x > \"$F\" [.]claude/rules/aiqt/a.md"),
+    ("(gb-pf-bang) a run after $! is an unknown prefix, so the mention denies", "deny",
+     "echo x > $!laude/rules/aiqt/a.md"),
+    ("(gb-pf-hash) a run after $# is an unknown prefix, so the mention denies", "deny",
+     "echo x > $#laude/rules/aiqt/a.md"),
+    ("(gb-pf-status) a run after $? is an unknown prefix, so the mention denies", "deny",
+     "echo x > $?laude/rules/aiqt/a.md"),
+    ("(gb-pf-dash-control) $- puts its - inside the run, right after the $, so the mention denies", "deny",
+     "echo x > $-laude/rules/aiqt/a.md"),
+    ("(gb-pf-digit-control) a positional $1 puts its digit inside the run, right after the $, so the mention "
+     "denies", "deny", "echo x > $1laude/rules/aiqt/a.md"),
+)
+
+
+# (gb-ac-*) ANSI-C quoting in the gensrc Bash channel, judged as the gb-pf-* rows are: the
+# gensrc lex decodes each $'...' quote as bash 5.3 does (_ansi_c_decode, _gensrc_readings), so a redirect target,
+# a copy or tee destination and a cd operand spelled through an escape are the paths bash writes. Each deny row
+# was allowed silently before, its escaped bytes dropped into a literal unregistered path. A quote that cannot be
+# decoded exactly makes its word opaque (an uncleared write), and an honest literal keeps its decision.
+_GB_ANSI_C_CASES = (
+    ("(gb-ac-hex-redirect) a hex escape spelling .claude in a redirect target denies", "deny",
+     "echo x > $'\\x2e'claude/rules/aiqt/a.md"),
+    ("(gb-ac-octal-redirect) an octal escape spelling .claude in a redirect target denies", "deny",
+     "echo x > $'\\056'claude/rules/aiqt/a.md"),
+    ("(gb-ac-mid-path) an escape inside the path spelling aiqt denies", "deny",
+     "echo x > .claude/rules/$'\\x61'iqt/a.md"),
+    ("(gb-ac-root-file) an escape spelling the registered root file AGENTS.md denies", "deny",
+     "echo x > $'\\x41'GENTS.md"),
+    ("(gb-ac-plugin-file) an escape spelling plugin/aiqt-hooks/hooks/hooks.json denies", "deny",
+     "echo x > $'\\x70'lugin/aiqt-hooks/hooks/hooks.json"),
+    ("(gb-ac-cp) a copy destination spelled through an escape denies", "deny",
+     "cp /etc/hostname $'\\x2e'claude/rules/aiqt/a.md"),
+    ("(gb-ac-tee) a tee destination spelled through an escape denies", "deny",
+     "echo x | tee $'\\x2e'claude/rules/aiqt/a.md"),
+    ("(gb-ac-append) an append redirect target spelled through an escape denies", "deny",
+     "echo x >> $'\\x2e'claude/rules/aiqt/a.md"),
+    ("(gb-ac-fd) a 1> redirect target spelled through an escape denies", "deny",
+     "echo x 1> $'\\x2e'claude/rules/aiqt/a.md"),
+    ("(gb-ac-cd) a cd operand spelled through an escape moves the walk there, so the relative sink denies", "deny",
+     "cd $'\\x2e'claude/rules && echo x > aiqt/a.md"),
+    ("(gb-ac-inexact-mention) a quote that cannot be decoded exactly is opaque, an uncleared write naming aiqt, so "
+     "it denies", "deny", "echo x > $'\\xff'claude/rules/aiqt/a.md"),
+    ("(gb-ac-inexact-note) a quote that cannot be decoded exactly is opaque, an uncleared write naming nothing, so "
+     "it notes", "allow-note", "echo x > $'\\xff'notes/a.md"),
+    ("(gb-ac-control-plain) a plain dollar-quoted . before claude still denies", "deny",
+     "echo x > $'.'claude/rules/aiqt/a.md"),
+    ("(gb-ac-control-literal) an honest dollar-quoted literal path keeps its silent allow", "allow",
+     "echo x > $'notes'/a.md"),
+    ("(gb-ac-control-escape) an escape decoding to an unregistered path keeps its silent allow", "allow",
+     "echo x > $'\\x6e'otes/a.md"),
 )
 
 
 def _gensrc_prefix_expansion_failures():
     """(gb-pf-*) Every _GB_PREFIX_CASES row, judged by gensrc_guard's structured decision in a throwaway git
     repository holding the shipped registry bytes; the repository is removed afterwards."""
+    return _gensrc_registry_case_failures(_GB_PREFIX_CASES, "gb-pf")
+
+
+def _gensrc_ansi_c_failures():
+    """(gb-ac-*) Every _GB_ANSI_C_CASES row, judged as _gensrc_prefix_expansion_failures judges its rows."""
+    return _gensrc_registry_case_failures(_GB_ANSI_C_CASES, "gb-ac")
+
+
+def _gensrc_registry_case_failures(cases, tag):
+    """The failures of each (label, expected, command) row of cases, judged by gensrc_guard's structured
+    decision in a throwaway git repository holding the shipped registry bytes; the repository is removed
+    afterwards. tag names the setup failures."""
     out = []
     try:
-        tmp = _fixture_tmpdir("aiqt-gb-pf-")
+        tmp = _fixture_tmpdir("aiqt-{}-".format(tag))
     except OSError as exc:
-        return ["(gb-pf-setup) no temporary directory: {}".format(exc)]
+        return ["({}-setup) no temporary directory: {}".format(tag, exc)]
     try:
         root = tmp / "repo"
         try:
@@ -20247,9 +20325,11 @@ def _gensrc_prefix_expansion_failures():
                            check=True, capture_output=True, text=True, timeout=30, env=git_fixture_env())
             (root / ".aiqt" / "gensrc.json").write_bytes((repo_root() / ".aiqt" / "gensrc.json").read_bytes())
         except (OSError, subprocess.SubprocessError) as exc:
-            return ["(gb-pf-repo) could not build the registry repository: {}".format(exc)]
+            return ["({}-repo) could not build the registry repository: {}".format(tag, exc)]
         cwd = str(root)
-        for label, want, command in _GB_PREFIX_CASES:
+        if len({case[0] for case in cases}) != len(cases):
+            out.append("({}-labels) two rows share a label".format(tag))
+        for label, want, command in cases:
             code, stdout_obj, _stderr = aiqt_hooks.gensrc_guard(
                 {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
                  "cwd": cwd})
@@ -20272,7 +20352,13 @@ _SCN_BODY = "---\nname: aiqt\ndescription: x\n---\n\n# AIQT\n\nVersion: {}  \nAu
 _SCN_FRONT = "---\nname: aiqt\nversion: {}\n---\n\n# AIQT\n"
 _SCN_META = "---\nname: aiqt\nmetadata:\n  author: x\n  version: {}\n---\n\n# AIQT\n"
 _SCN_NONE = "---\nname: aiqt\n---\n\n# AIQT\n\nNo version here.\n"
-_SCN_PLUGIN = "{\"name\": \"aiqt-hooks\", \"version\": \"1.0.6\"}\n"
+# The hooks plugin's plugin.json carries a version that is not the skill's (0.7.0 beside skill 1.0.6, as on main
+# before the 1.1.1 cut), so a row that read it instead of the shipped skill's version line would fail.
+_SCN_PLUGIN = "{\"name\": \"aiqt-hooks\", \"version\": \"0.7.0\"}\n"
+# The aiqt plugin's own skill, beside the hooks plugin root {r}/plug (_skill_copy_shipped_paths).
+_SCN_SHIPPED_REL = "aiqt/skills/aiqt/SKILL.md"
+_SCN_SHIPPED_PATH = "{r}/" + _SCN_SHIPPED_REL
+_SCN_SHIPPED = _SCN_BODY.format("1.0.6")
 _SCN_BASE_ENV = {"HOME": "{r}/home", "CLAUDE_CONFIG_DIR": "{r}/cfg", "CLAUDE_PROJECT_DIR": None,
                  "CLAUDE_PLUGIN_ROOT": "{r}/plug"}
 
@@ -20283,10 +20369,10 @@ def _scn_env(**changes):
     return env
 
 
-def _scn_layout(extra=None, plugin=_SCN_PLUGIN):
-    layout = {"home": _SCN_DIR, "cfg": _SCN_DIR, "proj": _SCN_DIR}
-    if plugin is not None:
-        layout["plug/.claude-plugin/plugin.json"] = plugin
+def _scn_layout(extra=None, shipped=_SCN_SHIPPED):
+    layout = {"home": _SCN_DIR, "cfg": _SCN_DIR, "proj": _SCN_DIR, "plug/.claude-plugin/plugin.json": _SCN_PLUGIN}
+    if shipped is not None:
+        layout[_SCN_SHIPPED_REL] = shipped
     layout.update(extra or {})
     return layout
 
@@ -20296,10 +20382,24 @@ _SCN_CFG_PATH = "{r}/cfg/skills/aiqt"
 _SCN_OK = "cfg/aiqt-skill-copy-ok.txt"
 _SCN_ROWS = (
     ("(scn-none) no copy anywhere prints nothing", _scn_layout(), _scn_env(), "{r}/proj", None),
-    ("(scn-config-env) a copy under CLAUDE_CONFIG_DIR is named with its version, the plugin version and the "
-     "newer one", _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _scn_env(), "{r}/proj",
-     (("{r}/cfg/skills/aiqt is version 1.0.5 (plugin newer)", "plugin version 1.0.6",
+    ("(scn-config-env) a copy under CLAUDE_CONFIG_DIR is named with its version, the plugin skill version and "
+     "the newer one", _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _scn_env(), "{r}/proj",
+     (("{r}/cfg/skills/aiqt is version 1.0.5 (plugin newer)", "plugin skill version 1.0.6",
        "loads in addition to the aiqt plugin's aiqt skill"), ("Could not check", "aiqt-hooks plugin's own"))),
+    ("(scn-shipped-not-plugin-json) an identical copy is the same version as the shipped skill's version line, "
+     "whatever the hooks plugin.json says (0.7.0)", _scn_layout({_SCN_CFG: _SCN_SHIPPED}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.6 (same version)", "plugin skill version 1.0.6"),
+      ("0.7.0", "copy newer", "Could not check"))),
+    ("(scn-shipped-cache-layout) under a plugin cache root aiqt-hooks/NAME the shipped skill is read from aiqt/NAME",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.1.0"),
+                  "cache/aiqt/aiqt/1.1.1/skills/aiqt/SKILL.md": _SCN_FRONT.format("1.1.1"),
+                  "cache/aiqt/aiqt-hooks/1.1.1/.claude-plugin/plugin.json": _SCN_PLUGIN}, shipped=None),
+     _scn_env(CLAUDE_PLUGIN_ROOT="{r}/cache/aiqt/aiqt-hooks/1.1.1"), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.1.0 (plugin newer)", "plugin skill version 1.1.1"), ("Could not check",))),
+    ("(scn-shipped-missing) with no shipped SKILL.md the comparison cannot tell, and the path looked at is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=None), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin skill version unknown",
+       "the aiqt plugin's own skill (" + _SCN_SHIPPED_PATH + ": no such file)"), ())),
     ("(scn-home) with CLAUDE_CONFIG_DIR unset the home .claude directory is read",
      _scn_layout({"home/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
      _scn_env(CLAUDE_CONFIG_DIR=None), "{r}/proj", (("{r}/home/.claude/skills/aiqt is version 1.0.5",), ())),
@@ -20339,9 +20439,26 @@ _SCN_ROWS = (
     ("(scn-version-meta-deeper) a version two levels under metadata is not the metadata version",
      _scn_layout({_SCN_CFG: "---\nname: aiqt\nmetadata:\n  info:\n    version: 9.9.9\n---\n"}), _scn_env(),
      "{r}/proj", ((_SCN_CFG_PATH + " is version unknown (cannot tell)",), ("9.9.9",))),
-    ("(scn-version-top-first) a top-level Version line wins over the metadata version",
+    ("(scn-version-front-over-body) the frontmatter metadata version wins over a body Version line",
      _scn_layout({_SCN_CFG: _SCN_META.format("1.0.6") + "\nVersion: 1.0.4\n"}), _scn_env(), "{r}/proj",
-     ((_SCN_CFG_PATH + " is version 1.0.4 (plugin newer)",), ())),
+     ((_SCN_CFG_PATH + " is version 1.0.6 (same version)",), ("1.0.4",))),
+    ("(scn-version-front-top-over-meta) a frontmatter top-level version wins over its metadata version",
+     _scn_layout({_SCN_CFG: "---\nname: aiqt\nmetadata:\n  version: 1.0.4\nversion: 1.0.7\n---\n"}), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.7 (copy newer)",), ("1.0.4",))),
+    ("(scn-version-code-block-ignored) a version line in a body code block is not read when the frontmatter "
+     "metadata declares one", _scn_layout({_SCN_CFG: _SCN_META.format("1.1.1")
+                                           + "\n```yaml\nversion: 0.0.1\n```\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.1.1 (copy newer)",), ("0.0.1",))),
+    ("(scn-version-body-after-fence) with no frontmatter version the body Version line after a code block is "
+     "read, never the one inside it", _scn_layout({_SCN_CFG: "---\nname: aiqt\n---\n\n```\nversion: 0.0.1\n```\n"
+                                                   "\nVersion: 1.0.5\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (plugin newer)",), ("0.0.1",))),
+    ("(scn-version-tilde-fence) a tilde fence closes only at a tilde fence at least as long",
+     _scn_layout({_SCN_CFG: "# AIQT\n\n~~~~\nVersion: 0.0.1\n```\n~~~\nVersion: 0.0.2\n~~~~\nVersion: 1.0.5\n"}),
+     _scn_env(), "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5 (plugin newer)",), ("0.0.1", "0.0.2"))),
+    ("(scn-version-fence-only) a version line only inside a code block leaves the version unknown",
+     _scn_layout({_SCN_CFG: "---\nname: aiqt\n---\n\n```\nVersion: 1.0.5\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown (cannot tell)",), ("1.0.5",))),
     ("(scn-version-unknown) a SKILL.md with no version line is unknown and cannot tell, with nothing unread",
      _scn_layout({_SCN_CFG: _SCN_NONE}), _scn_env(), "{r}/proj",
      ((_SCN_CFG_PATH + " is version unknown (cannot tell)",), ("Could not check",))),
@@ -20349,7 +20466,7 @@ _SCN_ROWS = (
      _scn_layout({_SCN_CFG: _SCN_FRONT.format("\"1.0.6\"")}), _scn_env(), "{r}/proj",
      ((_SCN_CFG_PATH + " is version 1.0.6 (same version)",), ())),
     ("(scn-order-numeric) versions compare numerically, so 1.0.10 is newer than 1.0.9",
-     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.10")}, plugin="{\"version\": \"1.0.9\"}"), _scn_env(),
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.10")}, shipped=_SCN_BODY.format("1.0.9")), _scn_env(),
      "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.10 (copy newer)",), ())),
     ("(scn-order-ascii-digits) a version with a non-ASCII digit is not X.Y.Z, so which is newer cannot tell",
      _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.٥")}), _scn_env(), "{r}/proj",
@@ -20357,9 +20474,9 @@ _SCN_ROWS = (
     ("(scn-order-prerelease-copy) a prerelease copy is older than the plugin's release",
      _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.6-dev")}), _scn_env(), "{r}/proj",
      ((_SCN_CFG_PATH + " is version 1.0.6-dev (plugin newer)",), ())),
-    ("(scn-order-prerelease-plugin) a release copy is newer than the plugin's prerelease",
-     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.6")}, plugin="{\"version\": \"1.0.6-dev\"}"), _scn_env(),
-     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.6 (copy newer)", "plugin version 1.0.6-dev"), ())),
+    ("(scn-order-prerelease-plugin) a release copy is newer than the plugin skill's prerelease",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.6")}, shipped=_SCN_BODY.format("1.0.6-dev")), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.6 (copy newer)", "plugin skill version 1.0.6-dev"), ())),
     ("(scn-optout-match) an opt-out line with the copy's exact version and path prints nothing",
      _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"),
                   _SCN_OK: "# deliberate copies\n\n1.0.5 " + _SCN_CFG_PATH + "\n"}), _scn_env(), "{r}/proj", None),
@@ -20410,17 +20527,21 @@ _SCN_ROWS = (
                   "cfg/skills/synced": ("symlink", "{r}/cfg/skills/synced")}), _scn_env(), "{r}/proj",
      ((_SCN_CFG_PATH + " is version 1.0.5", "Could not check: the synced skills directory "
                                              "{r}/cfg/skills/synced (OSError"), ())),
-    ("(scn-plugin-no-version) a plugin.json with no version leaves the comparison unknown, and is named",
-     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, plugin="{\"name\": \"aiqt-hooks\"}"), _scn_env(),
-     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin version unknown",
-                   "{r}/plug/.claude-plugin/plugin.json (no version string)"), ())),
-    ("(scn-plugin-bad-json) a plugin.json that does not parse is named",
-     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, plugin="{"), _scn_env(), "{r}/proj",
-     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin.json (malformed JSON"), ())),
-    ("(scn-plugin-dir) a plugin.json that is a directory is named",
-     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), "plug/.claude-plugin/plugin.json": _SCN_DIR}, plugin=None),
-     _scn_env(), "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)",
-                               "plugin.json (not a regular file)"), ())),
+    ("(scn-shipped-no-version) a shipped SKILL.md with no version line leaves the comparison unknown, and is "
+     "named", _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=_SCN_NONE), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin skill version unknown",
+       "the SKILL.md of the aiqt plugin's own skill " + _SCN_SHIPPED_PATH + " (no version line)"), ())),
+    ("(scn-shipped-non-utf8) a shipped SKILL.md that is not UTF-8 is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=b"Version: 1.0.6\n\xff\n"), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", _SCN_SHIPPED_PATH + " (not UTF-8)"), ())),
+    ("(scn-shipped-dir) a shipped SKILL.md that is a directory is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=_SCN_DIR), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", _SCN_SHIPPED_PATH + " (not a regular file)"), ())),
+    ("(scn-project-missing) a CLAUDE_PROJECT_DIR that does not exist holds no copy and is not named as unchecked",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _scn_env(CLAUDE_PROJECT_DIR="{r}/no-such-project"),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5",), ("no-such-project", "Could not check"))),
+    ("(scn-project-missing-alone) with no copy, a CLAUDE_PROJECT_DIR that does not exist prints nothing",
+     _scn_layout(), _scn_env(CLAUDE_PROJECT_DIR="{r}/no-such-project"), "{r}/proj", None),
     ("(scn-newline-path) a control character in a path is escaped, so the notice stays one line",
      _scn_layout({"c\nf/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}), _scn_env(CLAUDE_CONFIG_DIR="{r}/c\nf"),
      "{r}/proj", (("{r}/c\\x0af/skills/aiqt is version 1.0.5",), ())),
@@ -20539,9 +20660,9 @@ def _skill_copy_notice_failures():
              _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), "cfg/skills/synced/org/aiqt": _SCN_DIR}),
              "cfg/skills/synced", ((_SCN_CFG_PATH + " is version 1.0.5",
                                     "the synced skills directory {r}/cfg/skills/synced (PermissionError"), ())),
-            ("(scn-plugin-chmod) an unreadable plugin.json is named",
-             _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), "plug/.claude-plugin/plugin.json", ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)",
-                                                  "plugin.json (PermissionError"), ())),
+            ("(scn-shipped-chmod) an unreadable shipped SKILL.md is named",
+             _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _SCN_SHIPPED_REL,
+             ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", _SCN_SHIPPED_PATH + " (PermissionError"), ())),
             ("(scn-optout-chmod) an unreadable opt-out file silences nothing and is named",
              _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.5 " + _SCN_CFG_PATH + "\n"}), _SCN_OK,
              ((_SCN_CFG_PATH + " is version 1.0.5", "aiqt-skill-copy-ok.txt (PermissionError"), ())))
@@ -20593,15 +20714,25 @@ def _skill_copy_notice_failures():
             got = aiqt_hooks._skill_copy_plugin_root(env, script)
             if got != want:
                 out.append("(scn-plugin-root) with {!r} the plugin root must be {!r}, got {!r}".format(env, want, got))
-        derived = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
-            aiqt_hooks.__file__)))), ".claude-plugin", "plugin.json")
+        derived = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
+            aiqt_hooks.__file__))))), "aiqt", "skills", "aiqt", "SKILL.md")
         got = _scn_call(_scn_env(CLAUDE_PLUGIN_ROOT=None), root, "{r}/proj")
         if os.path.exists(derived):
-            out.append("(scn-plugin-derived-fixture) the derived plugin.json {} exists, so the row cannot tell the "
-                       "derivation apart".format(derived))
+            out.append("(scn-plugin-derived-fixture) the derived shipped SKILL.md {} exists, so the row cannot tell "
+                       "the derivation apart".format(derived))
         else:
-            out.extend(_scn_judge("(scn-plugin-derived) with CLAUDE_PLUGIN_ROOT unset plugin.json is read beside the "
-                                  "script", got, ((derived + " (no such file)",), ()), root))
+            out.extend(_scn_judge("(scn-plugin-derived) with CLAUDE_PLUGIN_ROOT unset the shipped skill is looked for "
+                                  "beside the plugin root above the script", got,
+                                  (("the aiqt plugin's own skill (" + derived + ": no such file)",), ()), root))
+        # the shipped skill paths: beside the hooks plugin root, then, under a cache root aiqt-hooks/NAME, aiqt/NAME
+        for plugin_root, want in (
+                ("/m/plugin/aiqt-hooks", ["/m/plugin/aiqt/skills/aiqt/SKILL.md"]),
+                ("/c/aiqt/aiqt-hooks/1.1.1/", ["/c/aiqt/aiqt-hooks/aiqt/skills/aiqt/SKILL.md",
+                                                "/c/aiqt/aiqt/1.1.1/skills/aiqt/SKILL.md"])):
+            got = aiqt_hooks._skill_copy_shipped_paths({"CLAUDE_PLUGIN_ROOT": plugin_root})
+            if got != want:
+                out.append("(scn-shipped-paths) with plugin root {!r} the shipped skill paths must be {!r}, got "
+                           "{!r}".format(plugin_root, want, got))
         # main(): a found copy prints one JSON line, none prints nothing, a malformed payload warns on exit 0
         for label, rel, stdin_text, kind in (
                 ("(scn-dispatch-found) main() prints the notice as one JSON line on exit 0", _SCN_CFG, None, "found"),
@@ -40077,6 +40208,7 @@ def _main_isolated(monitor):
         for _gb_label, _gb_want, _gb_cmd, _gb_cwd in _gb_cases:
             bexpect(_gb_label, _gb_want, _gb_cmd, _gb_cwd)
         failures.extend(_gensrc_prefix_expansion_failures())
+        failures.extend(_gensrc_ansi_c_failures())
         # (gb-reach-*) the skip_empty pre-pass of _gensrc_bash against the full lex, on every gb command: both
         # lexes give the same flags (gb-reach-flags); a command any reading of whose full lex has an effect holds a
         # segment that can add one (_gensrc_reach, gb-reach-writes); and where its text holds no ) and no segment

@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "24a9997f7286a66fca1bdfa042a903accf1894dda4e20ea39cad73c9719eb0dd"
+tree-sha256 = "5cd52118a5ca3fa91dabff15841d19a1620904a3785b83906f07fec44e59f899"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -97,8 +97,8 @@ sha256 = "0ef26561bb7fd33f9f68a38b9ba9947ed2be5df154e26eeb1e2b0e5a16c7a87f"
 
 [[sources]]
 path = ".aiqt/core/hooks/manifest.toml"
-bytes = 635718
-sha256 = "2f259b6aafde21dce567e0e80bc8bb999a9f6f411d1ee4deb10dfad2bbba52fb"
+bytes = 637044
+sha256 = "939644e740b77d7367faa849a3965afe825e7b6340846a2154f96aa5a548be7f"
 
 [[sources]]
 path = ".aiqt/core/hooks/preview.toml"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3457658
-sha256 = "f02464bedf2fc18017152a1ac91a15b4576c8034bc64ee7017be57c97574b562"
+bytes = 3463392
+sha256 = "13d268164cfaa7c4686843d5f40c81d0c9ccfc2e8b7a57142655f9f9ccc439a1"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -842,8 +842,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1402301
-sha256 = "9c87da928ceb3139f604a20810944ed032e964192fa102659663d534cb970261"
+bytes = 1403628
+sha256 = "a545ae490b0b24507f5532f4a2aed22bf17f233d21f83df76f9fbfb0ee54278d"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -2457,8 +2457,8 @@ sha256 = "eb75564b43c09cc6cfc6e4f5817700565610aba4a0b6a401b9b5a5587714490f"
 
 [[sources]]
 path = "CHANGELOG.md"
-bytes = 5309
-sha256 = "4d049716b2d804772d2e1aeb6a4b39b5b4627f3d343c65dc43490f90993bcd45"
+bytes = 6095
+sha256 = "b7d92efd198553ee5ed4cbd385733569fce9c9c21a2080253b044ccdfe1d7c27"
 
 [[sources]]
 path = "DISCLOSURE.md"
@@ -2467,8 +2467,8 @@ sha256 = "b845e896ec04415f73c65ed5c52ccd0e03db62bc889f8d9a1e5cc72c196117c4"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 811460
-sha256 = "a216bcef37c024edd9f24cc7b94946fd35aa9f1ccf611051dfb37083601c13a3"
+bytes = 812786
+sha256 = "25bce144dc5eeea723f0e6bd0fb72b10e622c4e2f1c408003e4618cd60f05d9b"
 
 [[sources]]
 path = "GEMINI.md"
@@ -2532,8 +2532,8 @@ sha256 = "79f4539151ecb22ab0bca929f9d0ec7b6efc2541dd8da708b259ea8642d3ec5a"
 
 [[sources]]
 path = "changelog.toml"
-bytes = 8317
-sha256 = "bddb1726fc5c3e5da023071674d7bbbd20874b3d5d0bdcca353284ba2b8b9659"
+bytes = 9107
+sha256 = "451e41808a128d940689541d25535e1c58cba4c9e6090f9d26672bf07dc2d205"
 
 [[sources]]
 path = "disclosure.toml"
@@ -3617,8 +3617,8 @@ sha256 = "8dc653b871d2c5a0b3585926c8d818e8e0e0744e88e9b56d7e32d0882ae023d1"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3457658
-sha256 = "f02464bedf2fc18017152a1ac91a15b4576c8034bc64ee7017be57c97574b562"
+bytes = 3463392
+sha256 = "13d268164cfaa7c4686843d5f40c81d0c9ccfc2e8b7a57142655f9f9ccc439a1"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -4082,8 +4082,8 @@ sha256 = "dd0e5f2a6402329e70ad8e81e5cd63557683e24044cd3eb16686a60eaf81cae6"
 
 [[sources]]
 path = "site/enforcement.html"
-bytes = 879548
-sha256 = "39560a5973fe8127278f9e6b8e95083b0a5909e59f557b3249456a30787ae0ef"
+bytes = 880874
+sha256 = "6a6b379b4126e7b06b7cb80c07af27338551523943b5477191a39e7629687ace"
 
 [[sources]]
 path = "site/evidence.html"
@@ -4272,8 +4272,8 @@ sha256 = "41a7916102ba0aa6956259b46da5441f6d623038fe70e3b3aef601725a716804"
 
 [[sources]]
 path = "tools/build_plugin_release.py"
-bytes = 80661
-sha256 = "a87f7ea6e7613b5cac78c79fc0a149d7a7c60f6487f1cfdac4a2738360a773c4"
+bytes = 83229
+sha256 = "6ce1d49e0c84e3810816b19c6eab3cff0f893e99596648ab22e49c2bf5b9dfd0"
 
 [[sources]]
 path = "tools/check_applies.py"
@@ -4852,8 +4852,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3147122
-sha256 = "208434bfc3b2c9c63b741fd35f452fc0b26719379d8e8ee6276b040a6e968817"
+bytes = 3157671
+sha256 = "695df47a62b8a4502a1c4da6cbe3ee3638fcb3bf7969538f3e31eb85905dd0bd"
 
 [[sources]]
 path = "tools/selftest_checks.toml"

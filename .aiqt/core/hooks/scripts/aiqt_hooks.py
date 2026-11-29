@@ -673,18 +673,26 @@ class _AnsiCQuotes:
     (_ansi_c_decode), where it can, and, inside _WordSpellings too, records each word that holds one with an
     _AnsiCSpelling (_AnsiCExact or _AnsiCInexact), and each redirect target that holds one as opaque. Outside it
     the reader keeps each escaped character as the character itself (\\n read as n), the reading every other caller
-    relies on. Only the citation check lexes inside it (_citechk_commands). It restores the previous setting on
-    exit, as _WordSpellings does."""
+    relies on. The citation check lexes inside it (_citechk_commands), and so does the gensrc Bash channel
+    (_gensrc_readings) with resolve True: then a word holding a quote that cannot be decoded exactly is opaque,
+    and a redirect target whose every ANSI-C part was decoded exactly is read as that decoded text, not as
+    opaque, so a write to $'\\x2e'claude/x is judged as the write to .claude/x that bash makes. It restores the
+    previous settings on exit, as _WordSpellings does."""
 
     on = False
+    resolve = False
+
+    def __init__(self, resolve=False):
+        self.wanted = bool(resolve)
 
     def __enter__(self):
-        self.was_on = _AnsiCQuotes.on
+        self.was_on = (_AnsiCQuotes.on, _AnsiCQuotes.resolve)
         _AnsiCQuotes.on = True
+        _AnsiCQuotes.resolve = self.wanted
         return self
 
     def __exit__(self, *exc_info):
-        _AnsiCQuotes.on = self.was_on
+        _AnsiCQuotes.on, _AnsiCQuotes.resolve = self.was_on
         return False
 
 
@@ -1776,6 +1784,8 @@ def _read_word(command, i, n, nest=None, glued=False, hash_reading=None, locale=
                 decoded = _ansi_c_decode(command[ansi_at:i - 1])
                 if decoded is None:
                     ansi_c = 2
+                    if _AnsiCQuotes.resolve:
+                        opaque = True  # resolve: a word whose text is not the one bash passes names no path
                 else:
                     del chars[ansi_from:]
                     chars.append(decoded)
@@ -3926,8 +3936,10 @@ def _lex_pass(command, partial, hash_reading, locale, subst_heredocs, skip_empty
                                                                       spans=spans, nested=nested, marks=True)
         if not started:
             raise ValueError("malformed redirect target")
-        if t_spelled is not None and isinstance(t_spelled[0], _AnsiCSpelling):
-            t_opaque = True  # inside _AnsiCQuotes a target spelled through an ANSI-C quote is one not resolved
+        if t_spelled is not None and isinstance(t_spelled[0], _AnsiCSpelling) and not _AnsiCQuotes.resolve:
+            # Inside _AnsiCQuotes a target spelled through an ANSI-C quote is one not resolved, except with resolve
+            # (the gensrc channel), where an exact one is its decoded text and an inexact one is already opaque.
+            t_opaque = True
         redirects.append(_classify_redirect(op, src_fd, target, t_opaque, t_ltilde))
         return k2
 
@@ -24096,15 +24108,20 @@ def _gensrc_lex(command, skip_empty=False):
 
 def _gensrc_readings(command, skip_empty):
     """One partial lex of command under every reading of its uncertain '#' characters, as _lex_command makes
-    it, its readings kept apart: (readings, complete, doubt), as _gensrc_lex returns them."""
-    try:
-        lexed = _lex_readings(command, True, False, skip_empty)
-        doubt = False
-    except _UncertainHashError as exc:
-        if isinstance(exc, _ReadingLimitError):
-            raise
-        lexed = _lex_resume_readings(command, exc, False, skip_empty)
-        doubt = True
+    it, its readings kept apart: (readings, complete, doubt), as _gensrc_lex returns them. It lexes inside
+    _AnsiCQuotes with resolve True, so each ANSI-C quote $'...' in a word (a redirect target, a sink program
+    operand or destination, a cd or pushd operand, the program word itself) is read as the text bash 5.3 passes
+    for it (_ansi_c_decode), and a word holding one that cannot be decoded exactly (a NUL, or a value past 0x7f)
+    is opaque, so a sink on it is uncleared rather than resolved to a path bash does not write."""
+    with _AnsiCQuotes(resolve=True):
+        try:
+            lexed = _lex_readings(command, True, False, skip_empty)
+            doubt = False
+        except _UncertainHashError as exc:
+            if isinstance(exc, _ReadingLimitError):
+                raise
+            lexed = _lex_resume_readings(command, exc, False, skip_empty)
+            doubt = True
     return [segs for segs, _done, _open in lexed], all(done for _segs, done, _open in lexed) and not doubt, doubt
 
 
@@ -25166,7 +25183,11 @@ def _gensrc_holds(entries, directory, root_c, cache=None):
     return None
 
 
-_GENSRC_PREFIX_UNKNOWN = frozenset("$`)'\"~{}\\")
+# The characters after which a path run is no literal prefix (_gensrc_prefix_fits): a $ and the ) closing a $( or
+# $((, a backquote, a quote, a tilde, a brace and a backslash; the special-parameter characters @ * ? ! # that
+# follow a $ ($@, $*, $?, $!, $#); and the glob characters * ? [ ]. The other special parameters, $- and the
+# positional $0 to $9, put the - or digit inside the run, so the $ is the character before it.
+_GENSRC_PREFIX_UNKNOWN = frozenset("$`)'\"~{}\\@*?!#[]")
 
 
 def _gensrc_prefix_fits(command, start, parent_parts):
@@ -25176,13 +25197,15 @@ def _gensrc_prefix_fits(command, start, parent_parts):
     literal path ending in '/' whose last components and parent_parts' last components (as many as the shorter
     holds) differ: no prefix, one not ending in '/', any '.', '..' or empty component, and a root-level entry
     all fit, so only a spelled-out different directory (plugin/aiqt/ for the entry .claude/rules/aiqt/) is
-    ruled out. A run written straight after an expansion or a character that changes how the shell reads it
-    (_GENSRC_PREFIX_UNKNOWN: a $ of any expansion, the ) closing a $( or $(( and a backquote, a single or double
-    quote, a tilde, a brace, a backslash) is not a literal prefix: the text before it can spell any directory
-    (R=.claude/rules then $R/aiqt/a.md), so it fits. That also counts a quoted literal other directory
-    ("plugin/aiqt/a.md") as a mention, a disclosed over-denial. RESIDUAL: a directory symlinked to the entry's
-    parent under another name is then not a mention, and neither is a run after a glob character (* ? [ ])
-    that could match the parent's name."""
+    ruled out. A run written straight after an expansion, a glob or a character that changes how the shell
+    reads it (_GENSRC_PREFIX_UNKNOWN: a $ of any expansion, the ) closing a $( or $(( and a backquote, a single
+    or double quote, a tilde, a brace, a backslash, a special-parameter character after a $ (@ * ? ! #; $- and
+    a positional digit sit inside the run, right after its $) and a glob character (* ? [ ])) is not a literal
+    prefix: the text before it can spell any directory (R=.claude/rules then $R/aiqt/a.md, set -- .c then
+    $@laude/rules/aiqt/a.md, or .*laude/rules/aiqt/a.md matching .claude), so it fits. That also counts a
+    quoted literal other directory ("plugin/aiqt/a.md"), and a run after one of those characters written as a
+    literal (a@b/aiqt/a.md), as a mention, a disclosed over-denial. RESIDUAL: a directory symlinked to the
+    entry's parent under another name is then not a mention."""
     prefix = re.search(r"[A-Za-z0-9_./-]*\Z", command[:start]).group(0)
     if not prefix.endswith("/") or not parent_parts:
         return True
@@ -25206,8 +25229,8 @@ def _gensrc_mentions(entries, command, root_c):
     counts only where that prefix can lead to the entry's directory (_gensrc_prefix_fits), so a command
     naming plugin/aiqt/LICENSE does not name the entry .claude/rules/aiqt/, while aiqt/x, rules/aiqt/x,
     ./aiqt/x, an absolute path ending in .claude/rules/aiqt/x and a prefix written after an expansion, quote,
-    tilde, brace or backslash ($R/aiqt/x) still do. An authoring-scoped entry counts
-    only where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
+    tilde, brace, backslash, special parameter or glob character ($R/aiqt/x, $@x/aiqt/x, .*x/aiqt/x) still do.
+    An authoring-scoped entry counts only where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
     over-denial: naming a registered target in a command whose writes cannot be cleared is treated as
     touching it) and notes otherwise."""
     marker = None
@@ -50419,7 +50442,6 @@ def console_prefix_pretool(data):
 # --- skill_copy_notice (SessionStart): name a standalone aiqt skill copy beside the plugin's own ---------
 _SKILL_COPY_SKILL_MAX_BYTES = 262144      # one SKILL.md read
 _SKILL_COPY_OK_MAX_BYTES = 65536          # the opt-out file
-_SKILL_COPY_PLUGIN_MAX_BYTES = 65536      # the plugin's plugin.json
 _SKILL_COPY_MAX_SYNCED = 256              # entries of skills/synced examined
 _SKILL_COPY_OK_NAME = "aiqt-skill-copy-ok.txt"
 _SKILL_COPY_TOP_VERSION = re.compile(r"(?:Version|version):(.*)\Z")
@@ -50478,21 +50500,60 @@ def _skill_copy_value(raw):
 
 
 def _skill_copy_version(text):
-    """The version a SKILL.md text declares, or None. First a top-level line, at column 0 anywhere in the file
-    (the YAML frontmatter or the body), 'Version:' or 'version:' then a value; else, inside the frontmatter (a
-    first line '---' through the next '---'), a 'metadata:' line at column 0 and a 'version:' line one indent
-    level under it (the indent of the block's first indented line)."""
+    """The version a SKILL.md text declares, or None. The YAML frontmatter (a first line '---' through the next
+    '---' line; an unclosed one is no frontmatter) is read first: a 'version:' or 'Version:' line at column 0,
+    else a 'version:' line one indent level under a 'metadata:' line at column 0 (the indent of the block's
+    first indented line). Only where the frontmatter declares none, or there is none, is the body read: the
+    first 'Version:' or 'version:' line at column 0 outside a fenced code block (_skill_copy_body_version), the
+    form the skill's own 'Version: X.Y.Z' line takes."""
     lines = [line.rstrip("\r") for line in text.split("\n")]
+    body = lines
+    if lines and lines[0].strip() == "---":
+        end = next((k for k in range(1, len(lines)) if lines[k].strip() == "---"), None)
+        if end is not None:
+            version = _skill_copy_front_version(lines[1:end])
+            if version is not None:
+                return version
+            body = lines[end + 1:]
+    return _skill_copy_body_version(body)
+
+
+# A fence line of a fenced code block: up to three spaces, then three or more backquotes or tildes.
+_SKILL_COPY_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+
+
+def _skill_copy_body_version(lines):
+    """The value of the first 'Version:' or 'version:' line at column 0 of lines that lies outside a fenced
+    code block, or None. A block opens at a fence line (_SKILL_COPY_FENCE) and closes at a fence line of the
+    same character at least as long with nothing after it but blanks; an unclosed block runs to the end, so a
+    version line written as an example inside a code block is never read."""
+    fence = None
+    for line in lines:
+        match = _SKILL_COPY_FENCE.match(line)
+        if fence is not None:
+            if (match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence)
+                    and not line[match.end():].strip()):
+                fence = None
+            continue
+        if match:
+            fence = match.group(1)
+            continue
+        top = _SKILL_COPY_TOP_VERSION.match(line)
+        if top and _skill_copy_value(top.group(1)) is not None:
+            return _skill_copy_value(top.group(1))
+    return None
+
+
+def _skill_copy_front_version(lines):
+    """The version the frontmatter lines (between the two '---' lines) declare, or None: a 'version:' or
+    'Version:' line at column 0, else a 'version:' line one indent level under a 'metadata:' line at column 0
+    (the indent of the block's first indented line)."""
     for line in lines:
         match = _SKILL_COPY_TOP_VERSION.match(line)
         if match and _skill_copy_value(match.group(1)) is not None:
             return _skill_copy_value(match.group(1))
-    if not lines or lines[0].strip() != "---":
-        return None
     in_meta, indent = False, None
-    for line in lines[1:]:
-        if line.strip() == "---":
-            break
+    for line in lines:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if not line[:1].isspace():
@@ -50553,26 +50614,44 @@ def _skill_copy_plugin_root(env, script=None):
     return os.path.dirname(os.path.dirname(os.path.dirname(script)))
 
 
-def _skill_copy_plugin_version(env, problems, script=None):
-    """The "version" string of <plugin root>/.claude-plugin/plugin.json, or None with a problem naming it."""
-    path = os.path.join(_skill_copy_plugin_root(env, script), ".claude-plugin", "plugin.json")
-    what = "the plugin version in {}".format(_skill_copy_text(path))
-    try:
-        obj = json.loads(_skill_copy_read(path, _SKILL_COPY_PLUGIN_MAX_BYTES, what))
-    except FileNotFoundError:
-        problems.append("{} (no such file)".format(what))
-        return None
-    except _SkillCopyUnreadable as exc:
-        problems.append(exc.args[0])
-        return None
-    except ValueError as exc:
-        problems.append("{} (malformed JSON: {})".format(what, _exception_text(exc)))
-        return None
-    version = obj.get("version") if isinstance(obj, dict) else None
-    if not isinstance(version, str) or not version.strip():
-        problems.append("{} (no version string)".format(what))
-        return None
-    return version.strip()
+def _skill_copy_shipped_paths(env, script=None):
+    """Where the SKILL.md of the aiqt skill the aiqt plugin ships is looked for, in order, from the aiqt-hooks
+    plugin root (_skill_copy_plugin_root): <parent>/aiqt/skills/aiqt/SKILL.md, the aiqt plugin beside the hooks
+    plugin (this repository's plugin/ directory, a marketplace directory, two --plugin-dir siblings); and,
+    where the hooks plugin root is <base>/aiqt-hooks/<name> (a plugin cache keeping each plugin under its
+    marketplace by name and version), <base>/aiqt/<name>/skills/aiqt/SKILL.md, the aiqt plugin of the same
+    version, since the two plugins carry one version. RESIDUAL: these two layouts are assumed from the
+    repository and the packaging, not observed in a live Claude Code install."""
+    root = os.path.normpath(_skill_copy_plugin_root(env, script))
+    parent, name = os.path.split(root)
+    paths = [os.path.join(parent, "aiqt", "skills", "aiqt", "SKILL.md")]
+    base, owner = os.path.split(parent)
+    if owner == "aiqt-hooks" and name:
+        paths.append(os.path.join(base, "aiqt", name, "skills", "aiqt", "SKILL.md"))
+    return paths
+
+
+def _skill_copy_shipped_version(env, problems, script=None):
+    """The version of the aiqt skill the aiqt plugin ships, read from its own SKILL.md (_skill_copy_version)
+    at the first of _skill_copy_shipped_paths that exists, or None with a problem naming what could not be
+    read: no such file at any of them, an unreadable one, or one that declares no version."""
+    paths = _skill_copy_shipped_paths(env, script)
+    for path in paths:
+        what = "the SKILL.md of the aiqt plugin's own skill {}".format(_skill_copy_text(path))
+        try:
+            text = _skill_copy_read(path, _SKILL_COPY_SKILL_MAX_BYTES, what)
+        except FileNotFoundError:
+            continue
+        except _SkillCopyUnreadable as exc:
+            problems.append(exc.args[0])
+            return None
+        version = _skill_copy_version(text)
+        if version is None:
+            problems.append("{} (no version line)".format(what))
+        return version
+    problems.append("the aiqt plugin's own skill ({}: no such file)".format(
+        " or ".join(_skill_copy_text(path) for path in paths)))
+    return None
 
 
 def _skill_copy_opt_outs(config_dir, problems):
@@ -50605,25 +50684,29 @@ def _skill_copy_opt_outs(config_dir, problems):
 def skill_copy_notice(data):
     """skill-copy-notice, SessionStart (warn: the platform cannot block this event, and every path here exits
     0): name a standalone aiqt skill that loads in addition to the aiqt skill of the aiqt plugin, which the
-    aiqt-hooks plugin depends on (aiqt-hooks itself carries no copy), with its version against the plugin's.
-    The aiqt-hooks version stands for the aiqt plugin's, since the two plugins carry one version. It only
-    reads: it writes, creates, renames and deletes nothing.
+    aiqt-hooks plugin depends on (aiqt-hooks itself carries no copy), with its version against the version of
+    the skill the aiqt plugin ships (that skill's own version line, never a plugin.json version, which in an
+    adopter tree or before the pack-aligned release is not the skill's). It only reads: it writes, creates,
+    renames and deletes nothing.
 
     It looks in three places: <config>/skills/aiqt, where <config> is CLAUDE_CONFIG_DIR when set and not empty,
     else ~/.claude (Path.home()); <project>/.claude/skills/aiqt, where <project> is CLAUDE_PROJECT_DIR when set,
     else the payload's cwd; and every <config>/skills/synced/<name>/aiqt (organization-synced skills, the first
     _SKILL_COPY_MAX_SYNCED entries by name). A copy is found where that path is a directory, a symlink to one
-    included; its version comes from its SKILL.md (_skill_copy_version), unknown when none parses. The plugin
-    version is the "version" of <plugin root>/.claude-plugin/plugin.json (_skill_copy_plugin_root), read only
-    when a copy is found. With one or more copies it returns one systemMessage line naming each copy by its
-    path as found, its version, the plugin version and which is newer (_skill_copy_order); a copy may be
-    deliberate, so the line never asks for it to go. A line '<version> <path>' in
-    <config>/aiqt-skill-copy-ok.txt silences the copy with exactly that printed path and version. Every input
-    it cannot read (a skill path it cannot stat, a SKILL.md, the opt-out file or a line in it, plugin.json,
-    the skills/synced listing, the home directory, a missing project directory, or an unexpected exception)
-    is named in a 'could not check' part of the line, and a copy it found is still named. With no copy left
-    to name and nothing it could not check it returns nothing at all. Each file read is bounded
-    (_skill_copy_read).
+    included; its version comes from its SKILL.md (_skill_copy_version: the frontmatter first, a body Version
+    line outside code blocks only where the frontmatter has none), unknown when none parses. The plugin skill
+    version is read the same way from the SKILL.md the aiqt plugin ships (_skill_copy_shipped_version, found
+    from the aiqt-hooks plugin root by _skill_copy_shipped_paths), only when a copy is found. With one or more
+    copies it returns one systemMessage line naming each copy by its path as found, its version, the plugin
+    skill version and which is newer (_skill_copy_order); a copy may be deliberate, so the line never asks for
+    it to go. A line '<version> <path>' in <config>/aiqt-skill-copy-ok.txt silences the copy with exactly that
+    printed path and version. Every input it cannot read (a skill path it cannot stat, a SKILL.md, the opt-out
+    file or a line in it, the aiqt plugin's own SKILL.md, the skills/synced listing, the home directory, no
+    project directory at all (CLAUDE_PROJECT_DIR unset and no usable payload cwd), or an unexpected exception)
+    is named in a 'could not check' part of the line, and a copy it found is still named. A project directory
+    that is named but does not exist holds no copy: it is read as absence, as a missing skills directory is,
+    and is not named. With no copy left to name and nothing it could not check it returns nothing at all. Each
+    file read is bounded (_skill_copy_read).
 
     RESIDUALS: it sees only these three locations, so a skill loaded another way (another plugin, a
     --plugin-dir, a skill directory under another name or a managed setting) is not seen, and whether Claude
@@ -50692,9 +50775,9 @@ def skill_copy_notice(data):
     plugin = None
     if copies:
         try:
-            plugin = _skill_copy_plugin_version(env, problems)
+            plugin = _skill_copy_shipped_version(env, problems)
         except Exception as exc:
-            problems.append("the plugin version (unexpected {})".format(_exception_text(exc)))
+            problems.append("the plugin skill version (unexpected {})".format(_exception_text(exc)))
         if config_dir is not None:
             try:
                 silenced = _skill_copy_opt_outs(config_dir, problems)
@@ -50709,7 +50792,7 @@ def skill_copy_notice(data):
     if copies:
         plugin_text = "unknown" if plugin is None else _skill_copy_text(plugin)
         parts.append("AIQT notice: a standalone aiqt skill loads in addition to the aiqt plugin's aiqt skill "
-                     "(plugin version {}): {}.".format(plugin_text, "; ".join(
+                     "(plugin skill version {}): {}.".format(plugin_text, "; ".join(
                          "{} is version {} ({})".format(path, version, _skill_copy_order(
                              None if version == "unknown" else version, plugin))
                          for path, version in copies)))

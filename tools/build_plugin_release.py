@@ -78,7 +78,8 @@ Lifecycle. The release files are a frozen record, written at the cut and never r
   disk or recorded must be in the ownership [checkout] binary list and in check_portability BINARY_ALLOW
   (both read statically: tomllib, and ast without importing the gate) (exit 1); the hosted marketplace on
   disk must name archive sources of its release with the recorded digests, equal to the archive bytes
-  (exit 1). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
+  (exit 1); an entry named skills at the root of any plugin other than the skill plugin (skill_dir_problems,
+  T15), which --out refuses, is a finding (exit 1). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
   and alias block, and byte-compares each (drift, exit 1), and compares the hosted marketplace with the
   repository marketplace outside the sources (exit 1). Between cuts the repository marketplace may move on,
   so that comparison is not made in the development state. Once the release record carries this release's
@@ -473,6 +474,28 @@ def skill_member_problems(blob, plugin):
     return ["plugin {}: the archive carries {} under skills/ ({}); only the skill plugin {} carries the chat skill, "
             "and a second copy would load it twice; remove plugin/{}/skills/".format(
                 plugin, len(held), ", ".join(held), SKILL_PLUGIN_NAME, plugin)]
+
+
+def skill_dir_problems(root, mp):
+    """T15 on the working tree, for --check in every state: any entry named skills (a directory, a file or a
+    symlink) at the root of a plugin other than SKILL_PLUGIN_NAME is a problem, as it is to --out, which
+    refuses it as a stray or, where a gensrc target covers it, as a skills/ member of the built archive. A
+    development tree builds no archive under --check, so this is the check that sees it there."""
+    out = []
+    for name, rel in plugin_roots(mp):
+        if name == SKILL_PLUGIN_NAME:
+            continue
+        path = root / rel / "skills"
+        try:
+            os.lstat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            out.append("T15 plugin {}: {}/skills cannot be examined ({})".format(name, rel, exc))
+            continue
+        out.append("T15 plugin {}: {}/skills exists; only the skill plugin {} carries the chat skill, and a second "
+                   "copy would load it twice; remove {}/skills".format(name, rel, SKILL_PLUGIN_NAME, rel))
+    return out
 
 
 def build_archives(root, mp, version):
@@ -912,6 +935,7 @@ def run_check(root):
         recorded = recorded_archives(releases)
         on_disk = archives_on_disk(root)
         findings += lifecycle_problems(on_disk, recorded, version, plugins)
+        findings += skill_dir_problems(root, mp)
         own, allow = binary_lists(root)
         findings += list_problems({"site/downloads/" + n for n in on_disk | set(recorded)}, own, allow)
         record = None
@@ -1128,7 +1152,7 @@ def self_test_main(_mkdtemp=None):
     print("SELF-TEST PASS: T1 determinism, T2 byte layout, T3 root layout, T4 members, T5 identity, "
           "T6 dependency, T7 sources, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle, "
           "T12 environment, T13 lists, T14 skill archive and alias, T15 skill placement (no skills/ in the hooks "
-          "archive), N3 hosted version alignment, and the threshold constant all hold")
+          "archive or, under --check, the hooks plugin root), N3 hosted version alignment, and the threshold constant all hold")
     return 0
 
 
@@ -1244,6 +1268,21 @@ def _self_test_cases(tmp, expect, gen_skill):
            and "plugin aiqt-hooks: the archive carries 1 under skills/ (skills/aiqt/SKILL.md)" in err.getvalue(),
            "a hooks plugin carrying skills/aiqt/SKILL.md must be exit 2 writing nothing, naming the member (got exit "
            "{}: {!r})".format(rc, err.getvalue()[-300:]))
+    # T15 under --check: a development tree builds no archive, so the stray skills directory in the hooks plugin
+    # that --out refuses is a --check finding by itself (exit 1, naming it); a clean development tree still
+    # passes (T11). Red when skill_dir_problems is reverted out of run_check (the development tree then passes).
+    r = _fx_tree(tmp / "t15-check-dev", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt-hooks/skills/aiqt").mkdir(parents=True, exist_ok=True)
+    (r / "plugin/aiqt-hooks/skills/aiqt/SKILL.md").write_text("# skill\n", encoding="utf-8")
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(io.StringIO()):
+        rc = run_check(r)
+    expect("T15", rc == 1 and "T15 plugin aiqt-hooks: plugin/aiqt-hooks/skills exists" in out.getvalue(),
+           "--check on a development tree with a stray plugin/aiqt-hooks/skills must be exit 1 naming it (got exit "
+           "{}: {!r})".format(rc, out.getvalue()[-300:]))
+    r = _fx_tree(tmp / "t15-check-file", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt-hooks/skills").write_text("x", encoding="utf-8")
+    expect("T15", _quiet(run_check, r) == 1, "--check must fail on a file named skills in the hooks plugin root")
 
     # A released tree for T7..T13.
     rel = _released_tree(tmp / "rel")
