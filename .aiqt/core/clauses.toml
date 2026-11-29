@@ -5085,7 +5085,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
@@ -5095,7 +5095,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
@@ -5105,7 +5105,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
@@ -5115,7 +5115,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
@@ -5125,7 +5125,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
@@ -5135,7 +5135,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 19
 end-line = 19
 canonical-text = "Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
@@ -5143,29 +5143,29 @@ clause-id = "chtrk1.7"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 21
-end-line = 23
-canonical-text = "Before committing, reconcile every claim the commit message makes about what the commit changes with the diff\nthe commit will record against its parent, which the staged content governs, distinguishing changed items from\ncontextual references."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+end-line = 24
+canonical-text = "Before committing, reconcile every claim the commit message makes about what the commit changes with the diff\nthe commit will record against its base (its sole parent, its first parent for a merge commit, or the empty\ntree for a root commit), which the staged content governs, distinguishing changed items from contextual\nreferences."
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.8"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 23
-end-line = 24
-canonical-text = "Treat any supplied message as a draft: complete the change behind an unsupported claim\nonly when the task in hand requires it, and otherwise remove the claim;"
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+start-line = 24
+end-line = 26
+canonical-text = "Treat any supplied message as a draft: correct a claim that misstates a change the diff makes, and\nfor a claim about a change the diff does not make, complete that change only when the task in hand requires it\nand otherwise remove the claim;"
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.9"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 24
-end-line = 25
-canonical-text = "report a corrected message to whoever\nsupplied it."
-source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+start-line = 26
+end-line = 26
+canonical-text = "report a corrected message, before committing, to whoever supplied it."
+source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
 layer = "core"
 
 [[clause]]

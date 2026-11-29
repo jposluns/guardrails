@@ -19,7 +19,8 @@ Every substantive change carries a record of what changed, when, and why, tied t
 Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded.
 
 Before committing, reconcile every claim the commit message makes about what the commit changes with the diff
-the commit will record against its parent, which the staged content governs, distinguishing changed items from
-contextual references. Treat any supplied message as a draft: complete the change behind an unsupported claim
-only when the task in hand requires it, and otherwise remove the claim; report a corrected message to whoever
-supplied it.
+the commit will record against its base (its sole parent, its first parent for a merge commit, or the empty
+tree for a root commit), which the staged content governs, distinguishing changed items from contextual
+references. Treat any supplied message as a draft: correct a claim that misstates a change the diff makes, and
+for a claim about a change the diff does not make, complete that change only when the task in hand requires it
+and otherwise remove the claim; report a corrected message, before committing, to whoever supplied it.
