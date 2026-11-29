@@ -252,10 +252,9 @@ FAMILY = (
 # quoting html.parser reads; its residual is stated at the guard.
 KEPT_LIVE_PATHS = (
     "/development",
-    "/downloads/aiqt-instructions-1_5k.txt",
-    "/downloads/aiqt-instructions-5k.txt",
-    "/downloads/aiqt-instructions-8k.txt",
-    "/downloads/aiqt-instructions.txt",
+    "/downloads/aiqt-instructions-5k.md",
+    "/downloads/aiqt-instructions-8k.md",
+    "/downloads/aiqt-instructions.md",
     "/downloads/aiqt-skill-1.0.6.zip",
     "/downloads/mappings.csv",
     "/downloads/mappings.json",
@@ -800,11 +799,11 @@ def _version_and_status(root=None):
     """The Version and Status cells of the control strip from VERSION and changelog.toml under `root` (the
     repository when None).
 
-    A cut or tag tree (a VERSION other than X.Y.Z-dev): ("AIQT X.Y.Z", "Published YYYY-MM-DD"), taken from
+    A cut or tag tree (a VERSION other than X.Y.Z-dev): ("AIQT pack X.Y.Z", "Published YYYY-MM-DD"), taken from
     the [[release]] whose version is VERSION; RefusedPage when no dated release matches, so a stale strip
     cannot render.
 
-    A development tree (VERSION X.Y.Z-dev, between cuts): ("AIQT X.Y.Z-dev", "Unreleased (last release
+    A development tree (VERSION X.Y.Z-dev, between cuts): ("AIQT pack X.Y.Z-dev", "Unreleased (last release
     A.B.C, published YYYY-MM-DD)"), where A.B.C and its date are the latest [[release]] (the last entry of
     the array). RefusedPage when the [unreleased] table is absent or malformed (unreleased_problem), when its
     version plus DEV_SUFFIX is not VERSION, when the latest release has no bare X.Y.Z version or no non-empty
@@ -846,12 +845,12 @@ def _version_and_status(root=None):
         if _parse(unreleased["version"]) <= _parse(last):
             raise RefusedPage("changelog.toml: [unreleased] version {} is not above the latest release {}".format(
                 unreleased["version"], last))
-        return "AIQT " + version, "Unreleased (last release {}, published {})".format(last, date)
+        return "AIQT pack " + version, "Unreleased (last release {}, published {})".format(last, date)
     for release in log.get("release", []):
         if isinstance(release, dict) and release.get("version") == version:
             date = release.get("date")
             if isinstance(date, str) and date:
-                return "AIQT " + version, "Published " + date
+                return "AIQT pack " + version, "Published " + date
     raise RefusedPage("changelog.toml: no dated release entry for VERSION {}".format(version))
 
 
@@ -3200,12 +3199,12 @@ def _self_test():
                        'source_href = "https://github.com/jposluns/guardrails"\n')
     expect("component/control", control.startswith(
         '<dl class="control"><div><dt>Document</dt><dd>aiqt.ai</dd></div>'
-        '<div><dt>Version</dt><dd>AIQT {}</dd></div><div><dt>Status</dt><dd>{}'.format(released, live_status))
+        '<div><dt>Version</dt><dd>AIQT pack {}</dd></div><div><dt>Status</dt><dd>{}'.format(released, live_status))
         and '<div><dt>Licence</dt><dd><a href="/draft/license/">Apache 2.0, see NOTICE</a></dd></div></dl>'
         in control, control)
 
     # The control strip's Version and Status from a fixture VERSION and changelog.toml (test I): a development
-    # VERSION with a matching [unreleased] table renders "AIQT X.Y.Z-dev" and the latest release with its date;
+    # VERSION with a matching [unreleased] table renders "AIQT pack X.Y.Z-dev" and the latest release with its date;
     # a development VERSION with no [unreleased], a malformed one, one that does not match, one not above the
     # latest release, or a latest release with no date, is refused; a cut VERSION still reads "Published".
     def strip_cells(version_text, changelog_text):
@@ -3220,7 +3219,8 @@ def _self_test():
     cells = accepted("version/dev-renders-unreleased", strip_cells, "1.1.0-dev\n",
                      '[unreleased]\nversion = "1.1.0"\n\n' + released_105)
     expect("version/dev-renders-unreleased",
-           cells == ("AIQT 1.1.0-dev", "Unreleased (last release 1.0.5, published 2026-09-18)"), cells)
+           cells == ("AIQT pack 1.1.0-dev", "Unreleased (last release 1.0.5, published 2026-09-18)"), cells)
+    dev_label = cells[0] if isinstance(cells, tuple) and cells else ""
     refused("version/dev-without-unreleased-refused", strip_cells, "1.1.0-dev\n", released_105)
     refused("version/dev-mismatched-unreleased-refused", strip_cells, "1.1.0-dev\n",
             '[unreleased]\nversion = "1.1.1"\n\n' + released_105)
@@ -3233,7 +3233,18 @@ def _self_test():
     refused("version/dev-undated-latest-release-refused", strip_cells, "1.1.0-dev\n",
             '[unreleased]\nversion = "1.1.0"\n\n[[release]]\nversion = "1.0.5"\n')
     cells = accepted("version/cut-renders-published", strip_cells, "1.0.5\n", released_105)
-    expect("version/cut-renders-published", cells == ("AIQT 1.0.5", "Published 2026-09-18"), cells)
+    expect("version/cut-renders-published", cells == ("AIQT pack 1.0.5", "Published 2026-09-18"), cells)
+    cut_label = cells[0] if isinstance(cells, tuple) and cells else ""
+    # The Version cell names the product as "AIQT pack <version>", never a bare "AIQT <version>", so the
+    # qualification lint of tools/check_site_versions.py (a VERSION_TOKEN or DEV_TOKEN match with no `pack`
+    # qualifier) finds nothing on the control strip once it is enforced at the cut: the development and cut
+    # labels and the live strip are each held to that form, and a return to the bare form fails this row.
+    bare_label = re.compile(r"\bAIQT[ \t]+\d")
+    expect("version/label-names-pack-never-bare",
+           all(label.startswith("AIQT pack ") and bare_label.search(label) is None
+               for label in (dev_label, cut_label))
+           and "<dd>AIQT pack " in control and bare_label.search(control) is None,
+           (dev_label, cut_label, control))
     clause = rendered('component = "clause"\nid = "st-1"\nnum = "1"\ntitle = "T"\nlbl = "Clause 1"\n'
                       'rail = "T"\n')
     expect("component/clause", clause == (
@@ -5565,7 +5576,8 @@ def _self_test():
           "cycle, base path, every "
           "component's reference markup, the control strip's Version and Status on a cut and on a "
           "development VERSION (a missing, malformed, mismatched or not-above [unreleased] or an undated latest "
-          "release refused), the data-file refusals, derived scripts with rail.js only where "
+          "release refused, the Version cell named \"AIQT pack <version>\", never bare), the data-file refusals, "
+          "derived scripts with rail.js only where "
           "the rail lists sections, the link rules, kept live paths, the mappings bodies, promotion "
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
