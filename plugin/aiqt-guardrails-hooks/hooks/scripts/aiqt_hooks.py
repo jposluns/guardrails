@@ -38511,25 +38511,47 @@ def review_dispatch_pin(data):
 # registry in the session withholds every declared dispatch instead of switching the check off. Under
 # registry-required mode (AIQT_ORCH_REQUIRE_REGISTRY, _orch_registry_required) a session with no registry
 # at all is denied, as the truncation guard denies it.
+# An entry names its brief either by an option (brief_option) or by position (brief_position N, for a
+# dispatcher called as COMMAND WORD ... BRIEF [MORE] [OPTIONS]): then the Nth word after the command is the
+# brief, and none of the first N words may begin with - or @, so no option, option value, -- or response
+# file can stand at or before it and shift the count, whatever options the dispatcher takes. An entry may
+# also list required_phrases: the brief is then read once (at most _DBP_PHRASE_MAX_BRIEF bytes, on the
+# descriptor already checked as a nonempty regular file) and refused unless each phrase is a case-sensitive
+# substring of it, each run of spaces, tabs and line ends read as one space; the refusal names each missing
+# phrase, never brief text, and a brief that cannot be read whole as UTF-8 without a NUL is withheld.
 # RESIDUE (also in the manifest residue): a brief written in the same Bash call as the dispatch is not
 # modelled (a call that is not one plain command and names a declared dispatcher is refused whole), and the
 # brief is checked when the hook runs, so a brief removed, emptied or swapped between the check and the
 # dispatcher's own read (or by a path component swapped between the link test and the open) is not seen.
+# Words after a positional brief are not read, and a phrase is found wherever it stands in the brief
+# (a comment, a quotation, inside a longer word, negated), so its presence says nothing of its context.
 _DBP_KEY = "dispatch_briefs"
-_DBP_ENTRY_KEYS = frozenset(("commands", "brief_option"))
+_DBP_LOCATOR_KEYS = ("brief_option", "brief_position")
+_DBP_ALLOWED_KEYS = frozenset(("commands", "brief_option", "brief_position", "required_phrases"))
+_DBP_MAX_POSITION = 16
+_DBP_MAX_PHRASES = 64
+_DBP_MAX_PHRASE_LEN = 256
+_DBP_PHRASE_MAX_BRIEF = _RDP_DEFAULT_MAX_BRIEF
+_DBP_PHRASE_SPACE = re.compile(r"[ \t\r\n]+")
 _DBP_RECORD_DIR = ("aiqt", "dispatch-brief-binding")
-_DBP_RECORD_MAX = 65536
+_DBP_RECORD_MAX = 1048576
 _DBP_RECORD_VERSION = 1
 _DBP_RUNNERS = frozenset(("git", "opf"))   # rule 4's plain programs that can run another program
 
 
 def _dbp_binding(reg, repeats=False):
     """The registry's dispatch brief declaration: (None, None) when undeclared, ("ok", cfg) when well formed,
-    ("bad", detail) otherwise. cfg is a tuple of (commands, brief_option) pairs, commands a sorted tuple, the
-    pairs sorted. Strict: the value is a non-empty list of objects, each with exactly commands (a non-empty
-    list of command basenames) and brief_option (one option word); a command named twice, compared without
-    regard to case, is malformed, unless repeats is set (a record of the merged declaration of a directory's
-    registry files, _dbp_merge, where one command can carry two options and the dispatch is withheld)."""
+    ("bad", detail) otherwise. cfg is a tuple of (commands, locator, phrases) entries, commands a sorted
+    tuple, locator ("option", OPTION) or ("position", N), phrases a sorted tuple (empty when the entry lists
+    none), the entries sorted. Strict: the value is a non-empty list of objects, each with commands (a
+    non-empty list of command basenames), exactly one of brief_option (one option word) and brief_position
+    (an integer from 1 to _DBP_MAX_POSITION; a boolean, float or string is not one), and optionally
+    required_phrases (1 to _DBP_MAX_PHRASES distinct phrases of 1 to _DBP_MAX_PHRASE_LEN printable ASCII
+    characters, none beginning or ending with a space or holding two in a row; an empty list is malformed,
+    so leaving the key out is the only way to require no phrase), and no other key. A detail never repeats a
+    phrase. A command named twice, compared without regard to case, is malformed, unless repeats is set (a
+    record of the merged declaration of a directory's registry files, _dbp_merge, where one command can
+    carry two locators and the dispatch is withheld)."""
     if "dispatch_briefs" not in reg:
         return (None, None)
     raw = reg.get("dispatch_briefs")
@@ -38541,31 +38563,67 @@ def _dbp_binding(reg, repeats=False):
         where = "{}[{}]".format(_DBP_KEY, k)
         if not isinstance(entry, dict):
             return ("bad", "{} is {}, not an object".format(where, _orch_json_kind(entry)))
-        if set(entry) != _DBP_ENTRY_KEYS:
-            return ("bad", "{} must have exactly the keys {} (has {})".format(
-                where, sorted(_DBP_ENTRY_KEYS), sorted(entry)))
+        if not set(entry) <= _DBP_ALLOWED_KEYS or "commands" not in entry or \
+                sum(key in entry for key in _DBP_LOCATOR_KEYS) != 1:
+            return ("bad", "{} must have commands, exactly one of brief_option and brief_position, and "
+                    "optionally required_phrases (has {})".format(where, sorted(entry)))
         commands = entry["commands"]
         if not isinstance(commands, list) or not commands or not all(
                 isinstance(c, str) and c and "/" not in c and c.strip() == c and "\x00" not in c
                 for c in commands):
             return ("bad", "{}.commands is not a non-empty list of command basenames".format(where))
-        option = entry["brief_option"]
-        if not isinstance(option, str) or not option.startswith("-") or len(option) < 2 \
-                or any(ch.isspace() or ch == "=" or ch == "\x00" for ch in option):
-            return ("bad", "{}.brief_option is not a single option word".format(where))
+        if "brief_option" in entry:
+            option = entry["brief_option"]
+            if not isinstance(option, str) or not option.startswith("-") or len(option) < 2 \
+                    or any(ch.isspace() or ch == "=" or ch == "\x00" for ch in option):
+                return ("bad", "{}.brief_option is not a single option word".format(where))
+            locator = ("option", option)
+        else:
+            position = entry["brief_position"]
+            if type(position) is not int or not 1 <= position <= _DBP_MAX_POSITION:
+                return ("bad", "{}.brief_position is not an integer from 1 to {}".format(where, _DBP_MAX_POSITION))
+            locator = ("position", position)
+        phrases = ()
+        if "required_phrases" in entry:
+            phrases, why = _dbp_phrases(entry["required_phrases"])
+            if phrases is None:
+                return ("bad", "{}.required_phrases {}".format(where, why))
         for name in commands:
             if name.casefold() in seen and not repeats:
                 return ("bad", "{} names the command {!r} twice".format(_DBP_KEY, name))
             seen.add(name.casefold())
-        entries.append((tuple(sorted(commands)), option))
+        entries.append((tuple(sorted(commands)), locator, phrases))
     return ("ok", tuple(sorted(entries)))
+
+
+def _dbp_phrases(raw):
+    """(phrases, None), phrases the sorted tuple of a well-formed required_phrases value, or (None, why).
+    The why names the rule and the item's index, never the phrase. Every phrase is its own canonical form
+    (printable ASCII, no edge space, no run of spaces), so only the brief is normalized when it is matched."""
+    if not isinstance(raw, list):
+        return (None, "is {}, not an array".format(_orch_json_kind(raw)))
+    if not 1 <= len(raw) <= _DBP_MAX_PHRASES:
+        return (None, "holds {} phrases, not 1 to {}".format(len(raw), _DBP_MAX_PHRASES))
+    for k, phrase in enumerate(raw):
+        if not isinstance(phrase, str):
+            return (None, "item {} is {}, not a string".format(k, _orch_json_kind(phrase)))
+        if not 1 <= len(phrase) <= _DBP_MAX_PHRASE_LEN:
+            return (None, "item {} is {} characters long, not 1 to {}".format(k, len(phrase), _DBP_MAX_PHRASE_LEN))
+        if any(not " " <= ch <= "~" for ch in phrase):
+            return (None, "item {} holds a character that is not printable ASCII".format(k))
+        if phrase.startswith(" ") or phrase.endswith(" ") or "  " in phrase:
+            return (None, "item {} begins or ends with a space or holds two spaces in a row".format(k))
+    if len(set(raw)) != len(raw):
+        return (None, "lists one phrase more than once")
+    return (tuple(sorted(raw)), None)
 
 
 def _dbp_merge(cfgs):
     """The one declaration of a directory's registry files that declare the key (cfgs, _dbp_binding's cfg
-    each): that cfg when one file declares it, otherwise one (command,) entry per distinct (command, option)
-    pair of every file, so a command the two files declare with different options keeps both and its
-    dispatch is withheld (_dbp_judge). The two forms are digested as they are (_dbp_digest) and the record
+    each): that cfg when one file declares it, otherwise one (command,) entry per distinct (command, locator,
+    phrases) of every file, so a command the two files declare with different locators keeps both and its
+    dispatch is withheld (_dbp_judge), and one declared with different phrases keeps both lists, whose union
+    its brief must hold. The two forms are digested as they are (_dbp_digest) and the record
     compares digests, so where an entry lists more than one command the two forms differ: a directory that
     moves between one declaring file and two (a second file now declaring, even the same thing, or one of
     two ceasing to) then declares differently from a record of the other form and withholds every declared
@@ -38573,7 +38631,8 @@ def _dbp_merge(cfgs):
     (ORCHESTRATION.md, the manifest residue); with one command per entry the two forms are the same."""
     if len(cfgs) == 1:
         return cfgs[0]
-    return tuple(sorted({((name,), option) for cfg in cfgs for commands, option in cfg for name in commands}))
+    return tuple(sorted({((name,), locator, phrases) for cfg in cfgs for commands, locator, phrases in cfg
+                         for name in commands}))
 
 
 def _dbp_scope(reg_dir):
@@ -38603,8 +38662,17 @@ def _dbp_scope(reg_dir):
 
 
 def _dbp_doc(cfg):
-    """A well-formed declaration (_dbp_binding's cfg) as the registry spells it: the form a record stores."""
-    return [dict(commands=list(commands), brief_option=option) for commands, option in cfg]
+    """A well-formed declaration (_dbp_binding's cfg) as the registry spells it: the form a record stores.
+    required_phrases is written only for an entry that lists phrases, so a declaration in the shape that
+    had no positions and no phrases keeps the canonical form, and the digest, it had then."""
+    doc = []
+    for commands, (kind, value), phrases in cfg:
+        entry = dict(commands=list(commands))
+        entry["brief_option" if kind == "option" else "brief_position"] = value
+        if phrases:
+            entry["required_phrases"] = list(phrases)
+        doc.append(entry)
+    return doc
 
 
 def _dbp_digest(cfg):
@@ -38651,10 +38719,14 @@ def _dbp_record_read(path):
 def _dbp_record_write(home, path, identity, rel, cfg):
     """Record cfg as the declaration of the registry at rel in the worktree identity, at path in home,
     unless a record is there already; the same atomic, no-follow, mode 0600 write as _rdp_record_write.
-    None when it is recorded, or the detail of the failure."""
+    None when it is recorded, or the detail of the failure. A record over _DBP_RECORD_MAX bytes is not
+    written (the reader would refuse it and withhold every Bash call), so the caller treats the declaration
+    as one that cannot be recorded, a drift that withholds every declared dispatch."""
     doc = dict(version=_DBP_RECORD_VERSION, worktree=identity, registry_path=rel,
                registry_files=list(_ORCH_REGISTRY_FILES), digest=_dbp_digest(cfg), declaration=_dbp_doc(cfg))
     blob = (json.dumps(doc, sort_keys=True, indent=1, ensure_ascii=True) + "\n").encode("ascii")
+    if len(blob) > _DBP_RECORD_MAX:
+        return "its record would be {} bytes, over the {} byte record limit".format(len(blob), _DBP_RECORD_MAX)
     tmp = "{}.{}.tmp".format(path, os.urandom(8).hex())
     try:
         for folder in (os.path.dirname(home), home):
@@ -38765,35 +38837,76 @@ def _dbp_walk(brief):
     return (current, None)
 
 
-def _dbp_brief_problem(brief):
+def _dbp_brief_problem(brief, phrases=()):
     """None when brief (an absolute path) is an existing, nonempty, regular file this process can open for
-    reading, reached through no symbolic link in any component; otherwise the cause, one phrase. The link
-    test walks the path as written component by component without following any link (_dbp_walk); the
-    link-free path it reaches is then opened ONCE for reading, non-blocking and without following a final
-    link (so a file without read permission is refused there), and its type and size are read from that
-    descriptor; nothing is read, so a FIFO or device never blocks the hook."""
+    reading, reached through no symbolic link in any component, holding every phrase of phrases; otherwise
+    ("deny", cause) for a brief that is not there (cause one phrase), ("unverifiable", cause) for one whose
+    phrases cannot be checked, or ("missing", phrases) naming each phrase it lacks. The link test walks the
+    path as written component by component without following any link (_dbp_walk); the link-free path it
+    reaches is then opened ONCE for reading, non-blocking and without following a final link (so a file
+    without read permission is refused there), and its type and size are read from that descriptor. With no
+    phrases nothing is read, so a FIFO or device never blocks the hook; with phrases the file is read only
+    on that descriptor, after the type and size tests, and only when it is at most _DBP_PHRASE_MAX_BRIEF
+    bytes long, at most one byte more being read to see it grow (_dbp_phrase_problem)."""
     walked, cause = _dbp_walk(brief)
     if cause is not None:
-        return cause
+        return ("deny", cause)
     try:
         fd = os.open(walked, _RDP_OPEN_FLAGS | os.O_NOFOLLOW)
     except (FileNotFoundError, NotADirectoryError):
-        return "it does not exist"
+        return ("deny", "it does not exist")
     except (OSError, ValueError) as exc:
-        return "it cannot be opened ({})".format(exc)
+        return ("deny", "it cannot be opened ({})".format(exc))
     try:
         st = os.fstat(fd)
         if stat.S_ISDIR(st.st_mode):
-            return "it is a directory"
+            return ("deny", "it is a directory")
         if not stat.S_ISREG(st.st_mode):
-            return "it is not a regular file"
+            return ("deny", "it is not a regular file")
         if st.st_size <= 0:
-            return "it is empty"
+            return ("deny", "it is empty")
+        if phrases:
+            return _dbp_phrase_problem(fd, st.st_size, phrases)
     except OSError as exc:
-        return "it cannot be examined ({})".format(exc)
+        return ("deny", "it cannot be examined ({})".format(exc))
     finally:
         os.close(fd)
     return None
+
+
+def _dbp_phrase_problem(fd, size, phrases):
+    """_dbp_brief_problem's phrase check on the open descriptor fd of a nonempty regular file of size bytes:
+    None when the brief holds every phrase, ("missing", the phrases it lacks), ("deny", "it is empty") for a
+    file emptied since its size was read, or ("unverifiable", cause) when it cannot be read whole as text.
+    No cause carries a byte of the brief: a decoding error names only its offset. A leading byte-order mark
+    is kept as text: a phrase is printable ASCII, so it cannot hold one, and one at the start blocks no match."""
+    if size > _DBP_PHRASE_MAX_BRIEF:
+        return ("unverifiable", "it is larger than {} bytes, the most the phrase check reads".format(
+            _DBP_PHRASE_MAX_BRIEF))
+    try:
+        blob = _rdp_read_fd(fd, _DBP_PHRASE_MAX_BRIEF + 1)
+    except OSError as exc:
+        return ("unverifiable", "it cannot be read ({})".format(str(exc) or type(exc).__name__))
+    if not blob:
+        return ("deny", "it is empty")
+    if len(blob) > _DBP_PHRASE_MAX_BRIEF:
+        return ("unverifiable", "it grew past {} bytes while it was read".format(_DBP_PHRASE_MAX_BRIEF))
+    try:
+        text = blob.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return ("unverifiable", "it is not valid UTF-8 (at byte offset {})".format(exc.start))
+    if "\x00" in text:
+        return ("unverifiable", "it holds a NUL, after which a dispatcher may read no further")
+    missing = _dbp_missing_phrases(text, phrases)
+    return ("missing", missing) if missing else None
+
+
+def _dbp_missing_phrases(text, phrases):
+    """The phrases (in their order) that are not a case-sensitive substring of text once each run of ASCII
+    spaces, tabs, carriage returns and line feeds in it is read as one space. One substitution with a single
+    character class and one substring search per phrase: linear in the text's length."""
+    flat = _DBP_PHRASE_SPACE.sub(" ", text)
+    return tuple(p for p in phrases if p not in flat)
 
 
 def _dbp_withhold(detail):
@@ -38808,23 +38921,25 @@ def _dbp_judge(data, cfgs, drift):
     command, unread = _bash_command(data)
     if unread is not None:
         return ("unverifiable", "the Bash payload carries no command string ({})".format(unread))
-    options = {}
+    locators = {}
+    phrase_sets = {}
     for cfg in cfgs:
-        for commands, option in cfg:
+        for commands, locator, phrases in cfg:
             for name in commands:
-                options.setdefault(name.casefold(), set()).add(option)
-    names = sorted({name for cfg in cfgs for commands, _option in cfg for name in commands})
+                locators.setdefault(name.casefold(), set()).add(locator)
+                phrase_sets.setdefault(name.casefold(), set()).update(phrases)
+    names = sorted({name for cfg in cfgs for commands, _locator, _phrases in cfg for name in commands})
     words, why = _rdp_plain_words(command, names)
     if words is None:
         named = _rdp_mentions(command, names)
         if named:
             return ("deny", "the command is not one plain command ({}) and names the declared dispatch command "
                     "{}, so the hook cannot tell which brief it would read or whether the call writes that "
-                    "brief first; split the work into plain calls, and write the dispatch as {} [OPTIONS] "
-                    "BRIEF-OPTION PATH with the brief option last".format(why, named[0], named[0]))
+                    "brief first; split the work into plain calls, and write the dispatch as {}".format(
+                        why, named[0], _dbp_usage(named[0], locators.get(named[0].casefold(), set()))))
         return ("allow", "")
     word = _rdp_basename(words[0])
-    if word.casefold() not in options:
+    if word.casefold() not in locators:
         if word in _DBP_RUNNERS:
             named = _rdp_mentions(" ".join(words), names)
             if named:
@@ -38834,24 +38949,33 @@ def _dbp_judge(data, cfgs, drift):
         return ("allow", "")
     if drift:
         return ("unverifiable", "{}; the {} dispatch is withheld".format(drift, word))
-    found = sorted(options[word.casefold()])
+    found = sorted(locators[word.casefold()])
     if len(found) != 1:
         return ("unverifiable", "the registries in scope declare the {} dispatch with different brief options "
-                "({}), so which word names its brief cannot be known".format(word, ", ".join(found)))
-    option = found[0]
+                "or positions ({}), so which word names its brief cannot be known".format(
+                    word, ", ".join(_dbp_locator_text(locator) for locator in found)))
+    kind, where = found[0]
+    wanted = tuple(sorted(phrase_sets[word.casefold()]))
     args = words[1:]
-    if len(option) == 2 and any(a.startswith(option + "=") for a in args):
-        return ("deny", "the {} dispatch writes the short brief option as {}=PATH, which a getopt parser reads "
-                "as a value starting with an equals sign; write {} PATH".format(word, option, option))
-    briefs = _rdp_brief_args(args, option)
-    if len(briefs) != 1 or not briefs[0] or briefs[0] == "-":
-        return ("deny", "the {} dispatch must pass exactly one brief file as {} PATH (found {})".format(
-            word, option, len(briefs)))
-    last = (len(args) >= 2 and args[-2] == option) or (len(option) > 2 and args[-1].startswith(option + "=")) \
-        or (len(option) == 2 and args[-1].startswith(option) and args[-1] != option)
-    if not last or "--" in args[:-1]:
-        return ("deny", "the {} dispatch must give its brief last, as {} PATH with no word after it and no -- "
-                "before it, so no other option word can replace it".format(word, option))
+    if kind == "position":
+        chosen, refusal = _dbp_positional_brief(word, args, where)
+        if refusal is not None:
+            return ("deny", refusal)
+        briefs = [chosen]
+    else:
+        option = where
+        if len(option) == 2 and any(a.startswith(option + "=") for a in args):
+            return ("deny", "the {} dispatch writes the short brief option as {}=PATH, which a getopt parser "
+                    "reads as a value starting with an equals sign; write {} PATH".format(word, option, option))
+        briefs = _rdp_brief_args(args, option)
+        if len(briefs) != 1 or not briefs[0] or briefs[0] == "-":
+            return ("deny", "the {} dispatch must pass exactly one brief file as {} PATH (found {})".format(
+                word, option, len(briefs)))
+        last = (len(args) >= 2 and args[-2] == option) or (len(option) > 2 and args[-1].startswith(option + "=")) \
+            or (len(option) == 2 and args[-1].startswith(option) and args[-1] != option)
+        if not last or "--" in args[:-1]:
+            return ("deny", "the {} dispatch must give its brief last, as {} PATH with no word after it and no -- "
+                    "before it, so no other option word can replace it".format(word, option))
     cwd = data.get("cwd")
     if not isinstance(cwd, str) or not os.path.isabs(cwd) or "\x00" in cwd:
         return ("unverifiable", "the session cwd {!r} is not an absolute path, so the brief of the {} dispatch "
@@ -38861,12 +38985,59 @@ def _dbp_judge(data, cfgs, drift):
         if form.startswith(("/proc/", "/dev/")) or form in ("/proc", "/dev"):
             return ("unverifiable", "the brief {} is under /proc or /dev, which name a different file in this "
                     "hook's process than in the dispatcher's".format(brief))
-    problem = _dbp_brief_problem(brief)
-    if problem is not None:
-        return ("deny", "the {} dispatch names the brief {} but {}; a dispatch needs an existing, nonempty, "
-                "regular file reached through no symbolic link, written by an earlier call that succeeded, "
-                "so write the brief first and check that step, then dispatch".format(word, brief, problem))
-    return ("allow", "")
+    problem = _dbp_brief_problem(brief, wanted)
+    if problem is None:
+        return ("allow", "")
+    verdict, detail = problem
+    if verdict == "missing":
+        return ("deny", "the {} dispatch names the brief {} but it lacks {} of the {} phrases its declaration "
+                "requires: {}; a brief derived from an earlier one can lose paragraphs, so restore each phrase "
+                "(matched case-sensitively, with any run of spaces, tabs and line ends read as one space) and "
+                "dispatch again".format(word, brief, len(detail), len(wanted), ", ".join(repr(p) for p in detail)))
+    if verdict == "unverifiable":
+        return ("unverifiable", "the brief {} of the {} dispatch cannot be checked for its required phrases: "
+                "{}".format(brief, word, detail))
+    return ("deny", "the {} dispatch names the brief {} but {}; a dispatch needs an existing, nonempty, "
+            "regular file reached through no symbolic link, written by an earlier call that succeeded, "
+            "so write the brief first and check that step, then dispatch".format(word, brief, detail))
+
+
+def _dbp_locator_text(locator):
+    """A locator as a reason names it: option --brief, or position 2."""
+    kind, where = locator
+    return "{} {}".format(kind, where)
+
+
+def _dbp_usage(name, locators):
+    """How a reason tells the operator to write a dispatch of name, bound by locators (its set of locators;
+    the option form when it is not exactly one position)."""
+    if len(locators) == 1:
+        kind, where = next(iter(locators))
+        if kind == "position":
+            return ("{} with its brief as word {} after the command and no option, -- or @ word at or before "
+                    "it".format(name, where))
+    return "{} [OPTIONS] BRIEF-OPTION PATH with the brief option last".format(name)
+
+
+def _dbp_positional_brief(word, args, position):
+    """(brief, None), brief the word at position (counted from 1 after the command word) of a dispatch's
+    arguments args, or (None, refusal). Every word up to and including that one must not begin with - or
+    @: no option, option value, --, lone -, negative number or response file can stand there, so the brief
+    is the dispatcher's Nth positional argument whatever options it takes. Later words are not read."""
+    if len(args) < position:
+        return (None, "the {} dispatch must give its brief as word {} after the command (found {} words)".format(
+            word, position, len(args)))
+    for k, arg in enumerate(args[:position]):
+        if arg.startswith(("-", "@")):
+            return (None, "the {} dispatch has a word beginning with {} as word {} after the command, at or "
+                    "before its brief (word {}); an option, --, a negative number or a response file there "
+                    "can shift which word the dispatcher reads as the brief, so put options after the "
+                    "brief".format(word, arg[0], k + 1, position))
+    brief = args[position - 1]
+    if not brief:
+        return (None, "the {} dispatch gives an empty word as its brief (word {} after the command)".format(
+            word, position))
+    return (brief, None)
 
 
 def _dbp_decide_within(data):
@@ -38969,10 +39140,14 @@ def _dbp_decide(data):
 
 def dispatch_brief_present(data):
     """nocncl, exetgt, PreToolUse Bash: a dispatch made through a command the registry's dispatch_briefs key
-    declares reads a brief that is there. The declared brief option must be given once, last, and name an
-    existing, nonempty, regular file the hook can read, reached through no symbolic link in any component;
-    a brief that is missing, empty, a directory, a FIFO or device, a link (in any component) or unreadable
-    is refused the same way, naming the cause. A Bash call that is not one provably plain command and names
+    declares reads a brief that is there. The declared brief option must be given once, last, or the word at
+    the declared brief position must be the brief with no word at or before it beginning with - or @; either
+    way it must name an existing, nonempty, regular file the hook can read, reached through no symbolic link
+    in any component. A brief that is missing, empty, a directory, a FIFO or device, a link (in any
+    component) or unreadable is refused the same way, naming the cause. Where the declaration lists
+    required phrases, a brief lacking any of them is refused, naming each missing phrase and never brief
+    text, and one that cannot be read whole (over 1 MiB, a read error, invalid UTF-8, a NUL) is withheld.
+    A Bash call that is not one provably plain command and names
     a declared dispatch command is refused whole (a brief written in the same call is not modelled), as is
     a plain git or opf command that names one. A registry that cannot be read, or a malformed key,
     withholds every Bash call; the session repository's declaration is recorded, so removing or rewriting
@@ -38996,7 +39171,8 @@ def dispatch_brief_present(data):
     if kind in ("deny", "unverifiable"):
         prefix = "UNVERIFIABLE: " if kind == "unverifiable" else ""
         return _deny("{}AIQT rule nocncl: dispatch withheld: {}.".format(prefix, message),
-                     "AIQT guardrail: {}dispatch withheld, brief not present (rules nocncl, exetgt).".format(
+                     "AIQT guardrail: {}dispatch withheld, brief not present or incomplete (rules nocncl, "
+                     "exetgt).".format(
                          prefix))
     return _allow()
 
