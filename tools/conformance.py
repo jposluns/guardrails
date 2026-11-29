@@ -441,7 +441,7 @@ def _skill_source_problem(root):
 
 def _skill_drift(root, corpus):
     """Mirror gen_skill's reconciliation, re-rooted at root (never call run_gen, which WRITES). Compare
-    the installed chat-skill surface (site/downloads/aiqt/ plus the standalone aiqt-instructions.txt)
+    the installed chat-skill surface (site/downloads/aiqt/ plus the standalone aiqt-instructions.md)
     against regeneration from .aiqt/core/skill/skill-source.md and the corpus. Absent surface -> NOT
     APPLICABLE (the adopter did not install the chat skill). A present surface with a missing/unreadable
     source, or an unknown cited corpus-id, is a broken install -> MALFORMED (fail closed), so the same
@@ -1213,7 +1213,7 @@ def _installed_manifest_text(release_version):
 
 def _add_skill_surface(base):
     """Install a VALID generated chat-skill surface onto a tree already built by _build_conformant: the
-    reserved site/downloads/aiqt/* files, the standalone aiqt-instructions.txt, and the two deterministic,
+    reserved site/downloads/aiqt/* files, the standalone aiqt-instructions.md, and the two deterministic,
     byte-identical zips (aiqt-skill.zip and the version-numbered aiqt-skill-<version>.zip), all from
     _SKILL_SRC_FIXTURE. Because regeneration then succeeds, a later hand-edit of
     any installed output (SKILL.md or the zip) reads as drift (C2 skill FAIL), not MALFORMED."""
@@ -2160,7 +2160,7 @@ def self_test_main():
             return t
 
         # 16p. CRLF line ends in ONE download copy only (site/downloads/aiqt/SKILL.md, or the standalone
-        #      aiqt-instructions.txt), the plugin copy untouched: exit 1, C2 FAIL with the skill surface FAIL naming
+        #      aiqt-instructions.md), the plugin copy untouched: exit 1, C2 FAIL with the skill surface FAIL naming
         #      the file, as gen_skill --check names it. Red when _skill_drift compares a newline-translating text
         #      read (read_text turns CRLF into LF, so the CRLF copy passed).
         for label, parts in (("skill-md", gen_skill.RESERVED_PARTS + ("SKILL.md",)),
@@ -2217,7 +2217,7 @@ def self_test_main():
                                     label, "/".join(parts), gcode, out, gbuf.getvalue()))
 
         # 16s. A 0xff byte at the start of one installed copy (the download provenance.md, the standalone
-        #      aiqt-instructions.txt, or the plugin SKILL.md): gen_skill --check refuses it (exit 2) and a write run
+        #      aiqt-instructions.md, or the plugin SKILL.md): gen_skill --check refuses it (exit 2) and a write run
         #      cannot repair it, so conformance is exit 2, C2 MALFORMED with that surface MALFORMED naming the file
         #      as not valid UTF-8, with the remedy. Red when the byte compare reads it as drift (exit 1, FAIL).
         for label, parts, surface in (

@@ -71,10 +71,10 @@ html = '''For assistants that accept Skills, such as Claude and ChatGPT. In some
 [[body]]
 component = "download"
 label = "The instruction file"
-href = "/downloads/aiqt-instructions.txt"
-filename = "aiqt-instructions.txt"
+href = "/downloads/aiqt-instructions.md"
+filename = "aiqt-instructions.md"
 size = "text, full, 16 KB"
-html = '''For assistants that cannot use Skills. The standard as prose, in 4 sizes: the full and 8k files carry the standard in full, the 5k trims the finer detail, and the 1.5k is a compact pointer. The other sizes are <a href="/downloads/aiqt-instructions-8k.txt">compact, 8k</a>; <a href="/downloads/aiqt-instructions-5k.txt">condensed, 5k</a>; and <a href="/downloads/aiqt-instructions-1_5k.txt">pointer, 1.5k</a>.'''
+html = '''For assistants that cannot use Skills. The standard as prose, in 3 sizes: the full and 8k files carry the standard in full, and the 5k trims the finer detail. The other sizes are <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>.'''
 
 [[body]]
 component = "label"
@@ -136,7 +136,7 @@ intro = '''<p>Gemini uses a Gem, with the full instruction file pasted into it. 
 steps = [
     '''<strong>Open Gemini on a computer</strong> at gemini.google.com.''',
     '''<strong>Open Gems, and create one</strong> named AIQT.''',
-    '''<strong>Paste the file in.</strong> Open <code>aiqt-instructions.txt</code>, copy all of it, and paste it into the Gem's instructions.''',
+    '''<strong>Paste the file in.</strong> Open <code>aiqt-instructions.md</code>, copy all of it, and paste it into the Gem's instructions.''',
     '''<strong>Save it</strong>, and open the AIQT Gem whenever you want the standard applied.''',
 ]
 after = '''<p>Gemini has not yet been tested against AIQT, so treat these steps as method-accurate rather than a verified result; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''
@@ -151,7 +151,7 @@ intro = '''<p>Microsoft 365 Copilot uses an agent. Copilot caps an agent's instr
 steps = [
     '''<strong>Open Microsoft 365 Copilot</strong>, open the agents panel and click New agent; click Skip to set it up yourself.''',
     '''<strong>Name it AIQT</strong> and paste the 8k file into the Instructions box.''',
-    '''<strong>Add the full file as reference:</strong> <code>https://aiqt.ai/downloads/aiqt-instructions.txt</code>.''',
+    '''<strong>Add the full file as reference:</strong> <code>https://aiqt.ai/downloads/aiqt-instructions.md</code>.''',
     '''<strong>Create and use it.</strong> Click Create, then select AIQT whenever you write.''',
 ]
 after = '''<p>Copilot has not yet been tested against AIQT; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''

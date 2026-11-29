@@ -17,7 +17,7 @@ What portability adds beyond the leak gate (nothing here duplicates it):
      hyphenated spelling all match, and email matching is scoped to the OPERATOR address, not any address.
      A second, NARROW attribution exemption (GD-56) permits the operator NAME in one exact public
      attribution line, and only in the two published chat artefacts (the generated SKILL.md and the
-     aiqt-instructions.txt fallback): mask_attribution_line() is LINE-ANCHORED and clears only a standalone
+     aiqt-instructions.md fallback): mask_attribution_line() is LINE-ANCHORED and clears only a standalone
      line whose full content equals that exact string, and only when the artefact carries exactly one such
      line, so a wrapped or near-variant line, a duplicate copy, the email, or the name anywhere else in the
      surface still trips C1 (a wrong count is itself a placement finding). An @-prefixed operator personal
@@ -177,7 +177,7 @@ BINARY_ALLOW = {"site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.
 ATTRIBUTION_SOURCE_URL = "https://github.com/jposluns/guardrails"
 ATTRIBUTION_EXEMPT_FILES = {
     "site/downloads/aiqt/SKILL.md",           # the generated skill body the download zip carries
-    "site/downloads/aiqt-instructions.txt",   # the same body wrapped for platforms with no Skills feature
+    "site/downloads/aiqt-instructions.md",    # the same body wrapped for platforms with no Skills feature
     "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md",  # the same SKILL.md bytes inside the hooks plugin
 }
 
@@ -2826,7 +2826,7 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     # operator email in an exempt artefact still trips C1 (the email is never part of the line, never
     # exempt). A regression that widened the mask to any operator identity in site/downloads fails (b)-(d).
     attr = attribution_line(name)
-    exempt_rel = "site/downloads/aiqt-instructions.txt"
+    exempt_rel = "site/downloads/aiqt-instructions.md"
     if [f for f in scan_text(exempt_rel, "header\n\n" + attr + "\ncontent\n", ident_forms, ident_maxn,
                              term_grams, maxn, attribution=attr) if "portability C1" in f]:
         failures.append("GD-56: the exact attribution line was flagged in an exempt artefact")

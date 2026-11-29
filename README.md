@@ -38,6 +38,8 @@ The full pack and per-assistant setup guides live at [aiqt.ai](https://aiqt.ai).
 
 - **In chat**: pick your assistant at [aiqt.ai](https://aiqt.ai), download the skill or instruction
   file, and add it the way your assistant expects. Using AIQT in a chat assistant needs no Python.
+  The instruction files are Markdown files now; an old `.txt` address, such as
+  [aiqt-instructions.txt](https://aiqt.ai/downloads/aiqt-instructions.txt), redirects to the `.md` file.
 - **In a repository**: clone this repository and read the governance core under `.aiqt/core/`; the
   rules are plain Markdown, and the controls are Python scripts under `tools/` that you can read and
   run. The pack's tools and hooks require Python 3.14 or newer.

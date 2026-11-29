@@ -8,7 +8,7 @@ note = "The user-facing changes for each public release."
 # first digests are recorded at the first release that follows it. Shape:
 #   [release.artifacts]
 #   "site/downloads/aiqt-skill-<skill version>.zip" = "sha256:<64 lowercase hex>"
-#   "site/downloads/aiqt-instructions.txt" = "sha256:<64 lowercase hex>"
+#   "site/downloads/aiqt-instructions.md" = "sha256:<64 lowercase hex>"
 #
 # Reserved optional top-level table: between release cuts the file ends with an [unreleased] table that
 # declares the planned next release. Its `version` is a bare X.Y.Z strictly above the latest release; the

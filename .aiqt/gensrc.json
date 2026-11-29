@@ -471,7 +471,7 @@
         ".aiqt/core/rules/",
         ".aiqt/core/hooks/manifest.toml"
       ],
-      "target": "site/downloads/aiqt-instructions.txt"
+      "target": "site/downloads/aiqt-instructions.md"
     },
     {
       "kind": "file",
