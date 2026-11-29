@@ -843,6 +843,448 @@ def _dbp_cases(tmp):
     # red when the shared payload contracts are skipped
     check("dbp/shared-contracts", [bare.kind("ls\x00orch-dispatch"), bare.kind("ls", tool_name=None),
                                    f.kind("x", tool_name="Write")], ["unverifiable", "deny", "allow"])
+    _dbp_position_cases(base, _bounded)
+    _dbp_phrase_cases(base, _bounded)
+
+
+def _dbp_reason(fixture, command, **kw):
+    """The permissionDecisionReason of one call ("" for an allow)."""
+    out = fixture.run(command, **kw)
+    return (out[1] or {}).get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
+
+
+def _dbp_fresh(fixture, declaration, name="orchestration.local.json"):
+    """An operator's change of the declaration: write it and clear the hook's declaration record, so the
+    next check records the new declaration instead of withholding the dispatch as a changed one."""
+    fixture.write_registry(declaration, name=name)
+    shutil.rmtree(str(fixture.root / ".git" / "aiqt"), ignore_errors=True)
+
+
+def _dbp_position_cases(base, bounded):
+    """The brief_position vectors (dbp/position-*): fam-dispatch is declared with its brief as word 2 after
+    the command (COMMAND FAMILY BRIEF [WORKDIR] [OPTIONS]), beside the fixture's option-bound commands.
+    With brief_position reverted every row's registry is malformed (an unknown key), so every call is
+    withheld and each row fails; each comment names the finer mutation the row targets."""
+    pa = DbpFixture(base, "position")
+    pa.write_registry(pa.declaration + [dict(commands=["fam-dispatch"], brief_position=2)])
+    good, missing = pa.good, str(pa.briefs / "missing.txt")
+    # red when a position binding is rejected, or when words after the brief are judged
+    check("dbp/position-present-brief-allows", [pa.kind("fam-dispatch review " + good),
+                                                pa.kind("fam-dispatch review " + good + " /w --model x"),
+                                                pa.kind("fam-dispatch review " + good + " -- /w")],
+          ["allow", "allow", "allow"])
+    # red when the positional path skips the presence check
+    check("dbp/position-missing-brief-denies", [pa.kind("fam-dispatch review " + missing),
+                                                pa.kind("fam-dispatch review " + missing + " /w")],
+          ["deny", "deny"])
+    # red when the count is off by one, or the command word is counted
+    check("dbp/position-nth-word-counted", [pa.kind("fam-dispatch " + good + " " + missing),
+                                            pa.kind("fam-dispatch " + missing + " " + good)], ["deny", "allow"])
+    # red when option words are skipped instead of refused (the second call then reads GOOD at word 2 under
+    # a parser that takes -m's value, while the dispatcher reads MISSING: the value-counting false allow), or
+    # when the dash refusal is removed: word 2 is then review or -v, which is not a file, so each call is
+    # still denied, but as a missing brief, and the reason each call gives is read for the dash refusal
+    option_first = (("fam-dispatch --verbose review " + good, 1), ("fam-dispatch -m review " + good + " " + missing, 1),
+                    ("fam-dispatch --model=x review " + good, 1), ("fam-dispatch review -v " + good, 2),
+                    ("fam-dispatch - " + good, 1))
+    check("dbp/position-option-before-brief-denies",
+          [(pa.kind(command), "has a word beginning with - as word {} after the command".format(k) in _dbp_reason(
+              pa, command)) for command, k in option_first], [("deny", True)] * 5)
+    # red when -- is skipped as getopt's end of options
+    check("dbp/position-double-dash-before-brief-denies", [pa.kind("fam-dispatch -- review " + good),
+                                                           pa.kind("fam-dispatch review -- " + good)],
+          ["deny", "deny"])
+    (pa.root / "@args").write_text("review\n", encoding="utf-8")
+    # red when the @ test is removed (an argparse response file before the brief inserts words)
+    check("dbp/position-response-file-before-brief-denies", pa.kind("fam-dispatch @args " + good), "deny")
+    for name in ("-", "-b.txt"):
+        (pa.root / name).write_text("a brief whose name begins with a dash\n", encoding="utf-8")
+    # red when the dash test or the empty-word test is dropped for the brief word itself: files named - and
+    # -b.txt exist in the cwd, so only the dash test refuses them, and an empty word would otherwise resolve
+    # to the cwd and be refused only as a directory, so its reason is read
+    check("dbp/position-brief-word-shape-denies",
+          [pa.kind("fam-dispatch review -"), pa.kind("fam-dispatch review -b.txt"),
+           pa.kind("fam-dispatch review ''"), "gives an empty word as its brief" in _dbp_reason(
+               pa, "fam-dispatch review ''")], ["deny", "deny", "deny", True])
+    # red when the length test is dropped (a crash, or an allow)
+    check("dbp/position-too-few-words-denies", [pa.kind("fam-dispatch"), pa.kind("fam-dispatch review")],
+          ["deny", "deny"])
+    # a residue pin: words after a positional brief are not read, so neither a later brief option nor a later
+    # response file is seen; red when the option rules leak into positional bindings without updating the
+    # residue (ORCHESTRATION.md, the manifest residue)
+    check("dbp/position-after-brief-not-read", [pa.kind("fam-dispatch review " + good + " --brief " + missing),
+                                                pa.kind("fam-dispatch review " + good + " @more")],
+          ["allow", "allow"])
+    pb = DbpFixture(base, "position-bounds")
+    pb.write_registry([dict(commands=["fam-one"], brief_position=1),
+                       dict(commands=["fam-sixteen"], brief_position=16)])
+    # red when the 1 to 16 bound is off by one
+    check("dbp/position-bounds-accepted",
+          [pb.kind("fam-one " + pb.good),
+           pb.kind("fam-sixteen " + " ".join("w{}".format(k) for k in range(1, 16)) + " " + pb.good)],
+          ["allow", "allow"])
+    link = pa.briefs / "link.txt"
+    os.symlink(good, str(link))
+    dangling = pa.briefs / "dangling.txt"
+    os.symlink(str(pa.briefs / "gone.txt"), str(dangling))
+    fifo = pa.briefs / "fifo.txt"
+    os.mkfifo(str(fifo))
+    empty = pa.brief("", "empty.txt")
+    (pa.briefs / "adir").mkdir()
+    (pa.briefs / "adir" / "entry.txt").write_text("x\n", encoding="utf-8")
+    rel_ok = os.path.relpath(good, str(pa.root))
+    # red when the positional path bypasses the walk, the type and size tests, the /proc and /dev rule or the
+    # payload cwd join
+    check("dbp/position-presence-checks-unchanged",
+          [pa.kind("fam-dispatch review " + str(link)), pa.kind("fam-dispatch review " + str(dangling)),
+           bounded(lambda: pa.kind("fam-dispatch review " + str(fifo))), pa.kind("fam-dispatch review " + empty),
+           pa.kind("fam-dispatch review " + str(pa.briefs / "adir")), pa.kind("fam-dispatch review /dev/null"),
+           pa.kind("fam-dispatch review " + rel_ok), pa.kind("fam-dispatch review /" + good)],
+          ["deny", "deny", "deny", "deny", "deny", "unverifiable", "allow", "deny"])
+    # red when position-bound commands are left out of the names the mention and runner refusals read
+    check("dbp/position-same-call-refused",
+          [pa.kind("cp " + good + " " + missing + " && fam-dispatch review " + missing),
+           pa.kind("true; FAM-DISPATCH review " + good), pa.kind("git -c alias.x='!fam-dispatch' x"),
+           pa.kind("cat " + good + " | fam-dispatch review " + good)], ["deny"] * 4)
+    # red when the locator lookup is not case-folded or the command word's basename is not taken
+    check("dbp/position-command-word-case-and-path",
+          [pa.kind("FAM-DISPATCH review " + missing), pa.kind("/usr/local/bin/fam-dispatch review " + missing)],
+          ["deny", "deny"])
+    pc = DbpFixture(base, "position-conflict", declaration=False)
+    pc.write_registry([dict(commands=["fam-dispatch"], brief_option="--brief"),
+                       dict(commands=["run-worker"], brief_option="-b")], name="orchestration.json")
+    pc.write_registry([dict(commands=["fam-dispatch"], brief_position=2),
+                       dict(commands=["run-worker"], brief_option="-b")])
+    # red when an option and a position declared for one command are not compared across files
+    check("dbp/position-option-conflict-withheld",
+          [pc.kind("fam-dispatch review " + pc.good), pc.kind("fam-dispatch --brief " + pc.good),
+           pc.kind("run-worker -b " + pc.good)], ["unverifiable", "unverifiable", "allow"])
+    bad = DbpFixture(base, "position-badkey")
+    got = []
+    for value in (dict(brief_option="--brief", brief_position=2), dict(brief_position=0),
+                  dict(brief_position=-1), dict(brief_position=17), dict(brief_position=True),
+                  dict(brief_position="2"), dict(brief_position=2.0)):
+        _dbp_fresh(bad, [dict(commands=["fam-dispatch"], **value)])
+        got.append(bad.kind("ls"))
+    # red when the matching validation clause (exactly one locator, an integer that is no boolean, the
+    # bound) is removed
+    check("dbp/position-malformed-shapes-withhold", got, ["unverifiable"] * 7)
+    pd = DbpFixture(base, "position-drift")
+    pd.write_registry([dict(commands=["fam-dispatch"], brief_position=2)])
+    first = pd.kind("fam-dispatch x " + pd.good)
+    pd.write_registry([dict(commands=["fam-dispatch"], brief_position=3)])
+    # red when the record leaves the position out (_dbp_doc), so a changed position is no drift
+    check("dbp/position-change-is-drift", [first, pd.kind("fam-dispatch x " + pd.good)], ["allow", "unverifiable"])
+
+
+_DBP_PH = ["NO-HANDBACK", "never pursue the refused outcome", "Write your final report exactly once"]
+_DBP_PH_TEXT = ("Do the task.\nNO-HANDBACK applies.\nIf a call is refused, never pursue the refused outcome.\n"
+                "Write your final report exactly once.\n")
+
+
+def _dbp_phrase_fixture(base, name):
+    """A fixture whose orch-dispatch requires the three phrases of _DBP_PH, whose fam-dispatch (brief word 2)
+    requires the last of them, and whose run-worker requires none."""
+    fx = DbpFixture(base, name)
+    fx.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=_DBP_PH),
+                       dict(commands=["run-worker"], brief_option="-b"),
+                       dict(commands=["fam-dispatch"], brief_position=2, required_phrases=[_DBP_PH[2]])])
+    return fx
+
+
+def _dbp_reads_of(path, replace=None):
+    """A stand-in for aiqt_hooks._rdp_read_fd that records the limit of every read of the file at path
+    (matched by device and inode on the descriptor, so the record reads are not counted) and, for those
+    reads, returns replace(fd, limit) when replace is given; (stand-in, limits)."""
+    real = aiqt_hooks._rdp_read_fd
+    target = os.stat(path)
+    limits = []
+
+    def _read(fd, limit):
+        st = os.fstat(fd)
+        if (st.st_dev, st.st_ino) != (target.st_dev, target.st_ino):
+            return real(fd, limit)
+        limits.append(limit)
+        return replace(fd, limit) if replace is not None else real(fd, limit)
+    return _read, limits
+
+
+def _dbp_patched(name, value, fn):
+    """fn() with aiqt_hooks.NAME set to value, restored after (removed again when the hook had no such name,
+    so a hook without the feature fails the row instead of ending the run)."""
+    missing = object()
+    saved = getattr(aiqt_hooks, name, missing)
+    setattr(aiqt_hooks, name, value)
+    try:
+        return fn()
+    finally:
+        if saved is missing:
+            delattr(aiqt_hooks, name)
+        else:
+            setattr(aiqt_hooks, name, saved)
+
+
+def _dbp_phrase_cases(base, bounded):
+    """The required_phrases vectors (dbp/phrases-*, dbp/old-declaration-digest-unchanged). With
+    required_phrases reverted every row whose registry lists phrases is malformed (an unknown key), so its
+    calls are withheld and the row fails; each comment names the finer mutation the row targets."""
+    ph = _dbp_phrase_fixture(base, "phrases")
+    full = ph.brief(_DBP_PH_TEXT, "full.txt")
+    # red when the check refuses regardless, or is wired to the option path only
+    check("dbp/phrases-all-present-allows", [ph.kind("orch-dispatch --brief " + full),
+                                             ph.kind("fam-dispatch review " + full)], ["allow", "allow"])
+    lacks_one = ph.brief(_DBP_PH_TEXT.replace("NO-HANDBACK", "HANDBACK"), "lacks-one.txt")
+    lacks_final = ph.brief(_DBP_PH_TEXT.replace("exactly once", "once"), "lacks-final.txt")
+    # red when the phrase check is removed
+    check("dbp/phrases-missing-one-denies", [ph.kind("orch-dispatch --brief " + lacks_one),
+                                             ph.kind("fam-dispatch review " + lacks_final)], ["deny", "deny"])
+    lacks_two = ph.brief("Do the task.\nNO-HANDBACK applies.\n", "lacks-two.txt")
+    reason = _dbp_reason(ph, "orch-dispatch --brief " + lacks_two)
+    # red when the check stops at the first missing phrase, or names a phrase that is present
+    check("dbp/phrases-every-missing-named",
+          ["lacks 2 of the 3" in reason, repr(_DBP_PH[1]) in reason, repr(_DBP_PH[2]) in reason,
+           repr(_DBP_PH[0]) in reason], [True, True, True, False])
+    sentinel = "SENTINEL-7f3a9c"
+    leaky = ph.brief(sentinel + "\n" + _DBP_PH_TEXT.replace("NO-HANDBACK", "HANDBACK"), "leaky.txt")
+    bad_utf8 = ph.briefs / "bad-utf8.txt"
+    bad_utf8.write_bytes((sentinel + "\n" + _DBP_PH_TEXT).encode("ascii") + b"\xff\n")
+    first, second = (_dbp_reason(ph, "orch-dispatch --brief " + str(path)) for path in (leaky, bad_utf8))
+    # red when the refusal quotes the brief, or when the decoder's own message (which shows the bad byte) is
+    # reused
+    check("dbp/phrases-reason-no-brief-text",
+          [sentinel in first, sentinel in second, "0xff" in second or "\\xff" in second,
+           "lacks 1 of the 3 phrases" in first, "it is not valid UTF-8" in second], [False, False, False, True, True])
+    em = DbpFixture(base, "phrases-empty-list")
+    em.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=[])])
+    # red when an empty list reads as no phrase required
+    check("dbp/phrases-empty-list-malformed", [em.kind("ls"), em.kind("orch-dispatch --brief " + em.good)],
+          ["unverifiable", "unverifiable"])
+    mb = DbpFixture(base, "phrases-badkey")
+    got = []
+    for value in ("x", [1], [""], ["a\nb"], ["a\tb"], ["a  b"], [" a"], ["a "], ["é"], ["a", "a"],
+                  ["a" * 257], ["p{}".format(k) for k in range(65)]):
+        _dbp_fresh(mb, [dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=value)])
+        got.append(mb.kind("ls"))
+    # red when the matching validation clause (type, count, length, printable ASCII, spaces, duplicates) is
+    # removed
+    check("dbp/phrases-malformed-shapes-withhold", got, ["unverifiable"] * 12)
+    bd = DbpFixture(base, "phrases-bounds")
+    longest = ["P{:02d}".format(k) + "x" * 253 for k in range(64)]
+    got = []
+    for phrases, text in ((longest, "\n".join(longest) + "\n"), (["a", "A"], "a A\n"),
+                          (["ab", "abc"], "abc\n")):
+        _dbp_fresh(bd, [dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=phrases)])
+        got.append(bd.kind("orch-dispatch --brief " + bd.brief(text, "bounds.txt")))
+    # red when a bound is off by one, or duplicates are compared without regard to case
+    check("dbp/phrases-bounds-accepted", got, ["allow", "allow", "allow"])
+    stand_in, limits = _dbp_reads_of(ph.good)
+    no_read = _dbp_patched("_rdp_read_fd", stand_in, lambda: ph.kind("run-worker -b " + ph.good))
+    # red when phrases apply to every command, or when a binding without phrases reads the brief
+    check("dbp/phrases-per-binding-no-read", [no_read, len(limits)], ["allow", 0])
+    ob = DbpFixture(base, "phrases-bound")
+    ob.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["P1"])])
+    over = ob.brief("P1" + "x" * 62 + "\n", "over.txt")
+    at = ob.brief("P1" + "x" * 61 + "\n", "at.txt")
+    stand_in, limits = _dbp_reads_of(over)
+    got = [_dbp_patched("_rdp_read_fd", stand_in, lambda: _dbp_patched(
+        "_DBP_PHRASE_MAX_BRIEF", 64, lambda: ob.kind("orch-dispatch --brief " + over)))]
+    got += [len(limits), _dbp_patched("_DBP_PHRASE_MAX_BRIEF", 64, lambda: ob.kind("orch-dispatch --brief " + at))]
+    # red when the bound is removed or off by one, or when the read happens before the size test
+    check("dbp/phrases-over-bound-unread", got, ["unverifiable", 0, "allow"])
+    aiqt_hooks_read = aiqt_hooks._rdp_read_fd
+    stand_in, limits = _dbp_reads_of(at, lambda fd, limit: aiqt_hooks_read(fd, limit) + b"x")
+    got = _dbp_patched("_rdp_read_fd", stand_in, lambda: _dbp_patched(
+        "_DBP_PHRASE_MAX_BRIEF", 64, lambda: ob.kind("orch-dispatch --brief " + at)))
+    # red when the read is unbounded (its limit is not the bound plus one), or there is no length test after
+    # the read (a brief that grows while it is read)
+    check("dbp/phrases-read-bounded-and-growth", [limits, got], [[65], "unverifiable"])
+
+    def _raise(exc):
+        def _fail(_fd, _limit):
+            raise exc
+        return _fail
+    got = []
+    for exc in (OSError(errno.EIO, "Input/output error"), TimeoutError("the check ran out of its budget")):
+        stand_in, _limits = _dbp_reads_of(full, _raise(exc))
+        got += _dbp_patched("_rdp_read_fd", stand_in, lambda: [
+            ph.kind("orch-dispatch --brief " + full),
+            "cannot be checked for its required phrases: it cannot be read (" in _dbp_reason(
+                ph, "orch-dispatch --brief " + full)])
+    # red when a read error reads as missing phrases, or crashes the handler
+    check("dbp/phrases-read-error-withheld", got, ["unverifiable", True] * 2)
+    stand_in, _limits = _dbp_reads_of(full, _raise(OSError()))
+    got = _dbp_patched("_rdp_read_fd", stand_in, lambda: [
+        ph.kind("orch-dispatch --brief " + full), _dbp_reason(ph, "orch-dispatch --brief " + full)])
+    # red when a read error with no message is named by that empty message instead of its type
+    check("dbp/phrases-read-error-no-message-names-type",
+          [got[0], "it cannot be read (OSError)" in got[1], "it cannot be read ()" in got[1]],
+          ["unverifiable", True, False])
+    stand_in, _limits = _dbp_reads_of(full, lambda _fd, _limit: b"")
+    got = _dbp_patched("_rdp_read_fd", stand_in, lambda: [ph.kind("orch-dispatch --brief " + full),
+                                                           "but it is empty" in _dbp_reason(
+                                                               ph, "orch-dispatch --brief " + full)])
+    # red when an empty read (a brief emptied after its size was read) is searched
+    check("dbp/phrases-empty-read-is-empty", got, ["deny", True])
+    # red when decoding replaces invalid bytes instead of withholding
+    check("dbp/phrases-invalid-utf8-withheld",
+          [ph.kind("orch-dispatch --brief " + str(bad_utf8)),
+           "(at byte offset " in _dbp_reason(ph, "orch-dispatch --brief " + str(bad_utf8))],
+          ["unverifiable", True])
+    nul = ph.briefs / "nul.txt"
+    nul.write_bytes(_DBP_PH_TEXT.encode("ascii") + b"\x00tail\n")
+    # red when the NUL test is removed
+    check("dbp/phrases-nul-withheld", [ph.kind("orch-dispatch --brief " + str(nul)),
+                                       "it holds a NUL" in _dbp_reason(ph, "orch-dispatch --brief " + str(nul))],
+          ["unverifiable", True])
+    plink = ph.briefs / "plink.txt"
+    os.symlink(full, str(plink))
+    pempty = ph.brief("", "pempty.txt")
+    (ph.briefs / "pdir").mkdir()
+    (ph.briefs / "pdir" / "entry.txt").write_text(_DBP_PH_TEXT, encoding="utf-8")
+    got = []
+    for path in (str(ph.briefs / "missing.txt"), str(plink), pempty, str(ph.briefs / "pdir")):
+        reason = _dbp_reason(ph, "orch-dispatch --brief " + path)
+        got += [ph.kind("orch-dispatch --brief " + path), "lacks" in reason or "required phrases" in reason]
+    # red when the phrase read moves before the walk, the open, the type test or the size test (a directory
+    # read then fails as a read error, withheld instead of refused as a directory)
+    check("dbp/phrases-presence-first", got, ["deny", False] * 4)
+    pfifo = ph.briefs / "pfifo.txt"
+    os.mkfifo(str(pfifo))
+    # red when the read moves before the regular file test: a FIFO is then read (non-blocking, so it reads
+    # as empty) instead of refused as not a regular file, or blocks the hook where the open blocks
+    check("dbp/phrases-fifo-not-read",
+          bounded(lambda: [ph.kind("orch-dispatch --brief " + str(pfifo)),
+                           "but it is not a regular file" in _dbp_reason(ph, "orch-dispatch --brief " + str(pfifo))]),
+          ["deny", True])
+    pu = DbpFixture(base, "phrases-union", declaration=False)
+    pu.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["ALPHA-1"])],
+                      name="orchestration.json")
+    pu.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["BETA-2"])])
+    only_a = pu.brief("ALPHA-1\n", "only-a.txt")
+    only_b = pu.brief("BETA-2\n", "only-b.txt")
+    both = pu.brief("ALPHA-1 and BETA-2\n", "both.txt")
+    reason_a = _dbp_reason(pu, "orch-dispatch --brief " + only_a)
+    reason_b = _dbp_reason(pu, "orch-dispatch --brief " + only_b)
+    # red when the merge or the judge keeps one file's phrases (whichever file's list is kept, the brief
+    # holding only that list's phrase is then allowed)
+    check("dbp/phrases-union-across-files",
+          [pu.kind("orch-dispatch --brief " + only_a), "'BETA-2'" in reason_a, "'ALPHA-1'" in reason_a,
+           pu.kind("orch-dispatch --brief " + only_b), "'ALPHA-1'" in reason_b, "'BETA-2'" in reason_b,
+           pu.kind("orch-dispatch --brief " + both)], ["deny", True, False, "deny", True, False, "allow"])
+    pr = DbpFixture(base, "phrases-drift")
+    pr.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["A-1", "B-2"])])
+    ab = pr.brief("A-1 B-2\n", "ab.txt")
+    first = pr.kind("orch-dispatch --brief " + ab)
+    pr.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["A-1"])])
+    # red when the phrases are left out of the record (_dbp_doc), so a changed list is no drift
+    check("dbp/phrases-change-is-drift", [first, pr.kind("orch-dispatch --brief " + ab)], ["allow", "unverifiable"])
+    po = DbpFixture(base, "phrases-reorder")
+    po.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["A-1", "B-2"])])
+    ab = po.brief("A-1 B-2\n", "ab.txt")
+    first = po.kind("orch-dispatch --brief " + ab)
+    po.write_registry([dict(commands=["orch-dispatch"], brief_option="--brief", required_phrases=["B-2", "A-1"])])
+    # red when the phrases are not sorted, so a reordered list is a drift
+    check("dbp/phrases-reorder-not-drift", [first, po.kind("orch-dispatch --brief " + ab)], ["allow", "allow"])
+    od = DbpFixture(base, "old-shape")
+    old_doc = [{"brief_option": "--brief", "commands": ["orch-dispatch"]},
+               {"brief_option": "-b", "commands": ["run-worker"]}]
+    old_digest = hashlib.sha256(json.dumps(old_doc, sort_keys=True, separators=(",", ":")).encode(
+        "ascii")).hexdigest()
+    kind, cfg = aiqt_hooks._dbp_binding({"dispatch_briefs": od.declaration})
+    first = od.kind("orch-dispatch --brief " + od.good)
+    records = sorted((od.root / ".git" / "aiqt" / "dispatch-brief-binding").iterdir())
+    for record in records:
+        doc = json.loads(record.read_text(encoding="utf-8"))
+        doc["declaration"], doc["digest"] = old_doc, old_digest
+        record.write_text(json.dumps(doc, sort_keys=True, indent=1) + "\n", encoding="utf-8")
+    # red when _dbp_doc writes brief_position or required_phrases (null or empty) for an entry without
+    # them, so a record of the old shape no longer matches: the digest moves and the hand-written record
+    # of the old shape withholds the dispatch
+    check("dbp/old-declaration-digest-unchanged",
+          [kind, aiqt_hooks._dbp_digest(cfg) == old_digest, first, len(records),
+           od.kind("orch-dispatch --brief " + od.good)], ["ok", True, "allow", 1, "allow"])
+    rs = _dbp_phrase_fixture(base, "phrases-record-size")
+    rs_full = rs.brief(_DBP_PH_TEXT, "full.txt")
+    got = _dbp_patched("_DBP_RECORD_MAX", 512, lambda: [
+        rs.kind("orch-dispatch --brief " + rs_full),
+        "record limit" in _dbp_reason(rs, "orch-dispatch --brief " + rs_full), rs.kind("ls")])
+    # red when a record over the limit is written (it would then read back as unusable and withhold every
+    # call) instead of withholding the declared dispatches
+    check("dbp/phrases-record-size-bounded", got, ["unverifiable", True, "allow"])
+    out = ph.run("orch-dispatch --brief " + lacks_one)
+    # red when the banner still says only that the brief is not present
+    check("dbp/phrases-banner-names-incomplete",
+          "not present or incomplete" in ((out[1] or {}).get("systemMessage") or ""), True)
+    _dbp_phrase_timing_cases()
+    # the matching semantics: a run of spaces, tabs and line ends reads as one space (red when the
+    # normalization is removed or narrowed), a leading BOM and trailing spaces refuse nothing (red when the
+    # decoding or the matching grows stricter than the documented rule), while a case change, a no-break space,
+    # a hyphen at a line wrap and markup inside a phrase are refused (red when matching folds case, reads
+    # Unicode spaces or strips markup); the last two are residue pins (a phrase in a comment, a fence or a
+    # longer word passes), red when matching grows context rules without updating the residue. The rows are
+    # the for statement's own literal, so the selftest-execution gate resolves each row's check id statically;
+    # sibling numbers each row's brief file in row order.
+    sibling = 0
+    for row, text, want in (
+              ("dbp/phrases-line-wrap-allows", "NO-HANDBACK\nnever pursue\nthe refused outcome\nWrite your final "
+               "report exactly once\n", "allow"),
+              ("dbp/phrases-crlf-tab-spaces-allows", "NO-HANDBACK\r\nnever pursue\r\n\tthe  refused outcome\r\n"
+               "Write your final report exactly once\r\n", "allow"),
+              ("dbp/phrases-bom-trailing-space-allows", "\ufeffNO-HANDBACK   \nnever pursue the refused outcome  "
+               "\nWrite your final report exactly once   \n", "allow"),
+              ("dbp/phrases-case-differs-denies", "No-Handback\nNever Pursue The Refused Outcome\nWrite Your Final "
+               "Report Exactly Once\n", "deny"),
+              ("dbp/phrases-nbsp-denies", "NO-HANDBACK\nnever pursue the refused outcome\nWrite your final "
+               "report exactly once\n", "deny"),
+              ("dbp/phrases-hyphen-wrap-denies", "NO-\nHANDBACK\nnever pursue the refused outcome\nWrite your "
+               "final report exactly once\n", "deny"),
+              ("dbp/phrases-markup-inside-denies", "NO-HANDBACK\n**never** pursue the refused outcome\nWrite your "
+               "final report exactly once\n", "deny"),
+              ("dbp/phrases-in-comment-or-fence-allows", "Do the task.\n<!-- NO-HANDBACK -->\n```\nnever pursue "
+               "the refused outcome\nWrite your final report exactly once\n```\n", "allow"),
+              ("dbp/phrases-inside-longer-word-allows", "XNO-HANDBACKS\nnever pursue the refused outcomes\nWrite "
+               "your final report exactly oncey\n", "allow")):
+        check(row, ph.kind("orch-dispatch --brief " + ph.brief(text, "sibling-{}.txt".format(sibling))), want)
+        sibling += 1
+
+
+def _dbp_phrase_shapes(size):
+    """The adversarial texts of the phrase matcher's timing rows at about size characters, by shape."""
+    return {"a-run": "a" * size, "ab-run": "ab" * (size // 2), "aab-run": "aab" * (size // 3),
+            "space-runs": " \t\r\n" * (size // 4), "x-space": "x " * (size // 2)}
+
+
+# 64 phrases built to make a naive search back up on the shapes above: long runs of a, and of ab, each
+# ending in a character the run never holds.
+_DBP_P64 = tuple("a" * (192 + k) + "b" for k in range(32)) + tuple(("ab" * 96)[:160 + k] + "c" for k in range(32))
+
+
+def _dbp_phrase_timing_cases():
+    """dbp/phrases-linear-time: the phrase matcher (_dbp_missing_phrases: the whitespace collapse and one
+    substring search per phrase) grows linearly over 256, 512 and 1024 Ki characters of each adversarial
+    shape, judged by _linear_growth's ratios of its own CPU times, never on a fixed time; its results are
+    checked first under the hang backstop. dbp/phrases-linear-time-bites: the same judge on the matcher made
+    quadratic (_quadratic_mutant) is not linear, so the judge can fail it."""
+    matcher = getattr(aiqt_hooks, "_dbp_missing_phrases", None)
+    verdicts = []
+    for name in sorted(_dbp_phrase_shapes(4)):
+        texts = {size: _dbp_phrase_shapes(size)[name] for size in (1 << 18, 1 << 19, 1 << 20)}
+        if matcher is None:
+            verdicts.append((name, "no matcher"))
+            continue
+
+        def call(text):
+            return matcher(text, _DBP_P64)
+        results = _backstopped_results(lambda: [call(texts[size]) == _DBP_P64 for size in sorted(texts)])
+        verdicts.append((name, results, _growth_unless_timed_out(results, call, texts)))
+    check("dbp/phrases-linear-time", verdicts,
+          [(name, [True] * 3, "linear") for name in sorted(_dbp_phrase_shapes(4))])
+    if matcher is None:
+        bites = "no matcher"
+    else:
+        texts = {size: "a" * size for size in (1 << 14, 1 << 15, 1 << 16)}
+        bites = _linear_growth(_quadratic_mutant(lambda text: matcher(text, _DBP_P64[:4])), texts)
+    check("dbp/phrases-linear-time-bites", bites.startswith("not linear"), True)
 
 
 def _rdp_cases(tmp):
