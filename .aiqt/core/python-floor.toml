@@ -224,6 +224,7 @@ guarded-surfaces = [
     "tools/selftest_orch_round_gate.py",
 ]
 nonblocking-surfaces = [
+    ".preview/clock-inject.py",
     ".preview/constraint-reread.py",
     ".preview/rerun-pass-check.py",
     ".preview/stamp-truth-stop.py",

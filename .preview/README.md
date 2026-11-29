@@ -28,32 +28,42 @@ records, background polling loops, existing working-record files, and commands t
 pattern, and `char-policy-write.py` applies your repository's own character policy to file writes; it backs
 no rule in the pack and claims none. Each one is a discipline guard against accidental drift, not a
 security boundary, and each one fails open: if the hook hits an error or input it cannot evaluate, it gets
-out of the way rather than blocking your work. Two exceptions block instead: an interpreter older than
-Python 3.14, described with the launch line below, and, on the six `PreToolUse` hooks, a deny decision that
+out of the way rather than blocking your work. Three exceptions can block instead, each described with the
+launch line below. First, on an interpreter older than Python 3.14 the six `PreToolUse` hooks deny every
+tool call they check; the other four hooks then exit with a non-blocking error and block nothing. Second,
+Python itself exits 2 before any hook code runs when the interpreter is too old to accept the `-I` option
+or cannot open the hook file a settings entry names (moved, deleted, or unreadable); that blocks on every
+event where exit 2 blocks, including each prompt for the three hooks registered on `UserPromptSubmit`.
+Third, on the six `PreToolUse` hooks, a deny decision that
 cannot be written to standard output and flushed (a full device, a closed pipe), where the hook exits 2
 rather than let a decided deny dissolve into a silent allow (a lost deny blocks, never allows; a lost
 advisory note still allows with exit 0). Each file states
 what it does not catch in a section headed `RESIDUAL COVERAGE` in its opening docstring; that section is
 the authority, and the summary further down this page only points to it.
 
-- **`clock-inject.py`** reads the real clock after each tool call and adds two short lines to the
-  assistant's context, both from one reading. The first is
-  `CLOCK (read by hook, authoritative): <local time> | <UTC time>`, followed by the elapsed time when a lease
-  is configured (`session elapsed`, or `transcript elapsed` when the lease records no start time and the
+- **`clock-inject.py`** reads the real clock after each tool call (and, registered for `UserPromptSubmit`,
+  when you submit a prompt) and adds two short lines to the assistant's context, both from one reading.
+  The first is `CLOCK (read by hook, authoritative): <local time> | <UTC time>`, followed by the elapsed
+  time when a lease is configured (`session elapsed`, or `transcript elapsed` when the lease records no start time and the
   hook falls back to the transcript's first entry). The second is a console stamp ready to copy, for example
   `CONSOLE PREFIX (copy exactly): [2026-11-21 18:33 EST]`: the same instant floored to the minute (never
   rounded up), `EDT` while Toronto observes daylight saving time and `EST` otherwise. Both lines use the
   America/Toronto zone from the system zone database whatever the process zone (`TZ`); the zone is loaded
-  once per tool call and both lines use that one result. When that zone entry
+  once per reading and both lines use that one result. When that zone entry
   is missing or cannot be loaded, the CLOCK line uses the process zone instead and the CONSOLE PREFIX line is
-  left out. Hook input over 8 MiB is discarded unparsed (the hook reads at most 8 MiB plus one byte); the
-  clock line is still added, without elapsed time from the transcript, and because the discarded input's
-  event name is unknown the reply names `PostToolUse`, even after a `PostToolUseFailure` call. Input that is
-  not valid JSON is answered the same way. The freshest time value in context
-  is then a real reading, not one the model composed. It informs; it blocks nothing. Events:
-  `PostToolUse` (after a tool call that succeeded) and `PostToolUseFailure` (after one that started and
-  failed); register both to cover both outcomes. The pack's plugin now adds its own host clock line on
-  both events (the `clock-inject-post` and `clock-inject-failure` controls), without the elapsed time;
+  left out. Hook input over 8 MiB is discarded unparsed (the hook reads at most 8 MiB plus one byte);
+  because the discarded input's event name is unknown, the hook then adds no clock line at all (it exits 0
+  with nothing on standard output) rather than answer under an event name that might not match the call.
+  Input that cannot be read, is not valid JSON, or is not a JSON object is handled the same way; a JSON
+  object whose event name is missing or unknown still gets the clock line, under `PostToolUse`. Whenever
+  the line is added, the freshest time value in context is a real reading, not one the model composed. It informs, and its own code blocks nothing; Python
+  can still exit 2 before the hook runs (an interpreter too old for `-I`, or a hook file it cannot open),
+  which blocks every prompt on `UserPromptSubmit` (see the launch line below). Events:
+  `PostToolUse` (after a tool call that succeeded), `PostToolUseFailure` (after one that started and
+  failed), and `UserPromptSubmit` (when you submit a prompt); register the first two to cover both tool
+  outcomes, and add `UserPromptSubmit` so a turn that starts from your prompt starts with a fresh reading.
+  The pack's plugin now adds its own host clock line on
+  both tool events (the `clock-inject-post` and `clock-inject-failure` controls), without the elapsed time;
   installed beside the plugin, this hook adds a second clock line after each tool call.
 - **`stamp-truth-stop.py`** checks each finished turn. When the assistant's prose carries a timestamp with
   an explicit zone that lies ahead of the clock, or an elapsed-time footer that disagrees with the
@@ -245,7 +255,7 @@ files are served from this repository's main branch; for a raw download, use
 | File | SHA-256 | Link |
 |---|---|---|
 | `char-policy-write.py` | `6529312e9dadd856353294d8774f09f02525f1a65b71598d88843140617894dc` | [char-policy-write.py](char-policy-write.py) |
-| `clock-inject.py` | `e96d68573f59be39a49d077a885437428fbcc1340bc3ea62c8db8517ec297fc7` | [clock-inject.py](clock-inject.py) |
+| `clock-inject.py` | `0d5c4117c9613e2f3ce01065c9ddc1ab9b2b8061bb459b8147d06a531ec1d67d` | [clock-inject.py](clock-inject.py) |
 | `constraint-reread.py` | `5f8ffc633993ebb9b84b1c858b5d03fa94511c30cc1624f6c2813a0e3268a9fb` | [constraint-reread.py](constraint-reread.py) |
 | `future-stamp-write.py` | `7f36677587e0dfecd277e57f1f39c3bfae92e1206b464625734868d87b7b40f6` | [future-stamp-write.py](future-stamp-write.py) |
 | `pattern-self-match.py` | `84bcb120cc1d30df845e4c2f77d7033a1bb9af473b9a0ffd336a622ae67fe6cd` | [pattern-self-match.py](pattern-self-match.py) |
@@ -342,10 +352,15 @@ fails and report it; do not work around a failed check.
      flush are best-effort: the exit status does not depend on them (each hook exits without the
      interpreter's own exit-time stream flush, so a stream whose flush fails cannot replace the
      exit), and the refusal holds even when standard error is unavailable or failing.
-     Claude Code reads the exit by event: for `clock-inject.py` (`PostToolUse`, `PostToolUseFailure`) the
-     exit is 2 and the tool has already run, so the line only reaches the assistant and nothing is
-     blocked; for the six `PreToolUse` hooks the exit is 2 and every matching tool call the launch guard
-     does not skip is denied; for `stamp-truth-stop.py` (`Stop`), `constraint-reread.py` (`SessionStart`,
+     Claude Code reads the exit by event: for the six `PreToolUse` hooks the exit is 2 and every matching
+     tool call the launch guard does not skip is denied; for `clock-inject.py` (`PostToolUse`,
+     `PostToolUseFailure`, and `UserPromptSubmit`) the exit is 1, a non-blocking error, so the tool call
+     has already run or the prompt goes ahead, and no clock line is added (exit 2 would block every
+     prompt). That choice has a cost after a tool call: there, exit 2 feeds the hook's standard error back
+     to the assistant (the hooks reference cited in `.aiqt/core/hooks/scripts/aiqt_hooks.py`), and this page
+     does not establish that exit 1 does, so do not rely on the assistant to report the error line; test the
+     hook yourself after you install it. `rerun-pass-check.py` makes the same trade on its tool events. For
+     `stamp-truth-stop.py` (`Stop`), `constraint-reread.py` (`SessionStart`,
      `PreCompact`, `UserPromptSubmit`, and `Stop`), and `rerun-pass-check.py` (`PostToolUse`,
      `PostToolUseFailure`, `UserPromptSubmit`, and `Stop`) the exit is 1, a non-blocking error, so no
      reminder or note is added and every stop goes ahead unchecked (exit 2 would block the stop, and the
@@ -359,13 +374,20 @@ fails and report it; do not work around a failed check.
      `char-policy-write.py`, which use them, and exits 1. Exit 1 is a non-blocking error on these hooks'
      events, so a `PreToolUse` hook then allows every tool call unchecked; exit 2 on `Stop` blocks the
      stop, and the hook's own block cap never runs, and exit 2 on `UserPromptSubmit` blocks the prompt.
-     If you see any of these errors, upgrade Python or remove the hook's entry.
+     If you see any of these errors, upgrade Python or remove the hook's entry. Python also exits 2,
+     before any hook code runs, when it cannot open the file an entry names (a moved, deleted, or
+     unreadable hook file), with the same effect by event: every matching tool call is denied on
+     `PreToolUse`, every stop is blocked on `Stop`, and every prompt is blocked on `UserPromptSubmit`
+     (`clock-inject.py`, `constraint-reread.py`, and `rerun-pass-check.py`); after a tool call it blocks
+     nothing. A directory at that path makes Python exit 1 instead, a non-blocking error. Before you move,
+     rename, or delete a hook file, remove or update its entries.
    - In JSON, each `"` inside the command is written `\"`, as in the entries below. The `timeout` value is
      the most seconds Claude Code lets one run of the hook take.
 
    This combined example shows the ten hooks. Copy only entries for hooks you have downloaded,
    checked, and tested. `clock-inject.py` needs both `PostToolUse` and `PostToolUseFailure`, with no
-   matcher (all tools); `stamp-truth-stop.py` uses `Stop`, with no matcher. On `PreToolUse`,
+   matcher (all tools), and uses `UserPromptSubmit` (no matcher) for a reading when you submit a prompt;
+   `stamp-truth-stop.py` uses `Stop`, with no matcher. On `PreToolUse`,
    `future-stamp-write.py` matches file writes and shell commands, `char-policy-write.py` matches file writes
    only, and the other four match `Bash`.
    `constraint-reread.py` uses `SessionStart` (matcher `compact`), `PreCompact`, `UserPromptSubmit`, and
@@ -390,6 +412,7 @@ fails and report it; do not work around a failed check.
          { "hooks": [ { "type": "command", "timeout": 30, "command": "/bin/sh -c '[ -d /dev/stdin ] || [ -d /dev/stdout ] || [ -d /dev/stderr ] || exec python3 -I -S -B \"/ABSOLUTE/PATH/TO/.claude/hooks/constraint-reread.py\"'" } ] }
        ],
        "UserPromptSubmit": [
+         { "hooks": [ { "type": "command", "timeout": 10, "command": "/bin/sh -c '[ -d /dev/stdin ] || [ -d /dev/stdout ] || [ -d /dev/stderr ] || exec python3 -I -S -B \"/ABSOLUTE/PATH/TO/.claude/hooks/clock-inject.py\"'" } ] },
          { "hooks": [ { "type": "command", "timeout": 30, "command": "/bin/sh -c '[ -d /dev/stdin ] || [ -d /dev/stdout ] || [ -d /dev/stderr ] || exec python3 -I -S -B \"/ABSOLUTE/PATH/TO/.claude/hooks/constraint-reread.py\"'" } ] },
          { "hooks": [ { "type": "command", "timeout": 30, "command": "/bin/sh -c '[ -d /dev/stdin ] || [ -d /dev/stdout ] || [ -d /dev/stderr ] || exec python3 -I -S -B \"/ABSOLUTE/PATH/TO/.claude/hooks/rerun-pass-check.py\"'" } ] }
        ],
@@ -583,8 +606,10 @@ section of its opening docstring. Read that section before relying on a hook; in
   It reproduces the host clock and zone database faithfully, so a wrong host clock or stale zone rules give
   wrong readings, and elapsed time is only as right as the lease; `transcript elapsed` counts from the
   transcript's first entry, so it overstates a resumed session. The CONSOLE PREFIX line is the minute of
-  the tool call, so a message composed much later carries an old stamp. It does not fire for a tool call
-  rejected before it ran, or across a stretch of prose with no tool call.
+  the reading (the tool call or the prompt), so a message composed much later carries an old stamp. It does
+  not fire for a tool call rejected before it ran, or across a stretch of prose with no tool call. Hook
+  input it did not parse (over 8 MiB, unreadable, not JSON, or not a JSON object) gets no clock line on
+  any event.
 - **`stamp-truth-stop.py`** checks only timestamps written with an explicit zone; an unzoned, 12-hour, or
   natural-language time is not checked. A fabricated time in a code span, a code block, a `>` quote line,
   or within three words after a scheduling word passes. A genuinely future time mentioned in plain prose without a
