@@ -16647,7 +16647,53 @@ def _commit_syntax_step(seg):
     return _CommitStep(kind, target, branch, seg)
 
 
-def _commit_apparent_segment(seg, named=False):
+# The read-only git object and history readers whose plain arguments may spell the word commit without running one:
+# cat-file names an object type ('git cat-file commit HEAD', git-cat-file(1)), rev-parse and rev-list take a peel
+# suffix ('HEAD^{commit}', gitrevisions(7)), and log and show take a --format or --pretty template ('git log
+# --format="commit %H"', git-log(1), git-show(1)). Each reads objects and history; no argument of theirs names a
+# program to run (a pager, an external diff or a textconv filter comes from configuration or the environment, which
+# the word commit in an argument does not change).
+_COMMIT_READER_SUBCOMMANDS = frozenset(("cat-file", "rev-list", "rev-parse", "log", "show"))
+# The git global options a reader segment may carry before its subcommand (with -C and its value): none names
+# configuration, an alias or a place git runs a program from.
+_COMMIT_READER_GLOBAL_FLAGS = frozenset(("--no-pager", "-P"))
+_COMMIT_WORD_RE = re.compile(r"(?i)\bcommit\b")
+
+
+def _commit_reader_segment(seg):
+    """Whether a parsed segment is a plain read-only git reader (_COMMIT_READER_SUBCOMMANDS) whose words before its
+    arguments carry no commit word, so a commit word in it lies only in the reader's plain decoded arguments.
+
+    The segment qualifies only when all of these hold. Its first word is exactly git: no assignment before it (a
+    GIT_CONFIG_* or GIT_PAGER value among them), no path to another program, no wrapper. Between git and the
+    subcommand stand only --no-pager, -P and separated -C values that do not start with '-', so no -c,
+    --config-env, --exec-path or other global option. The subcommand word is exactly one of the readers, in lower
+    case. No word from git through the subcommand carries an unquoted expansion, glob, brace or leading tilde
+    (argv_opaque), and none of them holds the word commit. The segment has no redirect and no '#', and its raw text
+    passes _commit_raw_literal, which refuses every '$' and backquote outside single quotes (command, process,
+    arithmetic and parameter expansion), an ANSI-C or locale quote, and every unquoted operator character. A brace,
+    glob or tilde in the arguments after the subcommand stays allowed: it only adds or changes reader arguments.
+
+    The caller reads a git alias first (_git_alias_segment), so a segment that defines one, or runs under one the
+    command or the hook's environment names, is apparent before this test runs."""
+    tokens = seg.argv
+    if (not tokens or tokens[0] != "git" or seg.redirects or len(seg.argv_opaque) != len(tokens)
+            or "#" in seg.raw or not _commit_raw_literal(seg.raw)):
+        return False
+    i = 1
+    while i < len(tokens):
+        if tokens[i] in _COMMIT_READER_GLOBAL_FLAGS:
+            i += 1
+        elif tokens[i] == "-C" and i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+            i += 2
+        else:
+            break
+    if i >= len(tokens) or tokens[i] not in _COMMIT_READER_SUBCOMMANDS or any(seg.argv_opaque[:i + 1]):
+        return False
+    return not _COMMIT_WORD_RE.search(" ".join(tokens[:i + 1]))
+
+
+def _commit_apparent_segment(seg, named=False, readers=False):
     """Conservative detection for an UNCLASSIFIED segment only.
 
     Decoded words expose ordinary quote/backslash fragmentation. Raw text additionally
@@ -16660,6 +16706,12 @@ def _commit_apparent_segment(seg, named=False):
     command's text names a git configuration variable or the hook's environment
     carries one naming an alias (_git_alias_outside, _git_alias_segment).
 
+    With readers (a command the lexer read to its end), a plain read-only git reader
+    whose commit word lies only in its plain decoded arguments (_commit_reader_segment:
+    'git cat-file commit HEAD', 'git rev-parse HEAD^{commit}') is not apparent; the
+    decoded and raw scans below still read every other unclassified segment. An
+    unparseable command passes no readers: its whole-text scan reads it as before.
+
     This does not discover every renamed executable, alias, function, opaque script,
     or unparseable fragmentation. Detection is not a Bash interpreter.
     """
@@ -16668,6 +16720,8 @@ def _commit_apparent_segment(seg, named=False):
         return True
     if _git_alias_segment(seg.argv, named):
         return True
+    if readers and _commit_reader_segment(seg):
+        return False
     return bool(_RAW_COMMIT_RE.search(" ".join(seg.argv))
                 or _RAW_COMMIT_RE.search(seg.raw))
 
@@ -16740,7 +16794,7 @@ def _commit_command_syntax(command):
     commits = tuple(i for i, step in enumerate(steps)
                     if step is not None and step.kind == "commit")
     named = _git_alias_outside(command)
-    hidden = any(_commit_apparent_segment(seg, named)
+    hidden = any(_commit_apparent_segment(seg, named, readers=True)
                  for seg, step in zip(records, steps) if step is None)
     if not commits and not hidden:
         return _CommitSyntax("outside", records, steps, (), "no apparent direct commit")
