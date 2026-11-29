@@ -2481,6 +2481,11 @@ expected-check-ids = [
   "ci/main-health-push-event-only",
   "ci/main-health-malformed-record-not-skipped",
   "ci/main-health-no-rev-resolution",
+  "ci/timeout-command-value-refused",
+  "ci/timeout-non-numeric-refused",
+  "ci/timeout-leading-zero-or-sign-refused",
+  "ci/timeout-default-900",
+  "ci/timeout-valid-value-used",
   "ci/finalise-harness-error-keeps-failures",
 ]
 [[suite]]
