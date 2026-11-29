@@ -11131,8 +11131,8 @@ _DEADLINE_HANG_SECONDS = 60.0
 # The deadline child's fixed wall-clock limit (_deadline_child_wait): a child still running after it is
 # killed, whatever the load, and nothing is divided by anything. The deadline child runs every deadline
 # check but the timed dl-shape sweep (_deadline_child); on one 96-CPU host at main 3ae46076 its parts took
-# 58.5 and 68.3 s (two sweeps, 2026-11-29) and the whole child 60.9, 61.1 and 66.1 s (three runs, the same
-# day), a margin of over 13 times.
+# 58.5 and 68.3 s (two sweeps, 2026-11-29), and the whole child, run alone at a 1-minute load average of 66
+# to 78, 72.3 s (one run, the same day), a margin of about 12.4 times.
 _DEADLINE_CHILD_TIMEOUT = 900
 # The timed dl-shape sweep runs in _DEADLINE_SHARD_COUNT deadline shard children (_deadline_shard_child),
 # one after another, each over a fixed share of the _DEADLINE_CASES handlers (_deadline_shards, which deals
@@ -15941,7 +15941,12 @@ def _deadline_shard_partition_failures():
     dl-shard-partition-twice: the shards in use with one handler also put in a second shard must give a
     line naming it as in more than one shard.
     dl-shard-partition-new: a handler added to the table (a name it does not hold) lands in exactly one
-    shard of _deadline_shards over the larger table, with every other handler still in exactly one."""
+    shard of _deadline_shards over the larger table, with every other handler still in exactly one.
+    dl-shard-partition-unknown: the shards in use with a name the table does not hold added to the first
+    shard must give a line naming it as a shard entry with no timed shapes.
+    dl-shard-partition-orphan: the shards over the table with every _DEADLINE_PLAIN_CASES handler taken
+    out (each in turn) must give a line naming that handler as a plain-cwd handler outside the partitioned
+    table, since its plain cases would then run in no shard."""
     out = []
     names = sorted(_DEADLINE_CASES)
     shards = _deadline_shards()
@@ -15972,6 +15977,19 @@ def _deadline_shard_partition_failures():
     if len(landed) != 1 or _deadline_shard_partition_problems(grown, names + [new]):
         out.append("(dl-shard-partition-new) a new handler must land in exactly one shard, got shard(s) {!r}: "
                    "{}".format(landed, "; ".join(_deadline_shard_partition_problems(grown, names + [new]))))
+    stray = "dl_shard_unknown_entry"
+    added = [shard + (stray,) if index == 0 else shard for index, shard in enumerate(shards)]
+    if not names_it(_deadline_shard_partition_problems(added, names), "shard entries with no timed shapes: ",
+                    stray):
+        out.append("(dl-shard-partition-unknown) the shards with {} added to the first must name it as a shard "
+                   "entry with no timed shapes, got {!r}".format(
+                       stray, _deadline_shard_partition_problems(added, names)))
+    for name in sorted(_DEADLINE_PLAIN_CASES):
+        rest = [entry for entry in names if entry != name]
+        problems = _deadline_shard_partition_problems(_deadline_shards(rest), rest)
+        if not names_it(problems, "plain-cwd handlers outside the partitioned table: ", name):
+            out.append("(dl-shard-partition-orphan) the shards over the table with {} taken out must name it as "
+                       "a plain-cwd handler outside the partitioned table, got {!r}".format(name, problems))
     return out
 
 
@@ -16143,6 +16161,8 @@ def _test_deadline_posture(failures, tmp):
     with _timing_notes_quiet():
         failures.extend(_deadline_children_run_failures(tmp / "dl-children-run"))
     failures.extend(_deadline_shard_partition_failures())
+    failures.extend(_deadline_shard_runs_failures(tmp / "dl-shard-runs"))
+    failures.extend(_deadline_limit_failures(tmp / "dl-limit"))
     failures.extend(_deadline_children_failures(_deadline_children(tmp)))
 
 
@@ -16210,7 +16230,10 @@ def _deadline_children_run_failures(tmp):
     dl-children-run-malformed: a child that exits 0 printing a JSON object, not a list, gives exactly one
     dl-child-failed line.
     dl-children-run-found: a child that exits 0 printing a list holding one failure, beside a passing one,
-    gives exactly that failure."""
+    gives exactly that failure.
+    The expected lines' labels are built at run time ("({}) ...".format(label)), as stop-field-claim-read's
+    are, so the label-unique check (_duplicate_label_failures) reads these rows as checks of the dl-child-*
+    failure messages, not as further cases under those labels."""
     out = []
     tmp.mkdir(parents=True, exist_ok=True)
     passing = "import sys; sys.stdout.write('[]')"
@@ -16227,7 +16250,8 @@ def _deadline_children_run_failures(tmp):
     got = _deadline_children_failures([("shard a", passing, (), 30.0),
                                        ("shard b", "import time; time.sleep(600)", (), 1.0),
                                        ("shard c", marking, (str(marker),), 30.0)])
-    if not (len(got) == 1 and got[0].startswith("(dl-child-timeout) shard b did not finish within its 1.0s")
+    if not (len(got) == 1
+            and got[0].startswith("({}) shard b did not finish within its 1.0s".format("dl-child-timeout"))
             and ran(marker)):
         out.append("(dl-children-run-timeout) a child stopped at its limit must fail the row with one "
                    "dl-child-timeout line naming it while the next child still runs, got {!r}, the next child "
@@ -16235,12 +16259,13 @@ def _deadline_children_run_failures(tmp):
     marker = tmp / "after-exit"
     got = _deadline_children_failures([("shard a", "import sys; sys.exit(3)", (), 30.0),
                                        ("shard b", marking, (str(marker),), 30.0)])
-    if not (len(got) == 1 and got[0].startswith("(dl-child-failed) shard a failed (exit 3)") and ran(marker)):
+    if not (len(got) == 1 and got[0].startswith("({}) shard a failed (exit 3)".format("dl-child-failed"))
+            and ran(marker)):
         out.append("(dl-children-run-exit) a child exiting 3 must fail the row with one dl-child-failed line "
                    "naming it while the next child still runs, got {!r}, the next child {}".format(
                        got, "ran" if ran(marker) else "did not run"))
     got = _deadline_children_failures([("shard a", "import sys; sys.stdout.write('{}')", (), 30.0)])
-    if not (len(got) == 1 and got[0].startswith("(dl-child-failed) shard a failed (exit 0)")):
+    if not (len(got) == 1 and got[0].startswith("({}) shard a failed (exit 0)".format("dl-child-failed"))):
         out.append("(dl-children-run-malformed) a child printing a JSON object must fail the row with one "
                    "dl-child-failed line, got {!r}".format(got))
     got = _deadline_children_failures([
@@ -16249,6 +16274,109 @@ def _deadline_children_run_failures(tmp):
     if got != ["(dl-shape-x) stand-in failure"]:
         out.append("(dl-children-run-found) a child printing one failure must fail the row with exactly that "
                    "failure, got {!r}".format(got))
+    return out
+
+
+# Put before a deadline child's own code (_deadline_children) by dl-shard-runs: in the child, the deadline
+# child's checks give nothing, _timed_runs times nothing (one stand-in run per case), and the shape verdicts
+# give back the (handler, shape, size) of every case the sweep reached instead of judging it, so the child
+# prints the cases it ran. The child's own code then runs unchanged, with its own arguments.
+_DEADLINE_RUNS_STUB = ("import json, sys; sys.path.insert(0, sys.argv[1]); import selftest_aiqt_hooks as m; "
+                       "m._deadline_child = lambda tmp: []; "
+                       "m._timed_runs = lambda timed: (0.0, [(0.0, 0.0, 'stand-in')]); "
+                       "m._deadline_shape_verdicts = lambda runs, *rest: [list(run[:3]) for run in runs]; ")
+# The wall-clock limit of one stubbed child under dl-shard-runs: it only imports this module, builds its
+# fixtures and lists its cases, so a child still running after this is hung.
+_DEADLINE_RUNS_STUB_LIMIT = 120.0
+
+
+def _deadline_shard_planned(shard):
+    """The (handler, shape, size) cases deadline shard shard (a tuple of _DEADLINE_CASES keys) is planned to
+    time, as a Counter, read from the tables alone (not from _deadline_shape_runs): each handler's
+    _DEADLINE_CASES shapes, every _DEADLINE_HASH_SHAPES shape and its _DEADLINE_PLAIN_CASES shapes, each at
+    every _DEADLINE_SIZES size."""
+    return collections.Counter(
+        (name, shape, size) for name in shard
+        for shape in _DEADLINE_CASES[name] + _DEADLINE_HASH_SHAPES + _DEADLINE_PLAIN_CASES.get(name, ())
+        for size in _DEADLINE_SIZES)
+
+
+def _deadline_shard_runs_failures(tmp):
+    """(dl-shard-runs, dl-shard-runs-*) Each child the row launches (_deadline_children) runs exactly its
+    planned share of the sweep. Every child is run as the row runs it (its own code, arguments and limit,
+    through _deadline_child_wait) behind _DEADLINE_RUNS_STUB, so it times nothing and prints the cases it
+    reached:
+    dl-shard-runs-child: the first child, the deadline child, reaches no shape case (prints []).
+    dl-shard-runs-count: the children after it are _DEADLINE_SHARD_COUNT shard children.
+    dl-shard-runs: the k-th shard child reaches exactly the cases of _deadline_shards()[k]
+    (_deadline_shard_planned), each once, so a child given another shard's index, one that ignores its
+    index or runs the whole table, one that drops a handler's plain-cwd cases, and a shard never launched
+    all fail.
+    dl-shard-runs-union: together the shard children reach every case of the table exactly once.
+    A stubbed child does no timed work, so each runs under the smaller of its own limit and
+    _DEADLINE_RUNS_STUB_LIMIT, and a hang here fails within that bound."""
+    out = []
+    tmp.mkdir(parents=True, exist_ok=True)
+    children = _deadline_children(tmp)
+
+    def reached(child):
+        _, code, args, limit = child
+        limit = min(limit, _DEADLINE_RUNS_STUB_LIMIT)
+        proc, waited = _deadline_child_wait(_DEADLINE_RUNS_STUB + code, args, limit)
+        if proc is None:
+            return None, "did not finish within {}s ({})".format(limit, waited)
+        try:
+            found = json.loads(proc.stdout)
+        except ValueError:
+            found = None
+        if proc.returncode != 0 or not isinstance(found, list):
+            return None, "failed (exit {}): {}".format(proc.returncode, (proc.stdout + proc.stderr)[-2000:])
+        try:
+            return collections.Counter(tuple(case) for case in found), waited
+        except TypeError:
+            return None, "printed {!r}".format(found[:5])
+    first, detail = reached(children[0])
+    if first != collections.Counter():
+        out.append("(dl-shard-runs-child) {} must reach no shape case, got {}".format(
+            children[0][0], detail if first is None else sorted(first)[:5]))
+    shards = _deadline_shards()
+    if len(children) - 1 != _DEADLINE_SHARD_COUNT:
+        out.append("(dl-shard-runs-count) the row must launch {} shard children after the deadline child, "
+                   "got {}".format(_DEADLINE_SHARD_COUNT, len(children) - 1))
+    union = collections.Counter()
+    for index, child in enumerate(children[1:]):
+        got, detail = reached(child)
+        want = _deadline_shard_planned(shards[index]) if index < len(shards) else collections.Counter()
+        union += got or collections.Counter()
+        if got != want:
+            out.append("(dl-shard-runs) shard child {} ({}) must reach exactly the {} cases of shard {}, got "
+                       "{}".format(index + 1, child[0], sum(want.values()), index + 1,
+                                   detail if got is None else "{} cases, {} missing, {} extra".format(
+                                       sum(got.values()), sum((want - got).values()),
+                                       sum((got - want).values()))))
+    table = _deadline_shard_planned(sorted(_DEADLINE_CASES))
+    if union != table:
+        out.append("(dl-shard-runs-union) the shard children together must reach every case of the table "
+                   "exactly once, got {} of {} cases".format(sum(union.values()), sum(table.values())))
+    return out
+
+
+def _deadline_limit_failures(tmp):
+    """(dl-limit-pin, dl-limit-use) The children's wall-clock limits are the sized ones and the row uses them:
+    dl-limit-pin: _DEADLINE_CHILD_TIMEOUT is 900 s and _DEADLINE_SHARD_TIMEOUT 800 s, the limits the section
+    comment sizes, so raising either is a visible edit of this row as well.
+    dl-limit-use: the row launches the deadline child under _DEADLINE_CHILD_TIMEOUT and every shard child
+    under _DEADLINE_SHARD_TIMEOUT (_deadline_children)."""
+    out = []
+    if (_DEADLINE_CHILD_TIMEOUT, _DEADLINE_SHARD_TIMEOUT) != (900, 800):
+        out.append("(dl-limit-pin) the deadline child's and each shard's limits must be 900 s and 800 s, got "
+                   "{} s and {} s".format(_DEADLINE_CHILD_TIMEOUT, _DEADLINE_SHARD_TIMEOUT))
+    tmp.mkdir(parents=True, exist_ok=True)
+    limits = [child[3] for child in _deadline_children(tmp)]
+    if limits != [_DEADLINE_CHILD_TIMEOUT] + [_DEADLINE_SHARD_TIMEOUT] * _DEADLINE_SHARD_COUNT:
+        out.append("(dl-limit-use) the row must launch the deadline child under {} s and {} shard children under "
+                   "{} s each, got {!r}".format(_DEADLINE_CHILD_TIMEOUT, _DEADLINE_SHARD_COUNT,
+                                                _DEADLINE_SHARD_TIMEOUT, limits))
     return out
 
 
