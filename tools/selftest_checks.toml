@@ -1722,6 +1722,7 @@ expected-check-ids = [
   "dbp/phrases-over-bound-unread",
   "dbp/phrases-read-bounded-and-growth",
   "dbp/phrases-read-error-withheld",
+  "dbp/phrases-read-error-no-message-names-type",
   "dbp/phrases-empty-read-is-empty",
   "dbp/phrases-invalid-utf8-withheld",
   "dbp/phrases-nul-withheld",

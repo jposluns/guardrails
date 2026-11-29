@@ -38727,7 +38727,7 @@ def _dbp_record_write(home, path, identity, rel, cfg):
     blob = (json.dumps(doc, sort_keys=True, indent=1, ensure_ascii=True) + "\n").encode("ascii")
     if len(blob) > _DBP_RECORD_MAX:
         return "its record would be {} bytes, over the {} byte record limit".format(len(blob), _DBP_RECORD_MAX)
-    tmp ="{}.{}.tmp".format(path, os.urandom(8).hex())
+    tmp = "{}.{}.tmp".format(path, os.urandom(8).hex())
     try:
         for folder in (os.path.dirname(home), home):
             try:
@@ -38878,14 +38878,15 @@ def _dbp_phrase_problem(fd, size, phrases):
     """_dbp_brief_problem's phrase check on the open descriptor fd of a nonempty regular file of size bytes:
     None when the brief holds every phrase, ("missing", the phrases it lacks), ("deny", "it is empty") for a
     file emptied since its size was read, or ("unverifiable", cause) when it cannot be read whole as text.
-    No cause carries a byte of the brief: a decoding error names only its offset."""
+    No cause carries a byte of the brief: a decoding error names only its offset. A leading byte-order mark
+    is kept as text: a phrase is printable ASCII, so it cannot hold one, and one at the start blocks no match."""
     if size > _DBP_PHRASE_MAX_BRIEF:
         return ("unverifiable", "it is larger than {} bytes, the most the phrase check reads".format(
             _DBP_PHRASE_MAX_BRIEF))
     try:
         blob = _rdp_read_fd(fd, _DBP_PHRASE_MAX_BRIEF + 1)
     except OSError as exc:
-        return ("unverifiable", "it cannot be read ({})".format(exc or type(exc).__name__))
+        return ("unverifiable", "it cannot be read ({})".format(str(exc) or type(exc).__name__))
     if not blob:
         return ("deny", "it is empty")
     if len(blob) > _DBP_PHRASE_MAX_BRIEF:
@@ -38894,8 +38895,6 @@ def _dbp_phrase_problem(fd, size, phrases):
         text = blob.decode("utf-8")
     except UnicodeDecodeError as exc:
         return ("unverifiable", "it is not valid UTF-8 (at byte offset {})".format(exc.start))
-    if text.startswith("﻿"):
-        text = text[1:]
     if "\x00" in text:
         return ("unverifiable", "it holds a NUL, after which a dispatcher may read no further")
     missing = _dbp_missing_phrases(text, phrases)

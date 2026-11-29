@@ -881,11 +881,15 @@ def _dbp_position_cases(base, bounded):
     check("dbp/position-nth-word-counted", [pa.kind("fam-dispatch " + good + " " + missing),
                                             pa.kind("fam-dispatch " + missing + " " + good)], ["deny", "allow"])
     # red when option words are skipped instead of refused (the second call then reads GOOD at word 2 under
-    # a parser that takes -m's value, while the dispatcher reads MISSING: the value-counting false allow)
+    # a parser that takes -m's value, while the dispatcher reads MISSING: the value-counting false allow), or
+    # when the dash refusal is removed: word 2 is then review or -v, which is not a file, so each call is
+    # still denied, but as a missing brief, and the reason each call gives is read for the dash refusal
+    option_first = (("fam-dispatch --verbose review " + good, 1), ("fam-dispatch -m review " + good + " " + missing, 1),
+                    ("fam-dispatch --model=x review " + good, 1), ("fam-dispatch review -v " + good, 2),
+                    ("fam-dispatch - " + good, 1))
     check("dbp/position-option-before-brief-denies",
-          [pa.kind("fam-dispatch --verbose review " + good), pa.kind("fam-dispatch -m review " + good + " " + missing),
-           pa.kind("fam-dispatch --model=x review " + good), pa.kind("fam-dispatch review -v " + good),
-           pa.kind("fam-dispatch - " + good)], ["deny"] * 5)
+          [(pa.kind(command), "has a word beginning with - as word {} after the command".format(k) in _dbp_reason(
+              pa, command)) for command, k in option_first], [("deny", True)] * 5)
     # red when -- is skipped as getopt's end of options
     check("dbp/position-double-dash-before-brief-denies", [pa.kind("fam-dispatch -- review " + good),
                                                            pa.kind("fam-dispatch review -- " + good)],
@@ -1108,6 +1112,13 @@ def _dbp_phrase_cases(base, bounded):
                 ph, "orch-dispatch --brief " + full)])
     # red when a read error reads as missing phrases, or crashes the handler
     check("dbp/phrases-read-error-withheld", got, ["unverifiable", True] * 2)
+    stand_in, _limits = _dbp_reads_of(full, _raise(OSError()))
+    got = _dbp_patched("_rdp_read_fd", stand_in, lambda: [
+        ph.kind("orch-dispatch --brief " + full), _dbp_reason(ph, "orch-dispatch --brief " + full)])
+    # red when a read error with no message is named by that empty message instead of its type
+    check("dbp/phrases-read-error-no-message-names-type",
+          [got[0], "it cannot be read (OSError)" in got[1], "it cannot be read ()" in got[1]],
+          ["unverifiable", True, False])
     stand_in, _limits = _dbp_reads_of(full, lambda _fd, _limit: b"")
     got = _dbp_patched("_rdp_read_fd", stand_in, lambda: [ph.kind("orch-dispatch --brief " + full),
                                                            "but it is empty" in _dbp_reason(

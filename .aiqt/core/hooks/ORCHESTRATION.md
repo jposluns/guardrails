@@ -1516,11 +1516,11 @@ checked by this hook only where `dispatch_briefs` lists it.
   brief passes every test above, it is read once, on the descriptor already opened and checked, up to
   1 MiB (1048576 bytes); a larger brief (nothing is then read), one that grows while it is read, a
   read error, the check's budget running out, invalid UTF-8 or a NUL withholds the dispatch as
-  cannot-evaluate, and an empty read is refused as empty. One leading byte-order mark is dropped, each
-  run of ASCII spaces, tabs, carriage returns and line feeds is read as one space, and each phrase
-  must then appear as a case-sensitive substring. A brief lacking any phrase is refused, naming every
-  missing phrase and never any brief text. Declarations of one command in more than one registry file
-  require the union of their phrases.
+  cannot-evaluate, and an empty read is refused as empty. Each run of ASCII spaces, tabs, carriage
+  returns and line feeds is read as one space, and each phrase must then appear as a case-sensitive
+  substring. A leading byte-order mark is read as text; no phrase can hold one, so it blocks no
+  match. A brief lacking any phrase is refused, naming every missing phrase and never any brief text.
+  Declarations of one command in more than one registry file require the union of their phrases.
 - **A brief written in the same call.** It is not modelled: a Bash call that is not one plain command
   and names a declared command anywhere in its text is refused whole, so the brief is written by one
   call and dispatched by the next, and a failed write is visible before the dispatch. A plain `git` or
