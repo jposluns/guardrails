@@ -22794,6 +22794,149 @@ def _fixture_tmpdir(prefix):
     raise OSError("no writable temporary directory outside /dev and /proc ({})".format("; ".join(failures)))
 
 
+# (pl-rdr-*) The word commit as a plain argument of a read-only git object or history reader
+# (_commit_reader_segment). pl-rdr-1 to pl-rdr-4 were read as an apparent commit before the reader admission, so
+# _commit_command_syntax returned unverifiable ('segment outside the admitted commit grammar') and protected_line
+# denied them on a protected HEAD; each is outside now. pl-rdr-k* keep a refusal: a git alias the segment defines or
+# the command names, a -c, --config-env or --exec-path option, an assignment before git, a command, arithmetic or
+# parameter expansion or a backquote, a brace or glob before the arguments, a comment, a redirect, a path to git, a
+# subcommand that is no reader (or spelled in another case), a commit word in an option value before the subcommand,
+# and a commit in another segment. pl-rdr-c* are controls that were outside before and stay outside.
+# pl-rdr-f1-* and pl-rdr-f2-* are the reader admissions an adversarial review found commit on a protected HEAD, and
+# pl-rdr-x* the same two holes in further spellings: a reader's output another part of the command consumes (a pipe
+# to sh, bash, xargs or tee, a command substitution the shell runs, a subshell, group or compound piped or
+# redirected, an exec or eval redirect, a later or background command opening /dev/stdout) and a reader that writes
+# a file (--output, its separated, globbed and brace-built spellings, -o, rev-list --output). Each was outside with
+# the reader admission alone; it keeps main's reading now (_commit_reader_isolated, _commit_reader_writes).
+# pl-rdr-a* keep the four admitted forms outside when joined by && to other admitted readers or to a non-git command
+# that does not read their output. pl-rdr-6 is piped, so it keeps main's reading too.
+_PL_RDR_SYNTAX_ROWS = (
+    ("pl-rdr-1", "git cat-file commit HEAD", "outside"),
+    ("pl-rdr-2", "git cat-file -p HEAD^{commit}", "outside"),
+    ("pl-rdr-3", "git rev-parse HEAD^{commit}", "outside"),
+    ("pl-rdr-4", 'git log --format="commit %H" -1', "outside"),
+    ("pl-rdr-5", "git -C /abs/repo show --no-patch --format='commit %H' HEAD^{commit}", "outside"),
+    ("pl-rdr-6", "git --no-pager rev-list --format=commit -n1 HEAD | head -n 3", "unverifiable"),
+    ("pl-rdr-a1", "git cat-file commit HEAD && git rev-parse HEAD^{commit}", "outside"),
+    ("pl-rdr-a2", 'git cat-file -p HEAD^{commit} && git log --format="commit %H" -1', "outside"),
+    ("pl-rdr-a3", "git rev-parse HEAD^{commit} && echo ok", "outside"),
+    ("pl-rdr-a4", "echo start && git cat-file commit HEAD", "outside"),
+    ("pl-rdr-a5", 'git log --oneline --format="commit %H" -1', "outside"),
+    ("pl-rdr-f1-1", "git log -1 --format='git commit --allow-empty -m x%n' | sh", "unverifiable"),
+    ("pl-rdr-f1-2", "git log -1 --format='git commit --allow-empty -m x%n' | bash", "unverifiable"),
+    ("pl-rdr-f1-3", "git show -s --format='git commit --allow-empty -m x%n' HEAD | sh", "unverifiable"),
+    ("pl-rdr-f1-4", "git rev-list --format='git commit --allow-empty -m x%n' -n1 HEAD | sh", "unverifiable"),
+    ("pl-rdr-f1-5", "git log -1 --format='commit --allow-empty -m x%n' | xargs git", "unverifiable"),
+    ("pl-rdr-f1-6", "$(git log -1 --format='git commit --allow-empty -m x%n')", "unverifiable"),
+    ("pl-rdr-f1-7", "git log -1 --format='git commit --allow-empty -m x%n' | sh -s", "unverifiable"),
+    ("pl-rdr-f1-8", "git log -1 --format='git commit --allow-empty -m x%n' | tee /dev/null | sh", "unverifiable"),
+    ("pl-rdr-f1-9", "git -C /tmp log -1 --format='git commit --allow-empty -m x%n' | sh", "unverifiable"),
+    ("pl-rdr-f2-1", "git log -1 --format='[alias]%n%x09zz = commit --allow-empty -m pwn%n' --output=.git/config"
+     " && git zz", "unverifiable"),
+    ("pl-rdr-f2-2", "git show -s --format='[alias]%n%x09zz = commit --allow-empty -m pwn%n' HEAD"
+     " --output=.git/config && git zz", "unverifiable"),
+    ("pl-rdr-f2-3", "git log -1 --format='git commit --allow-empty -m x%n' --output=s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x1", "(git log -1 --format='git commit -m x%n') | sh", "unverifiable"),
+    ("pl-rdr-x2", "x=$(git log -1 --format='git commit -m x%n') && sh -c \"$x\"", "unverifiable"),
+    ("pl-rdr-x3", "exec > s.sh; git log -1 --format='git commit -m x%n'; sh s.sh", "unverifiable"),
+    ("pl-rdr-x4", "eval 'exec >s.sh'; git log -1 --format='git commit -m x%n'; sh s.sh", "unverifiable"),
+    ("pl-rdr-x5", "git log -1 --format='git commit -m x%n' && sh /dev/stdout", "unverifiable"),
+    ("pl-rdr-x6", "git log -1 --format='git commit -m x%n' & sh /dev/stdout", "unverifiable"),
+    ("pl-rdr-x7", "git log -1 --format='git commit -m x%n' |& sh", "unverifiable"),
+    ("pl-rdr-x8", "git log -1 --format='git commit -m x%n' && cd / && sh dev/stdout", "unverifiable"),
+    ("pl-rdr-x9", "git log -1 --format='git commit -m x%n' && X=1 exec sh s.sh", "unverifiable"),
+    ("pl-rdr-x10", "git log --outp=s.sh -1 --format='git commit -m x%n' && sh s.sh", "unverifiable"),
+    ("pl-rdr-x11", "git log -1 --format='git commit -m x%n' {--output=s.sh,-1} && sh s.sh", "unverifiable"),
+    ("pl-rdr-x12", "git log -1 --format='git commit -m x%n' --outpu[t]=s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x13", "git log -1 --format='git commit -m x%n' --output s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x14", "git log -1 --format='git commit -m x%n' -o s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x15", "git rev-list --output=s.sh --format='git commit -m x%n' -n1 HEAD && sh s.sh", "unverifiable"),
+    ("pl-rdr-k1", "git -c alias.x=commit cat-file -p HEAD", "unverifiable"),
+    ("pl-rdr-k2", 'git cat-file -p "$(git commit -m x)"', "unverifiable"),
+    ("pl-rdr-k3", "git log --format=x $(git commit -m y)", "unverifiable"),
+    ("pl-rdr-k4", "git rev-parse HEAD && git commit -m z", "unverifiable"),
+    ("pl-rdr-k5", "export GIT_CONFIG_PARAMETERS=\"'alias.x'='commit'\" && git cat-file commit HEAD", "unverifiable"),
+    ("pl-rdr-k6", "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=commit git cat-file commit HEAD",
+     "unverifiable"),
+    ("pl-rdr-k7", "git --config-env=core.pager=P log --format=commit -1", "unverifiable"),
+    ("pl-rdr-k8", "git -c core.pager=cat log --format=commit -1", "unverifiable"),
+    ("pl-rdr-k9", "git --exec-path=/abs/bin cat-file commit HEAD", "unverifiable"),
+    ("pl-rdr-k10", "GIT_PAGER='git commit -m x' git log --format=commit -1", "unverifiable"),
+    ("pl-rdr-k11", "git log --format=commit `git commit -m x`", "unverifiable"),
+    ("pl-rdr-k12", "git log --format=commit $((1))", "unverifiable"),
+    ("pl-rdr-k13", "git log --format=commit ${X}", "unverifiable"),
+    ("pl-rdr-k14", "git -C {x,commit} log", "unverifiable"),
+    ("pl-rdr-k15", "git -C {a,b} cat-file commit HEAD", "unverifiable"),
+    ("pl-rdr-k16", "git log -1 --format=commit # ; git commit -m x", "unverifiable"),
+    ("pl-rdr-k17", "git cat-file commit HEAD > /dev/null", "unverifiable"),
+    ("pl-rdr-k18", "/usr/bin/git cat-file commit HEAD", "unverifiable"),
+    ("pl-rdr-k19", "git status commit", "unverifiable"),
+    ("pl-rdr-k20", "git LOG --format=commit", "unverifiable"),
+    ("pl-rdr-k21", "git -C /abs/commit log -1", "unverifiable"),
+    ("pl-rdr-k22", "git cat-file commit HEAD && git commit -m x", "unverifiable"),
+    ("pl-rdr-k23", "git cat-file commit HEAD | git commit -F -", "unverifiable"),
+    ("pl-rdr-k24", "git log --format=commit <(git commit -m x)", "unverifiable"),
+    ("pl-rdr-c1", "git cat-file -p HEAD", "outside"),
+    ("pl-rdr-c2", "git rev-list --parents -n1 HEAD", "outside"),
+    ("pl-rdr-c3", "git log -1 --format=%s", "outside"),
+    ("pl-rdr-c4", "git log -1 | grep commit", "outside"))
+# The same reading at the handler, on a remote-backed protected HEAD: a reader allows, a commit beside it denies.
+_PL_RDR_HANDLER_ROWS = (
+    ("pl-rdr-h1", "git cat-file commit HEAD", "allow"),
+    ("pl-rdr-h2", "git rev-parse HEAD^{commit}", "allow"),
+    ("pl-rdr-h3", "git rev-parse HEAD && git commit -m z", "deny"),
+    ("pl-rdr-h4", 'git cat-file -p "$(git commit -m x)"', "deny"),
+    ("pl-rdr-h5", "git log -1 --format='git commit --allow-empty -m x%n' | sh", "deny"),
+    ("pl-rdr-h6", "$(git log -1 --format='git commit --allow-empty -m x%n')", "deny"),
+    ("pl-rdr-h7", "git log -1 --format='[alias]%n%x09zz = commit --allow-empty -m pwn%n' --output=.git/config"
+     " && git zz", "deny"),
+    ("pl-rdr-h8", 'git log --format="commit %H" -1', "allow"),
+    ("pl-rdr-h9", "git cat-file -p HEAD^{commit}", "allow"))
+# A GIT_CONFIG_PARAMETERS or GIT_CONFIG_KEY_<n> naming an alias in the hook's own environment keeps a reader apparent
+# (_git_alias_inherited); unrelated configuration there does not.
+_PL_RDR_ENV_ROWS = (
+    ("pl-rdr-e1", {"GIT_CONFIG_PARAMETERS": "'alias.x'='commit'"}, "git cat-file commit HEAD", "unverifiable"),
+    ("pl-rdr-e2", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "alias.x", "GIT_CONFIG_VALUE_0": "commit"},
+     "git rev-parse HEAD^{commit}", "unverifiable"),
+    ("pl-rdr-e3", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "gc.auto", "GIT_CONFIG_VALUE_0": "0"},
+     "git cat-file commit HEAD", "outside"))
+
+
+def _pl_reader_failures(repo):
+    """The pl-rdr-* rows (see _PL_RDR_SYNTAX_ROWS): _commit_command_syntax status for each syntax and environment
+    row, and the protected_line decision for each handler row with repo (a remote-backed repository on a protected
+    HEAD) as the payload cwd. Each environment row sets only its own GIT_CONFIG_* variables, and every one is
+    restored after. Returns the failure messages."""
+    failures = []
+    for label, command, want in _PL_RDR_SYNTAX_ROWS:
+        got = aiqt_hooks._commit_command_syntax(command).status
+        if got != want:
+            failures.append("({}) _commit_command_syntax({!r}): expected {!r}, got {!r}".format(
+                label, command, want, got))
+    for label, command, want in _PL_RDR_HANDLER_ROWS:
+        got = _decision(aiqt_hooks.protected_line, command, cwd=repo)
+        if got != want:
+            failures.append("({}) protected_line on {!r}: expected {}, got {}".format(label, command, want, got))
+    names = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
+    saved = {name: os.environ.get(name) for name in names}
+    try:
+        for label, env, command, want in _PL_RDR_ENV_ROWS:
+            for name in names:
+                os.environ.pop(name, None)
+            os.environ.update(env)
+            got = aiqt_hooks._commit_command_syntax(command).status
+            if got != want:
+                failures.append("({}) _commit_command_syntax({!r}) with {!r} in the environment: expected {!r}, "
+                                "got {!r}".format(label, command, env, want, got))
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+    return failures
+
+
 _PL239_DEADLINE_NOTE = "commit evaluation deadline exhausted"
 # A deadline denial on every launch while a MEASURED load factor read at each launch stayed at or below
 # this (the host ran about as much work as it has CPUs) is reported as a latency regression: a failure,
@@ -30002,6 +30145,9 @@ def _main_isolated(monitor):
         if _gla_syntax != "unverifiable":
             failures.append("(gla-g) _commit_command_syntax must read a --config-env alias as an apparent commit "
                             "(unverifiable), got {!r}".format(_gla_syntax))
+        # The word commit as a plain argument of a read-only git reader is no apparent commit; every other reason
+        # a reader segment is apparent still holds (_pl_reader_failures, the pl-rdr-* rows).
+        failures.extend(_pl_reader_failures(plr))
         _gla_discard = _init_repo(tmp / "gla-discard")
         (_gla_discard / "file.txt").write_text("uncommitted\n", encoding="utf-8")
         _gla_branch = _init_repo(tmp / "gla-branch")

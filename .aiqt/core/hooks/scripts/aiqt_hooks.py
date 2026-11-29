@@ -16668,7 +16668,129 @@ def _commit_syntax_step(seg):
     return _CommitStep(kind, target, branch, seg)
 
 
-def _commit_apparent_segment(seg, named=False):
+# The read-only git object and history readers whose plain arguments may spell the word commit without running one:
+# cat-file names an object type ('git cat-file commit HEAD', git-cat-file(1)), rev-parse and rev-list take a peel
+# suffix ('HEAD^{commit}', gitrevisions(7)), and log and show take a --format or --pretty template ('git log
+# --format="commit %H"', git-log(1), git-show(1)). Each reads objects and history; no argument of theirs names a
+# program to run (a pager, an external diff or a textconv filter comes from configuration or the environment, which
+# the word commit in an argument does not change). A reader is still a printer: its output, or a file it writes,
+# carries the text of its arguments, so the admission also asks that nothing in the command consume either
+# (_commit_reader_writes, _commit_reader_isolated).
+_COMMIT_READER_SUBCOMMANDS = frozenset(("cat-file", "rev-list", "rev-parse", "log", "show"))
+# The git global options a reader segment may carry before its subcommand (with -C and its value): none names
+# configuration, an alias or a place git runs a program from.
+_COMMIT_READER_GLOBAL_FLAGS = frozenset(("--no-pager", "-P"))
+_COMMIT_WORD_RE = re.compile(r"(?i)\bcommit\b")
+# The file-writing options of the readers. git-log(1) and git-show(1) take the diff option --output=<file> ("output
+# to a specific file instead of stdout", git-diff-options), and git-rev-list(1) takes it through the same revision
+# and diff option parsing (on git 2.53.0 'git rev-list --output=<file> HEAD' creates the file). --output-directory
+# and its short form -o belong to git-format-patch(1), which is no reader, and git-cat-file(1) and git-rev-parse(1)
+# document no option that writes a file; both are refused anyway, so a reader word that could name one never
+# admits. A long option counts by its name before any '=': every name that starts with --output (the
+# --output-indicator-* display options included, a disclosed over-refusal) and every abbreviation of one of these
+# from --o on (git 2.53.0 refuses an abbreviated --output, read so in case another version accepts it). A
+# single-dash word counts when its leading letters hold an o (-o, -o<dir>, a cluster such as -po).
+_COMMIT_READER_WRITE_OPTIONS = ("--output", "--output-directory")
+_COMMIT_READER_SHORT_WRITE_RE = re.compile(r"-[A-Za-z]*o")
+# An opaque reader argument (argv_opaque) that bash may turn into other words: a comma or '..' (a brace expansion
+# such as {--output=x,-1} gives two words, one a writing option), a glob character (a file named --output=x
+# matches) or a leading tilde. A brace with neither, as in HEAD^{commit}, expands to itself.
+_COMMIT_READER_EXPANDS_RE = re.compile(r"[,*?\[]|\.\.|^~")
+# The command words that make a reader's output reach another command, or run a command in the current shell
+# that can move its standard output: a reserved word, a group and the compound commands (a pipe or redirect on the
+# group or compound takes the output of every command inside it), and exec, eval, source, '.', trap, builtin,
+# command, enable and coproc (exec with a redirect, or one in an eval or trap string, sends every later command's
+# output to a file).
+_COMMIT_READER_CONTEXT_WORDS = frozenset((
+    "!", "{", "}", "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac",
+    "select", "function", "in", "[[", "]]", "time", "coproc", "exec", "eval", "source", ".", "trap", "builtin",
+    "command", "enable"))
+# A word that names the shell's own output by path: /dev/stdout, /dev/stderr, /dev/fd/N, /proc/self/fd/N (and a
+# relative path into /dev or /proc), which a later or background command can open to read what a reader printed.
+_COMMIT_READER_OUTPUT_PATH_RE = re.compile(r"(?:^|/)(?:dev|proc|fd)(?:/|$)|std(?:out|err)")
+_COMMIT_READER_ASSIGNMENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+
+
+def _commit_reader_writes(word):
+    """Whether one argument word of a reader names a file-writing option (_COMMIT_READER_WRITE_OPTIONS)."""
+    if word.startswith("--"):
+        name = word.split("=", 1)[0]
+        return name.startswith("--output") or (len(name) > 2 and any(
+            option.startswith(name) for option in _COMMIT_READER_WRITE_OPTIONS))
+    return bool(_COMMIT_READER_SHORT_WRITE_RE.match(word))
+
+
+def _commit_reader_isolated(records):
+    """Whether the parsed segments of a command leave a reader's output to the caller: nothing in the command can
+    consume what a reader segment prints. Every one of these holds. No segment ends with a pipe ('|' or '|&') or
+    with a parenthesis, so no segment is piped from, and none sits in a subshell or a command substitution
+    ('$(...)', 'x=$(...)'), whose output the shell runs or stores. No segment carries a redirect, so no group or
+    exec sends a reader's output to a file a later segment runs (a reader segment refuses its own redirect too). No
+    segment's command word, read past leading assignments, is a reserved word, a group or a current-shell command
+    that can move standard output or run text as commands (_COMMIT_READER_CONTEXT_WORDS). No word of a segment
+    other than a reader segment is opaque (an unquoted expansion, glob, brace or leading tilde, which may build a
+    path at run time; a reader segment holds no '$' or backquote and only a brace that expands to itself), and no
+    word of any segment names the shell's own output by path (_COMMIT_READER_OUTPUT_PATH_RE), which a later or
+    background command could open and run. A backquote substitution is one word of its segment, whose raw text the commit probe still
+    reads, and a process substitution does not lex, so neither reaches this test. Where any of these fails, no
+    reader is admitted and every segment keeps the whole-segment commit probe."""
+    for seg in records:
+        if seg.sep_after in ("|", "|&", "(", ")") or seg.redirects:
+            return False
+        if (seg.opaque_shell or any(seg.argv_opaque)) and not _commit_reader_segment(seg):
+            return False
+        i = 0
+        while i < len(seg.argv) and _COMMIT_READER_ASSIGNMENT_RE.match(seg.argv[i]):
+            i += 1
+        if i < len(seg.argv) and seg.argv[i] in _COMMIT_READER_CONTEXT_WORDS:
+            return False
+        if any(_COMMIT_READER_OUTPUT_PATH_RE.search(word) for word in seg.argv):
+            return False
+    return True
+
+
+def _commit_reader_segment(seg):
+    """Whether a parsed segment is a plain read-only git reader (_COMMIT_READER_SUBCOMMANDS) whose words before its
+    arguments carry no commit word, so a commit word in it lies only in the reader's plain decoded arguments.
+
+    The segment qualifies only when all of these hold. Its first word is exactly git: no assignment before it (a
+    GIT_CONFIG_* or GIT_PAGER value among them), no path to another program, no wrapper. Between git and the
+    subcommand stand only --no-pager, -P and separated -C values that do not start with '-', so no -c,
+    --config-env, --exec-path or other global option. The subcommand word is exactly one of the readers, in lower
+    case. No word from git through the subcommand carries an unquoted expansion, glob, brace or leading tilde
+    (argv_opaque), and none of them holds the word commit. No argument word names a file-writing option
+    (_commit_reader_writes: --output, --output-directory, -o), so the reader writes no file a later segment can run
+    or git can read as configuration. The segment has no redirect and no '#', and its raw text passes
+    _commit_raw_literal, which refuses every '$' and backquote outside single quotes (command, process, arithmetic
+    and parameter expansion), an ANSI-C or locale quote, and every unquoted operator character. An opaque argument
+    after the subcommand may hold only a brace that expands to itself (HEAD^{commit}): one with a comma, '..', a
+    glob character or a leading tilde (_COMMIT_READER_EXPANDS_RE) may become other words, a writing option among
+    them. The command around it must leave its output to the caller (_commit_reader_isolated, which the caller
+    reads).
+
+    The caller reads a git alias first (_git_alias_segment), so a segment that defines one, or runs under one the
+    command or the hook's environment names, is apparent before this test runs."""
+    tokens = seg.argv
+    if (not tokens or tokens[0] != "git" or seg.redirects or len(seg.argv_opaque) != len(tokens)
+            or "#" in seg.raw or not _commit_raw_literal(seg.raw)):
+        return False
+    i = 1
+    while i < len(tokens):
+        if tokens[i] in _COMMIT_READER_GLOBAL_FLAGS:
+            i += 1
+        elif tokens[i] == "-C" and i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+            i += 2
+        else:
+            break
+    if (i >= len(tokens) or tokens[i] not in _COMMIT_READER_SUBCOMMANDS or any(seg.argv_opaque[:i + 1])
+            or any(_commit_reader_writes(word) for word in tokens[i + 1:])
+            or any(opaque and _COMMIT_READER_EXPANDS_RE.search(word)
+                   for word, opaque in zip(tokens[i + 1:], seg.argv_opaque[i + 1:]))):
+        return False
+    return not _COMMIT_WORD_RE.search(" ".join(tokens[:i + 1]))
+
+
+def _commit_apparent_segment(seg, named=False, readers=False):
     """Conservative detection for an UNCLASSIFIED segment only.
 
     Decoded words expose ordinary quote/backslash fragmentation. Raw text additionally
@@ -16681,6 +16803,13 @@ def _commit_apparent_segment(seg, named=False):
     command's text names a git configuration variable or the hook's environment
     carries one naming an alias (_git_alias_outside, _git_alias_segment).
 
+    With readers (a command the lexer read to its end, where nothing consumes a reader's
+    output: _commit_reader_isolated), a plain read-only git reader whose commit word lies
+    only in its plain decoded arguments and that writes no file (_commit_reader_segment:
+    'git cat-file commit HEAD', 'git rev-parse HEAD^{commit}') is not apparent; the
+    decoded and raw scans below still read every other unclassified segment. An
+    unparseable command passes no readers: its whole-text scan reads it as before.
+
     This does not discover every renamed executable, alias, function, opaque script,
     or unparseable fragmentation. Detection is not a Bash interpreter.
     """
@@ -16689,6 +16818,8 @@ def _commit_apparent_segment(seg, named=False):
         return True
     if _git_alias_segment(seg.argv, named):
         return True
+    if readers and _commit_reader_segment(seg):
+        return False
     return bool(_RAW_COMMIT_RE.search(" ".join(seg.argv))
                 or _RAW_COMMIT_RE.search(seg.raw))
 
@@ -16761,7 +16892,8 @@ def _commit_command_syntax(command):
     commits = tuple(i for i, step in enumerate(steps)
                     if step is not None and step.kind == "commit")
     named = _git_alias_outside(command)
-    hidden = any(_commit_apparent_segment(seg, named)
+    readers = _commit_reader_isolated(records)
+    hidden = any(_commit_apparent_segment(seg, named, readers=readers)
                  for seg, step in zip(records, steps) if step is None)
     if not commits and not hidden:
         return _CommitSyntax("outside", records, steps, (), "no apparent direct commit")
