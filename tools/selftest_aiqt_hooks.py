@@ -7795,6 +7795,2195 @@ def _test_static_decoded_gate(failures):
                             "AI_IDENTITY_RE matches".format(name))
 
 
+# landing_route (artbr1, prtbrn): the landing declaration the lr-* rows commit (valid), and its broken forms.
+_LR_DECL = ('format-version = 1\ncommand = ["python3", "-I", "-B", "tools/merge_pr.py"]\n'
+            'self-test = ["python3", "-I", "-B", "tools/merge_pr.py", "--self-test"]\n')
+_LR_SANCTIONED = "python3 -I -B tools/merge_pr.py --pr 7 --head 0123456789abcdef0123456789abcdef01234567"
+
+
+_LR_TOOL = "#!/usr/bin/env python3\nprint('landing tool fixture')\n"
+# Inside a single-quoted shell word: close the quote, a double-quoted single quote, reopen ('"'"').
+_LR_Q = "'\"'\"'"
+# The deny reasons of the accepted-shape reading of landing_route (THE ACCEPTED SHAPES in the hook), for
+# "deny:<text>" rows: _LR_SHAPE.format(what, word), the kinds of what, and a command the lexer cannot read.
+_LR_SHAPE = "deny:a command shape this guard does not parse whole ({}: {})"
+_LR_COMPOUND = "a compound command, coproc or reserved word"
+_LR_BUILT = "a program word built by expansion"
+_LR_EVAL = "a builtin that runs text as commands or changes what a later word runs"
+_LR_SHELL_GRAMMAR = "a shell whose grammar or options this guard does not read as bash's"
+_LR_SHELL_OPTION = "a shell option this guard does not classify"
+_LR_SHELL_AFTER_C = "a shell option after the -c option cluster"
+_LR_PARENS = "a subshell, a function definition, an arithmetic command, an array assignment or a substitution"
+_LR_SUBST = "a command or process substitution"
+_LR_HEREDOC = "a here-document"
+_LR_TEXT = "an argument text a program this guard does not read may run as shell text, showing git, sudo or doas and "
+_LR_TEXT_EXPORT = _LR_TEXT + "a word that may export a variable"
+_LR_TEXT_MANY = _LR_TEXT + "more than one command"
+_LR_TEXT_UNLEXED = _LR_TEXT + "text the lexer cannot read"
+_LR_TEXT_ESCAPE = _LR_TEXT + "an escape or format directive, printed where a shell may read it"
+_LR_UNLEXED ="deny:a command the guard's lexer could not read (a here-string, a process substitution"
+
+
+def _lr_repo(path, decl=None, kind="file"):
+    """A git repository (_init_repo) whose HEAD commit carries .aiqt/landing.toml holding decl: a regular file,
+    or (kind "symlink") a committed symlink to a regular file holding it; decl None commits no declaration.
+    With a declaration the same commit carries the declared tool, tools/merge_pr.py (_LR_TOOL), so the
+    declared command's tool file can be shown to be HEAD's. The branch 'other' stays at the seed commit,
+    before the declaration. Returns the Path."""
+    repo = _init_repo(path)
+    if decl is None:
+        return repo
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
+    (repo / ".aiqt").mkdir(exist_ok=True)
+    if kind == "symlink":
+        (repo / "landing-real.toml").write_text(decl, encoding="utf-8")
+        os.symlink("../landing-real.toml", str(repo / ".aiqt" / "landing.toml"))
+    else:
+        (repo / ".aiqt" / "landing.toml").write_text(decl, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "landing declaration", env_identity=True)
+    return repo
+
+
+def _lr_decide(cwd, command=None, tool="Bash", tool_input=None):
+    """The reduced landing_route decision (_reduce_result) for one synthetic PreToolUse payload; a raised
+    exception reads as "crash: <type>", never as a decision. No submitted command is executed."""
+    data = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd),
+            "tool_input": tool_input if tool_input is not None else {"command": command}}
+    try:
+        code, stdout_obj, _stderr = aiqt_hooks.landing_route(data)
+    except Exception as exc:
+        return "crash: {}".format(type(exc).__name__)
+    got = _reduce_result(code, stdout_obj)
+    if got == "deny":
+        # A "deny:<text>" expectation also needs <text> in the deny reason, so a row can tell WHICH reading
+        # denied (a revert of one piece that another piece still denies changes the reason, not the decision).
+        reason = ((stdout_obj or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
+        return "deny", reason if isinstance(reason, str) else ""
+    return got
+
+
+def _lr_matches(got, want):
+    """True when a _lr_decide result meets want: "allow", "deny", or "deny:<text>" (deny with <text> in the
+    reason)."""
+    if isinstance(got, tuple):
+        _kind, reason = got
+        if want == "deny":
+            return True
+        return want.startswith("deny:") and want[len("deny:"):] in reason
+    return got == want
+
+
+def _lr_arming_rows(failures, reflogonly):
+    """(lr-armed-*) Each index signal of _landing_armed arms the tool-spelling read on its own,
+    in a repository whose working tree, index and tips show no declaration but whose branch reflog names a
+    declaring commit (so only an armed read finds it): a split index (a sharedindex file), an index that
+    cannot be read (a directory in its place), and an index over the bound. Each is undone after its row.
+    Also the git-free pack delta reader on a hand-made delta (lr-delta-apply)."""
+    git_dir = reflogonly / ".git"
+    command, want = "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"
+    shared = git_dir / "sharedindex.0000000000000000000000000000000000000000"
+    shared.write_bytes(b"")
+    try:
+        got = _lr_decide(reflogonly, command)
+        if not _lr_matches(got, want):
+            failures.append("(lr-armed-split-index) {!r} beside a sharedindex file: expected {}, got {}".format(
+                command, want, got))
+    finally:
+        shared.unlink()
+    index, saved = git_dir / "index", git_dir / "index.saved"
+    index.rename(saved)
+    index.mkdir()
+    try:
+        got = _lr_decide(reflogonly, command)
+        if not _lr_matches(got, want):
+            failures.append("(lr-armed-index-unreadable) {!r} with an index that cannot be read: expected {}, got "
+                            "{}".format(command, want, got))
+    finally:
+        index.rmdir()
+        saved.rename(index)
+    bound = aiqt_hooks._LANDING_INDEX_MAX_BYTES
+    try:
+        aiqt_hooks._LANDING_INDEX_MAX_BYTES = 1
+        got = _lr_decide(reflogonly, command)
+        if not _lr_matches(got, want):
+            failures.append("(lr-armed-index-bound) {!r} with the index bound at 1 byte: expected {}, got {}".format(
+                command, want, got))
+    finally:
+        aiqt_hooks._LANDING_INDEX_MAX_BYTES = bound
+    got = _lr_decide(reflogonly, command)
+    if not _lr_matches(got, "allow"):
+        failures.append("(lr-armed-none-flip) {!r} with every index signal undone: expected allow, got {}".format(
+            command, got))
+    delta = bytes([11, 11, 0x91, 0x00, 0x06, 0x05]) + b"there"
+    try:
+        built = aiqt_hooks._landing_delta_apply(b"hello world", delta)
+    except ValueError as exc:
+        built = exc
+    try:
+        aiqt_hooks._landing_delta_apply(b"hello world", bytes([11, 5, 0x00]))
+        malformed = "accepted"
+    except ValueError:
+        malformed = "refused"
+    if built != b"hello there" or malformed != "refused":
+        failures.append("(lr-delta-apply) the pack delta reader: expected b'hello there' and a refused opcode 0, "
+                        "got {!r} and {}".format(built, malformed))
+
+
+# The audit events (sys.audit) raised when this process starts another: subprocess.Popen (every subprocess
+# call, os.popen included) and the os-level starts that bypass it. os.posix_spawn is left out, as Popen may
+# start its child through it and would then be counted twice.
+_LR_PROCESS_EVENTS = frozenset(("subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"))
+
+
+def _lr_process_rows(failures, absent, reftable, absentpacked, tipslost):
+    """(lr-undeclared-*) H1: a repository with no committed declaration is inert by construction. Every git
+    process landing_route starts goes through aiqt_hooks._landing_git_runner, which is replaced by a counting
+    wrapper here (the real one is restored after); every process started at all is counted by an audit hook
+    (sys.addaudithook) on the events that start one (_LR_PROCESS_EVENTS), raised in this thread while a row is
+    decided, so no alias of the subprocess module or of its functions is taken. An ordinary command or MCP call
+    starts no process; a land action starts exactly one git process and is allowed; it is allowed even when
+    every git call but that one lookup fails (no reflog listing is consulted); and when that lookup cannot
+    run, it is denied (fail closed). In a reftable repository (whose files are not read) the listing it falls
+    back to is consulted, and its failure denies."""
+    real_runner = aiqt_hooks._landing_git_runner
+    git_calls, proc_calls = [], []
+    only = [None]
+    counting = [False]
+    me = threading.get_ident()
+
+    def count_processes(event, args):
+        # An audit hook cannot be removed, so it stays installed for the rest of the run and counts only while
+        # counting[0] is set, in this thread. It never raises.
+        if counting[0] and event in _LR_PROCESS_EVENTS and threading.get_ident() == me:
+            proc_calls.append(event)
+
+    sys.addaudithook(count_processes)
+
+    def counting_runner(cwd, *args, **kwargs):
+        git_calls.append(args)
+        if only[0] is not None and (not args or args[0] != only[0]):
+            return None
+        return real_runner(cwd, *args, **kwargs)
+
+    def refusing_runner(cwd, *args, **kwargs):
+        git_calls.append(args)
+        return None
+
+    rows = (
+        ("lr-undeclared-ls-no-git", "Bash", "ls -la", None, "allow", 0),
+        ("lr-undeclared-git-status-no-git", "Bash", "git status --short", None, "allow", 0),
+        ("lr-undeclared-python-no-git", "Bash", "python3 -I -B tools/merge_pr.py --pr 7", None, "allow", 0),
+        ("lr-undeclared-echo-no-git", "Bash", "echo merged && cat .aiqt/landing.toml", None, "allow", 0),
+        ("lr-undeclared-mcp-read-no-git", "mcp__github__get_pull_request", None, {"pullNumber": 7}, "allow", 0),
+        ("lr-undeclared-land-one-git", "Bash", "gh pr merge 7", None, "allow", 1),
+        # A cd (resolved or not) and a substitution with no listed program word arm only the git-free
+        # tip read; a substitution showing a land surface is one (one git process, allowed here). A substitution
+        # beside a git word is outside the accepted shapes, a surface the declaration decides, so it costs one
+        # git process here (the measured cost of the allow list in a repository with no declaration).
+        ("lr-undeclared-cd-no-git", "Bash", "cd tools && ls", None, "allow", 0),
+        ("lr-undeclared-cmdsubst-no-git", "Bash", 'echo "$(cat msg.txt)" > notes.txt', None, "allow", 0),
+        ("lr-undeclared-cmdsubst-git-one-git", "Bash", 'git commit -m "$(cat msg.txt)"', None, "allow", 1),
+        ("lr-undeclared-redirect-subst-one-git", "Bash", 'ls > "$(gh pr merge 8)"', None, "allow", 1),
+        ("lr-undeclared-mcp-merge-one-git", "mcp__github__merge_pull_request", None, {"pullNumber": 7}, "allow",
+         1),
+        # A command naming the landing surface (a mention, a push to a protected branch) is a land
+        # surface, so it costs the one lookup and is allowed here.
+        ("lr6-undeclared-mention-one-git", "Bash", "echo 'gh pr merge 7'", None, "allow", 1),
+        ("lr6-undeclared-push-main-one-git", "Bash", "git push origin main", None, "allow", 1),
+    )
+    try:
+        counting[0] = True
+        aiqt_hooks._landing_git_runner = counting_runner
+        for label, tool, command, tool_input, want, processes in rows:
+            del git_calls[:], proc_calls[:]
+            got = _lr_decide(absent, command, tool=tool, tool_input=tool_input)
+            if not _lr_matches(got, want) or len(git_calls) != processes or len(proc_calls) != processes:
+                failures.append("({}) {!r} in a repository with no declaration: expected {} with {} process(es), "
+                                "got {} with {} git call(s) {!r} and {} process(es)".format(
+                                    label, command or tool, want, processes, got, len(git_calls), git_calls,
+                                    len(proc_calls)))
+        # A command that could run a repository file reads the checkout's tips from the object
+        # store, loose or packed, with no process; an object the store lacks (here ORIG_HEAD's) asks git.
+        for label, cwd, command, processes in (
+                ("lr-undeclared-relative-tool-no-git", absent, "./tools/merge_pr.py --pr 7", 0),
+                ("lr-undeclared-packed-tool-no-git", absentpacked, "python3 tools/merge_pr.py --pr 7", 0),
+                ("lr-undeclared-packed-ls-no-git", absentpacked, "ls -la", 0),
+                ("lr-tips-unreadable-asks-git", tipslost, "python3 tools/merge_pr.py --pr 7", 2)):
+            del git_calls[:], proc_calls[:]
+            got = _lr_decide(cwd, command)
+            if not _lr_matches(got, "allow") or len(git_calls) != processes or len(proc_calls) != processes:
+                failures.append("({}) {!r} in a repository with no declaration: expected allow with {} "
+                                "process(es), got {} with {} git call(s) {!r} and {} process(es)".format(
+                                    label, command, processes, got, len(git_calls), git_calls, len(proc_calls)))
+        # Only the one cat-file lookup is answered: a guard that consulted a ref or reflog listing (an earlier
+        # rev-list) would read its failure as an unusable declaration and deny.
+        only[0] = "cat-file"
+        del git_calls[:]
+        got = _lr_decide(absent, "gh pr merge 7")
+        if not _lr_matches(got, "allow") or [args[0] for args in git_calls] != ["cat-file"]:
+            failures.append("(lr-undeclared-no-listing) gh pr merge 7 with only cat-file answering: expected allow "
+                            "after one cat-file, got {} after {!r}".format(got, git_calls))
+        got = _lr_decide(reftable, "gh pr merge 7")
+        if not _lr_matches(got, "deny:reftable's refs and reflogs could not be listed"):
+            failures.append("(lr-reftable-listing-fails) gh pr merge 7 in a reftable repository whose listing "
+                            "fails: expected a deny naming the listing, got {}".format(got))
+        only[0] = None
+        aiqt_hooks._landing_git_runner = refusing_runner
+        got = _lr_decide(absent, "gh pr merge 7")
+        if not _lr_matches(got, "deny:git could not be run to read HEAD"):
+            failures.append("(lr-undeclared-probe-unrunnable) gh pr merge 7 when git cannot run: expected a deny "
+                            "naming the failed read, got {}".format(got))
+        got = _lr_decide(absent, "ls -la")
+        if not _lr_matches(got, "allow"):
+            failures.append("(lr-undeclared-probe-unrunnable-flip) ls -la when git cannot run: expected allow, got "
+                            "{}".format(got))
+    finally:
+        counting[0] = False
+        aiqt_hooks._landing_git_runner = real_runner
+    # History files over the bound count as unreadable, so a land action is denied (fail closed).
+    saved_bound = aiqt_hooks._LANDING_HISTORY_MAX_BYTES
+    try:
+        aiqt_hooks._LANDING_HISTORY_MAX_BYTES = 10
+        got = _lr_decide(absent, "gh pr merge 7")
+        if not _lr_matches(got, "deny:are over 10 bytes"):
+            failures.append("(lr-history-over-bound) gh pr merge 7 with the history bound at 10 bytes: expected a "
+                            "deny naming the bound, got {}".format(got))
+    finally:
+        aiqt_hooks._LANDING_HISTORY_MAX_BYTES = saved_bound
+
+
+def _test_landing_route(failures, tmp):
+    """(lr-*) landing_route (artbr1, prtbrn): with a landing declaration committed at HEAD, every land action
+    (gh pr merge, a REST merge request, a GraphQL merge mutation, an MCP merge tool) is denied unless the whole
+    Bash command is one simple command whose argv begins with the declared prefix exactly; with no declaration
+    the guard has no effect; a declaration that is malformed, a symlink or oversized denies every land action.
+    Moving HEAD (orphan, detached, reset) does not disarm it; the admitted command must run HEAD's
+    committed tool from the top level; escaped, wrapper-hidden, stdin-shell, eval/ssh, xargs, branch-merge,
+    alias and other-client forms are denied; and each piece of the handler has a row that fails with that piece
+    reverted ("deny:<text>" rows pin the reason where another piece would still deny). Each changed outcome
+    has a row beside it whose decision does not change. A repository with no declaration starts
+    no process on an ordinary call and one on a land surface (_lr_process_rows); the HEAD-move defence reads
+    each ref and reflog source from the repository's files; requests built at run time, globbed or read from
+    a file, a gh pr value option before merge, programs that run their argument or standard input as code, and
+    protected-branch writes other than a merge are denied. A staged git rm, a moved HEAD and a
+    linked worktree no longer hide the declared tool's spelling (the git-free tip read, with its process
+    counts in _lr_process_rows and its index signals in _lr_arming_rows); unlisted shells and readers fed
+    land text, git settings and arguments git runs, variables holding land text, and requests read through
+    curl variables, a moved client configuration or python3 -m httpie are denied; and each piece an earlier
+    review found without a failing row has one. The lr6-* rows: the shape changes, so a command
+    naming the landing surface is refused unless it is the declared command alone as plain words or a plain git
+    command naming it only in a text option's value; every reviewed form (respelled openers, line
+    continuations and empty expansions, unlisted interpreters, trap) is refused, and four former allow rows
+    now deny (lr-read-tool-named, lr-admitted-redirect, lr-pipe-filter-named, lr-gh-pr-create-named), each with
+    a flip beside it. The lr7-* rows: ANSI-C and locale quotes and literal brace lists are read resolved;
+    a construct the guard does not resolve in text bash runs as a command (eval, ssh, watch, trap, a shell -c,
+    a git command value, a substitution) or in a word that decides whether a command lands is refused, as is a
+    pattern that may name the tool's file; the git data exemption names the tool only under git add, diff or
+    log; lr6-bash-c-expansion-flip now denies, with lr7-bash-c-view-flip beside it. The lr8-* rows: an
+    ANSI-C quote is decoded in full and its decoded text read again where bash runs it, and an undecodable or
+    locale quote is refused; text bash runs as a command is lexed and read as a command; every git word is read
+    wherever it stands, and a subcommand that is not a git built-in, an unknown global option, --config-env,
+    --exec-path=, a remote helper address and a variable assignment holding an expansion beside git, sudo or
+    doas are refused, as is a sudo or doas shell command holding an unresolved construct; any brace expansion
+    in command text, or in a word that may name the tool, is refused; each earlier piece a review
+    found with no failing row has one (lr8-lf-*). lr-git-alias-flip and lr7-brace-flip now deny, with
+    lr8-*-flip rows beside them. The lr9-* rows: an ANSI-C quote is decoded only where the shared lexer
+    reads one, so a quote in a comment or here-document body hides none, and quoting the lexer cannot read whole
+    is refused; beside git, sudo or doas only a closed list of wrappers and of variable names is allowed; each git
+    word's own run options are read, abbreviated or clustered, and an unlisted merge strategy, --template and the
+    built-ins that run a program are refused. lr8-assign-flip, lr8-chronic-push-flip and lr8-find-exec-git-flip
+    now deny and lr8-grep-git denies for its wrapper, with lr9-*-flip rows beside them. The lr10-*
+    rows: in a command that runs git, sudo or doas, a variable git runs or reads to choose what it runs is
+    refused wherever it is named (for, read, mapfile, getopts, printf -v, export and every other builtin, a
+    ${NAME:=...} expansion), outside a read of it, with lr10-*-flip rows beside them. The lr11-* rows:
+    each name a later derivation adds to that list is refused, and the measured over-deny (a here-document
+    message, a git token that is only data) is pinned, with lr11-*-flip rows beside them. The lr-export-* rows:
+    in a command that runs git, sudo or doas, a variable set and exported in any form the guard parses is
+    refused whatever its name (a name on the closed list of safe names excepted), also where the lexer cannot
+    read the command, with the same commands without git and lr-export-*-flip rows beside them allowed; and
+    what that reading cannot parse fails closed: a function body after the function keyword is read (and
+    refused when no compound command opens it, or when a function keyword stands at its program word), an
+    option word of declare, typeset, local or readonly built by expansion (a tilde prefix included) is
+    refused, a word that may export after the first word of a text whose start word is not certain (eval,
+    ssh, a code runner, or a text whose first word is an option) is refused, and so is a text nested deeper
+    than the guard reads, each with flip rows beside it that stay allowed. The lr-export-position-* rows: each
+    form bash's grammar allows before a command (time before a compound command or a function keyword, a named
+    coproc, a word built by expansion after command, builtin or time) is refused as a shape outside the
+    accepted ones, with flip rows and the measured over-deny beside them. The lr-export-nameref-*,
+    lr-export-callback-*, lr-export-allexport-* and lr-export-keyword-* rows: a builtin option by which bash
+    exports a variable the export reading does not see (a nameref declaration whatever its name, a mapfile or
+    readarray -C callback, set or shopt -o turning on allexport or keyword, a POSIX-family shell started with
+    one of those, or such an option word built by expansion) is refused, also in text bash runs; and the
+    lr-export-function-time-* rows refuse a function keyword after time in a function body. The lr-shape-*
+    rows: in a command that runs git, sudo or doas only simple commands, pipelines and lists of them, each
+    word before the program word classified, are accepted (an allow list); each accepted shape has an allowed
+    row, each shape family of bash's grammar outside it a refused row (compound commands, function
+    definitions, coproc, here-documents and here-strings, process and command substitutions, eval-like
+    builtins, texts eval, ssh and code runners run, shells and shell options this guard does not classify, a
+    command the lexer cannot read), as does each form a review of the export rule found it allowing, with no-git
+    and undeclared flip rows that stay allowed; the lr-shape-overdeny-* rows pin the measured over-deny, the
+    former allow rows that the allow list now refuses. Each has flip rows beside it that stay allowed. The
+    lr-shape-program-text-* rows: the argument words of a program this guard does not read as a shell, a runner
+    or git (a shell under another name, entr -s, nodemon --exec, vim -c '!...', a program whose output a shell
+    may read) are read as shell text, refused where it shows git, sudo or doas and a word that may export, more
+    than one command or text the lexer cannot read, or, fed to a pipe or a file, an escape or a format
+    directive; each piece has a row that fails with it reverted, and the texts the guard reads itself keep their
+    reading. The lr-residual-* rows pin the current outcome of each form the export rule's residual discloses
+    (allowed where it says the form is not seen, refused where it names a refusal), so that a later fix shows as
+    a changed outcome.
+    Synthetic payloads only; no submitted command is executed, and the fixtures are local git repositories
+    under tmp."""
+    root = tmp / "landing-route"
+    try:
+        valid = _lr_repo(root / "valid", _LR_DECL)
+        absent = _lr_repo(root / "absent")
+        malformed = _lr_repo(root / "malformed", "format-version = 1\ncommand = [\n")
+        symlink = _lr_repo(root / "symlink", _LR_DECL, kind="symlink")
+        oversized = _lr_repo(root / "oversized", _LR_DECL + "# " + "x" * aiqt_hooks._LANDING_MAX_BYTES + "\n")
+        badversion = _lr_repo(root / "badversion", _LR_DECL.replace("format-version = 1", "format-version = true"))
+        unknownkey = _lr_repo(root / "unknownkey", _LR_DECL + "extra = 1\n")
+        emptycmd = _lr_repo(root / "emptycmd", "format-version = 1\ncommand = []\n")
+        pathtool = _lr_repo(root / "pathtool", 'format-version = 1\ncommand = ["merge-tool", "--land"]\n')
+        nongit = root / "nongit"
+        nongit.mkdir(parents=True, exist_ok=True)
+        unborn = root / "unborn"
+        unborn.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(unborn)], check=True, capture_output=True,
+                       timeout=30, env=git_fixture_env())
+        # Moving HEAD without a commit: an orphan branch (unborn HEAD), a detached HEAD at the seed commit
+        # before the declaration, and a reset of main itself to that commit (only the reflog still names the
+        # declaring commit); the absent repository detached the same way stays absent.
+        orphan = _lr_repo(root / "orphan", _LR_DECL)
+        _git(orphan, "checkout", "-q", "--orphan", "lone")
+        detached = _lr_repo(root / "detached", _LR_DECL)
+        _git(detached, "checkout", "-q", "--detach", "other")
+        reset = _lr_repo(root / "reset", _LR_DECL)
+        _git(reset, "reset", "-q", "--hard", "other")
+        absent_detached = _lr_repo(root / "absent-detached")
+        _git(absent_detached, "checkout", "-q", "--detach", "other")
+        # The working tree the admitted command resolves: a cwd below the top level, an uncommitted edit of the
+        # tool, the tool replaced by a symlink to an identical copy, and a tool HEAD does not carry (deleted by a
+        # commit, then written back untracked).
+        (valid / "sub" / "deeper").mkdir(parents=True, exist_ok=True)
+        tooledit = _lr_repo(root / "tooledit", _LR_DECL)
+        (tooledit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
+        toollink = _lr_repo(root / "toollink", _LR_DECL)
+        (toollink / "copy.py").write_text(_LR_TOOL, encoding="utf-8")
+        (toollink / "tools" / "merge_pr.py").unlink()
+        os.symlink("../copy.py", str(toollink / "tools" / "merge_pr.py"))
+        untracked = _lr_repo(root / "untracked", _LR_DECL)
+        _git(untracked, "rm", "-q", "tools/merge_pr.py")
+        _git(untracked, "commit", "-q", "-m", "drop the tool", env_identity=True)
+        (untracked / "tools").mkdir(exist_ok=True)
+        (untracked / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
+        # Where the HEAD-move defence finds a declaring commit with no process (_landing_history): a
+        # linked worktree at the seed commit (the main worktree's reflog), a branch never checked out here
+        # whose reflogs are expired (its loose ref), the same after git pack-refs (packed-refs), and a commit
+        # that deletes the declaration (the reflog still names the declaring commit: an intended over-deny).
+        wtmain = _lr_repo(root / "wtmain", _LR_DECL)
+        linked = root / "wtlinked"
+        _git(wtmain, "worktree", "add", "-q", "--detach", str(linked), "other")
+        branchref = _lr_repo(root / "branchref")
+        packedref = _lr_repo(root / "packedref")
+        for repo in (branchref, packedref):
+            _git(repo, "checkout", "-q", "-b", "decl")
+            (repo / ".aiqt").mkdir(exist_ok=True)
+            (repo / ".aiqt" / "landing.toml").write_text(_LR_DECL, encoding="utf-8")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "landing declaration on a side branch", env_identity=True)
+            _git(repo, "checkout", "-q", "main")
+            _git(repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+        _git(packedref, "pack-refs", "--all")
+        deleted = _lr_repo(root / "deleted", _LR_DECL)
+        _git(deleted, "rm", "-q", ".aiqt/landing.toml")
+        _git(deleted, "commit", "-q", "-m", "drop the declaration", env_identity=True)
+        # One history source each: only HEAD's reflog (the branch reflog removed), only the branch reflog (HEAD's
+        # removed), only another worktree's reflog, only another worktree's detached HEAD.
+        headlog = _lr_repo(root / "headlog", _LR_DECL)
+        _git(headlog, "reset", "-q", "--hard", "other")
+        (headlog / ".git" / "logs" / "refs" / "heads" / "main").unlink()
+        branchlog = _lr_repo(root / "branchlog", _LR_DECL)
+        _git(branchlog, "reset", "-q", "--hard", "other")
+        (branchlog / ".git" / "logs" / "HEAD").unlink()
+        wtlog = _lr_repo(root / "wtlog", _LR_DECL)
+        _git(wtlog, "worktree", "add", "-q", "--detach", str(root / "wtlog-linked"), "other")
+        _git(root / "wtlog-linked", "checkout", "-q", "--detach", "main")
+        _git(root / "wtlog-linked", "checkout", "-q", "--detach", "other")
+        wthead = _lr_repo(root / "wthead", _LR_DECL)
+        _git(wthead, "worktree", "add", "-q", "--detach", str(root / "wthead-linked"), "main")
+        (wthead / ".git" / "worktrees" / "wthead-linked" / "logs" / "HEAD").unlink()
+        for repo in (wtlog, wthead):
+            _git(repo, "reset", "-q", "--hard", "other")
+            (repo / ".git" / "logs" / "HEAD").unlink()
+            (repo / ".git" / "logs" / "refs" / "heads" / "main").unlink()
+        # The arming signals for a tool spelling alone: the working-tree file with the index entry removed, and
+        # the index entry with the working-tree file removed (HEAD still declares in both).
+        bytree = _lr_repo(root / "bytree", _LR_DECL)
+        _git(bytree, "rm", "-q", "--cached", ".aiqt/landing.toml")
+        byindex = _lr_repo(root / "byindex", _LR_DECL)
+        (byindex / ".aiqt" / "landing.toml").unlink()
+        # A ref store whose files the guard does not read (a reftable marker): listed through git instead,
+        # beside a HEAD with no declaration in a repository that never declared, and one moved off one.
+        reftable = _lr_repo(root / "reftable")
+        (reftable / ".git" / "reftable").mkdir()
+        reftablemoved = _lr_repo(root / "reftablemoved", _LR_DECL)
+        _git(reftablemoved, "reset", "-q", "--hard", "other")
+        (reftablemoved / ".git" / "reftable").mkdir()
+        # A declaration whose prefix ends in an option value: the tool before it is pinned too (L1).
+        config_decl = ('format-version = 1\ncommand = ["python3", "-I", "-B", "tools/merge_pr.py", "--config", '
+                       '"conf/land.cfg"]\n')
+        configok = _lr_repo(root / "configok", config_decl)
+        configedit = _lr_repo(root / "configedit", config_decl)
+        for repo in (configok, configedit):
+            (repo / "conf").mkdir(exist_ok=True)
+            (repo / "conf" / "land.cfg").write_text("method = squash\n", encoding="utf-8")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "landing config", env_identity=True)
+        (configedit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
+        # HEAD still declares but the working tree and index show none (a staged git rm), with
+        # the tool as committed and edited, and the same after git gc (packed objects and refs); and a
+        # declaration the checkout's tips no longer show (reset, then 18 further HEAD reflog entries), which
+        # only the branch reflog names.
+        byrm = _lr_repo(root / "byrm", _LR_DECL)
+        byrmedit = _lr_repo(root / "byrmedit", _LR_DECL)
+        byrmpacked = _lr_repo(root / "byrmpacked", _LR_DECL)
+        _git(byrmpacked, "gc", "-q")
+        for repo in (byrm, byrmedit, byrmpacked):
+            _git(repo, "rm", "-q", ".aiqt/landing.toml")
+        (byrm / "sub").mkdir(exist_ok=True)
+        (byrmedit / "tools" / "merge_pr.py").write_text(_LR_TOOL + "print('uncommitted')\n", encoding="utf-8")
+        reflogonly = _lr_repo(root / "reflogonly", _LR_DECL)
+        origonly = _lr_repo(root / "origonly", _LR_DECL)
+        for repo in (reflogonly, origonly):
+            _git(repo, "reset", "-q", "--hard", "other")
+            for _move in range(9):
+                _git(repo, "checkout", "-q", "--detach", "other")
+                _git(repo, "checkout", "-q", "main")
+        (reflogonly / ".git" / "ORIG_HEAD").unlink()
+        # Only the main worktree's HEAD names the declaring commit (its reflog removed), read from a linked
+        # worktree at the seed commit.
+        wtmainhead = _lr_repo(root / "wtmainhead", _LR_DECL)
+        _git(wtmainhead, "worktree", "add", "-q", "--detach", str(root / "wtmainhead-linked"), "other")
+        (wtmainhead / ".git" / "logs" / "HEAD").unlink()
+        # A reflog the history read cannot open (a dangling symlink), in a repository that never declared.
+        loglink = _lr_repo(root / "loglink")
+        (loglink / ".git" / "logs" / "refs" / "heads").mkdir(parents=True, exist_ok=True)
+        os.symlink("missing-target", str(loglink / ".git" / "logs" / "refs" / "heads" / "ghost"))
+        # An undeclared repository after git gc, and one whose ORIG_HEAD names an object the store lacks.
+        absentpacked = _lr_repo(root / "absentpacked")
+        _git(absentpacked, "gc", "-q")
+        tipslost = _lr_repo(root / "tipslost")
+        (tipslost / ".git" / "ORIG_HEAD").write_text("12" * 20 + "\n", encoding="ascii")
+        # A reftable repository (git init --ref-format=reftable, so no loose ref or packed-refs
+        # file the tip read could read instead) whose HEAD declares, with the declaration's deletion staged.
+        reftablerm = root / "reftablerm"
+        reftablerm.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", "--ref-format=reftable", str(reftablerm)], check=True,
+                       capture_output=True, timeout=30, env=git_fixture_env())
+        (reftablerm / "tools").mkdir(exist_ok=True)
+        (reftablerm / "tools" / "merge_pr.py").write_text(_LR_TOOL, encoding="utf-8")
+        (reftablerm / ".aiqt").mkdir(exist_ok=True)
+        (reftablerm / ".aiqt" / "landing.toml").write_text(_LR_DECL, encoding="utf-8")
+        _git(reftablerm, "add", "-A")
+        _git(reftablerm, "commit", "-q", "-m", "landing declaration", env_identity=True)
+        _git(reftablerm, "rm", "-q", ".aiqt/landing.toml")
+    except (OSError, subprocess.SubprocessError) as exc:
+        failures.append("(lr-fixtures) could not build the landing-route fixtures: {}".format(exc))
+        return
+    graphql_merge = ("gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"P\"}) "
+                     "{ clientMutationId } }'")
+    rows = (
+        # gh CLI
+        ("lr-gh-merge", valid, "gh pr merge 7 --squash", "deny"),
+        ("lr-gh-merge-auto", valid, "gh pr merge 7 --auto", "deny"),
+        ("lr-gh-merge-admin", valid, "gh pr merge 7 --admin", "deny"),
+        ("lr-gh-merge-repo", valid, "gh -R o/r pr merge 7", "deny"),
+        ("lr-gh-view-flip", valid, "gh pr view 7", "allow"),
+        # REST
+        ("lr-rest-merge", valid, "gh api -X PUT repos/o/r/pulls/7/merge", "deny"),
+        ("lr-rest-merge-method", valid, "gh api --method=PUT /repos/o/r/pulls/7/merge", "deny"),
+        ("lr-rest-read-flip", valid, "gh api repos/o/r/pulls/7", "allow"),
+        ("lr-curl-merge", valid, "curl -X PUT https://api.github.com/repos/o/r/pulls/7/merge", "deny"),
+        ("lr-curl-get-flip", valid, "curl https://api.github.com/repos/o/r/pulls/7", "allow"),
+        # GraphQL
+        ("lr-graphql-merge", valid, graphql_merge, "deny"),
+        ("lr-graphql-automerge", valid, "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: "
+                                        "{}) { clientMutationId } }'", "deny"),
+        ("lr-graphql-enqueue", valid, "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) "
+                                      "{ clientMutationId } }'", "deny"),
+        ("lr-graphql-query-flip", valid, "gh api graphql -f query='query { viewer { login } }'", "allow"),
+        ("lr-graphql-file", valid, "gh api graphql -F query=@merge.graphql", "deny"),
+        # exact spelling
+        ("lr-declared-admitted", valid, _LR_SANCTIONED, "allow"),
+        ("lr-near-miss", valid, "python3 tools/merge_pr.py --pr 7", "deny"),
+        ("lr-near-miss-relative", valid, "./tools/merge_pr.py --pr 7", "deny"),
+        ("lr-near-miss-absolute", valid, "python3 -I -B /abs/tools/merge_pr.py --pr 7", "deny"),
+        ("lr-compound", valid, _LR_SANCTIONED + " && gh pr merge 8", "deny"),
+        ("lr-compound-tail", valid, _LR_SANCTIONED + "; echo done", "deny"),
+        # A command naming the declared tool's file is refused unless it is the declared command alone
+        # (the Read tool reads the file).
+        ("lr-read-tool-named", valid, "cat tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr-read-tool-flip", valid, "cat tools/build.py", "allow"),
+        # runtime-built and unreadable commands
+        ("lr-bash-c", valid, "bash -c 'gh pr merge 7'", "deny"),
+        ("lr-eval", valid, 'eval "gh pr merge 7"', "deny"),
+        ("lr-subcommand-expanded", valid, "gh pr $V 7", "deny"),
+        ("lr-lexer-uncertain", valid, "gh pr merge 7 'unbalanced", "deny"),
+        ("lr-lexer-uncertain-flip", valid, "echo 'unbalanced", "allow"),
+        # residual pin: a local merge and a plain push are left to the protected-line push layer
+        ("lr-residual-git-merge", valid, "git merge topic", "allow"),
+        # declaration states
+        ("lr-absent", absent, "gh pr merge 7 --squash", "allow"),
+        ("lr-absent-rest", absent, "gh api -X PUT repos/o/r/pulls/7/merge", "allow"),
+        ("lr-malformed", malformed, "gh pr merge 7 --squash", "deny"),
+        ("lr-malformed-flip", malformed, "gh pr view 7", "allow"),
+        ("lr-symlink", symlink, "gh pr merge 7 --squash", "deny"),
+        ("lr-symlink-flip", symlink, "gh pr view 7", "allow"),
+        ("lr-oversized", oversized, "gh pr merge 7 --squash", "deny"),
+        ("lr-oversized-flip", oversized, "gh pr view 7", "allow"),
+        ("lr-bad-version", badversion, "gh pr merge 7 --squash", "deny"),
+        # Each row below fails with its own piece of the handler reverted; a "deny:<text>" row also
+        # pins which reading denied, where another piece would still deny the same command.
+        # Which declaration state denied (the reason names the check).
+        ("lr-oversized-reason", oversized, "gh pr merge 7", "deny:over the 65536-byte bound"),
+        ("lr-bad-version-reason", badversion, "gh pr merge 7", "deny:format-version is not 1"),
+        ("lr-symlink-reason", symlink, "gh pr merge 7", "deny:is a symlink"),
+        ("lr-unknown-key", unknownkey, "gh pr merge 7", "deny:unknown key(s) extra"),
+        ("lr-empty-command", emptycmd, "gh pr merge 7", "deny:command is not a non-empty list"),
+        ("lr-nongit", nongit, "gh pr merge 7", "allow"),
+        ("lr-unborn", unborn, "gh pr merge 7", "allow"),
+        ("lr-nul", absent, "gh pr view 7\x00; gh pr merge 7", "deny"),
+        # Moving HEAD does not disarm the guard (F1): another ref or a reflog entry still names a declaring
+        # commit; the same moves in a repository that never declared stay inert.
+        ("lr-orphan", orphan, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-orphan-declared-refused", orphan, _LR_SANCTIONED, "deny:a spelling of the declared"),
+        ("lr-detached", detached, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-reset-hard", reset, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-absent-detached", absent_detached, "gh pr merge 7", "allow"),
+        # The admitted command runs HEAD's committed tool from the top level, or it is refused (F2).
+        ("lr-admitted-subdir", valid / "sub" / "deeper", _LR_SANCTIONED, "deny:not the repository's top level"),
+        ("lr-admitted-tool-edited", tooledit, _LR_SANCTIONED, "deny:differs from HEAD's"),
+        ("lr-admitted-tool-edited-flip", tooledit, "gh pr view 7", "allow"),
+        ("lr-admitted-tool-symlink", toollink, _LR_SANCTIONED, "deny:reached through a symlink"),
+        ("lr-admitted-tool-untracked", untracked, _LR_SANCTIONED, "deny:HEAD carries no regular file"),
+        ("lr-admitted-path-tool", pathtool, "merge-tool --land 7", "deny:not a repository-relative path"),
+        # The declared command is admitted only alone, so a redirect after it is refused.
+        ("lr-admitted-redirect", valid, _LR_SANCTIONED + " > land.log 2>&1", "deny"),
+        ("lr-admitted-redirect-flip", valid, _LR_SANCTIONED, "allow"),
+        # Escaped spellings (F3): ANSI-C, JSON and percent escapes, a quote split after an escape, dot segments.
+        ("lr-graphql-ansi-c", valid, "gh api graphql -f query=$'mutation{\\x6dergePullRequest(input:{})"
+                                     "{clientMutationId}}'", "deny:GraphQL merge mutation"),
+        ("lr-graphql-ansi-c-split", valid, "gh api graphql -f query=$'mutation{\\x6derge'\"PullRequest(input:{})"
+                                           "{clientMutationId}}\"", "deny:GraphQL merge mutation"),
+        ("lr-graphql-ansi-c-flip", valid, "gh api graphql -f query=$'query{\\x76iewer{login}}'", "allow"),
+        ("lr-curl-json-escape", valid, "curl -X POST https://api.github.com/graphql -d '{\"query\":\"mutation"
+                                       "{\\u006dergePullRequest(input:{}){clientMutationId}}\"}'",
+         "deny:GraphQL merge mutation"),
+        ("lr-rest-percent", valid, "gh api -X PUT repos/o/r/pulls/7/%6derge", "deny:REST"),
+        ("lr-rest-dot-segment", valid, "curl -X PUT https://api.github.com/repos/o/r/pulls/7/./merge",
+         "deny:REST"),
+        # A wrapper option valued gh hides nothing (F4).
+        ("lr-env-c-gh", valid, "env -C gh gh pr merge 7", "deny:a gh pr merge"),
+        ("lr-time-o-gh", valid, "time -o gh gh pr merge 7", "deny:a gh pr merge"),
+        ("lr-xargs-a-gh", valid, "xargs -a gh gh pr merge 7", "deny"),
+        ("lr-env-c-gh-flip", valid, "env -C gh gh pr view 7", "allow"),
+        ("lr-gh-repo-attached", valid, "gh --repo=o/r pr merge 7", "deny:a gh pr merge"),
+        # Shells reading commands the guard cannot see (F5), eval and ssh.
+        ("lr-pipe-bash", valid, "echo 'gh pr merge 7' | bash", "deny:standard input"),
+        ("lr-heredoc-bash", valid, "bash <<'EOF'\ngh pr merge 7\nEOF", "deny:standard input"),
+        ("lr-bash-s", valid, "bash -s 7 < land.sh", "deny:standard input"),
+        ("lr-bash-dev-stdin", valid, "sudo bash /dev/stdin < land.sh", "deny:standard input"),
+        ("lr-bash-script-flip", valid, "bash scripts/build.sh", "allow"),
+        ("lr-bash-c-expanded", valid, 'bash -c "$CMD"', "deny:expanded at run time"),
+        ("lr-bash-c-repo-split", valid, "bash -c 'gh pr -R o/r merge 7'", "deny:shell -c"),
+        ("lr-bash-c-tool", valid, "bash -c 'python3 tools/merge_pr.py --pr 7'", "deny:shell -c"),
+        ("lr-bash-c-flip", valid, "bash -c 'gh pr view 7'", "allow"),
+        ("lr-eval-expanded", valid, "X='gh pr merge 7'; eval \"$X\"", "deny:eval or ssh whose text"),
+        ("lr-ssh", valid, "ssh host 'gh pr merge 7'", "deny:inside an eval or ssh argument"),
+        ("lr-ssh-flip", valid, "ssh host uptime", "allow"),
+        ("lr-xargs-gh", valid, "echo pr merge 7 | xargs gh", "deny:read from standard input"),
+        ("lr-xargs-flip", valid, "ls | xargs wc -l", "allow"),
+        ("lr-find-exec-bash", valid, "find . -exec bash -c 'gh pr merge 7' \\;", "deny:shell, eval or ssh"),
+        # Branch-merge APIs (F6).
+        ("lr-rest-merges", valid, "gh api -X POST repos/o/r/merges -f base=main -f head=topic", "deny:REST"),
+        ("lr-graphql-merge-branch", valid, "gh api graphql -f query='mutation { mergeBranch(input: {}) "
+                                           "{ clientMutationId } }'", "deny:GraphQL merge mutation"),
+        ("lr-rest-branches-flip", valid, "gh api repos/o/r/branches", "allow"),
+        # Pieces an earlier revert left without a failing row.
+        ("lr-newline-chain", valid, _LR_SANCTIONED + "\ngh pr merge 8", "deny"),
+        ("lr-backquote-in-dq", valid, _LR_SANCTIONED + ' "`gh pr merge 8`"', "deny"),
+        ("lr-background", valid, _LR_SANCTIONED + " &", "deny"),
+        ("lr-assignment-prefix", valid, "FOO=1 python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-expanded-program", valid, "$GH pr merge 7", "deny:expanded at run time"),
+        ("lr-graphql-input", valid, "gh api graphql --input body.json", "deny:read from a file"),
+        # Other clients and gh aliases (F8).
+        ("lr-hub-api", valid, "hub api -X PUT repos/o/r/pulls/7/merge", "deny:REST"),
+        ("lr-gh-alias", valid, "gh lm 7", "deny:alias or extension"),
+        ("lr-gh-builtin-flip", valid, "gh repo view o/r", "allow"),
+        # The HEAD-move defence reads the repository's ref and reflog files: the main worktree's
+        # reflog from a linked worktree, a loose branch ref, a packed ref; a deletion by commit stays denied
+        # (an intended over-deny, L1); a ref store it cannot read denies (fail closed).
+        ("lr-linked-worktree", linked, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-branch-ref", branchref, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-packed-ref", packedref, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-packed-ref-flip", packedref, "gh pr view 7", "allow"),
+        ("lr-deleted-by-commit", deleted, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-reftable-absent", reftable, "gh pr merge 7", "allow"),
+        ("lr-reftable-listed", reftablemoved, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-head-reflog-only", headlog, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-branch-reflog-only", branchlog, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-other-worktree-reflog", wtlog, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-other-worktree-head", wthead, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        # A spelling of the tool alone reads HEAD only where the working tree or index shows a declaration.
+        ("lr-armed-by-worktree", bytree, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-armed-by-index", byindex, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        # A spelling of the declared tool alone, where neither the working tree nor the index
+        # shows a declaration, reads the commits the checkout stands on or just left from the object store
+        # with no process (lr-detached-tool-by-tip was once allowed as lr-detached-tool-unarmed).
+        ("lr-detached-tool-by-tip", detached, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-detached-gh-armed-flip", detached, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        ("lr-staged-rm-tool", byrm, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-relative", byrm, "./tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-subdir", byrm / "sub", "python3 ../tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-admitted-flip", byrm, _LR_SANCTIONED, "allow"),
+        ("lr-staged-rm-edited", byrmedit, _LR_SANCTIONED, "deny:differs from HEAD's"),
+        ("lr-staged-rm-packed", byrmpacked, "python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-ls-flip", byrm, "ls -la", "allow"),
+        ("lr-linked-worktree-tool", linked, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-reset-tool-orig-head", reset, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-orig-head-only-tool", origonly, "python3 tools/merge_pr.py --pr 7", "deny:moving HEAD does not disarm"),
+        ("lr-main-worktree-head-tool", root / "wtmainhead-linked", "python3 tools/merge_pr.py --pr 7",
+         "deny:moving HEAD does not disarm"),
+        # A declaration only an older reflog entry names (past the tip read's newest entries) is not read for a
+        # tool spelling alone (residue, NOT SEEN); a land surface there is still denied.
+        ("lr-reflog-only-tool-unread", reflogonly, "python3 tools/merge_pr.py --pr 7", "allow"),
+        ("lr-reflog-only-gh", reflogonly, "gh pr merge 7", "deny:moving HEAD does not disarm"),
+        # A history file that cannot be opened fails closed (N5).
+        ("lr-history-unreadable", loglink, "gh pr merge 7", "deny:ref and reflog files could not be read"),
+        ("lr-absent-packed", absentpacked, "gh pr merge 7", "allow"),
+        # Requests read from a file through other routes (N4), and each read check (N5).
+        ("lr-curl-variable", valid, "curl --variable q@body.json --expand-data '{{q}}' https://api.github.com/graphql",
+         "deny:read from a file"),
+        ("lr-curl-expand", valid, "curl --expand-data '{{q}}' https://api.github.com/graphql",
+         "deny:expanded from a curl variable"),
+        ("lr-curl-home", valid, "CURL_HOME=/tmp/c curl -X PUT", "deny:configuration file location"),
+        ("lr-wgetrc", valid, "WGETRC=/tmp/w wget --method=PUT https://example.com/x", "deny:configuration file"),
+        ("lr-export-curl-home", valid, "export CURL_HOME=/tmp/c; curl -X PUT", "deny:configuration file location"),
+        ("lr-httpie-module", valid, "python3 -m httpie PUT api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
+        ("lr-httpie-module-file", valid, "python3 -m httpie PUT api.github.com/repos/o/r/pulls body=@b.json",
+         "deny:read from a file"),
+        ("lr-module-flip", valid, "python3 -m pytest tests", "allow"),
+        ("lr-curl-config-eq", valid, "curl --config=land.cfg", "deny:read from a file"),
+        ("lr-wget-input-attached", valid, "wget -iurls.txt", "deny:read from a file"),
+        ("lr-httpie-field-file", valid, "http PUT api.github.com/repos/o/r/pulls body=@b.json",
+         "deny:read from a file"),
+        ("lr-curl-data-attached-file", valid, "curl -X POST https://api.github.com/repos/o/r/pulls -d@body.json",
+         "deny:read from a file"),
+        ("lr-curl-header-eq-flip", valid, "curl --header=\"Authorization: Bearer $T\" "
+                                          "https://api.github.com/repos/o/r/pulls/7", "allow"),
+        ("lr-rest-ref-method-only", valid, "gh api -X PATCH repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-rest-ref-method-eq", valid, "gh api --method=PATCH repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-rest-ref-method-attached", valid, "gh api -XPATCH repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-curl-ref-body-only", valid, "curl https://api.github.com/repos/o/r/git/refs/heads/main --data x=1",
+         "deny:REST write to a protected branch"),
+        ("lr-curl-ref-cluster", valid, "curl -sX PATCH https://api.github.com/repos/o/r/git/refs/heads/main",
+         "deny:REST write to a protected branch"),
+        ("lr-gh-ref-field-attached", valid, "gh api repos/o/r/git/refs/heads/main -fsha=abc",
+         "deny:REST write to a protected branch"),
+        ("lr-python-c-expanded", valid, 'python3 -c "$CODE"', "deny:interpreter whose program is expanded"),
+        ("lr-at-stdin", valid, "cat job.txt | at now", "deny:reading the commands it runs"),
+        ("lr-watch-expanded", valid, 'watch "$CMD"', "deny:with that text expanded"),
+        # Shells and readers outside the hook's lists (N2).
+        ("lr-rbash", valid, "echo 'gh pr merge 7' | rbash", "deny:shell reading its commands"),
+        ("lr-bash-versioned", valid, "echo 'gh pr merge 7' | bash5.2", "deny:shell reading its commands"),
+        ("lr-ksh93", valid, "echo 'gh pr merge 7' | ksh93", "deny:shell reading its commands"),
+        ("lr-tcsh", valid, "echo 'gh pr merge 7' | tcsh", "deny:shell reading its commands"),
+        ("lr-pwsh-dash", valid, "echo 'gh pr merge 7' | pwsh -", "deny:shell reading its commands"),
+        ("lr-taskset-bash", valid, "cat land.sh | taskset 1 bash", "deny:shell reading its commands"),
+        ("lr-strace-bash", valid, "cat land.sh | strace -o /dev/null bash", "deny:shell reading its commands"),
+        ("lr-source-stdin", valid, "cat land.sh | source /dev/stdin", "deny:a source of standard input"),
+        ("lr-dot-stdin", valid, "cat land.sh | . /dev/stdin", "deny:a source of standard input"),
+        ("lr-make-stdin", valid, "cat land.mk | make -f -", "deny:make reading its makefile"),
+        ("lr-shell-var-piped", valid, "echo 'gh pr merge 7' | $SHELL", "deny:piped to a program's standard input"),
+        ("lr-unlisted-reader-piped", valid, "echo 'gh pr merge 7' | myrunner", "deny:piped to a program's"),
+        ("lr-unlisted-reader-heredoc", valid, "myrunner <<'EOF'\ngh pr merge 7\nEOF", "deny:redirects a program's"),
+        ("lr-unlisted-reader-redirect", valid, "printf 'gh pr merge 7' > l.sh; myrunner < l.sh",
+         "deny:redirects a program's"),
+        # Gh and a later merge word name the landing surface wherever they stand.
+        ("lr-pipe-filter-named", valid, "gh pr view 7 | grep merge", "deny:names the landing surface"),
+        ("lr-pipe-filter-flip", valid, "gh pr view 7 | grep title", "allow"),
+        ("lr-heredoc-data-flip", valid, "cat <<'EOF'\nhello\nEOF", "allow"),
+        # Git settings and arguments git runs, and variables holding a land surface (N3).
+        ("lr-git-fsmonitor", valid, "git -c core.fsmonitor='gh pr merge 7' status", "deny:git setting that runs a"),
+        ("lr-git-ssh-command", valid, "git -c core.sshCommand='gh pr merge 7' fetch", "deny:git setting that runs a"),
+        ("lr-git-sequence-editor", valid, "git -c sequence.editor='gh pr merge 7' rebase -i main",
+         "deny:git setting that runs a"),
+        ("lr-git-config-expanded", valid, 'git -c core.sshCommand="$X" fetch', "deny:git setting or a command git"),
+        ("lr-git-rebase-exec", valid, "git rebase -x 'gh pr merge 7' main", "deny:git setting that runs a"),
+        ("lr-git-foreach-expanded", valid, 'git submodule foreach "$CMD"', "deny:git setting or a command git"),
+        ("lr-git-editor-env", valid, "GIT_EDITOR='gh pr merge 7' git commit --amend", "deny:a variable set to text"),
+        ("lr-export-var", valid, "export X='gh pr merge 7'; $X", "deny:a variable set to text"),
+        ("lr-git-message-flip", valid, "git commit -m 'note: gh pr merge stays denied'", "allow"),
+        ("lr-git-add-tool-flip", valid, "git add tools/merge_pr.py", "allow"),
+        ("lr-git-config-flip", valid, "git -c core.pager=less log", "allow"),
+        # The admitted command pins every relative path of the prefix, not only its last word (L1).
+        ("lr-config-pinned-flip", configok, "python3 -I -B tools/merge_pr.py --config conf/land.cfg --pr 7",
+         "allow"),
+        ("lr-config-tool-edited", configedit, "python3 -I -B tools/merge_pr.py --config conf/land.cfg --pr 7",
+         "deny:tools/merge_pr.py differs from HEAD's"),
+        # Requests built at run time, globbed or read from a file (M1).
+        ("lr-var-mutation", valid, "Q='mutation{mergePullRequest(input:{}){clientMutationId}}'; "
+                                   "gh api graphql -f query=\"$Q\"", "deny:gh api call with a word expanded"),
+        ("lr-var-rest-path", valid, "P=repos/o/r/pulls/7/merge; gh api -X PUT \"$P\"",
+         "deny:gh api call with a word expanded"),
+        ("lr-var-rest-tail", valid, "M=merge; gh api -X PUT repos/o/r/pulls/7/$M",
+         "deny:gh api call with a word expanded"),
+        ("lr-cmdsubst-mutation", valid, "gh api graphql -f query=\"mutation{$(printf m)ergePullRequest(input:{})"
+                                        "{clientMutationId}}\"", "deny:gh api call with a word expanded"),
+        ("lr-gh-api-jq-flip", valid, "gh api repos/o/r/pulls/7 --jq \"$FILTER\"", "allow"),
+        ("lr-curl-glob-brace", valid, "curl -X PUT 'https://api.github.com/repos/o/r/pulls/7/{merge}'",
+         "deny:glob pattern"),
+        ("lr-curl-glob-range", valid, "curl -X PUT 'https://api.github.com/repos/o/r/pulls/7/[m-m]erge'",
+         "deny:glob pattern"),
+        ("lr-brace-expansion", valid, "curl -X PUT https://api.github.com/repos/o/r/pulls/7/merg{e,}",
+         "deny:HTTP client call with a word expanded"),
+        ("lr-curl-config", valid, "curl -K land.cfg", "deny:read from a file"),
+        ("lr-curl-config-cluster", valid, "curl -sK land.cfg", "deny:read from a file"),
+        ("lr-wget-input", valid, "wget --method=PUT -i urls.txt", "deny:read from a file"),
+        ("lr-curl-graphql-escaped-file", valid, "curl -X POST https://api.github.com/graph%71l -d @body.json",
+         "deny:GraphQL request whose body"),
+        ("lr-curl-body-file", valid, "curl -X POST https://api.github.com/repos/o/r/pulls -d @body.json",
+         "deny:read from a file"),
+        ("lr-curl-token-flip", valid, "curl -H \"Authorization: Bearer $TOKEN\" "
+                                      "https://api.github.com/repos/o/r/pulls/7", "allow"),
+        # gh pr with a value option before merge (M2).
+        ("lr-gh-pr-body-before-merge", valid, "gh pr -b x merge 7", "deny:a gh pr merge"),
+        ("lr-gh-pr-match-before-merge", valid, "gh pr --match-head-commit abc merge 7", "deny:a gh pr merge"),
+        # A merge word after gh names the landing surface even as a title.
+        ("lr-gh-pr-create-named", valid, "gh pr create -t merge -b body", "deny:names the landing surface"),
+        ("lr-gh-pr-create-flip", valid, "gh pr create -t release -b body", "allow"),
+        ("lr-gh-pr-read-bound", valid, "gh pr " + "-x " * 70 + "view 7", "deny:a gh pr merge"),
+        ("lr-gh-pr-read-bound-flip", valid, "gh pr view 7 " + "-x " * 70, "allow"),
+        # Programs that run their argument or standard input as code, and the further listed shell names.
+        ("lr-busybox-sh", valid, "echo 'gh pr merge 7' | busybox sh", "deny:standard input"),
+        ("lr-busybox-alone", valid, "echo 'gh pr merge 7' | busybox", "deny:standard input"),
+        ("lr-ash", valid, "echo 'gh pr merge 7' | ash", "deny:standard input"),
+        ("lr-hush", valid, "echo 'gh pr merge 7' | hush", "deny:standard input"),
+        ("lr-busybox-wget-file", valid, "busybox wget -i urls.txt", "deny:read from a file"),
+        ("lr-awk", valid, "awk 'BEGIN{system(\"gh pr merge 7\")}'", "deny:interpreter's program text"),
+        ("lr-awk-flip", valid, "awk '{print $1}' file.txt", "allow"),
+        ("lr-bash-c-update-ref", valid, "bash -c 'gh api graphql -f query=\"mutation{updateRef(input:{})"
+                                        "{clientMutationId}}\"'", "deny:shell -c"),
+        ("lr-bash-c-ref-write", valid, "bash -c 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc'",
+         "deny:shell -c"),
+        ("lr-busybox-ls-flip", valid, "busybox ls", "allow"),
+        ("lr-env-split", valid, "echo 'gh pr merge 7' | env -Sbash", "deny:env -S"),
+        ("lr-env-flip", valid, "env FOO=1 ls", "allow"),
+        ("lr-sudo-shell", valid, "echo 'gh pr merge 7' | sudo -s", "deny:sudo or doas shell"),
+        ("lr-sudo-flip", valid, "sudo ls", "allow"),
+        ("lr-python-stdin", valid, "echo 'import os' | python3", "deny:interpreter reading its program"),
+        ("lr-python-c", valid, "python3 -c 'import os; os.system(\"gh pr merge 7\")'",
+         "deny:interpreter's program text"),
+        ("lr-perl-e", valid, "perl -e 'system(\"gh pr merge 7\")'", "deny:interpreter's program text"),
+        ("lr-python-c-flip", valid, "python3 -I -c 'print(1)'", "allow"),
+        ("lr-python-script-flip", valid, "python3 -I -B tools/build.py", "allow"),
+        ("lr-python-version-flip", valid, "python3 --version", "allow"),
+        ("lr-script-c", valid, "script -qc 'gh pr merge 7' /dev/null", "deny:runs its text as a command"),
+        ("lr-watch", valid, "watch -n 1 'gh pr merge 7'", "deny:runs its text as a command"),
+        ("lr-flock", valid, "flock /tmp/l -c 'gh pr merge 7'", "deny:runs its text as a command"),
+        ("lr-su-c", valid, "su -c 'gh pr merge 7' user", "deny:runs its text as a command"),
+        ("lr-su-stdin", valid, "echo 'gh pr merge 7' | su user", "deny:reading the commands it runs"),
+        ("lr-parallel", valid, "parallel ::: 'gh pr merge 7'", "deny:runs its text as a command"),
+        ("lr-watch-flip", valid, "watch -n 1 ls", "allow"),
+        ("lr-git-alias", valid, "git -c alias.l='!gh pr merge 7' l", "deny:git setting that runs a shell"),
+        # A subcommand that is not a git built-in is refused, whatever its alias runs.
+        ("lr-git-alias-flip", valid, "git -c alias.l='!git status' l", "deny:not a git built-in (l)"),
+        ("lr-procsub-bash", valid, "bash <(base64 -d <<< Z2ggcHIgbWVyZ2UgNw==)", "deny:lexer could not read that"),
+        ("lr-procsub-flip", valid, "diff <(sort a) <(sort b)", "allow"),
+        # Writes to a protected branch other than a merge (M4).
+        ("lr-rest-ref-patch", valid, "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc",
+         "deny:REST write to a protected branch"),
+        ("lr-rest-ref-read-flip", valid, "gh api repos/o/r/git/refs/heads/main", "allow"),
+        ("lr-rest-ref-other-flip", valid, "gh api -X PATCH repos/o/r/git/refs/heads/topic -f sha=abc", "allow"),
+        ("lr-rest-contents-put", valid, "gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA==",
+         "deny:REST write to a protected branch"),
+        ("lr-curl-ref-patch", valid, "curl -X PATCH https://api.github.com/repos/o/r/git/refs/heads/main "
+                                     "-d '{\"sha\":\"abc\"}'", "deny:REST write to a protected branch"),
+        ("lr-curl-contents-read-flip", valid, "curl -fsSL https://api.github.com/repos/o/r/contents/README.md",
+         "allow"),
+        ("lr-graphql-update-ref", valid, "gh api graphql -f query='mutation { updateRef(input: {}) "
+                                         "{ clientMutationId } }'", "deny:GraphQL branch write"),
+        ("lr-graphql-commit-on-branch", valid, "gh api graphql -f query='mutation { createCommitOnBranch(input: "
+                                               "{}) { clientMutationId } }'", "deny:GraphQL branch write"),
+        # Client names added earlier with no row.
+        ("lr-wget2", valid, "wget2 --method=PUT https://api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
+        ("lr-xhs", valid, "xhs PUT api.github.com/repos/o/r/pulls/7/merge", "deny:REST"),
+        ("lr-graphql-upper", valid, "gh api GRAPHQL --input body.json", "deny:read from a file"),
+        # A command or process substitution anywhere (a double-quoted redirect target, a
+        # parameter expansion's default) is read like a command the lexer could not read, and never admitted.
+        ("lr-redirect-subst", valid, 'ls > "$(gh pr merge 8)"', "deny:a land surface in a command holding a"),
+        ("lr-redirect-subst-append", valid, 'ls >> "$(gh pr merge 8)"', "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-amp", valid, 'ls &> "$(gh pr merge 8)"', "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-default", valid, 'ls > "${X:-$(gh pr merge 8)}"',
+         "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-rest", valid, 'true 2>"$(gh api -X PUT repos/o/r/pulls/8/merge)"',
+         "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-piped-bash", valid, "ls > \"$(echo 'gh pr merge 8' | bash)\"",
+         "deny:a land surface in a command holding"),
+        ("lr-redirect-subst-runs-shell", valid, 'ls > "$(sh land.sh)"', "deny:may run a shell"),
+        ("lr-redirect-subst-flip", valid, 'ls > "$(date +%s).log"', "allow"),
+        ("lr-declared-redirect-subst", valid, _LR_SANCTIONED + ' > "$(gh pr merge 8)"', "deny"),
+        ("lr-declared-redirect-backquote", valid, _LR_SANCTIONED + ' > "`gh pr merge 8`"', "deny"),
+        ("lr-declared-input-subst", valid, _LR_SANCTIONED + ' < "$(gh pr merge 8)"', "deny"),
+        ("lr-declared-subst-unadmitted", valid, _LR_SANCTIONED + ' > "$(date +%s).log"',
+         "deny:a spelling of the declared"),
+        ("lr-malformed-redirect-subst", malformed, 'ls > "$(gh pr merge 8)"', "deny"),
+        ("lr-staged-rm-redirect-subst-tool", byrm, 'ls > "$(./tools/merge_pr.py --pr 7)"',
+         "deny:a land surface in a command holding"),
+        # After a cd the declared tool is looked up in the new directory, and a target that
+        # cannot be resolved arms the tip read; every form denied before stays denied.
+        ("lr-cd-and-tool", byrmedit, "cd tools && python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-semicolon-tool", byrmedit, "cd tools; python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-newline-tool", byrmedit, "cd tools\npython3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-pushd-tool", byrmedit, "pushd tools && python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-exec-tool", byrmedit, "cd tools && exec python3 merge_pr.py --pr 7",
+         "deny:a spelling of the declared"),
+        ("lr-sh-c-cd-tool", byrmedit, "sh -c 'cd tools && python3 merge_pr.py --pr 7'", "deny:shell -c"),
+        ("lr-subshell-cd-tool", byrmedit, "( cd tools && python3 merge_pr.py --pr 7 )", "deny"),
+        ("lr-detached-cd-tool", detached, "cd tools && python3 merge_pr.py --pr 7", "deny"),
+        ("lr-linked-cd-tool", linked, "cd tools && python3 merge_pr.py --pr 7", "deny"),
+        ("lr-cd-bare-name-tool", byrm, "cd tools && merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-resolved-tool", byrm, "cd ./tools && merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-cd-expanded-tool", byrm, 'cd "$D" && merge_pr.py --pr 7', "deny:a spelling of the declared"),
+        ("lr-cd-resolved-flip", byrm, "cd ./tools && ls", "allow"),
+        ("lr-staged-rm-runner-operand", byrm, "python3 merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-code-runner", byrm, "watch -n 1 'python3 merge_pr.py --pr 7'",
+         "deny:runs its text as a command"),
+        # Each piece an earlier review found without a failing row.
+        ("lr-staged-rm-cwd-entry", byrm / "tools", "merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-staged-rm-unreadable", byrm, "./tools/merge_pr.py --pr 7 'unbalanced",
+         "deny:lexer could not read"),
+        ("lr-reftable-staged-rm-tool", reftablerm, "python3 tools/merge_pr.py --pr 7",
+         "deny:a spelling of the declared"),
+        ("lr-git-filter-branch", valid, "git filter-branch --msg-filter 'gh pr merge 7'",
+         "deny:git setting that runs a"),
+        # A git option is a text option only by its own subcommand's grammar.
+        ("lr-git-rebase-merge-flag-exec", valid, "git rebase -m --exec='gh pr merge 7' HEAD~1",
+         "deny:git setting that runs a"),
+        ("lr-git-rebase-merge-flag-x", valid, "git rebase -m -x'gh pr merge 7' HEAD~1", "deny:git setting that runs a"),
+        ("lr-git-rebase-sign-exec", valid, "git rebase -S --exec='gh pr merge 7' HEAD~1",
+         "deny:git setting that runs a"),
+        ("lr-git-grep-fixed-open", valid, "git grep -F -O'gh pr merge 7' x", "deny:git setting that runs a"),
+        ("lr-git-unknown-global", valid, "git --frobnicate commit -m 'gh pr merge 7'", "deny:git setting that runs a"),
+        ("lr-git-global-valued-flip", valid, "git -C . commit -m 'note: gh pr merge stays denied'", "allow"),
+        ("lr-git-global-flag-flip", valid, "git --no-pager log --grep 'gh pr merge'", "allow"),
+        # The declared tool run as a module, from the top level or from tools/.
+        ("lr-module-tool", valid, "python3 -m tools.merge_pr --pr 7", "deny:run as a module"),
+        ("lr-module-tool-subdir", valid / "sub", "python3 -m merge_pr --pr 7", "deny:run as a module"),
+        ("lr-cd-module-tool", byrm, "cd tools && python3 -m merge_pr --pr 7", "deny:run as a module"),
+        ("lr-sh-c-module-tool", valid, "sh -c 'python3 -m tools.merge_pr --pr 7'", "deny:shell -c"),
+        ("lr-module-tool-cluster", valid, "python3 -Im tools.merge_pr --pr 7", "deny:run as a module"),
+        ("lr-module-other-flip", valid, "python3 -m tools.merge_prx --pr 7", "allow"),
+        # A bash reserved word before the program word (if/then, !, while/do, a { group) hides nothing.
+        ("lr-reserved-then-tool", valid, "if true; then python3 tools/merge_pr.py --pr 7; fi",
+         "deny:a spelling of the declared"),
+        ("lr-reserved-bang-tool", valid, "! python3 tools/merge_pr.py --pr 7", "deny:a spelling of the declared"),
+        ("lr-reserved-do-tool", valid, "while true; do ./tools/merge_pr.py --pr 7; done",
+         "deny:a spelling of the declared"),
+        ("lr-reserved-group-cd-tool", byrm, "{ cd tools; merge_pr.py --pr 7; }", "deny:a spelling of the declared"),
+        ("lr-reserved-if-cd-tool", byrm, "if cd tools; then merge_pr.py --pr 7; fi", "deny:a spelling of the declared"),
+        ("lr-reserved-then-assign", valid, "if true; then X='gh pr merge 7' ls; fi", "deny:a variable set to text"),
+        ("lr-reserved-for-do-tool", valid, "for x in 1; do python3 tools/merge_pr.py --pr 7; done",
+         "deny:a spelling of the declared"),
+        ("lr-reserved-flip", valid, "if true; then ls; fi", "allow"),
+        # Respelled openers, a backslash-newline after '$' and bash 5.3's
+        # ${ ...; } and ${| ...; }, after any command and after the declared command, in each declaration state.
+        ("lr6-split-opener-redirect", valid, 'ls > "$\\\n(gh pr merge 8)"', "deny"),
+        ("lr6-split-opener-rest", valid, 'true 2>"$\\\n(gh api -X PUT repos/o/r/pulls/8/merge)"', "deny"),
+        ("lr6-split-opener-default", valid, 'ls > "${X:-$\\\n(gh pr merge 8)}"', "deny"),
+        ("lr6-split-opener-curl", valid, 'ls > "$\\\n(curl -X PUT https://api.github.com/repos/o/r/pulls/8/merge)"',
+         "deny"),
+        ("lr6-split-opener-tool", tooledit, 'ls > "$\\\n(python3 tools/merge_pr.py --pr 7)"', "deny"),
+        ("lr6-funsub-redirect", valid, 'ls > "${ gh pr merge 8; }"', "deny"),
+        ("lr6-valsub-redirect", valid, 'ls > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-split-opener", valid, _LR_SANCTIONED + ' > "$\\\n(gh pr merge 8)"', "deny"),
+        ("lr6-declared-funsub", valid, _LR_SANCTIONED + ' > "${ gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub", valid, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-malformed", malformed, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-symlink", symlink, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-oversized", oversized, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-badversion", badversion, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-declared-valsub-byrm", byrm, _LR_SANCTIONED + ' > "${| gh pr merge 8; }"', "deny"),
+        ("lr6-funsub-runs-shell", valid, 'ls > "${ sh land.sh; }"', "deny:may run a shell"),
+        ("lr6-split-opener-runs-shell", valid, 'ls > "$\\\n(sh land.sh)"', "deny:may run a shell"),
+        ("lr6-param-default-flip", valid, 'ls > "${X:-out}.log"', "allow"),
+        # A line continuation or an empty expansion inside a shell -c, eval, ssh, watch or git
+        # setting text.
+        ("lr6-bash-c-continuation", valid, "bash -c 'gh pr mer\\\nge 8'", "deny:shell -c"),
+        ("lr6-eval-continuation", valid, "eval 'gh pr mer\\\nge 8'", "deny:inside an eval or ssh argument"),
+        ("lr6-git-editor-continuation", valid, "git -c core.editor='gh pr mer\\\nge 7' commit --amend",
+         "deny:git setting that runs a"),
+        ("lr6-watch-continuation", valid, "watch -n 1 'gh pr mer\\\nge 8'", "deny:runs its text as a command"),
+        ("lr6-ssh-continuation", valid, "ssh h 'gh pr mer\\\nge 8'", "deny:inside an eval or ssh argument"),
+        ("lr6-bash-c-rest-continuation", valid, "bash -c 'gh api -X PUT repos/o/r/pulls/8/mer\\\nge'",
+         "deny:shell -c"),
+        ("lr6-bash-c-tool-continuation", tooledit, "bash -c 'python3 tools/merge\\\n_pr.py'", "deny:shell -c"),
+        ("lr6-bash-c-empty-brace", valid, "bash -c 'gh pr mer${X}ge 8'", "deny:shell -c"),
+        ("lr6-bash-c-empty-at", valid, "bash -c 'gh pr mer$@ge 8'", "deny:shell -c"),
+        # Was an allow row: a parameter expansion in a shell -c text is now refused by construction
+        # (lr7-unresolved-*), whatever the text names; lr7-bash-c-view-flip keeps the allow beside it.
+        ("lr6-bash-c-expansion-flip", valid, "bash -c 'gh pr view ${N}'", "deny:in a shell -c text"),
+        ("lr7-bash-c-view-flip", valid, "bash -c 'gh pr view 8'", "allow"),
+        # An unlisted interpreter before the tool's file name, where the working tree shows the
+        # declaration and, after a cd, where only the tip read finds it.
+        ("lr6-coverage-tool", tooledit, "coverage run tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr6-python-t-tool", tooledit, "python3.13t tools/merge_pr.py --pr 7", "deny:names the landing surface"),
+        ("lr6-python-dbg-tool", tooledit, "python3-dbg tools/merge_pr.py --pr 7", "deny:names the landing surface"),
+        ("lr6-ipython-tool", tooledit, "ipython tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr6-cd-coverage-tool", byrmedit, "cd tools && coverage run merge_pr.py", "deny:names the landing surface"),
+        ("lr6-cd-ipython-tool", byrmedit, "cd tools && ipython merge_pr.py", "deny:names the landing surface"),
+        ("lr6-staged-rm-coverage-tool", byrmedit, "coverage run tools/merge_pr.py",
+         "deny:names the landing surface"),
+        ("lr6-staged-rm-subdir-ipython-tool", byrmedit / "tools", "ipython merge_pr.py",
+         "deny:names the landing surface"),
+        ("lr6-coverage-other-flip", tooledit, "coverage run tools/build.py", "allow"),
+        ("lr6-staged-rm-split-opener-tool", byrm, 'ls > "$\\\n(./tools/merge_pr.py --pr 7)"', "deny"),
+        ("lr6-unreadable-push-main", valid, "git push origin main 'unbalanced", "deny:names the landing surface"),
+        # Trap with a land command, and trap before the declared command.
+        ("lr6-trap-land", valid, "trap 'gh pr merge 8' EXIT", "deny:names the landing surface"),
+        ("lr6-trap-declared", valid, "trap 'echo done' EXIT; " + _LR_SANCTIONED, "deny"),
+        ("lr6-trap-flip", valid, "trap 'echo done' EXIT", "allow"),
+        # The convergent shape. A mention of the landing surface is refused wherever it stands, unless
+        # it is a plain git command's text option value; a bare pr merge with no gh word is not a mention.
+        ("lr6-echo-mention", valid, "echo 'gh pr merge 7'", "deny:names the landing surface"),
+        ("lr6-grep-mention", valid, "grep -n 'gh pr merge' notes.txt", "deny:names the landing surface"),
+        ("lr6-heredoc-mention", valid, "cat <<'EOF'\ngh pr merge 7\nEOF", "deny"),
+        ("lr6-rest-mention", valid, "echo repos/o/r/pulls/7/merge", "deny:names the landing surface"),
+        ("lr6-graphql-mention", valid, "echo mergePullRequest", "deny:names the landing surface"),
+        ("lr6-pr-merge-bare-flip", valid, "echo pr merge", "allow"),
+        ("lr6-echo-flip", valid, "echo 'gh pr view 7'", "allow"),
+        ("lr6-malformed-echo-mention", malformed, "echo 'gh pr merge 7'", "deny"),
+        ("lr6-absent-echo-mention", absent, "echo 'gh pr merge 7'", "allow"),
+        ("lr6-git-push-main", valid, "git push origin main", "deny:a git push to a protected branch"),
+        ("lr6-git-push-refspec", valid, "git push origin HEAD:refs/heads/main", "deny:a git push to a protected"),
+        ("lr6-git-push-alias", valid, "git -c alias.p='push origin main' p", "deny:not a git built-in (p)"),
+        ("lr6-git-push-topic-flip", valid, "git push origin topic", "allow"),
+        ("lr6-git-push-absent", absent, "git push origin main", "allow"),
+        ("lr6-git-message-continuation-flip", valid, "git commit -m 'gh pr mer\\\nge stays data'", "allow"),
+        ("lr6-git-message-piped", valid, "git commit -m 'gh pr merge stays denied' | cat", "deny"),
+        ("lr6-git-message-subst", valid, 'git commit -m "gh pr merge $(date)"', "deny"),
+        ("lr6-git-log-tool-flip", valid, "git log --oneline -- tools/merge_pr.py", "allow"),
+        # The declared command is admitted only as plain words alone.
+        ("lr6-declared-pipe", valid, _LR_SANCTIONED + " | tee land.log", "deny"),
+        ("lr6-declared-quoted", valid, "python3 -I -B tools/merge_pr.py --pr '7'", "deny"),
+        ("lr6-declared-continuation", valid, "python3 -I -B tools/merge_pr.py \\\n--pr 7", "deny"),
+        ("lr6-declared-wrapper", valid, "nice " + _LR_SANCTIONED, "deny"),
+        ("lr6-declared-comment", valid, _LR_SANCTIONED + " # done", "deny"),
+        ("lr6-declared-input-redirect", valid, _LR_SANCTIONED + " < /dev/null", "deny"),
+        ("lr6-declared-tabs-flip", valid, "python3\t-I -B tools/merge_pr.py --pr 7", "allow"),
+        # An ANSI-C ($'...') or locale ($"...") quote reads as the text it holds, in every reading, so a
+        # quote-split spelling inside an eval, shell -c, ssh, watch, trap, git value or funsub is named.
+        ("lr7-ansi-eval", valid, "eval 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny:eval or ssh argument"),
+        ("lr7-ansi-eval-escaped", valid, "eval \"gh pr mer\\$'g'e 8\"", "deny:eval or ssh argument"),
+        ("lr7-ansi-bash-c", valid, "bash -c 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-locale-eval", valid, "eval 'gh pr mer$\"g\"e 8'", "deny:eval or ssh argument"),
+        ("lr7-ansi-ssh", valid, "ssh h 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-ansi-watch", valid, "watch -n 1 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-ansi-git-c", valid, "git -c core.editor='gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 7' commit --amend",
+         "deny"),
+        ("lr7-ansi-rest", valid, "eval 'gh api -X PUT repos/o/r/pulls/7/mer$" + _LR_Q + "g" + _LR_Q + "e'",
+         "deny"),
+        ("lr7-ansi-push-main", valid, "bash -c 'git push origin ma$" + _LR_Q + "i" + _LR_Q + "n'", "deny"),
+        ("lr7-ansi-tool", tooledit, "eval 'python3 tools/merge_p$" + _LR_Q + "r" + _LR_Q + ".py'", "deny"),
+        ("lr7-ansi-trap", valid, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny:names the landing"),
+        ("lr7-ansi-trap-gh", valid, "trap \"g\\$'h' pr merge 8\" EXIT", "deny:names the landing"),
+        ("lr7-locale-trap", valid, "trap 'gh pr mer$\"g\"e 8' EXIT", "deny:in a trap action"),
+        ("lr7-ansi-funsub", valid, "ls > \"${ g$'h' pr mer$'g'e 8; }\"", "deny"),
+        ("lr7-ansi-upload-pack", valid, "git ls-remote --upload-pack='gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8' .",
+         "deny"),
+        ("lr7-ansi-eval-malformed", malformed, "eval 'gh pr mer$" + _LR_Q + "g" + _LR_Q + "e 8'", "deny"),
+        ("lr7-ansi-trap-orphan", orphan, "trap \"gh pr mer\\$'g'e 8\" EXIT", "deny"),
+        ("lr7-ansi-flip", valid, "eval 'gh pr vi$" + _LR_Q + "e" + _LR_Q + "w 8'", "allow"),
+        # A brace expansion of a literal list is read expanded.
+        # Any brace expansion in text bash runs as a command is refused.
+        ("lr7-brace-eval", valid, "eval 'gh pr mer{g,x}e 8'", "deny:in an eval or ssh text"),
+        ("lr7-brace-push", valid, "git push origin ma{i,i}n", "deny"),
+        ("lr7-brace-flip", valid, "eval 'gh pr {view,diff} 8'", "deny:in an eval or ssh text"),
+        ("lr8-brace-flip", valid, "eval 'gh pr view 8'", "allow"),
+        # A construct the guard does not resolve (an expansion, substitution, glob or brace range) in text bash
+        # runs as a command is refused, whatever the text names.
+        ("lr7-unresolved-eval", valid, "eval 'ls *.py'", "deny:in an eval or ssh text"),
+        ("lr7-unresolved-ssh", valid, "ssh h 'ls {a..c}'", "deny:in an eval or ssh text"),
+        ("lr7-unresolved-shell", valid, "bash -c 'echo $HOME'", "deny:in a shell -c text"),
+        ("lr7-unresolved-find-shell", valid, "find . -exec sh -c 'echo $0' {} \\;", "deny:in a shell -c text"),
+        ("lr7-unresolved-trap", valid, "trap 'rm -f /tmp/x*' EXIT", "deny:in a trap action"),
+        ("lr7-unresolved-watch", valid, "watch -n 1 'ls *'", "deny:in a text a program runs as a command"),
+        ("lr7-unresolved-git-c", valid, "git -c core.pager='less -R $X' log", "deny:in a git setting"),
+        ("lr7-unresolved-upload-pack", valid, "git ls-remote --upload-pack='g?' .", "deny:in a git setting"),
+        ("lr7-unresolved-rebase-x", valid, "git rebase -x 'make $T' main", "deny:in a git setting"),
+        ("lr7-unresolved-subst", valid, "x=$(ls *.py)", "deny:in a command or process substitution"),
+        ("lr7-unresolved-procsub-nested", valid, "diff <(sort $(ls a)) b", "deny:in a command or process"),
+        ("lr7-unresolved-eval-flip", valid, "eval 'ls -la'", "allow"),
+        ("lr7-unresolved-shell-flip", valid, "bash -c 'echo hi'", "allow"),
+        ("lr7-unresolved-git-c-flip", valid, "git -c core.pager=cat log", "allow"),
+        ("lr7-unresolved-subst-flip", valid, "x=$(date)", "allow"),
+        ("lr7-unresolved-absent", absent, "eval 'ls *.py'", "allow"),
+        # ... and in a word that decides whether the command lands: the program word, a git subcommand word and
+        # any word of a git push.
+        ("lr7-unresolved-program", valid, "./scripts/lan?.sh", "deny:in the program word"),
+        ("lr7-unresolved-program-var", valid, "\"$EDITOR\" notes.txt", "deny:in the program word"),
+        ("lr7-unresolved-git-sub", valid, "git $SUB origin", "deny:in a git subcommand word"),
+        ("lr7-unresolved-push-glob", valid, "git push origin m[a]in", "deny:in a word of a git push"),
+        ("lr7-unresolved-push-var", valid, "git push origin \"$BR\"", "deny:in a word of a git push"),
+        ("lr7-unresolved-git-flip", valid, "git log --oneline -- '*.py'", "allow"),
+        # ... and in a word that may name the declared tool's file.
+        ("lr7-tool-glob", tooledit, "coverage run tools/merge_p*.py --pr 7", "deny:may name the declared landing"),
+        ("lr7-tool-glob-cd", tooledit, "cd tools && coverage run merge_p*.py", "deny:may name the declared"),
+        ("lr7-tool-glob-program", tooledit, "./tools/merge_p*.py --pr 7", "deny"),
+        ("lr7-tool-glob-flip", valid, "ls *.py", "allow"),
+        # The git data exemption names the tool only under git add, diff or log, as the residue states.
+        ("lr7-git-rm-tool", valid, "git rm tools/merge_pr.py", "deny:names the landing surface"),
+        ("lr7-git-config-alias-tool", valid, "git config alias.l '!python3 tools/merge_pr.py --pr 7'",
+         "deny:names the landing surface"),
+        ("lr7-git-config-editor-tool", valid, "git config core.editor 'python3 tools/merge_pr.py'",
+         "deny:names the landing surface"),
+        ("lr7-git-filter-branch-tool", valid, "git filter-branch --tree-filter 'python3 tools/merge_pr.py' HEAD",
+         "deny:names the landing surface"),
+        ("lr7-git-upload-pack-tool", valid, "git ls-remote --upload-pack='python3 tools/merge_pr.py --pr 7' .",
+         "deny:names the landing surface"),
+        ("lr7-git-add-tool-flip", valid, "git add tools/merge_pr.py", "allow"),
+        ("lr7-git-diff-tool-flip", valid, "git diff tools/merge_pr.py", "allow"),
+        # Two outcomes no row covered: a shell word split by a line continuation after a substitution opener,
+        # read in the joined text; and the tool's module spelling after an unlisted program and as data.
+        ("lr7-subst-joined-shell", valid, "ls > \"$(s\\\nh land.sh)\"", "deny:may run a shell"),
+        ("lr7-module-tool-coverage", tooledit, "coverage run -m tools.merge_pr --pr 7",
+         "deny:names the landing surface (the declared landing tool)"),
+        ("lr7-module-tool-echo", valid, "echo python3 -m tools.merge_pr",
+         "deny:names the landing surface (the declared landing tool)"),
+        # An ANSI-C quote is decoded in full and the decoded text read again as the command bash
+        # runs; a quote that cannot be decoded whole, a locale quote, and decoded text the lexer cannot read
+        # whole are refused.
+        ("lr8-ansi-eval-dollar", valid, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny:read with its ANSI-C quotes"),
+        ("lr8-ansi-eval-subst", valid, "eval $'gh pr \\x24(printf mer; printf ge) 8'", "deny:ANSI-C quotes decoded"),
+        ("lr8-ansi-eval-backquote", valid, "eval $'gh pr mer\\x60printf g\\x60e 8'", "deny:ANSI-C quotes decoded"),
+        ("lr8-ansi-eval-glob", valid, "eval $'gh pr mer\\x3fe 8'", "deny:ANSI-C quotes decoded"),
+        ("lr8-ansi-bash-c", valid, "bash -c $'gh pr mer\\x24{X:-g}e 8'", "deny:in a shell -c text"),
+        ("lr8-ansi-trap", valid, "trap $'gh pr mer\\x24{X:-g}e 8' EXIT", "deny:in a trap action"),
+        ("lr8-ansi-git-c", valid, "git -c core.editor=$'gh pr mer\\x24{X:-g}e 7' commit --amend",
+         "deny:in a git setting"),
+        ("lr8-ansi-push", valid, "eval $'git push origin ma\\x24{X:-i}n'", "deny"),
+        ("lr8-ansi-tool", tooledit, "eval $'python3 tools/merge_p\\x24{X:-r}.py'", "deny"),
+        ("lr8-ansi-eval-malformed", malformed, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny"),
+        ("lr8-ansi-eval-orphan", orphan, "eval $'gh pr mer\\x24{X:-g}e 8'", "deny"),
+        ("lr8-ansi-eval-absent", absent, "eval $'gh pr mer\\x24{X:-g}e 8'", "allow"),
+        ("lr8-ansi-escaped-eval", valid, "eval \"\\$'gh pr mer\\\\x24{X:-g}e 8'\"", "deny:in an eval or ssh text"),
+        ("lr8-ansi-text-glob", valid, "eval \"echo \\$'\\\\x2a'\"", "deny:in an eval or ssh text"),
+        ("lr8-ansi-unreadable", valid, "trap $'echo \\x22unclosed' EXIT", "deny:in a trap action"),
+        ("lr8-ansi-nul", valid, "echo $'a\\0b'", "deny:cannot decode whole"),
+        ("lr8-ansi-nonascii", valid, "echo $'\\xc3\\xa9'", "deny:cannot decode whole"),
+        ("lr8-locale-top", valid, "echo $\"hi\"", "deny:locale quote"),
+        ("lr8-locale-eval", valid, "eval 'echo $\"hi\"'", "deny:in an eval or ssh text"),
+        ("lr8-ansi-flip", valid, "echo $'a\\tb'", "allow"),
+        ("lr8-ansi-view-flip", valid, "eval $'gh pr vi\\x65w 8'", "allow"),
+        ("lr8-ansi-nested-flip", valid, "eval $'echo \\x24\\x27abc\\x27'", "allow"),
+        # Text bash runs as a command is lexed and read like a command: a git subcommand that is not a built-in
+        # inside it is refused, and so is text the lexer cannot read whole (a git value excepted).
+        ("lr8-text-git-alias", valid, "eval 'git lg'", "deny:in an eval or ssh text"),
+        ("lr8-text-nested-eval", valid, "eval \"eval 'git lg'\"", "deny:in an eval or ssh text"),
+        ("lr8-text-unreadable", valid, "bash -c 'echo \"unclosed'", "deny:in a shell -c text"),
+        ("lr8-text-flip", valid, "bash -c 'git status'", "allow"),
+        ("lr8-text-depth", valid, "eval " * 6 + "x", "deny:in an eval or ssh text"),
+        ("lr8-text-depth-flip", valid, "eval " * 5 + "x", "allow"),
+        ("lr8-git-value-unreadable-flip", valid, "git -c user.name=\"O'Brien\" log", "allow"),
+        # Commands git or sudo run from settings in the same call.
+        ("lr8-git-editor-env", valid, "GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
+         "deny:in a variable assignment"),
+        ("lr8-export-editor", valid, "export GIT_EDITOR='gh pr mer${X:-g}e 7'; git commit --amend",
+         "deny:in a variable assignment"),
+        ("lr8-env-ssh-command", valid, "env GIT_SSH_COMMAND='ssh $X' git fetch", "deny:in a variable assignment"),
+        ("lr8-sudo-assign-git", valid, "sudo GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
+         "deny:in a variable assignment"),
+        ("lr8-make-assign-flip", valid, "make CFLAGS=$X && git status", "allow"),
+        ("lr8-path-git", valid, "PATH=$PATH:/x git status", "deny:in a variable assignment"),
+        ("lr8-assign-flip", valid, "GIT_PAGER=cat git log", "deny:does not list (GIT_PAGER)"),
+        ("lr8-assign-no-git-flip", valid, "PATH=$PATH:/x make", "allow"),
+        ("lr8-config-env", valid, "ED=vi git --config-env=core.editor=ED commit --amend", "deny:--config-env"),
+        ("lr8-config-env-word", valid, "git --config-env core.editor=ED commit --amend", "deny:--config-env"),
+        ("lr8-exec-path", valid, "git --exec-path=/tmp/x status", "deny:--exec-path"),
+        ("lr8-exec-path-flip", valid, "git --exec-path", "allow"),
+        ("lr8-sudo-shell", valid, "sudo -s 'gh pr mer${X:-g}e 8'", "deny:in a sudo or doas shell command"),
+        ("lr8-doas-shell", valid, "doas -s 'ls *'", "deny:in a sudo or doas shell command"),
+        ("lr8-sudo-shell-flip", valid, "sudo -i git status", "allow"),
+        ("lr8-difftool-x", valid, "git difftool -y -x 'gh pr mer${X:-g}e 8'", "deny:in a git setting"),
+        ("lr8-ls-remote-u-attached", valid, "git ls-remote -u'gh pr mer${X:-g}e 8' .", "deny:in a git setting"),
+        ("lr8-send-email", valid, "git send-email --sendmail-cmd='gh pr mer${X:-g}e 8'",
+         "deny:not a git built-in (send-email)"),
+        ("lr8-remote-helper", valid, "git -c protocol.ext.allow=always fetch 'ext::sh -c x'", "deny:remote helper"),
+        ("lr8-remote-helper-flip", valid, "git grep -n 'std::string'", "allow"),
+        # Every git word is read, wherever it stands, and a subcommand that is not a git built-in
+        # (an alias or a program on PATH) is refused.
+        ("lr8-find-exec-push", valid, "find . -maxdepth 0 -exec git push origin ma${X:-i}n \\;",
+         "deny:in a word of a git push"),
+        ("lr8-chronic-push", valid, "chronic git push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr8-chronic-push-flip", valid, "chronic git push origin topic", "deny:does not read whole (chronic)"),
+        ("lr8-find-exec-git-c", valid, "find . -exec git -c core.editor='ed $X' commit \\;", "deny:in a git setting"),
+        ("lr8-find-exec-git-flip", valid, "find . -maxdepth 0 -exec git status \\;",
+         "deny:does not read whole (find)"),
+        ("lr8-wrapped-git-then-eval", valid, "sudo -u git eval 'ls *'", "deny:in an eval or ssh text"),
+        ("lr8-alias-push", valid, "git -c alias.p=push p origin ma${X:-i}n", "deny:not a git built-in (p)"),
+        ("lr8-git-lg", valid, "git lg", "deny:not a git built-in (lg)"),
+        ("lr8-grep-git", valid, "grep git README.md", "deny:does not read whole (grep)"),
+        ("lr8-git-lg-absent", absent, "git lg", "allow"),
+        ("lr8-unknown-global", valid, "git --frob status", "deny:global option this guard does not know"),
+        ("lr8-unknown-global-push", valid, "git --frob push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr8-git-version-flip", valid, "git --version", "allow"),
+        ("lr8-git-version-expansion", valid, "git --version $X", "deny:in a git subcommand word"),
+        ("lr8-git-help-push", valid, "git --help push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr8-git-help-flip", valid, "git help push", "allow"),
+        ("lr8-submodule-flip", valid, "git submodule update --init", "allow"),
+        ("lr8-dashed-push", valid, "git-push origin main", "deny:a git push to a protected"),
+        ("lr8-dashed-push-path", valid, "/usr/lib/git-core/git-push origin main", "deny:a git push to a protected"),
+        ("lr8-dashed-unknown", valid, "git-lfs pull", "deny:not a git built-in (lfs)"),
+        ("lr8-dashed-push-flip", valid, "git-push origin topic", "allow"),
+        ("lr8-git-words-bound", valid, "echo " + "git " * 65, "deny:more than 64 git words"),
+        # A brace expansion in a word that may name the tool, or in text bash runs as a command,
+        # is refused whatever it holds; a blank inside it is not parsed.
+        ("lr8-brace-tool-blank", tooledit, "coverage run tools/merge_p{r,' '}.py", "deny:may name the declared"),
+        ("lr8-brace-module-blank", tooledit, "python3 -m tools.merge_p{r,' '}", "deny:may name the declared"),
+        ("lr8-brace-tool-blank-expansion", tooledit, "coverage run tools/merge_p{r,' '}${X}.py",
+         "deny:may name the declared"),
+        ("lr8-brace-tool-slash-expansion", tooledit, "coverage run {tools/merge_p,x}$X.py",
+         "deny:may name the declared"),
+        ("lr8-brace-coverage-module", tooledit, "coverage run -m tools.merge_p{r,' '}", "deny:may name the declared"),
+        ("lr8-brace-pytest-blank", tooledit, "python3 -m pytest tools/merge_p{r,' '}.py", "deny:may name the"),
+        ("lr8-brace-word", valid, "mkdir -p a/{b,c}", "deny:may name the declared"),
+        ("lr8-brace-word-quoted-flip", valid, "echo '{a,b}'", "allow"),
+        ("lr8-brace-word-absent", absent, "mkdir -p a/{b,c}", "allow"),
+        ("lr8-brace-text", valid, "bash -c 'echo {a,b}'", "deny:in a shell -c text"),
+        ("lr8-brace-text-flip", valid, "bash -c 'echo {}'", "allow"),
+        # Earlier pieces that changed an outcome with no failing row, each pinned by its reason.
+        ("lr8-lf-backquote", valid, "eval 'ls `date`'", "deny:in an eval or ssh text"),
+        ("lr8-lf-procsub", valid, "eval 'diff <(ls) b'", "deny:in an eval or ssh text"),
+        ("lr8-lf-procsub-git-value", valid, "git -c core.pager='less <(ls)' log", "deny:in a git setting"),
+        ("lr8-lf-bracket", valid, "eval 'ls [ab]'", "deny:in an eval or ssh text"),
+        ("lr8-lf-brace-blank", valid, "eval 'echo {a,\" b\"}'", "deny:in an eval or ssh text"),
+        ("lr8-lf-brace-leftover", valid, "eval 'echo {a,b}{a,b}{a,b}{a,b}{a,b}'", "deny:in an eval or ssh text"),
+        ("lr8-lf-rebase-x-attached", valid, "git rebase -x'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr8-lf-foreach", valid, "git submodule foreach 'echo $name'", "deny:in a git setting"),
+        ("lr8-lf-odd-quote", valid, "x=$(echo \")\"); ls *.py", "deny:in a command or process substitution"),
+        ("lr8-lf-tilde", valid, "~/bin/tool --x", "allow"),
+        ("lr8-lf-quoted-dollar", valid, "git push origin '$BR'", "deny:in a word of a git push"),
+        ("lr8-lf-unexpanded-each-source", valid, "echo \"git push origin ma{i,x}${X}n\"", "deny:names the landing"),
+        # ANSI-C quotes are decoded only where the shared lexer reads them, so a quote character in
+        # a comment or a quoted here-document body no longer hides one; quoting the lexer cannot read whole is
+        # refused.
+        ("lr9-ma-comment", valid, "# it's\neval $'gh pr mer\\x24{X:-g}e 8'", "deny:in an eval or ssh text"),
+        ("lr9-ma-comment-dq", valid, "true # say \"hi\neval $'gh pr mer\\x24{X:-g}e 8'", "deny:in an eval or ssh"),
+        ("lr9-ma-heredoc", valid, "cat >/dev/null <<'EOF'\nit's\nEOF\neval $'gh pr mer\\x24{X:-g}e 8'",
+         "deny:in an eval or ssh text"),
+        ("lr9-ma-bash-c", valid, "# don't\nbash -c $'gh pr mer\\x24{X:-g}e 8'", "deny:in a shell -c text"),
+        ("lr9-ma-trap", valid, "# it's\ntrap $'gh pr mer\\x24{X:-g}e 8' EXIT", "deny:in a trap action"),
+        ("lr9-ma-git-c", valid, "# it's\ngit -c core.editor=$'gh pr mer\\x24{X:-g}e 7' commit --amend",
+         "deny:in a git setting"),
+        ("lr9-ma-rest", valid, "# it's\neval $'gh api -X PUT repos/o/r/pulls/7/mer\\x24{X:-g}e'", "deny:in an eval"),
+        ("lr9-ma-tool", tooledit, "# it's\neval $'python3 tools/merge_p\\x24{X:-r}.py'", "deny"),
+        ("lr9-ma-comment-flip", valid, "# it's\neval $'gh pr vi\\x65w 8'", "allow"),
+        ("lr9-ma-passed-comment", valid, "echo ok # caf$'\\xc3\\xa9'", "deny:cannot decode whole"),
+        ("lr9-ma-passed-heredoc", valid, "cat <<'EOF'\n$'\\xff'\nEOF", "deny:cannot decode whole"),
+        ("lr9-ma-passed-flip", valid, "echo ok # it's fine", "allow"),
+        ("lr9-ma-redirect-inexact", valid, "echo x > caf$'\\xc3\\xa9'", "deny:cannot decode whole"),
+        ("lr9-ma-unlexed", valid, "grep x <<< $'a\\tb'", "deny:cannot decode whole"),
+        ("lr9-ma-unlexed-flip", valid, "grep x <<< 'a b'", "allow"),
+        ("lr9-ma-quoted-dollar-flip", valid, "grep -E 'x$' README.md", "allow"),
+        ("lr9-ma-one-word-flip", valid, "echo $'a;rm -rf x'", "allow"),
+        # Beside git, sudo or doas, only a closed list of wrappers may stand before them and only
+        # a closed list of variables may be set, wherever the assignment stands.
+        ("lr9-n1-chronic-env", valid, "chronic env GIT_EDITOR='gh pr mer${X:-g}e 7' git commit --amend",
+         "deny:does not read whole (chronic)"),
+        ("lr9-n1-find-env", valid, "find . -maxdepth 0 -exec env GIT_EDITOR=ed git commit --amend \\;",
+         "deny:does not read whole (find)"),
+        ("lr9-n1-env-name", valid, "env GIT_SSH_COMMAND=ssh git fetch", "deny:does not list (GIT_SSH_COMMAND)"),
+        ("lr9-n1-sudo-name", valid, "sudo PAGER=less git log", "deny:does not list (PAGER)"),
+        ("lr9-n1-export-name", valid, "export GIT_EDITOR=vi; git commit --amend", "deny:does not list (GIT_EDITOR)"),
+        ("lr9-n1-env-option", valid, "env --frob git status", "deny:option of env this guard does not read"),
+        ("lr9-n1-sudo-edit", valid, "sudo -e git status", "deny:option of sudo this guard does not read"),
+        ("lr9-n1-chronic-sudo", valid, "chronic sudo -s git status", "deny:does not read whole (chronic)"),
+        ("lr9-n1-echo-git", valid, "echo git", "deny:does not read whole (echo)"),
+        ("lr9-n1-find-sudo-shell", valid, "find . -exec sudo -s 'ls' \\;", "deny:does not read whole (find)"),
+        ("lr9-n1-safe-flip", valid, "LC_ALL=C git log", "allow"),
+        ("lr9-n1-env-safe-flip", valid, "env TZ=UTC git log", "allow"),
+        ("lr9-n1-sudo-env-flip", valid, "sudo -u root env LANG=C git status", "allow"),
+        ("lr9-n1-timeout-flip", valid, "timeout -k 5 60 git fetch", "allow"),
+        ("lr9-n1-nice-flip", valid, "nice -n 5 git status", "allow"),
+        ("lr9-n1-sudo-push-flip", valid, "sudo git push origin topic", "allow"),
+        ("lr9-n1-command-v-flip", valid, "command -v git", "allow"),
+        ("lr9-n1-env-git-word-flip", valid, "env git commit -m X=1", "allow"),
+        ("lr9-n1-no-git-flip", valid, "PAGER=less man ls", "allow"),
+        # Each git word's own options are read, a run option in any abbreviation or cluster, an
+        # unlisted merge strategy, --template and the built-ins that run a program are refused.
+        ("lr9-g-later-word", valid, "git commit -m x git rebase -x'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr9-g-grep-O", valid, "git grep -O'gh pr mer${X:-g}e 8' foo", "deny:in a git setting"),
+        ("lr9-g-grep-open-files", valid, "git grep --open-files='less $X' foo", "deny:in a git setting"),
+        ("lr9-g-grep-cluster", valid, "git grep -nO'less $X' foo", "deny:in a git setting"),
+        ("lr9-g-grep-O-flip", valid, "git grep -O foo", "allow"),
+        ("lr9-g-filter-setup", valid, "git filter-branch --set 'ls *' HEAD", "deny:in a git setting"),
+        ("lr9-g-rebase-abbrev", valid, "git rebase --exe 'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr9-g-rebase-cluster", valid, "git rebase -ix 'make $T' HEAD~1", "deny:in a git setting"),
+        ("lr9-g-rebase-flip", valid, "git rebase -x 'make test' HEAD~1", "allow"),
+        ("lr9-g-clone-config", valid, "git clone --config core.sshCommand='ssh $X' url", "deny:in a git setting"),
+        ("lr9-g-strategy", valid, "git merge -s frob topic", "deny:merge strategy"),
+        ("lr9-g-strategy-long", valid, "git rebase --strat frob main", "deny:merge strategy"),
+        ("lr9-g-strategy-flip", valid, "git merge -sours topic", "allow"),
+        ("lr9-g-signoff-flip", valid, "git cherry-pick -s abc", "allow"),
+        ("lr9-g-template", valid, "git init --templ /tmp/t", "deny:--template"),
+        ("lr9-g-template-flip", valid, "git clone --depth 1 url", "allow"),
+        ("lr9-g-remote-ext", valid, "git remote-ext x 'sh -c y'", "deny:runs a program this guard does not read"),
+        ("lr9-g-shell-options-flip", valid, "bash -O extglob -c 'git status'", "allow"),
+        ("lr9-g-shell-options", valid, "bash -O '*' -c x", "deny:in a shell -c text"),
+        # In a command that runs git, sudo or doas, a variable from the closed list git runs or
+        # reads to choose what it runs is refused wherever it is named, outside a read of it ($NAME, ${NAME}):
+        # each form a review executed, then each builtin that sets a variable from a bare name.
+        ("lr10-n1-for-editor", valid,
+         "for GIT_EDITOR in 'gh pr mer${X:-g}e 7'; do export GIT_EDITOR; git commit --amend; done",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-printf-v", valid, "printf -v GIT_EDITOR %s 'gh pr mer${X:-g}e 7'; export GIT_EDITOR; "
+         "git commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-for-ssh", valid,
+         "for GIT_SSH_COMMAND in 'gh pr mer${X:-g}e 7'; do export GIT_SSH_COMMAND; git fetch; done",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-for-path", valid, "for PATH in /tmp/x:/usr/bin; do git status; done",
+         "deny:may run or read to choose what it runs (PATH)"),
+        ("lr10-n1-mapfile", valid, "mapfile -t GIT_EDITOR <<< 'x'; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-getopts", valid, "getopts a GIT_EDITOR; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-default", valid, ': "${GIT_EDITOR:=gh pr mer${X:-g}e 7}"; export GIT_EDITOR; git commit --amend',
+         "deny:where a builtin may set it"),
+        ("lr10-n1-default-nocolon", valid, ': "${GIT_EDITOR=vi}"; git commit --amend',
+         "deny:where a builtin may set it"),
+        ("lr10-n1-export", valid, "export GIT_EDITOR; git commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-declare", valid, "declare -x GIT_EDITOR; git commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-typeset", valid, "typeset -x PAGER; git log", "deny:where a builtin may set it"),
+        ("lr10-n1-local", valid, "f() { local GIT_DIR; git status; }; f", "deny:where a builtin may set it"),
+        ("lr10-n1-readonly", valid, "readonly PATH; git status", "deny:where a builtin may set it"),
+        ("lr10-n1-unset", valid, "unset GIT_DIR; git status", "deny:where a builtin may set it"),
+        ("lr10-n1-read", valid, "read GIT_EDITOR <<< vi; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-readarray", valid, "readarray -t GIT_EDITOR <<< x; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-printf-attached", valid, "printf -vGIT_EDITOR %s vi; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-let", valid, "let PATH=1; git status", "deny:where a builtin may set it"),
+        ("lr10-n1-arith", valid, "(( PATH = 1 )); git status", "deny:where a builtin may set it"),
+        ("lr10-n1-fd", valid, "exec {GIT_EDITOR}>/dev/null; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-wait-p", valid, "wait -p GIT_EDITOR; export GIT_EDITOR; git commit --amend",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-heredoc", valid, "read -r n <<EOF\nPAGER\nEOF\nprintf -v \"$n\" %s vi; export \"$n\"; git log",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-quoted", valid, "for P\"A\"TH in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-escaped", valid, "for PA\\TH in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-continued", valid, "for PA\\\nTH in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-ansi", valid, "for PA$'\\x54'H in /tmp/x; do git status; done", "deny:where a builtin may set it"),
+        ("lr10-n1-eval", valid, "eval 'for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done'",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-nested-git", valid, "export GIT_EDITOR; bash -c 'git commit --amend'",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-quoted-git", valid, "export GIT_EDITOR; \"g\"it commit --amend", "deny:where a builtin may set it"),
+        ("lr10-n1-sudo", valid, "printf -v SUDO_EDITOR %s vi; export SUDO_EDITOR; sudo -e /etc/hosts",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-env-u", valid, "env -u GIT_DIR git status", "deny:where a builtin may set it"),
+        ("lr10-n1-orphan", orphan, "for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done",
+         "deny:where a builtin may set it"),
+        ("lr10-n1-malformed", malformed, "for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done",
+         "deny"),
+        ("lr10-n1-absent-flip", absent, "for GIT_EDITOR in vi; do export GIT_EDITOR; git commit --amend; done",
+         "allow"),
+        # The new over-deny: a listed name as data in a command that runs git.
+        ("lr10-n1-message", valid, "git commit -m 'document PATH handling'", "deny:where a builtin may set it"),
+        ("lr10-n1-grep", valid, "git log --grep=EDITOR", "deny:where a builtin may set it"),
+        ("lr10-n1-read-flip", valid, 'git -C "$HOME/repo" status', "allow"),
+        ("lr10-n1-braced-read-flip", valid, 'echo "${PATH:-x}" "${#HOME}" "${!GIT_DIR}"; git log', "allow"),
+        ("lr10-n1-safe-flip", valid, "read GIT_AUTHOR_NAME < f; git commit -m y", "allow"),
+        ("lr10-n1-no-git-flip", valid, "for PATH in /usr/bin; do ls; done", "allow"),
+        ("lr10-n1-other-name-flip", valid, 'read f < list; git add "$f"', "allow"),
+        ("lr10-n1-boundary-flip", valid, "echo MY_GIT_DIR XPATH PATHS; git status", "allow"),
+        # Each name added to the closed list, refused by its own name (each row allows with that
+        # name dropped from _LANDING_RUN_VARS), then the over-deny as measured: a here-document message, a git
+        # token that is only data, and the reads and other words beside them that stay allowed.
+        ("lr11-n1-manpager", valid, "for MANPAGER in vi; do export MANPAGER; git help git; done",
+         "deny:choose what it runs (MANPAGER)"),
+        ("lr11-n1-merge-tools-dir", valid, "printf -v MERGE_TOOLS_DIR %s /tmp/x; export MERGE_TOOLS_DIR; git difftool",
+         "deny:choose what it runs (MERGE_TOOLS_DIR)"),
+        ("lr11-n1-display", valid, "export DISPLAY; git difftool", "deny:choose what it runs (DISPLAY)"),
+        ("lr11-n1-gnome-session", valid, "declare -x GNOME_DESKTOP_SESSION_ID; git difftool",
+         "deny:choose what it runs (GNOME_DESKTOP_SESSION_ID)"),
+        ("lr11-n1-kde-session", valid, "read KDE_FULL_SESSION <<< true; export KDE_FULL_SESSION; git help -w git",
+         "deny:choose what it runs (KDE_FULL_SESSION)"),
+        ("lr11-n1-security-session", valid, "export SECURITYSESSIONID; git help -w git",
+         "deny:choose what it runs (SECURITYSESSIONID)"),
+        ("lr11-n1-term-program", valid, "typeset -x TERM_PROGRAM; git help -w git",
+         "deny:choose what it runs (TERM_PROGRAM)"),
+        ("lr11-n1-new-name-message", valid, "git commit -m 'fix DISPLAY detection'",
+         "deny:choose what it runs (DISPLAY)"),
+        ("lr11-n1-heredoc-message", valid, "git commit -F - <<'EOF'\nfix PATH handling\nEOF",
+         "deny:choose what it runs (PATH)"),
+        ("lr11-n1-quoted-token", valid, "echo 'git PATH'", "deny:choose what it runs (PATH)"),
+        ("lr11-n1-dotgit-token", valid, "ls .git/hooks; echo PATH", "deny:choose what it runs (PATH)"),
+        ("lr11-n1-heredoc-read-flip", valid, 'git commit -m "uses $PATH"', "allow"),
+        ("lr11-n1-gitignore-flip", valid, "cat .gitignore; echo PATH", "allow"),
+        ("lr11-n1-longer-word-flip", valid, "git commit -m 'XDISPLAY DISPLAYS TERM_PROGRAMS'", "allow"),
+        ("lr11-n1-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix PATH handling\nEOF", "allow"),
+        # A variable a command that runs git, sudo or doas sets and exports is refused whatever its name, in each
+        # form the guard parses (_landing_export_surface): a bare name after export, declare, typeset, readonly
+        # or local with -x, a function, an expanded name, then each NAME=value form where git runs in text bash
+        # runs (beside a git word the closed list of assignments refuses such a name first); each also with no
+        # git, which stays allowed. Where the lexer cannot read the command, it is refused whole beside git
+        # (_landing_shape_text_surface). Each refusing row allows with its reading removed.
+        ("lr-export-bare", valid, "export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-declare", valid, "declare -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-typeset", valid, "typeset -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-readonly", valid, "readonly -x AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-local", valid, "f() { local -x AIQT_X; git status; }; f", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-function", valid, "f() { :; }; export -f f; git status", "deny:does not list (f) exported"),
+        ("lr-export-builtin", valid, "builtin export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-time", valid, "time export AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-expanded", valid, 'for n in AIQT_X; do export "$n"; done; git status',
+         "deny:does not list ($n) exported"),
+        ("lr-export-browser", valid, "export BROWSER; git help -w git", "deny:does not list (BROWSER) exported"),
+        ("lr-export-manopt", valid, "export MANOPT; git help git", "deny:does not list (MANOPT) exported"),
+        ("lr-export-term", valid, "declare -x TERM; git commit --amend", "deny:does not list (TERM) exported"),
+        ("lr-export-programfiles", valid, "export PROGRAMFILES; git difftool",
+         "deny:does not list (PROGRAMFILES) exported"),
+        ("lr-export-assign", valid, "export AIQT_X=1; bash -c 'git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-declare-assign", valid, "declare -x AIQT_X=1; eval 'git status'",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-typeset-assign", valid, "typeset -x AIQT_X=1; bash -c 'git status'",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-readonly-assign", valid, "readonly -x AIQT_X=1; bash -c 'git status'",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-local-assign", valid, "f() { local -x AIQT_X=1; bash -c 'git status'; }; f",
+         "deny:does not list (AIQT_X) exported"),
+        ("lr-export-env", valid, "env AIQT_X=1 bash -c 'git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-prefix", valid, "AIQT_X=1 bash -c 'git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-inner", valid, "bash -c 'export AIQT_X; git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-inner-prefix", valid, "eval 'AIQT_X=1 git status'", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-inner-quoted", valid, "bash -c 'ex\"p\"ort AIQT_X; git status'",
+         "deny:does not list (AIQT_X) exported"),
+        # The over-deny as measured: a git command value, a token that is only data, and export -n.
+        ("lr-export-git-value", valid, "git rebase -x 'CI=1 make test' main", "deny:does not list (CI) exported"),
+        ("lr-export-token-data", valid, "export CI; ls .git/hooks", "deny:does not list (CI) exported"),
+        ("lr-export-unset-export", valid, "export -n AIQT_X; git status", "deny:does not list (AIQT_X) exported"),
+        ("lr-export-text-herestring", valid, "read AIQT_X <<< v; export AIQT_X; git status", _LR_UNLEXED),
+        ("lr-export-text-prefix", valid, "AIQT_X=1 git status\necho \"x", _LR_UNLEXED),
+        ("lr-export-text-message", valid, "git commit -F - <<< 'fix the local build'", _LR_UNLEXED),
+        # What the export reading cannot read fails closed: a function keyword is outside the accepted shapes;
+        # an option word of declare, typeset, local or readonly built by expansion; a word that may export after
+        # the first word of a text whose start word the guard cannot be sure of; and a text nested deeper than
+        # the guard reads.
+        ("lr-export-function-keyword", valid, "function f { export BROWSER=x; }; f; git help -w git",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-keyword-declare", valid, "function f { declare -x TERM; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-body-unread", valid, "function f export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-option-default", valid, "for BROWSER in x; do declare ${ZZE:--x} BROWSER; git status; done",
+         "deny:built by expansion (${ZZE:--x})"),
+        ("lr-export-option-typeset", valid, "for BROWSER in x; do typeset ${ZZE:--x} BROWSER; git status; done",
+         "deny:built by expansion (${ZZE:--x})"),
+        ("lr-export-option-local", valid, "f() { local ${E:--x} AIQT_X; git status; }; f",
+         "deny:built by expansion (${E:--x})"),
+        ("lr-export-option-dash", valid, "declare -$E AIQT_X; git status", "deny:built by expansion (-$E)"),
+        ("lr-export-option-quoted", valid, 'for n in AIQT_X; do declare "$n"; done; git status',
+         "deny:built by expansion ($n)"),
+        ("lr-export-start-watch", valid, "watch -n1 'export BROWSER=x; git help -w git'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read from the word where"),
+        ("lr-export-start-su", valid, "su -c 'export AIQT_X=x; git status' root",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-su-user-first", valid, "su root -c 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-flock", valid, "flock /tmp/l -c 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-sg", valid, "sg grp -c 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-tmux", valid, "tmux new -d 'export AIQT_X=x; git status'",
+         "deny:(export) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-ssh", valid, "ssh host 'export AIQT_X=x; git status'",
+         "deny:(export) in an eval or ssh text this guard cannot re-read"),
+        ("lr-export-start-assign", valid, "watch -n1 'make CFLAGS=-O2 && git status'",
+         "deny:(CFLAGS=-O2) in a text a program runs as a command this guard cannot re-read"),
+        ("lr-export-start-shell-option", valid, "bash -c -e 'export AIQT_X; git status'",
+         "deny:(export) in a shell -c text this guard cannot re-read"),
+        ("lr-export-start-eval-dashes", valid, "eval -- 'export AIQT_X; git status'",
+         "deny:(export) in an eval or ssh text this guard cannot re-read"),
+        ("lr-export-start-trap-dashes", valid, "trap -- 'export AIQT_X' EXIT; git status",
+         "deny:(export) in a trap action this guard cannot re-read"),
+        ("lr-export-start-eval-local", valid, "eval 'git commit -m local'",
+         "deny:(local) in an eval or ssh text this guard cannot re-read"),
+        ("lr-export-deep", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; git status''',
+         "deny:an eval or ssh text nested more than 4 levels down"),
+        # A function defined inside a function body is outside the accepted shapes, as every function
+        # definition is; an option word starting with an unquoted tilde prefix is built by expansion (~- is
+        # $OLDPWD, ~+ is $PWD).
+        ("lr-export-function-nested", valid,
+         "function f { function g { export AIQT_X=x; }; g; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-nested-declare", valid,
+         "function f { function g { declare -x TERM; }; g; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-nested-bang", valid,
+         "function f { ! function g { export AIQT_X=x; }; g; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-nested-group", valid,
+         "function f { { function g { export AIQT_X=x; }; }; g; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-nested-if", valid,
+         "function f if function g { export AIQT_X=x; }; then g; fi; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-nested-shell", valid,
+         "bash -c 'function f { function g { export AIQT_X=x; }; g; }; f; git status'",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-option-tilde-oldpwd", valid, "for OLDPWD in -x; do declare ~- AIQT_X; done; git status",
+         "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-typeset", valid, "for OLDPWD in -x; do typeset ~- AIQT_X; done; git status",
+         "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-printf", valid, "printf -v OLDPWD -- -x; declare ~- AIQT_X; git status",
+         "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-pwd", valid, "for PWD in -x; do declare ~+ AIQT_X; done; git status",
+         "deny:built by expansion (~+)"),
+        ("lr-export-option-tilde-local", valid,
+         "f() { local ~- AIQT_X; git status; }; for OLDPWD in -x; do f; done", "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-shell", valid,
+         "bash -c 'for OLDPWD in -x; do declare ~- AIQT_X; done; git status'", "deny:built by expansion (~-)"),
+        ("lr-export-option-tilde-home", valid, "declare ~ AIQT_X; git status", "deny:built by expansion (~)"),
+        ("lr-export-option-tilde-stack", valid, "declare ~1 AIQT_X; git status", "deny:built by expansion (~1)"),
+        ("lr-export-option-tilde-user", valid, "declare ~root AIQT_X; git status",
+         "deny:built by expansion (~root)"),
+        # Each form bash's grammar allows before a command that an earlier reading refused export word by export
+        # word (time before a compound command or a function keyword, time with ! or an assignment after it, a
+        # named coproc, a word built by expansion after command, builtin or time) is outside the accepted
+        # shapes, so the shape reading refuses it whatever the word is.
+        ("lr-export-position-time-group", valid, "time { export AIQT_X; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-p-group", valid, "time -p { declare -x AIQT_X; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-dashes", valid, "time -p -- { typeset -x AIQT_X; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-bang", valid, "time ! export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "!")),
+        ("lr-export-position-time-while", valid, "time while export AIQT_X; do git status; break; done",
+         _LR_SHAPE.format(_LR_COMPOUND, "while")),
+        ("lr-export-position-time-until", valid, "time until export AIQT_X; do git status; done",
+         _LR_SHAPE.format(_LR_COMPOUND, "until")),
+        ("lr-export-position-time-if", valid, "time if export AIQT_X; then git status; fi",
+         _LR_SHAPE.format(_LR_COMPOUND, "if")),
+        ("lr-export-position-time-function", valid, "time function g { export AIQT_X; }; g; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-position-time-function-nested", valid,
+         "function f { time function g { export AIQT_X; }; g; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-position-time-in-group", valid, "{ time { export AIQT_X; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-bang-time", valid, "! time { export AIQT_X; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-assign", valid, "time LANG=C export AIQT_X; git status",
+         _LR_SHAPE.format("an assignment after command, builtin or time", "LANG=C")),
+        ("lr-export-position-time-local", valid, "f() { time { local -x AIQT_X; }; git status; }; f",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-readonly", valid, "time { readonly -x AIQT_X; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-shell", valid, "bash -c 'time { export AIQT_X; }; git status'",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-coproc-group", valid, "coproc ZC { export AIQT_X=x; git status; }",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-declare", valid, "coproc ZC { declare -x AIQT_X=x; git status; }",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-later-git", valid, "coproc ZC { export AIQT_X=x; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-while", valid, "coproc ZC while export AIQT_X; do git status; break; done",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-until", valid, "coproc ZC until export AIQT_X; do git status; done",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-if", valid, "coproc ZC if export AIQT_X; then git status; fi",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-time", valid, "coproc ZC { time { export AIQT_X; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-shell", valid, "bash -c 'coproc ZC { export AIQT_X=x; git status; }'",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-command-expansion", valid, "command $E export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-builtin-expansion", valid, "builtin $E export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-time-expansion", valid, "time $E export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-command-expansion-declare", valid, "command $E declare -x AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-command-quoted-expansion", valid, 'command "$E" export AIQT_X; git status',
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-command-braced-expansion", valid, "command ${E} export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "${E}")),
+        ("lr-export-position-command-option-expansion", valid, "command -p $E export AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-builtin-dashes-expansion", valid, "builtin -- $E typeset -x AIQT_X; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        # The over-deny as measured: an exporting word in a for or case head, an argument after a program word
+        # built by expansion, and a safe name or a local with no -x in a compound command.
+        ("lr-export-position-for-head", valid, "for x in export; do :; done; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-export-position-for-local", valid, 'for v in local remote; do git fetch "$v"; done',
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-export-position-case-head", valid, "case export in x) ;; esac; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "case")),
+        ("lr-export-position-expansion-argument", valid, "command $E ls export; git status",
+         _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-export-position-time-safe", valid, "time { export LANG; }; git log", _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-local-plain", valid, "f() { time { local AIQT_Y; }; git status; }; f",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-bare-no-git-flip", valid, "export AIQT_X; ls", "allow"),
+        ("lr-export-declare-no-git-flip", valid, "declare -x AIQT_X; ls", "allow"),
+        ("lr-export-typeset-no-git-flip", valid, "typeset -x AIQT_X; ls", "allow"),
+        ("lr-export-readonly-no-git-flip", valid, "readonly -x AIQT_X; ls", "allow"),
+        ("lr-export-local-no-git-flip", valid, "f() { local -x AIQT_X; ls; }; f", "allow"),
+        ("lr-export-function-no-git-flip", valid, "f() { :; }; export -f f; ls", "allow"),
+        ("lr-export-builtin-no-git-flip", valid, "builtin export AIQT_X; ls", "allow"),
+        ("lr-export-time-no-git-flip", valid, "time export AIQT_X; ls", "allow"),
+        ("lr-export-expanded-no-git-flip", valid, 'for n in AIQT_X; do export "$n"; done; ls', "allow"),
+        ("lr-export-assign-no-git-flip", valid, "export AIQT_X=1; bash -c 'ls'", "allow"),
+        ("lr-export-declare-assign-no-git-flip", valid, "declare -x AIQT_X=1; eval 'ls'", "allow"),
+        ("lr-export-typeset-assign-no-git-flip", valid, "typeset -x AIQT_X=1; bash -c 'ls'", "allow"),
+        ("lr-export-readonly-assign-no-git-flip", valid, "readonly -x AIQT_X=1; bash -c 'ls'", "allow"),
+        ("lr-export-local-assign-no-git-flip", valid, "f() { local -x AIQT_X=1; bash -c 'ls'; }; f", "allow"),
+        ("lr-export-env-no-git-flip", valid, "env AIQT_X=1 bash -c 'ls'", "allow"),
+        ("lr-export-prefix-no-git-flip", valid, "AIQT_X=1 bash -c 'ls'", "allow"),
+        ("lr-export-inner-no-git-flip", valid, "bash -c 'export AIQT_X; ls'", "allow"),
+        ("lr-export-inner-prefix-no-git-flip", valid, "eval 'AIQT_X=1 ls'", "allow"),
+        ("lr-export-inner-quoted-no-git-flip", valid, "bash -c 'ex\"p\"ort AIQT_X; ls'", "allow"),
+        ("lr-export-inner-safe-flip", valid, "bash -c 'LANG=C git log'", "allow"),
+        ("lr-export-text-herestring-no-git-flip", valid, "read AIQT_X <<< v; export AIQT_X; ls", "allow"),
+        ("lr-shape-overdeny-text-message", valid, "git commit -F - <<< 'fix the build'", _LR_UNLEXED),
+        ("lr-export-text-message-flip", valid, "git commit -F msg.txt", "allow"),
+        ("lr-export-safe-flip", valid, "export LANG; git log", "allow"),
+        ("lr-export-unexport-flip", valid, "declare +x AIQT_X; git status", "allow"),
+        ("lr-export-print-flip", valid, "export -p; git status", "allow"),
+        ("lr-export-git-value-flip", valid, "git rebase -x 'make test' main", "allow"),
+        ("lr-export-absent-flip", absent, "export AIQT_X; git status", "allow"),
+        ("lr-shape-overdeny-function-keyword", valid, "function f { :; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-keyword-no-git-flip", valid, "function f { export BROWSER=x; }; f; ls", "allow"),
+        ("lr-export-function-body-unread-no-git-flip", valid, "function f export AIQT_X; ls", "allow"),
+        ("lr-export-option-after-operand-flip", valid, 'declare AIQT_Y "$n"; git status', "allow"),
+        ("lr-export-option-dashes-flip", valid, 'declare -- "$n"; git status', "allow"),
+        ("lr-export-option-no-git-flip", valid, 'for n in AIQT_X; do declare "$n"; done; ls', "allow"),
+        ("lr-export-start-sure-flip", valid, "bash -c 'git commit -m \"fix the local build\"'", "allow"),
+        ("lr-shape-overdeny-eval-safe", valid, "eval 'LANG=C git log'", _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-export-start-safe-flip", valid, "bash -c 'LANG=C git log'", "allow"),
+        ("lr-export-start-no-git-flip", valid, "watch -n1 'export BROWSER=x; ls'", "allow"),
+        ("lr-shape-overdeny-eval-deep", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'true'\\\\\\\"\\\"\""; git status''',
+         _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-export-deep-flip", valid,
+         r'''bash -c "bash -c \"bash -c \\\"bash -c \\\\\\\"true\\\\\\\"\\\"\""; git status''', "allow"),
+        ("lr-export-deep-no-git-flip", valid,
+         r'''eval "eval \"eval \\\"eval \\\\\\\"eval 'export AIQT_X'\\\\\\\"\\\"\""; ls''', "allow"),
+        ("lr-export-function-absent-flip", absent, "function f { export BROWSER=x; }; f; git help -w git",
+         "allow"),
+        ("lr-export-function-nested-no-git-flip", valid,
+         "function f { function g { export AIQT_X=x; }; g; }; f; ls", "allow"),
+        ("lr-shape-overdeny-function-nested-later", valid, "function f { :; function g { :; }; }; f; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-option-tilde-quoted-flip", valid, "declare '~-' AIQT_X; git status", "allow"),
+        ("lr-export-option-tilde-operand-flip", valid, "declare AIQT_Y ~-; git status", "allow"),
+        ("lr-export-option-tilde-no-git-flip", valid, "for OLDPWD in -x; do declare ~- AIQT_X; done; ls", "allow"),
+        ("lr-export-position-time-group-no-git-flip", valid, "time { export AIQT_X; }; ls", "allow"),
+        ("lr-export-position-time-group-absent-flip", absent, "time { export AIQT_X; }; git status", "allow"),
+        ("lr-shape-overdeny-time-group-argument", valid, "time { echo export; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-position-time-argument-flip", valid, "time echo export; git status", "allow"),
+        ("lr-export-position-time-git-flip", valid, "time git log --grep export", "allow"),
+        ("lr-export-position-time-p-git-flip", valid, "time -p git commit -m local", "allow"),
+        ("lr-export-position-time-function-no-git-flip", valid, "time function g { export AIQT_X; }; g; ls",
+         "allow"),
+        ("lr-shape-overdeny-coproc-argument", valid, "coproc ZC { echo export; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-coproc-no-git-flip", valid, "coproc ZC { export AIQT_X=x; }; ls", "allow"),
+        ("lr-shape-overdeny-coproc-simple", valid, "coproc git log --grep export",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-position-command-print-flip", valid, "command -v export; git status", "allow"),
+        ("lr-export-position-command-p-flip", valid, "command -p export -p; git status", "allow"),
+        ("lr-export-position-time-command-flip", valid, "time command export -p; git status", "allow"),
+        ("lr-export-position-argument-flip", valid, "echo export; git status", "allow"),
+        ("lr-export-position-message-flip", valid, "git commit -m 'export the local build'", "allow"),
+        ("lr-export-position-command-expansion-no-git-flip", valid, "command $E export AIQT_X; ls", "allow"),
+        # A builtin option by which bash exports a variable the export reading does not see set and exported
+        # under its own name fails closed (_landing_setter_found): a nameref declared
+        # by declare, typeset or local with n in an option word, whatever its name (export LANG then exports
+        # the target); a mapfile or readarray -C callback; set or shopt -o turning on allexport or keyword; a
+        # POSIX-family shell started with one of those; and such an option word built by expansion. Each
+        # allows with its reading removed.
+        ("lr-export-nameref-declare", valid, "declare -n LANG=AIQT_X; export LANG=x; git status",
+         "deny:(LANG=AIQT_X) by which declare may make the shell export"),
+        ("lr-export-nameref-typeset", valid, "typeset -n TZ=AIQT_X; export TZ=x; git status",
+         "deny:(TZ=AIQT_X) by which typeset"),
+        ("lr-export-nameref-local", valid, "f() { local -n TZ=AIQT_X; export TZ=x; git status; }; f",
+         "deny:(TZ=AIQT_X) by which local"),
+        ("lr-export-nameref-prefix", valid, "declare -n TZ=AIQT_X; TZ=x git status",
+         "deny:(TZ=AIQT_X) by which declare"),
+        ("lr-export-nameref-later", valid, "declare -n NO_COLOR=AIQT_X; NO_COLOR=1; export NO_COLOR; git status",
+         "deny:(NO_COLOR=AIQT_X) by which declare"),
+        ("lr-export-nameref-fetch", valid,
+         "declare -n GIT_TERMINAL_PROMPT=AIQT_X; export GIT_TERMINAL_PROMPT=x; git fetch",
+         "deny:(GIT_TERMINAL_PROMPT=AIQT_X) by which declare"),
+        ("lr-export-nameref-bare", valid, "declare -n TZ; TZ=AIQT_X; export TZ=x; git status",
+         "deny:(TZ) by which declare"),
+        ("lr-export-nameref-cluster", valid, "declare -gn TZ=AIQT_X; export TZ=x; git status",
+         "deny:(TZ=AIQT_X) by which declare"),
+        ("lr-export-nameref-dashes", valid, "declare -n -- TZ=AIQT_X; export TZ=x; git status",
+         "deny:(TZ=AIQT_X) by which declare"),
+        ("lr-export-nameref-command", valid, "command declare -n TZ=AIQT_X; export TZ=x; git status",
+         "deny:(TZ=AIQT_X) by which declare"),
+        ("lr-export-nameref-builtin", valid, "builtin typeset -n TZ=AIQT_X; export TZ=x; git status",
+         "deny:(TZ=AIQT_X) by which typeset"),
+        ("lr-export-nameref-shell", valid, "bash -c 'declare -n TZ=AIQT_X; export TZ=x; git status'",
+         "deny:(TZ=AIQT_X) by which declare"),
+        ("lr-export-callback-text", valid, "mapfile -C 'export AIQT_X=1;:' -c 1 a < f; git status",
+         "deny:(-C) by which mapfile may make the shell export"),
+        ("lr-export-callback-readarray", valid, "readarray -C 'declare -gx AIQT_X=1;:' -c 1 a < f; git status",
+         "deny:(-C) by which readarray"),
+        ("lr-export-callback-export", valid, "mapfile -t -C export -c 1 a < f; git status",
+         "deny:(-C) by which mapfile"),
+        ("lr-export-callback-eval", valid, "mapfile -C eval -c 1 a < f; git status", "deny:(-C) by which mapfile"),
+        ("lr-export-callback-cluster", valid, "mapfile -tC eval -c 1 a < f; git status",
+         "deny:(-tC) by which mapfile"),
+        ("lr-export-callback-attached", valid, "mapfile -Ceval -c 1 a < f; git status",
+         "deny:(-Ceval) by which mapfile"),
+        ("lr-export-callback-after-value", valid, "mapfile -d x -C eval a < f; git status",
+         "deny:(-C) by which mapfile"),
+        ("lr-export-callback-command", valid, "command mapfile -C eval a < f; git status",
+         "deny:(-C) by which mapfile"),
+        ("lr-export-callback-time-group", valid, "time { readarray -C eval a < f; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-callback-coproc", valid, "coproc ZC { mapfile -C eval a < f; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-export-callback-shell", valid, "bash -c 'mapfile -C eval -c 1 a < f; git status'",
+         "deny:(-C) by which mapfile"),
+        ("lr-export-callback-built", valid, "mapfile -t $o a < f; git status", "deny:($o) by which mapfile"),
+        ("lr-export-callback-start", valid, "eval -- 'mapfile -C eval a < f'; git status",
+         "deny:may export a variable (mapfile) in an eval or ssh text"),
+        ("lr-export-allexport-read", valid, "set -a; read AIQT_X < f; git status", "deny:(-a) by which set"),
+        ("lr-export-allexport-for", valid, "set -o allexport; for AIQT_X in v; do :; done; git status",
+         "deny:(allexport) by which set"),
+        ("lr-export-allexport-cluster", valid, "set -ea; git status", "deny:(-ea) by which set"),
+        ("lr-export-allexport-o-cluster", valid, "set -euo allexport; git status",
+         "deny:(allexport) by which set"),
+        ("lr-export-allexport-later-option", valid, "set -e -o allexport; git status",
+         "deny:(allexport) by which set"),
+        ("lr-export-keyword", valid, "set -k; git status AIQT_X=1", "deny:(-k) by which set"),
+        ("lr-export-keyword-o", valid, "set -o keyword; git status AIQT_X=1", "deny:(keyword) by which set"),
+        ("lr-export-allexport-command", valid, "command set -a; git status", "deny:(-a) by which set"),
+        ("lr-export-allexport-builtin", valid, "builtin set -a; git status", "deny:(-a) by which set"),
+        ("lr-export-allexport-time", valid, "time set -a; git status", "deny:(-a) by which set"),
+        ("lr-export-allexport-time-group", valid, "time { set -a; }; git status", _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-allexport-built", valid, "set $o; git status", "deny:($o) by which set"),
+        ("lr-export-allexport-built-value", valid, "set -o $o; git status", "deny:($o) by which set"),
+        ("lr-export-allexport-shopt", valid, "shopt -s -o allexport; git status",
+         "deny:(allexport) by which shopt"),
+        ("lr-export-keyword-shopt", valid, "shopt -os keyword; git status", "deny:(keyword) by which shopt"),
+        ("lr-export-allexport-shell-text", valid, "bash -c 'set -a; AIQT_X=1; git status'",
+         "deny:(-a) by which set"),
+        ("lr-export-allexport-eval", valid, "eval 'set -a'; git status", "deny:(-a) by which set"),
+        ("lr-export-allexport-start", valid, "watch -n1 'set -a; read AIQT_X < f; git status'",
+         "deny:may export a variable (set) in a text a program runs"),
+        ("lr-export-allexport-shell", valid, "bash -a -c 'read AIQT_X < f; git status'",
+         "deny:(-a) by which bash"),
+        ("lr-export-allexport-shell-o", valid, "bash -o allexport -c 'read AIQT_X < f; git status'",
+         "deny:(allexport) by which bash"),
+        ("lr-export-allexport-shell-cluster", valid, "sh -ac 'read AIQT_X < f; git status'",
+         "deny:(-ac) by which sh"),
+        ("lr-export-keyword-shell", valid, "bash -k -c 'git status AIQT_X=1'", "deny:(-k) by which bash"),
+        ("lr-export-allexport-shell-exec", valid, "find . -exec sh -a -c 'read AIQT_X < f; git status' \\;",
+         "deny:(-a) by which sh"),
+        ("lr-export-allexport-shell-nested", valid, "sh -c 'sh -a -c \"read AIQT_X < f; git status\"'",
+         "deny:(-a) by which sh"),
+        # Where the lexer cannot read the command, it is refused whole beside git (measured over-deny: mapfile
+        # with no -C is refused there too).
+        ("lr-export-allexport-unread", valid, "set -a; read AIQT_X <<< v; git status", _LR_UNLEXED),
+        ("lr-export-callback-unread-plain", valid, "mapfile -t a <<< v; git status", _LR_UNLEXED),
+        # Measured over-deny: a safe name exported under allexport, and a nameref to a safe name beside git.
+        ("lr-export-allexport-safe", valid, "set -a; LANG=C; git log", "deny:(-a) by which set"),
+        ("lr-export-nameref-safe", valid, "declare -n TZ=LANG; git log", "deny:(TZ=LANG) by which declare"),
+        # A function defined inside a function body after time is outside the accepted shapes.
+        ("lr-export-function-time-nested", valid, "function f { time function g { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-time-p-nested", valid, "function f { time -p function g { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-time-bang-nested", valid, "function f { time ! function g { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-nameref-no-git-flip", valid, "declare -n TZ=AIQT_X; export TZ=x; ls", "allow"),
+        ("lr-export-nameref-absent-flip", absent, "declare -n TZ=AIQT_X; export TZ=x; git status", "allow"),
+        ("lr-export-nameref-off-flip", valid, "declare +n TZ; git status", "allow"),
+        ("lr-export-nameref-list-flip", valid, "declare -n; git status", "allow"),
+        ("lr-export-callback-plain-flip", valid, "mapfile -t a < f; git status", "allow"),
+        ("lr-shape-overdeny-eval-plain", valid, "eval -- 'mapfile -t a < f'; git status",
+         _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-export-callback-start-plain-flip", valid, "bash -c 'mapfile -t a < f'; git status", "allow"),
+        ("lr-export-callback-no-git-flip", valid, "mapfile -C eval -c 1 a < f; ls", "allow"),
+        ("lr-export-callback-absent-flip", absent, "mapfile -C eval -c 1 a < f; git status", "allow"),
+        ("lr-export-callback-argument-flip", valid, "echo mapfile -C eval; git status", "allow"),
+        ("lr-export-allexport-errexit-flip", valid, "set -e; git status", "allow"),
+        ("lr-export-allexport-pipefail-flip", valid, "set -euo pipefail; git status", "allow"),
+        ("lr-export-allexport-off-flip", valid, "set +a; git status", "allow"),
+        ("lr-export-allexport-positional-flip", valid, "set -- -a; git status", "allow"),
+        ("lr-shape-overdeny-time-group-errexit", valid, "time { set -e; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-export-allexport-time-group-flip", valid, "time set -e; git status", "allow"),
+        ("lr-shape-overdeny-watch-errexit", valid, "watch -n1 'set -e; git status'",
+         _LR_SHAPE.format("a text a program runs as a command whose first word is not certain or which runs later",
+                          "watch")),
+        ("lr-export-allexport-start-flip", valid, "bash -c 'set -e; git status'", "allow"),
+        ("lr-export-allexport-argument-flip", valid, "echo set -a; git status", "allow"),
+        ("lr-export-allexport-message-flip", valid, "git commit -m 'set -a in the script'", "allow"),
+        ("lr-export-allexport-no-git-flip", valid, "set -a; read AIQT_X < f; ls", "allow"),
+        ("lr-export-allexport-absent-flip", absent, "set -a; read AIQT_X < f; git status", "allow"),
+        ("lr-export-allexport-shopt-flip", valid, "shopt -s extglob; git status", "allow"),
+        ("lr-export-allexport-shell-flip", valid, "bash -e -c 'git status'", "allow"),
+        ("lr-export-allexport-shell-login-flip", valid, "bash -lc 'git status'", "allow"),
+        ("lr-shape-overdeny-pwsh", valid, "pwsh -Command 'git status'", _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "pwsh")),
+        ("lr-export-allexport-pwsh-flip", valid, "pwsh -Command 'ls'", "allow"),
+        ("lr-shape-overdeny-herestring", valid, "read AIQT_Y <<< v; git status", _LR_UNLEXED),
+        ("lr-export-allexport-unread-flip", valid, "read AIQT_Y < v; git status", "allow"),
+        ("lr-shape-overdeny-time-function", valid, "time function g { :; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-time-top-flip", valid, "time g; git status", "allow"),
+        ("lr-shape-overdeny-function-time-group", valid, "function f { time { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-export-function-time-group-flip", valid, "time -p git status", "allow"),
+        ("lr-export-function-time-nested-no-git-flip", valid, "function f { time function g { :; }; }; ls",
+         "allow"),
+        ("lr-export-function-time-nested-absent-flip", absent, "function f { time function g { :; }; }; git status",
+         "allow"),
+        # A shell whose text is not bash's is outside the accepted shapes beside git (it was residual).
+        ("lr-export-residual-fish", valid, "fish -c 'set -gx AIQT_X x; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "fish")),
+        ("lr-export-residual-fish-no-git-flip", valid, "fish -c 'set -gx AIQT_X x; ls'", "allow"),
+        # THE ACCEPTED SHAPES (the lr-shape-* rows). In a command that runs git, sudo or doas only simple
+        # commands, pipelines and lists of them are accepted, each word before the program word classified;
+        # every other shape is refused by default. Accepted, each allowed:
+        ("lr-shape-simple", valid, "git status", "allow"),
+        ("lr-shape-list-semicolon", valid, "git status; git log -1", "allow"),
+        ("lr-shape-list-and-or", valid, "git diff --quiet && git status || echo changed", "allow"),
+        ("lr-shape-list-newline", valid, "git status\ngit log -1", "allow"),
+        ("lr-shape-background", valid, "git fetch origin topic &", "allow"),
+        ("lr-shape-pipeline", valid, "git log --oneline | head -n 3", "allow"),
+        ("lr-shape-pipeline-stderr", valid, "git log |& cat", "allow"),
+        ("lr-shape-bang", valid, "! git diff --quiet", "allow"),
+        ("lr-shape-assignment", valid, "LC_ALL=C git log -1", "allow"),
+        ("lr-shape-time", valid, "time -p git log -1", "allow"),
+        ("lr-shape-command", valid, "command -v git; command git status", "allow"),
+        ("lr-shape-builtin", valid, "builtin cd sub && git status", "allow"),
+        ("lr-shape-redirect", valid, "git log -1 > log.txt 2>&1", "allow"),
+        ("lr-shape-comment", valid, "git status # check first", "allow"),
+        ("lr-shape-cd", valid, "cd sub && git status", "allow"),
+        ("lr-shape-message-heredoc-text", valid, "git commit -m 'a << b (c)'", "allow"),
+        ("lr-shape-shell-text", valid, "bash -c 'git status && git log -1'", "allow"),
+        ("lr-shape-shell-options", valid, "bash -e -o pipefail -O extglob --norc -c 'git status'", "allow"),
+        ("lr-shape-shell-script", valid, "bash script.sh; git status", "allow"),
+        ("lr-shape-sudo-shell", valid, "sudo -s git status", "allow"),
+        ("lr-shape-git-value", valid, "git rebase -x 'make test && git status' main", "allow"),
+        ("lr-shape-wrapper", valid, "timeout 10 git fetch origin topic", "allow"),
+        # Refused, one row for each shape family of bash's grammar (bash(1) SHELL GRAMMAR), each beside git:
+        ("lr-shape-group", valid, "{ git status; }", _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-subshell", valid, "( git status )", _LR_SHAPE.format(_LR_PARENS, "(")),
+        ("lr-shape-subshell-newline", valid, "(git status\n)", _LR_SHAPE.format(_LR_PARENS, "(")),
+        ("lr-shape-if", valid, "if true; then git status; fi", _LR_SHAPE.format(_LR_COMPOUND, "if")),
+        ("lr-shape-while", valid, "while false; do :; done; git status", _LR_SHAPE.format(_LR_COMPOUND, "while")),
+        ("lr-shape-until", valid, "until true; do :; done; git status", _LR_SHAPE.format(_LR_COMPOUND, "until")),
+        ("lr-shape-for", valid, "for x in a; do git status; done", _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-select", valid, "select x in a; do break; done; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "select")),
+        ("lr-shape-case", valid, "case a in x) git status;; esac", _LR_SHAPE.format(_LR_COMPOUND, "case")),
+        ("lr-shape-arith", valid, "(( 1 )) && git status", _LR_SHAPE.format(_LR_PARENS, "(")),
+        ("lr-shape-function-posix", valid, "f() { :; }; git status", _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-function-keyword", valid, "function f { :; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-coproc", valid, "coproc git log", _LR_SHAPE.format(_LR_COMPOUND, "coproc")),
+        ("lr-shape-closer", valid, "git status; }", _LR_SHAPE.format(_LR_COMPOUND, "}")),
+        ("lr-shape-time-built", valid, "time $E git log", "deny"),
+        ("lr-shape-command-option", valid, "command -x export AIQT_X; git status", "deny"),
+        ("lr-shape-builtin-built", valid, "builtin $E cd; git status", _LR_SHAPE.format(_LR_BUILT, "$E")),
+        ("lr-shape-program-built", valid, 'read n < f; command "$n" AIQT_X; git status',
+         _LR_SHAPE.format(_LR_BUILT, "$n")),
+        ("lr-shape-time-assign", valid, "time LANG=C git log; git status",
+         "deny"),
+        ("lr-shape-heredoc-quoted", valid, "git commit -F - <<'EOF'\nfix the build\nEOF",
+         _LR_SHAPE.format(_LR_HEREDOC, "<<")),
+        ("lr-shape-heredoc-pipe", valid, "cat <<'EOF' | git commit -F -\nmsg\nEOF",
+         _LR_SHAPE.format(_LR_HEREDOC, "<<")),
+        ("lr-shape-heredoc-unquoted", valid, "git commit -F - <<EOF\nfix the build\nEOF", _LR_UNLEXED),
+        ("lr-shape-herestring", valid, "git commit -F - <<< 'fix the build'", _LR_UNLEXED),
+        ("lr-shape-procsubst-in", valid, "git diff --no-index <(git show HEAD:a) a", _LR_UNLEXED),
+        ("lr-shape-procsubst-out", valid, "git log > >(cat)", _LR_UNLEXED),
+        ("lr-shape-cmdsubst", valid, 'git commit -m "$(cat msg.txt)"', _LR_SHAPE.format(_LR_SUBST, "$(")),
+        ("lr-shape-backquote", valid, 'git commit -m "`cat msg.txt`"', _LR_SHAPE.format(_LR_SUBST, "`")),
+        ("lr-shape-arith-subst", valid, "echo $((1+2)); git status", _LR_SHAPE.format(_LR_SUBST, "$(")),
+        ("lr-shape-array", valid, "a=(1 2); git status", "deny"),
+        ("lr-shape-eval", valid, "eval 'git status'", _LR_SHAPE.format(_LR_EVAL, "eval")),
+        ("lr-shape-source", valid, "source ./env.sh; git status", _LR_SHAPE.format(_LR_EVAL, "source")),
+        ("lr-shape-dot", valid, ". ./env.sh; git status", _LR_SHAPE.format(_LR_EVAL, ".")),
+        ("lr-shape-trap", valid, "trap 'echo done' EXIT; git status", _LR_SHAPE.format(_LR_EVAL, "trap")),
+        ("lr-shape-alias", valid, "alias e=export; e AIQT_X; git status", _LR_SHAPE.format(_LR_EVAL, "alias")),
+        ("lr-shape-alias-set", valid, "alias s=set; s -a; read AIQT_X < f; git status",
+         _LR_SHAPE.format(_LR_EVAL, "alias")),
+        ("lr-shape-enable", valid, "enable -n export; git status", _LR_SHAPE.format(_LR_EVAL, "enable")),
+        ("lr-shape-ssh", valid, "ssh host 'git status'", "deny"),
+        ("lr-shape-watch", valid, "watch -n1 'git status'", "deny"),
+        ("lr-shape-shell-zsh", valid, "zsh -c 'git status'", _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-shell-busybox", valid, "busybox sh -c 'git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "busybox")),
+        ("lr-shape-shell-csh", valid, "csh -c 'setenv AIQT_X x; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "csh")),
+        ("lr-shape-shell-interactive", valid, "bash -i -c 'git status'", _LR_SHAPE.format(_LR_SHELL_OPTION, "-i")),
+        ("lr-shape-shell-shopt", valid, "bash -O expand_aliases -c 'git status'",
+         _LR_SHAPE.format(_LR_SHELL_OPTION, "expand_aliases")),
+        ("lr-shape-shell-rcfile", valid, "bash --rcfile f -c 'git status'",
+         _LR_SHAPE.format(_LR_SHELL_OPTION, "--rcfile")),
+        ("lr-shape-shell-text-compound", valid, "bash -c 'for x in a; do :; done; git status'",
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-shell-text-if", valid, "bash -c 'if true; then git status; fi'",
+         _LR_SHAPE.format(_LR_COMPOUND, "if")),
+        ("lr-shape-git-value-compound", valid, "git rebase -x 'time { export AIQT_X; }; git status' main",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-quoted-subst", valid, "git commit -m 'run $(nproc) jobs'", _LR_SHAPE.format(_LR_SUBST, "$(")),
+        # The forms a review of the export rule found it allowing, each refused. A shell keeps reading its options
+        # after -c, so bash -c -a TEXT turns on allexport:
+        ("lr-shape-after-c-c-then-a", valid, "bash -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-c-then-o", valid, "bash -c -o allexport 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-o")),
+        ("lr-shape-after-c-c-then-a-for", valid, "bash -c -a 'for AIQT_X in v; do :; done; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-cluster-then-a", valid, "bash -ec -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-c-then-a-dashes", valid, "bash -c -a -- 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-sudo", valid, "sudo bash -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-find-exec", valid, "find . -exec sh -c -a 'read AIQT_X < f; git status' \\;",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        ("lr-shape-after-c-sh", valid, "sh -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_AFTER_C, "-a")),
+        # history -s writes text to the history list and fc runs it in this shell:
+        ("lr-shape-history-history-fc", valid, "history -s 'export AIQT_X=1'; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-and", valid, "history -s 'export AIQT_X=1' && fc -s && git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-unquoted", valid, "history -s export AIQT_X=1; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-declare", valid, "history -s 'declare -gx AIQT_X=1'; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-fc-e", valid, "fc -e : ; git status", _LR_SHAPE.format(_LR_EVAL, "fc")),
+        ("lr-shape-history-history-nameref", valid, "history -s 'declare -n TZ=AIQT_X'; fc -s; export TZ=1; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-allexport", valid, "history -s 'set -a'; fc -s; read AIQT_X < f; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        ("lr-shape-history-history-callback", valid, "history -s 'mapfile -C export a < f'; fc -s; git status",
+         _LR_SHAPE.format(_LR_EVAL, "history")),
+        # A function defined inside a function body, in any position:
+        ("lr-shape-inner-function-then", valid, "function f { if true; then function g { :; }; fi; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-inner-function-posix-inner", valid, "f() { g() { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "{")),
+        ("lr-shape-inner-function-keyword-posix-inner", valid, "function f { g() { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-inner-function-and", valid, "function f { true && function g { :; }; }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        ("lr-shape-inner-function-subshell", valid, "function f { ( function g { :; } ); }; git status",
+         _LR_SHAPE.format(_LR_COMPOUND, "function")),
+        # zsh's spellings of allexport:
+        ("lr-shape-zsh-zsh-o", valid, "zsh -o ALL_EXPORT -c 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-zsh-zsh-set", valid, "zsh -c 'set -o ALL_EXPORT; read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-zsh-zsh-no", valid, "zsh -c 'set +o NO_ALL_EXPORT; read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        ("lr-shape-zsh-zsh-setopt", valid, "zsh -c 'setopt allexport; read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_SHELL_GRAMMAR, "zsh")),
+        # Each refused shape stays allowed with no git, sudo or doas token, and with no declaration.
+        ("lr-shape-group-no-git-flip", valid, "{ ls; }", "allow"),
+        ("lr-shape-for-no-git-flip", valid, "for x in a; do ls; done", "allow"),
+        ("lr-shape-function-no-git-flip", valid, "f() { :; }; ls", "allow"),
+        ("lr-shape-heredoc-no-git-flip", valid, "cat <<'EOF'\nmsg\nEOF", "allow"),
+        ("lr-shape-herestring-no-git-flip", valid, "cat <<< 'msg'", "allow"),
+        ("lr-shape-cmdsubst-no-git-flip", valid, 'echo "$(cat msg.txt)"', "allow"),
+        ("lr-shape-eval-no-git-flip", valid, "eval 'ls'", "allow"),
+        ("lr-shape-after-c-no-git-flip", valid, "bash -c -a 'read AIQT_X < f; ls'", "allow"),
+        ("lr-shape-history-no-git-flip", valid, "history -s 'export AIQT_X=1'; fc -s; ls", "allow"),
+        ("lr-shape-zsh-no-git-flip", valid, "zsh -c 'setopt allexport; read AIQT_X < f; ls'", "allow"),
+        ("lr-shape-for-absent-flip", absent, "for x in a; do git status; done", "allow"),
+        ("lr-shape-after-c-absent-flip", absent, "bash -c -a 'read AIQT_X < f; git status'", "allow"),
+        ("lr-shape-history-absent-flip", absent, "history -s 'export AIQT_X=1'; fc -s; git status", "allow"),
+        ("lr-shape-heredoc-absent-flip", absent, "git commit -F - <<'EOF'\nfix the build\nEOF", "allow"),
+        # A program this guard does not read as a shell, a runner or git, given argument words it may run as
+        # shell text (a shell under any other name, entr -s, nodemon --exec, vim -c '!...', or a program whose
+        # output a shell may read): refused where that text shows git, sudo or doas and a word that may export,
+        # more than one command or text the lexer cannot read, or, fed to a pipe or a file, an escape or a format
+        # directive.
+        ("lr-shape-program-text-shell-name", valid, "bash-static -c 'export AIQT_X=1; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash-static")),
+        ("lr-shape-program-text-shell-allexport", valid, "bash-static -c -a 'read AIQT_X < f; git status'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "bash-static")),
+        ("lr-shape-program-text-shell-path", valid, "/usr/bin/lksh -a -c 'read AIQT_X < f && git status'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "/usr/bin/lksh")),
+        ("lr-shape-program-text-shell-newline", valid, "mksh-static -a -c 'read AIQT_X < f\ngit status'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "mksh-static")),
+        ("lr-shape-program-text-rc", valid, "rc -c 'AIQT_X=1; git status'", _LR_SHAPE.format(_LR_TEXT_EXPORT, "rc")),
+        ("lr-shape-program-text-sudo", valid, "sudo bash-static -c 'export AIQT_X=1; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "sudo")),
+        ("lr-shape-program-text-sudo-token", valid, "bash-static -c 'AIQT_X=1; sudo -E true'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash-static")),
+        ("lr-shape-program-text-find-exec", valid, "find . -exec bosh -c -a 'read AIQT_X < f; git status' \\;",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "find")),
+        ("lr-shape-program-text-inner", valid, "bash -c \"bash-static -c 'export AIQT_X=1; git status'\"",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash-static")),
+        ("lr-shape-program-text-entr", valid, "entr -s 'export AIQT_X=1; git status' < files.txt",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "entr")),
+        ("lr-shape-program-text-attached", valid, "nodemon --exec='export AIQT_X; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "nodemon")),
+        ("lr-shape-program-text-assignment", valid, "watchexec -- 'AIQT_X=1 git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "watchexec")),
+        ("lr-shape-program-text-vim", valid, "vim -es -c '!read AIQT_X < f; git status' -c q",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "vim")),
+        ("lr-shape-program-text-unlexed", valid, "foo -c 'read AIQT_X < f; git status \"'",
+         _LR_SHAPE.format(_LR_TEXT_UNLEXED, "foo")),
+        ("lr-shape-program-text-subst", valid, "foo -c 'git status `id`'", _LR_SHAPE.format(_LR_TEXT_MANY, "foo")),
+        ("lr-shape-program-text-heredoc", valid, "foo -c 'mrsh <<\"E\"\nread AIQT_X < f\ngit status\nE'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "foo")),
+        ("lr-shape-program-text-fed-words", valid, "echo 'read AIQT_X < f' 'git status' | bash-static",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "echo")),
+        ("lr-shape-program-text-fed-file", valid, "echo 'read AIQT_X < f' 'git status' > run.sh",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "echo")),
+        ("lr-shape-program-text-fed-escape", valid, "echo -e 'read AIQT_X < f\\n' 'git status' | bash-static",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "echo")),
+        ("lr-shape-program-text-fed-format", valid, "printf '%s %s' 'read AIQT_X < f;' 'git status' | bash-static",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
+        ("lr-shape-program-text-fed-escaped-git", valid,
+         "printf 'read AIQT_X < f\\ngit status\\n' | bash-static; git log -1",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
+        ("lr-shape-program-text-ansi-c", valid, "foo -c \"read AIQT_X < f; \\$'\\\\x67'it status\"; git log -1",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "foo")),
+        ("lr-shape-program-text-ssh-reason", valid, "ssh host 'set -e; git status'",
+         _LR_SHAPE.format("an eval or ssh text whose first word is not certain or which runs later", "ssh")),
+        # The texts this guard reads itself keep their reading (a git word's values, a shell -c text, a sudo or
+        # doas shell); one simple command, a safe-listed name, a text with no git, sudo or doas program word,
+        # data and no declaration stay allowed.
+        ("lr-shape-program-text-git-word-flip", valid, "git commit -m 'export AIQT_X=1; git status'", "allow"),
+        ("lr-shape-program-text-shell-c-flip", valid, "bash -c 'git status; git log -1'", "allow"),
+        ("lr-shape-program-text-sudo-shell-flip", valid, "sudo -s 'git status; git log -1'", "allow"),
+        ("lr-shape-program-text-one-command-flip", valid, "bash-static -c 'git status'", "allow"),
+        ("lr-shape-program-text-safe-flip", valid, "nodemon --exec 'LANG=C git status'", "allow"),
+        ("lr-shape-program-text-no-git-flip", valid, "entr -s 'export AIQT_X=1; make test' < files.txt; git status",
+         "allow"),
+        ("lr-shape-program-text-data-flip", valid, "echo 'export AIQT_X=1'; git status", "allow"),
+        ("lr-shape-program-text-git-dir-flip", valid, "grep -n AIQT_X= .git/config; git status", "allow"),
+        ("lr-shape-program-text-fed-one-flip", valid, "echo 'git status' | bash-static", "allow"),
+        ("lr-shape-program-text-absent-flip", absent, "bash-static -c 'export AIQT_X=1; git status'", "allow"),
+        # A dashed git-<built-in> is a git word wherever it stands, so a program before it is read by the
+        # wrapper list and a git push there by the push reading (git's exec path holds git-push, which find
+        # -exec, chronic or any other program may run); another name starting git- stays data.
+        ("lr-git-dashed-find-exec", valid, "find . -exec /usr/lib/git-core/git-push origin ma${X:-i}n \\;",
+         "deny:in a word of a git push"),
+        ("lr-git-dashed-chronic", valid, "chronic /usr/lib/git-core/git-push origin ma${X:-i}n",
+         "deny:in a word of a git push"),
+        ("lr-git-dashed-relative", valid, "foo ./git-push origin ma${X:-i}n", "deny:in a word of a git push"),
+        ("lr-git-dashed-wrapper-list", valid, "chronic /usr/lib/git-core/git-status",
+         "deny:a program this guard does not read whole (chronic)"),
+        ("lr-git-dashed-other-name-flip", valid, "ls git-push-notes.md docs/git-config.txt; git status", "allow"),
+        ("lr-git-dashed-absent-flip", absent, "chronic /usr/lib/git-core/git-status", "allow"),
+        ("lr-git-dashed-overdeny-man", valid, "man git-push", "deny:a program this guard does not read whole (man)"),
+        # A short option cluster holding a letter whose value git runs or reads as a setting (clone -c, rebase
+        # -x) has that value attached or as the next word, as git's option parser reads a cluster.
+        ("lr-git-clone-cluster-attached", valid, "git clone -qccore.sshCommand=\"$CMD\" ssh://h/r",
+         "deny:expanded at run time"),
+        ("lr-git-clone-cluster-next-word", valid, "git clone -qc core.sshCommand=\"$CMD\" ssh://h/r",
+         "deny:expanded at run time"),
+        ("lr-git-clone-cluster-plain-flip", valid, "git clone -qccore.autocrlf=input ssh://h/r", "allow"),
+        ("lr-git-clone-cluster-url-flip", valid, "git clone -qc core.autocrlf=input \"$URL\"", "allow"),
+        ("lr-git-tag-cluster-flip", valid, "git tag -s -u \"$KEY\" v1", "allow"),
+        ("lr-git-clone-cluster-absent-flip", absent, "git clone -qccore.sshCommand=\"$CMD\" ssh://h/r", "allow"),
+        # Measured over-deny of the allow list: ordinary commands beside git now refused.
+        ("lr-shape-overdeny-for-add", valid, 'for f in a b; do git add "$f"; done',
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-overdeny-for-safe", valid, "for GIT_AUTHOR_NAME in x; do git commit -m y; done",
+         _LR_SHAPE.format(_LR_COMPOUND, "for")),
+        ("lr-shape-overdeny-heredoc-read", valid, "git commit -F - <<EOF\nuses $PATH\nEOF", _LR_UNLEXED),
+        ("lr-shape-overdeny-program-text-echo", valid, "echo 'run git status; then git log'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "echo")),
+        ("lr-shape-overdeny-program-text-gh", valid, "gh pr create -t 'fix git status; docs'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "gh")),
+        ("lr-shape-overdeny-program-text-script", valid, "bash script.sh 'export AIQT_X; git status'",
+         _LR_SHAPE.format(_LR_TEXT_EXPORT, "bash")),
+        ("lr-shape-overdeny-program-text-message", valid, "printf '%s\\n' 'fix git status' | git commit -F -",
+         _LR_SHAPE.format(_LR_TEXT_ESCAPE, "printf")),
+        # An interpreter's or filter's program text or data showing git and more than one command.
+        ("lr-shape-overdeny-program-text-python", valid,
+         "python3 -c 'import subprocess; subprocess.run([\"git\", \"status\"])'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "python3")),
+        ("lr-shape-overdeny-program-text-python-data", valid,
+         "python3 -c 'import os; print(os.getcwd()); print(\"git\")'", _LR_SHAPE.format(_LR_TEXT_MANY, "python3")),
+        ("lr-shape-overdeny-program-text-awk", valid, "awk 'BEGIN { system(\"git status\"); print 1 }'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "awk")),
+        ("lr-shape-overdeny-program-text-grep", valid, "grep -e 'git status; x' notes.txt",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "grep")),
+        ("lr-shape-overdeny-program-text-sed", valid, "sed -n '/git status/p; /x/p' notes.txt",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "sed")),
+        ("lr-shape-overdeny-program-text-curl", valid, "curl -d 'git status; x' https://example.invalid/",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "curl")),
+        # The disclosed residual, pinned at its current outcome so that a later fix shows as a changed outcome.
+        # A name on the shell list with a single-dash option word holding c anywhere after it ends the
+        # argument-text reading, so the later words are not read for an export (a land surface still is).
+        ("lr-residual-shell-c-later", valid, "foo sh -c x 'export AIQT_X=1; git status'", "allow"),
+        ("lr-residual-shell-c-later-vim", valid, "vim -es sh -c q '+!export AIQT_X=1; git status'", "allow"),
+        ("lr-residual-shell-c-later-surface", valid, "foo sh -c x 'gh pr merge 7'",
+         "deny:a land surface in an argument of a shell, eval or ssh word"),
+        # A git built by a glob or an expansion in an argument text shows no token, so it is not read; the same
+        # text in bash -c is refused as a construct the guard does not resolve.
+        ("lr-residual-built-git-glob", valid, "bash-static -c 'export AIQT_X=1; g?t status'; git log -1", "allow"),
+        ("lr-residual-built-git-expansion", valid, "bash-static -c 'export AIQT_X=1; G=gi; ${G}t status'", "allow"),
+        ("lr-residual-built-git-bash", valid, "bash -c 'export AIQT_X=1; g?t status'",
+         "deny:a construct this guard does not resolve"),
+        # An export in another language's syntax: one shell command is not read; more than one is refused.
+        ("lr-residual-interpreter-one-command", valid, "perl -e '$ENV{NAME}=\"x\", system \"git status\"'", "allow"),
+        ("lr-residual-interpreter-perl", valid, "perl -e '$ENV{NAME}=\"x\"; system \"git status\"'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "perl")),
+        ("lr-residual-interpreter-python", valid,
+         "python3 -c 'import os; os.environ[\"NAME\"]=\"x\"; os.system(\"git status\")'",
+         _LR_SHAPE.format(_LR_TEXT_MANY, "python3")),
+        # MANOPT and BROWSER are not on the run-variable list: set without an export beside git help, allowed.
+        ("lr-residual-help-manopt", valid, "read MANOPT < f; git help log", "allow"),
+        ("lr-residual-help-browser", valid, "read BROWSER < f; git help -w log", "allow"),
+        ("lr-residual-help-export", valid, "export MANOPT=x; git help log",
+         "deny:a variable this guard does not list (MANOPT)"),
+        # A repository with no committed declaration (this pack's own included): the guard has no effect.
+        ("lr-residual-undeclared", absent, "gh pr merge 7", "allow"),
+    )
+    for label, cwd, command, want in rows:
+        got = _lr_decide(cwd, command)
+        if not _lr_matches(got, want):
+            failures.append("({}) {!r} in the {} fixture: expected {}, got {}".format(
+                label, command, cwd.name, want, got))
+    mcp_rows = (
+        ("lr-mcp-merge", valid, "mcp__github__merge_pull_request", {"pullNumber": 7}, "deny"),
+        ("lr-mcp-merge-other-server", valid, "mcp__other__merge_pull_request", {"pullNumber": 7}, "deny"),
+        ("lr-mcp-get-flip", valid, "mcp__github__get_pull_request", {"pullNumber": 7}, "allow"),
+        ("lr-mcp-graphql-merge", valid, "mcp__github__graphql",
+         {"query": "mutation { mergePullRequest(input: {}) { clientMutationId } }"}, "deny"),
+        ("lr-mcp-graphql-query-flip", valid, "mcp__github__graphql", {"query": "query { viewer { login } }"},
+         "allow"),
+        ("lr-mcp-absent", absent, "mcp__github__merge_pull_request", {"pullNumber": 7}, "allow"),
+        ("lr-mcp-malformed", malformed, "mcp__github__merge_pull_request", {"pullNumber": 7}, "deny"),
+        ("lr-mcp-orphan", orphan, "mcp__github__merge_pull_request", {"pullNumber": 7},
+         "deny:moving HEAD does not disarm"),
+        ("lr-mcp-auto-merge", valid, "mcp__github__enable_auto_merge", {"pullNumber": 7}, "deny:MCP merge tool"),
+        ("lr-mcp-graphql-escaped", valid, "mcp__github__graphql",
+         {"body": '{"query":"mutation{\\u006dergePullRequest(input:{}){clientMutationId}}"}'},
+         "deny:GraphQL merge mutation"),
+        ("lr-mcp-rest-merges", valid, "mcp__github__request", {"path": "repos/o/r/merges", "method": "POST"},
+         "deny:REST"),
+        # MCP writes to a protected branch, and an undeclared repository's MCP merge.
+        ("lr-mcp-push-main", valid, "mcp__github__push_files", {"branch": "main", "files": []},
+         "deny:to the protected branch main"),
+        ("lr-mcp-push-topic-flip", valid, "mcp__github__push_files", {"branch": "topic", "files": []}, "allow"),
+        ("lr-mcp-file-no-branch", valid, "mcp__github__create_or_update_file", {"path": "README.md"},
+         "deny:naming no branch"),
+        ("lr-mcp-request-ref", valid, "mcp__github__request",
+         {"path": "repos/o/r/git/refs/heads/main", "method": "PATCH"}, "deny:REST write to a protected branch"),
+        ("lr-mcp-request-ref-read-flip", valid, "mcp__github__request",
+         {"path": "repos/o/r/git/refs/heads/main", "method": "GET"}, "allow"),
+        ("lr-mcp-graphql-update-ref", valid, "mcp__github__graphql",
+         {"query": "mutation { updateRef(input: {}) { clientMutationId } }"}, "deny:GraphQL branch write"),
+        ("lr-mcp-reftable", reftablemoved, "mcp__github__merge_pull_request", {"pullNumber": 7},
+         "deny:moving HEAD does not disarm"),
+        # A branch spelled as a full ref name.
+        ("lr-mcp-push-full-ref", valid, "mcp__github__push_files", {"branch": "refs/heads/main", "files": []},
+         "deny:to the protected branch main"),
+    )
+    for label, cwd, tool, tool_input, want in mcp_rows:
+        got = _lr_decide(cwd, tool=tool, tool_input=tool_input)
+        if not _lr_matches(got, want):
+            failures.append("({}) the MCP call {} in the {} fixture: expected {}, got {}".format(
+                label, tool, cwd.name, want, got))
+    _lr_process_rows(failures, absent, reftable, absentpacked, tipslost)
+    _lr_arming_rows(failures, reflogonly)
+    # An uncommitted edit changes nothing: the declaration is read from HEAD, never the working tree.
+    (valid / ".aiqt" / "landing.toml").write_text("not = [toml\n", encoding="utf-8")
+    (absent / ".aiqt").mkdir(exist_ok=True)
+    (absent / ".aiqt" / "landing.toml").write_text(_LR_DECL, encoding="utf-8")
+    for label, cwd, command, want in (
+            ("lr-uncommitted-damage", valid, "gh pr merge 7", "deny"),
+            ("lr-uncommitted-damage-admitted", valid, _LR_SANCTIONED, "allow"),
+            ("lr-uncommitted-declaration", absent, "gh pr merge 7", "allow")):
+        got = _lr_decide(cwd, command)
+        if not _lr_matches(got, want):
+            failures.append("({}) {!r} with an uncommitted edit of the declaration: expected {}, got {}".format(
+                label, command, want, got))
+    (valid / ".aiqt" / "landing.toml").write_text(_LR_DECL, encoding="utf-8")
+    # Wiring and the fail-closed paths: a mis-wired event hard-blocks, and main() turns a handler error or a
+    # missed deadline into exit 2 with no stdout decision.
+    code, stdout_obj, stderr = aiqt_hooks.landing_route({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                                         "tool_input": {"command": "gh pr merge 7"}})
+    if not (code == 2 and stdout_obj is None and "landing_route wired to unexpected event" in (stderr or "")):
+        failures.append("(lr-wrong-event) a mis-wired event must hard-block with exit 2, got {!r}".format(
+            (code, stdout_obj, stderr)))
+    if (aiqt_hooks.HANDLERS.get("landing_route") is not aiqt_hooks.landing_route or
+            aiqt_hooks.HANDLER_EVENT.get("landing_route") != aiqt_hooks.PRETOOL or
+            "landing_route" in aiqt_hooks.NOTE_ONLY_PRETOOL_MODES):
+        failures.append("(lr-wiring) landing_route handler/event wiring is missing or wrong")
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(valid),
+                          "tool_input": {"command": "gh pr view 7"}})
+
+    def run_main():
+        buf, saved_stdin = io.StringIO(), sys.stdin
+        try:
+            sys.stdin = io.StringIO(payload)
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                return aiqt_hooks.main(["landing_route"]), buf.getvalue()
+        finally:
+            sys.stdin = saved_stdin
+
+    saved = (aiqt_hooks._landing_declaration, aiqt_hooks.PRETOOL_BUDGET_SECONDS)
+
+    def crash(_cwd):
+        raise RuntimeError("synthetic landing declaration fault")
+
+    def slow(_cwd):
+        time.sleep(2.0)
+        return ("absent", None)
+
+    try:
+        aiqt_hooks._landing_declaration = crash
+        got = run_main()
+        if got != (2, ""):
+            failures.append("(lr-error) a handler error must fail closed with exit 2 and no stdout, got "
+                            "{!r}".format(got))
+        aiqt_hooks._landing_declaration = slow
+        aiqt_hooks.PRETOOL_BUDGET_SECONDS = 0.3
+        got = run_main()
+        if got != (2, ""):
+            failures.append("(lr-deadline) a check past its deadline must fail closed with exit 2 and no stdout, "
+                            "got {!r}".format(got))
+    finally:
+        aiqt_hooks._landing_declaration, aiqt_hooks.PRETOOL_BUDGET_SECONDS = saved
+    got = run_main()
+    if got != (0, ""):
+        failures.append("(lr-main-flip) with the real declaration read, main() must allow gh pr view silently, "
+                        "got {!r}".format(got))
+
+
 def _test_heredoc_terminator(failures):
     """(hd-*) heredoc_terminator (sectvl): every heredoc opener bash acts on needs a later line exactly equal to
     its delimiter (after the line's leading tabs for <<-) before the end of the command, or the command is
@@ -10896,6 +13085,18 @@ _DEADLINE_SHAPES = {
     "pgrep_distinct": lambda n, base: ("Bash", {"command": "".join(
         "pgrep -x p{:07d}; ".format(k) for k in range(n // 19))}),
     "pgrep_self_after": lambda n, base: ("Bash", {"command": _repeat("true; ", n, "pgrep -f job7 || run job7")}),
+    # landing_route: a long harmless prefix before a gh pr merge (a deny at the end of the command), and one
+    # shell -c argument whose long text ends in one (a deny by the raw scan of that argument).
+    "landing_merge_after": lambda n, base: ("Bash", {"command": _repeat("git ", n, "; gh pr merge 7")}),
+    "landing_shell_c_after": lambda n, base: ("Bash", {"command": "bash -c '" + _repeat("x ", n - 9,
+                                                                                         "gh pr merge 7'")}),
+    # landing_route: one GraphQL field of ANSI-C escapes (each decoded by _landing_decoded, no land
+    # surface: an allow), and a run of shell -c segments before a gh pr merge (the whole-command scan runs
+    # once, not once per segment: a deny).
+    "landing_escapes": lambda n, base: ("Bash", {"command": "gh api graphql -f query=$'" + _repeat(
+        "\\x41", n - 26, "'")}),
+    "landing_shell_segments_after": lambda n, base: ("Bash", {"command": _repeat("bash -c x; ", n,
+                                                                                 "gh pr merge 7")}),
     # Uncertain '#' shapes (_DEADLINE_HASH_SHAPES): a run of separators inside a subshell before four '#'
     # characters whose comment reading depends on context (five readings), the same with each '#' on its own
     # line (sixteen readings), inside three parentheses, inside runs of parentheses on both sides, and with a
@@ -10999,6 +13200,10 @@ _DEADLINE_CASES = {
     # slowest call on the shapes this self-test times, up to 1 MB, at about 0.59 s in-process on a 24-core
     # host with Python 3.14.4 (two runs on 2026-10-17).
     "heredoc_terminator": ("heredocs", "heredoc_near_miss_lines"),
+    # landing_route runs in a repository whose HEAD commits a landing declaration (_deadline_cwd), so every
+    # shape reaches the declaration read, the lex and the surface scan.
+    "landing_route": ("git_words", "git_words_unbal_dq", "nest_parens", "landing_merge_after",
+                      "landing_shell_c_after", "landing_escapes", "landing_shell_segments_after"),
     "inline_errexit": ("sep_semicolon", "heredocs", "nest_parens", "cd_git_fetch_unbal", "errexit_guarded",
                        "errexit_nest_parens", "errexit_case_arms", "errexit_note_after", "errexit_unread_after"),
     "orch_ask_guard": ("ask_long",),
@@ -11029,6 +13234,8 @@ _DEADLINE_DENY_CASES = frozenset((
     ("commit_msg_subst", "subst_after"), ("diff_source_pretool", "diff_after"),
     ("gate_weakening", "noverify_after"), ("gate_weakening", "ansi_c_noverify_after"),
     ("git_explicit_binding", "breadth_push_after_unbal"), ("heredoc_terminator", "heredoc_near_miss_lines"),
+    ("landing_route", "landing_merge_after"), ("landing_route", "landing_shell_c_after"),
+    ("landing_route", "landing_shell_segments_after"),
     ("pgrep_self_match", "pgrep_self_after"), ("protected_line", "push_force_after"),
     ("protected_line", "mirror_cfg_run_after"), ("protected_line", "procsubst_run_after")))
 # The (handler, shape) cases whose note must still arrive, each within its bound. For inline_errexit: on
@@ -11160,15 +13367,21 @@ def _deadline_fixtures(tmp):
     (dbp / ".aiqt" / "orchestration.json").write_text(json.dumps(
         {"version": 1, "dispatch_briefs": [{"commands": ["orch-dispatch"], "brief_option": "--brief"}]}) + "\n",
         encoding="utf-8")
+    # landing_route is inert without a committed landing declaration, so its shapes run in a repository whose
+    # HEAD carries one: the timed call reaches the declaration read, the lex and the surface scan.
+    _lr_repo(tmp / "deadline-landing", _LR_DECL)
     return plain, orch, gensrc, dbp
 
 
 def _deadline_cwd(name, plain, orch, gensrc, dbp):
     """The cwd a timed handler's shapes run in (_deadline_fixtures): the registry repository for the
     orchestration, review and citation checks (the citation check is inert outside a git toplevel), the
-    declaring repository for dispatch_brief_present, the gensrc repository for gensrc_guard, else plain."""
+    declaring repository for dispatch_brief_present, the gensrc repository for gensrc_guard, the repository
+    committing a landing declaration (built beside plain) for landing_route, else plain."""
     if name == "dispatch_brief_present":
         return dbp
+    if name == "landing_route":
+        return plain.parent / "deadline-landing"
     return orch if name.startswith(("orch_", "review_", "citation_")) else gensrc if name == "gensrc_guard" \
         else plain
 
@@ -41526,6 +43739,7 @@ def _main_isolated(monitor):
         _test_cmtidn_oracle(failures, tmp)
         _test_clock_inject(failures, tmp)
         _test_clock_hooks(failures, tmp)
+        _test_landing_route(failures, tmp)
 
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable
