@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "2edc5635e41e76ca1d87859ad2cc813c661a16ba0a6742ba76429cc219913d68"
+tree-sha256 = "7213ea8fd22bce000cae35c979154a328bc35ffc1da2fb30a05d95a0194b9287"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -52,8 +52,8 @@ sha256 = "5d6ceb35d36222d2a63027facdd7c1a332d55fb5ff8ffa48ebcc27a19cd9d70b"
 
 [[sources]]
 path = ".aiqt/core/clauses.toml"
-bytes = 334304
-sha256 = "4c2781d190a0053784673d85ab02e04883b19dc42e4accc6505ef9ac518b3d42"
+bytes = 336761
+sha256 = "f3dea6f7d4d6cad30b9eee6de3d5eac9ffffa2c982f0cacdae5abf7b82060270"
 
 [[sources]]
 path = ".aiqt/core/conformance/behaviour-checklist.md"
@@ -112,13 +112,13 @@ sha256 = "f4e17e1239e8ca3b0b5ec55952aa3792102d9d5099681bb42d5c46e92fddb11c"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
-bytes = 40152
-sha256 = "4dfeffd07f61d0b7cb1d6b444151170533d7e181b404e7a6ae07d895e57e8e58"
+bytes = 40446
+sha256 = "56e525c431893f394334910f4f6327115dbba3cf4f2559bbf1e0f846c2dd1a66"
 
 [[sources]]
 path = ".aiqt/core/instruction-budget.toml"
-bytes = 26603
-sha256 = "592ad2996bf75853361d181a916127ebf2cf039c473c4c3f99cdb933d390a488"
+bytes = 28604
+sha256 = "4611e08b20a64827b863f59bafcc5efa14cd54a7ae52eb539f3ae813bbd2d404"
 
 [[sources]]
 path = ".aiqt/core/migration/crosswalk-schema.toml"
@@ -757,8 +757,8 @@ sha256 = "0b4b235c936219010fda0629e5820600042dd1649845fcdc40e57468426bb45d"
 
 [[sources]]
 path = ".aiqt/core/rules/trust-change-record.md"
-bytes = 502
-sha256 = "7d5b4cffe72c0c23e2e08579a24f5bfe5b91ee5c31ae520954c97a9321e11eca"
+bytes = 824
+sha256 = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
 
 [[sources]]
 path = ".aiqt/core/rules/trust-change-tracking-ext.md"
@@ -802,8 +802,8 @@ sha256 = "bffe77e19fcd63baccbc40d5f8abd92d518ac571f5e337f2c57b4f8d9dd9bbe7"
 
 [[sources]]
 path = ".aiqt/core/rules/trust-records-first.md"
-bytes = 448
-sha256 = "afe0521394bf04158001c998382617e72a6dc8e188c04834083e8215dd8d5954"
+bytes = 1024
+sha256 = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
 
 [[sources]]
 path = ".aiqt/core/rules/trust-recovery-escalation.md"
@@ -863,7 +863,7 @@ sha256 = "0fca72838333bd7d207d0430cbd416691e3dcd23dd71cb9fe9d0eed0da7d6608"
 [[sources]]
 path = ".aiqt/release/first-pin-demonstration.toml"
 bytes = 1160
-sha256 = "bd4b44cbb85d6f35df2a510c4e8982cfc17268b529829fea043dbcb3cd7c75e9"
+sha256 = "9d66ea3f476ede10f965b82c80e9e702dd111115ca2774d14afa181f240ad643"
 
 [[sources]]
 path = ".aiqt/standards/README.md"
@@ -1362,8 +1362,8 @@ sha256 = "4b797e29b0c95684ed6084d224fb461c9f6581e6e40279b85dfa743c9c42a0fe"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-TRUST-change-record.md"
-bytes = 502
-sha256 = "7d5b4cffe72c0c23e2e08579a24f5bfe5b91ee5c31ae520954c97a9321e11eca"
+bytes = 824
+sha256 = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-TRUST-change-tracking-ext.md"
@@ -1412,8 +1412,8 @@ sha256 = "bffe77e19fcd63baccbc40d5f8abd92d518ac571f5e337f2c57b4f8d9dd9bbe7"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-TRUST-records-first.md"
-bytes = 448
-sha256 = "afe0521394bf04158001c998382617e72a6dc8e188c04834083e8215dd8d5954"
+bytes = 1024
+sha256 = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-TRUST-session-close-on-green.md"
@@ -2032,8 +2032,8 @@ sha256 = "12eea85cd076f243a2b19c2944bff0e66ba50929fa30ccf277f0b7f549406a7f"
 
 [[sources]]
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-TRUST-change-record.mdc"
-bytes = 258
-sha256 = "942802522ffa62557ccf4aea00860c26d8a0dac22933754da47efd391ec8b11c"
+bytes = 580
+sha256 = "403537803fa561b382e8d8764c03029941788ed6a23e002077a74584a8726672"
 
 [[sources]]
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-TRUST-change-tracking-ext.mdc"
@@ -2082,8 +2082,8 @@ sha256 = "6c8b2618c103831122373f1e34b1892f5e8327a77d0d63554761be381af7fba4"
 
 [[sources]]
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-TRUST-records-first.mdc"
-bytes = 233
-sha256 = "8adb83e7b03e31fba49042aa2ac94c9eebc924e6e5f60ac5b6c42792abb910a9"
+bytes = 809
+sha256 = "d27acc975623add4968f90c6df813e49042658cf8fac672c27a6a95ed0ecd591"
 
 [[sources]]
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-TRUST-session-close-on-green.mdc"
@@ -2382,8 +2382,8 @@ sha256 = "12f251e898592f511291f8c0315f2a4c9bd531552ce6cf7e7e3fe4e9f423feb1"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
-bytes = 123376
-sha256 = "92240b6e3463051d8635841076e8376f1e5d3a159d7bdbffe06b406c7d4a353a"
+bytes = 124274
+sha256 = "9e97bb45acc652246220a36869ea1cc85e17c398376bc4c184e727052b297a2f"
 
 [[sources]]
 path = ".preview/README.md"
@@ -2447,8 +2447,8 @@ sha256 = "5eedf3c960cdc34f35504ab6ea0935da31a0b3d9bf14126c8e8ee5a4c112b4e0"
 
 [[sources]]
 path = "AGENTS.md"
-bytes = 123337
-sha256 = "eb75564b43c09cc6cfc6e4f5817700565610aba4a0b6a401b9b5a5587714490f"
+bytes = 124235
+sha256 = "819478f5d513f932638a1d367c4a236c466702ea7d8a627bb6624d23c2a67458"
 
 [[sources]]
 path = "CHANGELOG.md"
@@ -2467,8 +2467,8 @@ sha256 = "54cd9150d481834f2518f21e11778cc7acdfee84cd60401ba8e5d62b70f17eca"
 
 [[sources]]
 path = "GEMINI.md"
-bytes = 123372
-sha256 = "7a828e4d851db62b64935cca4dd8062f488ec45fc0e0cfe95021726e0b9bc982"
+bytes = 124270
+sha256 = "f77c9e619dbf9b61543a06c3ea76a68b4b236854b0afd167258b203b5b91bb1b"
 
 [[sources]]
 path = "INSTRUCTION-BUDGET.md"
@@ -5299,7 +5299,7 @@ sha256 = "4b797e29b0c95684ed6084d224fb461c9f6581e6e40279b85dfa743c9c42a0fe"
 artifact-id = "rules:.claude/rules/aiqt/10-TRUST-change-record.md"
 path = ".claude/rules/aiqt/10-TRUST-change-record.md"
 kind = "file"
-sha256 = "7d5b4cffe72c0c23e2e08579a24f5bfe5b91ee5c31ae520954c97a9321e11eca"
+sha256 = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/aiqt/10-TRUST-change-tracking-ext.md"
@@ -5359,7 +5359,7 @@ sha256 = "bffe77e19fcd63baccbc40d5f8abd92d518ac571f5e337f2c57b4f8d9dd9bbe7"
 artifact-id = "rules:.claude/rules/aiqt/10-TRUST-records-first.md"
 path = ".claude/rules/aiqt/10-TRUST-records-first.md"
 kind = "file"
-sha256 = "afe0521394bf04158001c998382617e72a6dc8e188c04834083e8215dd8d5954"
+sha256 = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/aiqt/10-TRUST-session-close-on-green.md"
@@ -6103,7 +6103,7 @@ sha256 = "12eea85cd076f243a2b19c2944bff0e66ba50929fa30ccf277f0b7f549406a7f"
 artifact-id = "cursor:.cursor/rules/aiqt-guardrails/aiqt/10-TRUST-change-record.mdc"
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-TRUST-change-record.mdc"
 kind = "file"
-sha256 = "942802522ffa62557ccf4aea00860c26d8a0dac22933754da47efd391ec8b11c"
+sha256 = "403537803fa561b382e8d8764c03029941788ed6a23e002077a74584a8726672"
 
 [[artifacts]]
 artifact-id = "cursor:.cursor/rules/aiqt-guardrails/aiqt/10-TRUST-change-tracking-ext.mdc"
@@ -6163,7 +6163,7 @@ sha256 = "6c8b2618c103831122373f1e34b1892f5e8327a77d0d63554761be381af7fba4"
 artifact-id = "cursor:.cursor/rules/aiqt-guardrails/aiqt/10-TRUST-records-first.mdc"
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-TRUST-records-first.mdc"
 kind = "file"
-sha256 = "8adb83e7b03e31fba49042aa2ac94c9eebc924e6e5f60ac5b6c42792abb910a9"
+sha256 = "d27acc975623add4968f90c6df813e49042658cf8fac672c27a6a95ed0ecd591"
 
 [[artifacts]]
 artifact-id = "cursor:.cursor/rules/aiqt-guardrails/aiqt/10-TRUST-session-close-on-green.mdc"
@@ -6517,13 +6517,13 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 artifact-id = "adapters:.github/copilot-instructions.md"
 path = ".github/copilot-instructions.md"
 kind = "file"
-sha256 = "92240b6e3463051d8635841076e8376f1e5d3a159d7bdbffe06b406c7d4a353a"
+sha256 = "9e97bb45acc652246220a36869ea1cc85e17c398376bc4c184e727052b297a2f"
 
 [[artifacts]]
 artifact-id = "agents:AGENTS.md"
 path = "AGENTS.md"
 kind = "file"
-sha256 = "eb75564b43c09cc6cfc6e4f5817700565610aba4a0b6a401b9b5a5587714490f"
+sha256 = "819478f5d513f932638a1d367c4a236c466702ea7d8a627bb6624d23c2a67458"
 
 [[artifacts]]
 artifact-id = "claude:CLAUDE.md#RULES-INDEX"
@@ -6536,7 +6536,7 @@ sha256 = "69fa723a2b2d476a15abfc4466eba99040bfaed3f0d990b265ca60d8fe184013"
 artifact-id = "adapters:GEMINI.md"
 path = "GEMINI.md"
 kind = "file"
-sha256 = "7a828e4d851db62b64935cca4dd8062f488ec45fc0e0cfe95021726e0b9bc982"
+sha256 = "f77c9e619dbf9b61543a06c3ea76a68b4b236854b0afd167258b203b5b91bb1b"
 
 [[artifacts]]
 artifact-id = "skill:plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"

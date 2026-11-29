@@ -942,6 +942,10 @@ discipline from a single session's lease to selection from a shared pool.
 Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in.
 Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded.
 
+Before committing, reconcile every claim the commit message makes about what the commit changes with the
+staged content and the intended commit diff, distinguishing changed items from contextual references; treat
+any supplied message as a draft, and correct an unsupported claim or complete the change before committing.
+
 ## Change record has a curated public face
 
 A change record's public surface, produced only when the change is release-significant, is a slim
@@ -1118,6 +1122,13 @@ or explicitly marks a supersession.
 
 Every ruling and decision is recorded to the durable store the session it is made. The record, not the
 conversation, is the source of truth: a decision that is not recorded did not happen.
+
+A ruling made by choosing among offered options is recorded with the option exactly as offered, its label
+or position included, and the maintainer's own typed words verbatim, or a none-typed marker only when no
+words were given; any reading drawn from them is kept apart and labelled as interpretation; a brief or
+review that cites the ruling as evidence quotes the verbatim fields and may discuss a labelled
+interpretation; and a verbatim record alone does not make a ruling count, since the
+decision-classification rule's test of the store it is recorded in still applies.
 
 ## Close each session on green
 

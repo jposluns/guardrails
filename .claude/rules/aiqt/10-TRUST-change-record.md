@@ -17,3 +17,7 @@ map-iso-23894-broad: [6.7]
 
 Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in.
 Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded.
+
+Before committing, reconcile every claim the commit message makes about what the commit changes with the
+staged content and the intended commit diff, distinguishing changed items from contextual references; treat
+any supplied message as a draft, and correct an unsupported claim or complete the change before committing.
