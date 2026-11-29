@@ -190,20 +190,18 @@ ATTRIBUTION_SOURCE_URL = "https://github.com/jposluns/guardrails"
 ATTRIBUTION_EXEMPT_FILES = {
     "site/downloads/aiqt/SKILL.md",           # the generated skill body the download zip carries
     "site/downloads/aiqt-instructions.md",    # the same body wrapped for platforms with no Skills feature
-    "plugin/aiqt-hooks/skills/aiqt/SKILL.md",  # the same SKILL.md bytes inside the hooks plugin
-    "plugin/aiqt/skills/aiqt/SKILL.md",        # and inside the skill plugin
+    "plugin/aiqt/skills/aiqt/SKILL.md",        # the same SKILL.md bytes inside the skill plugin
 }
 
 # The generated SKILL.md carries, directly under its `# AIQT™` H1, a visible metadata header block whose
 # `Author: <name>` line is a SECOND legitimate occurrence of the operator name (distinct from the GD-56
 # footer attribution line). It is exempted with the SAME narrow, line-anchored, single-placement discipline
-# as the footer line, and ONLY in the two copies of SKILL.md (SKILL_MD_RELS: the download's and the hooks
-# plugin's, which tools/gen_skill.py writes from the same bytes), never in the instructions fallback or
-# anywhere else.
+# as the footer line, and ONLY in the two copies of SKILL.md (SKILL_MD_RELS: the download's and the skill
+# plugin's, which tools/gen_skill.py writes from the same bytes; the hooks plugin carries no copy), never in
+# the instructions fallback or anywhere else.
 SKILL_MD_REL = "site/downloads/aiqt/SKILL.md"
-PLUGIN_SKILL_MD_REL = "plugin/aiqt-hooks/skills/aiqt/SKILL.md"
 SKILL_PLUGIN_SKILL_MD_REL = "plugin/aiqt/skills/aiqt/SKILL.md"
-SKILL_MD_RELS = frozenset((SKILL_MD_REL, PLUGIN_SKILL_MD_REL, SKILL_PLUGIN_SKILL_MD_REL))
+SKILL_MD_RELS = frozenset((SKILL_MD_REL, SKILL_PLUGIN_SKILL_MD_REL))
 
 
 def attribution_line(name):
@@ -220,7 +218,7 @@ def author_header_line(name):
     [[hardbreak]] allowance for SKILL.md). The C1 mask (mask_attribution_line) compares a line's STRIPPED
     content, so this exempt string carries NO trailing whitespace and the two-space break is transparent to
     the match. Exactly this string, as a STANDALONE stripped line and only in SKILL_MD_RELS (the download's
-    SKILL.md and the hooks plugin's byte-identical copy), is masked before
+    SKILL.md and the skill plugin's byte-identical copy), is masked before
     the C1 scan; nothing else is exempted. A break-style change that merges this into a neighbouring line
     (dropping the standalone break) makes the stripped body no longer equal it, so the name trips C1
     (fail-safe), never a silent pass."""
@@ -2941,17 +2939,24 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
                                  attribution=attr, header_line=hdr) if "portability C1" in f]:
         failures.append("GD-56 author-header: the header line was exempted outside SKILL.md (scope too broad)")
 
-    # GD-56 plugin copies: tools/gen_skill.py writes <root>/skills/aiqt/SKILL.md, for the hooks plugin root
-    # plugin/aiqt-hooks and the skill plugin root plugin/aiqt, from the same bytes as the download's SKILL.md,
-    # so both exemptions extend to those two paths and no other.
-    # (P1) the Author header and the attribution line in each plugin copy mask clean, while the same two lines
-    # in any other plugin file still trip C1; (P2) a duplicated attribution line in a plugin copy raises the
-    # placement finding. Red if either exemption set drops a plugin path, widens to the plugin tree, or
-    # widens to the skills/aiqt/ prefix (the notes.md sibling).
+    # GD-56 plugin copy: tools/gen_skill.py writes <root>/skills/aiqt/SKILL.md for the skill plugin root
+    # plugin/aiqt only (the hooks plugin carries no copy), from the same bytes as the download's SKILL.md, so
+    # both exemptions extend to that one path and no other.
+    # (P1) the Author header and the attribution line in the plugin copy mask clean, while the same two lines
+    # in any other plugin file still trip C1; (P2) a duplicated attribution line in the plugin copy raises the
+    # placement finding; (P3) the hooks plugin's former copy path plugin/aiqt-hooks/skills/aiqt/SKILL.md is
+    # exempt no longer, so the two lines there trip C1. Red if either exemption set drops the plugin path,
+    # widens to the plugin tree, widens to the skills/aiqt/ prefix (the notes.md sibling), or keeps the hooks
+    # plugin path.
     def _plugin_c1(rel_, txt):
         return [f for f in scan_text(rel_, txt, ident_forms, ident_maxn, term_grams, maxn,
                                      attribution=attr, header_line=hdr) if "portability C1" in f]
-    for plugin_root in ("plugin/aiqt-hooks", "plugin/aiqt"):
+    retired_copy = "plugin/aiqt-hooks/skills/aiqt/SKILL.md"
+    if (not _plugin_c1(retired_copy, "# AIQT\n\n" + hdr + "  \n" + attr + "\ncontent\n")
+            or retired_copy in ATTRIBUTION_EXEMPT_FILES or retired_copy in SKILL_MD_RELS):
+        failures.append("GD-56 plugin copy (P3): the Author header and attribution line were exempted in {}, "
+                        "which the hooks plugin no longer carries".format(retired_copy))
+    for plugin_root in ("plugin/aiqt",):
         plugin_skill = plugin_root + "/skills/aiqt/SKILL.md"
         if _plugin_c1(plugin_skill, "# AIQT\n\n" + hdr + "  \n" + attr + "\ncontent\n"):
             failures.append("GD-56 plugin copy (P1): the Author header and attribution line in {} were not masked "

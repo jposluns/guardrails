@@ -561,6 +561,20 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-I",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/aiqt_hooks.py",
+              "skill_copy_notice"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "TeammateIdle": [

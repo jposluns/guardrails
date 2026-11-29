@@ -41,7 +41,13 @@ id = "plugin"
 
 [[body]]
 component = "prose"
-html = '''<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p>'''
+# Sources for this paragraph (the Claude Code documentation, as the maintainer read it on 2026-11-29): the
+# Plugins reference, https://code.claude.com/docs/en/plugins-reference, on the plugin.json "dependencies" field
+# (a dependency is installed by claude plugin install, /reload-plugins, marketplace auto-update and marketplace
+# add, a bare name resolving in the same marketplace) and on plugin skills being namespaced (/aiqt:aiqt), so a
+# plugin skill and a personal, project or organization-synced skill of the same name all load, and no plugin
+# field disables another skill. aiqt-hooks declares "dependencies": ["aiqt"] and carries no copy of the skill.
+html = '''<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds and compares its version with the plugin's; it never removes one.</p>'''
 
 [[body]]
 component = "code"

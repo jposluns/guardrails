@@ -103,11 +103,13 @@ within the windows above.
    links to, and `site/downloads/aiqt-instructions.md`) and their generating inputs (the corpus and
    `tools/gen_skill.py`) do not change; `site/downloads/aiqt-skill.zip` is a stable "latest" alias kept
    byte-identical to the version-numbered copy (both are written from the same bytes, and `gen_skill
-   --check` compares each to disk, so they cannot diverge). The two plugins' copies of the skill,
-   `plugin/aiqt/skills/aiqt/SKILL.md` and `plugin/aiqt-hooks/skills/aiqt/SKILL.md`, do not change after the
-   freeze either: `gen_skill.py` writes each from the same bytes as `site/downloads/aiqt/SKILL.md` (the
-   `SKILL.md` inside the zip), and `gen_skill --check` compares each copy with it on disk. They are pack
-   content, not separate release artifacts
+   --check` compares each to disk, so they cannot diverge). The skill plugin's copy of the skill,
+   `plugin/aiqt/skills/aiqt/SKILL.md`, does not change after the freeze either: `gen_skill.py` writes it from
+   the same bytes as `site/downloads/aiqt/SKILL.md` (the `SKILL.md` inside the zip), and `gen_skill --check`
+   compares it with them on disk. The hooks plugin carries no copy: it declares `"dependencies": ["aiqt"]`, so
+   installing it installs the skill plugin, and `gen_skill.py` (exit 2 on a normal run, exit 1 under `--check`)
+   and conformance name a leftover `plugin/aiqt-hooks/skills/` tree and never delete it. The copy is pack
+   content, not a separate release artifact
    (step 2). From the 1.1.1 pack release on, the release artifacts also include the two plugin archives,
    `site/downloads/aiqt-plugin-<V>.zip` and `site/downloads/aiqt-hooks-plugin-<V>.zip`, which
    `tools/build_plugin_release.py` packs from `plugin/aiqt/` and `plugin/aiqt-hooks/`; those plugin roots
@@ -336,9 +338,9 @@ within the windows above.
    the evidence page and the `changelog.toml` reserved-key example. The mapping exports under
    `site/downloads/` (`mappings.csv`, `mappings.json`) are reference data regenerated from the corpus and
    covered by the drift and reference-facts gates, so they are not part of the release-integrity set.
-   Neither are the plugins' copies of the skill, `plugin/aiqt/skills/aiqt/SKILL.md` and
-   `plugin/aiqt-hooks/skills/aiqt/SKILL.md`: they are pack content recorded in `.aiqt/manifest.toml`, and
-   `gen_skill --check` ties their bytes to
+   Neither is the skill plugin's copy of the skill, `plugin/aiqt/skills/aiqt/SKILL.md` (the hooks plugin
+   carries none): it is pack content recorded in `.aiqt/manifest.toml`, and
+   `gen_skill --check` ties its bytes to
    `site/downloads/aiqt/SKILL.md`, the `SKILL.md` packed inside the recorded zip. From the 1.1.1 pack
    release on, compute over four files: `sha256sum site/downloads/aiqt-N.zip
    site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip

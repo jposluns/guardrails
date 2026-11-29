@@ -7,7 +7,7 @@ This tool renders them into the shipped, NESTED plugin surface under plugin/aiqt
   plugin/aiqt-hooks/hooks/hooks.json             the plugin hook config
   plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py  the dispatcher, copied byte-identical
   plugin/aiqt-hooks/.claude-plugin/plugin.json   the plugin manifest (with the [skill-plugin] table, it
-                                                 declares a dependency on the skill plugin)
+                                                 declares a dependency on the skill plugin, in every tree)
   plugin/aiqt-hooks/LICENSE, .../NOTICE          the root LICENSE and NOTICE, copied byte for byte
   plugin/aiqt/LICENSE, .../NOTICE                the same two copies for the skill plugin
   .aiqt/LICENSE, .aiqt/NOTICE                    the same two copies for the .aiqt/ set
@@ -18,10 +18,11 @@ This tool renders them into the shipped, NESTED plugin surface under plugin/aiqt
                                                  table, listing exactly the two plugins (the authoring tree only)
   .claude/settings.json                          this repository's own project hook registration
                                                  (the authoring tree only, never an adopter tree)
-NOT owned here: each plugin's skills/ tree (the chat skill both plugins carry, skills/aiqt/SKILL.md) is
-written, orphan-scanned and drift-checked by tools/gen_skill.py alone, from the same bytes as
-site/downloads/aiqt/SKILL.md. This generator never writes, compares, prunes or deletes anything under it, and
-build_desired() never lists it, so conformance.py C5 never requires it of an adopter.
+NOT owned here: the skill plugin's skills/ tree (the chat skill, skills/aiqt/SKILL.md) is written,
+orphan-scanned and drift-checked by tools/gen_skill.py alone, from the same bytes as
+site/downloads/aiqt/SKILL.md. The hooks plugin carries no copy of the skill: it reaches the user through the
+hooks plugin's dependency on the skill plugin, so the skill loads once from the plugins. This generator never
+writes, compares, prunes or deletes anything under a skills/ tree, and build_desired() never lists one.
 The plugin is nested (not the whole repo) so an adopter installs only the plugin, never the authoring
 repo. The .aiqt/core/hooks/ tree is the single edit point; the generated surface is always
 regenerated, never hand-edited, and plugin/aiqt-hooks/hooks/ is a RESERVED subtree (100%
@@ -121,10 +122,14 @@ PLUGIN_JSON_REL = PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
 # generator never writes a hooks/ directory under its root); its skills/ tree is tools/gen_skill.py's. The
 # marketplace's plugin sources are the plugin roots' paths relative to the repository root, never a branch, tag
 # or commit. This is the relative-source layout; the hosted archive marketplace is a later change. The hooks
-# plugin's dependency on the skill plugin is authoring-only too: build_desired() renders it only when root is the
-# authoring tree (authoring_tree), the one tree that also renders the skill plugin and the marketplace that
-# resolves it, so an adopter's hooks plugin.json never names a plugin its tree does not provide, and C5 requires
-# exactly that dependency-free render of an adopter (self-test case 38f).
+# plugin's dependency on the skill plugin is NOT authoring-only: build_desired() renders it in every tree whose
+# manifest carries the [skill-plugin] table, an adopter tree included, and C5 requires it there (self-test case
+# 38f). The hooks plugin carries no copy of the skill, so the dependency is the one route by which a user of the
+# hooks plugin gets the skill; an adopter's hooks plugin without it would leave that user with no skill and no
+# sign of it. An adopter who publishes the hooks plugin in a marketplace of their own therefore lists the skill
+# plugin, under the [skill-plugin] name, in that same marketplace, since a bare dependency name resolves only
+# there (the Claude Code plugin dependencies documentation, read 2026-11-29). How the CLI reports a dependency
+# its marketplace cannot resolve has not been observed here.
 SKILL_PLUGIN_ROOT_PARTS = ("plugin", "aiqt")
 SKILL_PLUGIN_ROOT_REL = "/".join(SKILL_PLUGIN_ROOT_PARTS)
 SKILL_PLUGIN_JSON_REL = SKILL_PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
@@ -712,7 +717,7 @@ def render_hooks_json(hooks, on_failure_render=False):
 
 def render_plugin_json(plugin, depends=()):
     """The hooks plugin's plugin.json. With depends (the skill plugin's name, when the manifest carries a
-    [skill-plugin] table and root is the authoring tree; build_desired decides) it also declares that dependency
+    [skill-plugin] table, in every tree; build_desired decides) it also declares that dependency
     under DEPENDENCIES_KEY, as a list of plugin names; without it the bytes are the pre-dependency render. Every
     render carries the STANDARD_PLUGIN_FIELDS, repository and license included, in that order."""
     obj = {"name": plugin["name"],
@@ -1014,9 +1019,9 @@ def build_desired(root, src_dir):
     on root so conformance.py can reuse it under --root (the C5 check) without calling main(). From pack
     PACK_ALIGN_FIRST_VERSION on, the [plugin] version must equal the pack version (check_plugin_version): the
     root VERSION, in the authoring tree only; an adopter's install is not re-checked. The hooks plugin.json
-    declares the dependency on the [skill-plugin] only when root is the authoring tree (authoring_tree, whose
-    ValueError or OSError on a damaged marker propagates like any other input error): only that tree renders the
-    skill plugin and the marketplace that resolves the name, so an adopter's render carries no dependency."""
+    declares the dependency on the [skill-plugin] whenever the manifest carries that table, in the authoring tree
+    and an adopter tree alike: the hooks plugin carries no copy of the skill, so the dependency is how its user
+    gets one."""
     manifest_path = src_dir / "manifest.toml"
     script_src = src_dir / "scripts" / SCRIPT_NAME
     if not _exists(manifest_path):
@@ -1044,8 +1049,7 @@ def build_desired(root, src_dir):
         check_authored_timeouts(hooks, margin, manifest_path.name)
     return {HOOKS_JSON_REL: render_hooks_json(hooks, plugin.get("on-failure-render", False)),
             SCRIPT_REL: script_text,
-            PLUGIN_JSON_REL: render_plugin_json(
-                plugin, (skill["name"],) if skill is not None and authoring_tree(root) else ())}
+            PLUGIN_JSON_REL: render_plugin_json(plugin, (skill["name"],) if skill is not None else ())}
 
 
 def run(root, check, project_ids=PROJECT_HOOK_IDS):
@@ -1389,7 +1393,7 @@ def main():
 #      suffix, it is exit 2 naming the grammar; nothing is written by a refused run.
 #  38. the two-plugin layout (_packaging_failures): the marketplace and the skill plugin manifest render to
 #      spelled-out bytes in the authoring tree only, the hooks plugin manifest declares the dependency there
-#      and never in an adopter tree, and packaging_problems names a third, missing or duplicate plugin, an
+#      and in an adopter tree alike, and packaging_problems names a third, missing or duplicate plugin, an
 #      unresolved, escaping or crossed source, a wrong or missing dependency and a hooks registration in the
 #      skill plugin; run() fails closed on any such problem; hand edits and CRLF line ends are drift, a hooks/
 #      directory under the skill plugin root is drift or a refusal, malformed tables (a [skill-plugin] without
@@ -1580,7 +1584,7 @@ def _packaging_failures(tmp, run_project):
     drift under --check and a refusal (exit 2) in a normal run. 38d: malformed tables fail closed (exit 2), a
     [skill-plugin] without a [marketplace] among them. 38e: tables removed, the two files are orphans (exit 1)
     and a write run prunes them. 38f: an adopter tree never gets either file, build_desired() never carries
-    them, and the adopter's hooks plugin manifest carries no dependency, on disk or in build_desired(). 38h: run()
+    them, and the adopter's hooks plugin manifest declares the dependency, on disk and in build_desired(). 38h: run()
     fails closed (exit 2, nothing written) on a layout packaging_problems refuses. 38i: a CRLF marketplace or
     hooks plugin manifest is --check drift and a write run restores the LF bytes. 38g: this repository's own
     manifest renders exactly the ruled identities: the marketplace aiqt listing aiqt and aiqt-hooks, the hooks
@@ -1763,12 +1767,13 @@ def _packaging_failures(tmp, run_project):
             failures.append("38f: an adopter tree with the tables expected exit 0 (check={})".format(check))
     if (adopt / MARKETPLACE_JSON_REL).exists() or (adopt / SKILL_PLUGIN_JSON_REL).exists():
         failures.append("38f: an adopter run must never write the marketplace or the skill plugin manifest")
-    # The adopter's hooks plugin.json names no plugin the adopter tree does not provide: no dependency key, on
-    # disk and in build_desired() (the C5 render), while the authoring tree above (38a) keeps it.
+    # The adopter's hooks plugin.json declares the dependency on the skill plugin, on disk and in build_desired()
+    # (the C5 render), as the authoring tree above (38a) does: the hooks plugin carries no copy of the skill, so
+    # without the dependency an adopter's user would get no skill and no sign of it.
     try:
         adopt_doc = json.loads((adopt / PLUGIN_JSON_REL).read_text(encoding="utf-8"))
-        if not isinstance(adopt_doc, dict) or DEPENDENCIES_KEY in adopt_doc:
-            failures.append("38f: an adopter's hooks plugin.json must carry no {!r} key, got {!r}".format(
+        if not isinstance(adopt_doc, dict) or adopt_doc.get(DEPENDENCIES_KEY) != ["selftest-skill"]:
+            failures.append("38f: an adopter's hooks plugin.json must carry {!r}: ['selftest-skill'], got {!r}".format(
                 DEPENDENCIES_KEY, adopt_doc))
         # It still carries the standard's repository and license (section 2), in every tree.
         elif (adopt_doc.get("repository"), adopt_doc.get("license")) != ("https://example.invalid/selftest",
@@ -1781,8 +1786,8 @@ def _packaging_failures(tmp, run_project):
         carried = build_desired(adopt, adopt / ".aiqt" / "core" / "hooks")
         if MARKETPLACE_JSON_REL in carried or SKILL_PLUGIN_JSON_REL in carried:
             failures.append("38f: build_desired() must not carry the packaging files (adopter C5)")
-        if DEPENDENCIES_KEY in json.loads(carried.get(PLUGIN_JSON_REL, "{}")):
-            failures.append("38f: build_desired() must not render the dependency in an adopter tree (C5)")
+        if json.loads(carried.get(PLUGIN_JSON_REL, "{}")).get(DEPENDENCIES_KEY) != ["selftest-skill"]:
+            failures.append("38f: build_desired() must render the dependency in an adopter tree (C5)")
     except (ValueError, OSError) as exc:
         failures.append("38f: build_desired expected to succeed: {}".format(exc))
 
@@ -2571,7 +2576,8 @@ def self_test_main(_nested=False):
             failures.append("orphan under the plugin hooks/ expected exit 1")
         stray.unlink()
 
-        # 2b. The plugin's skills/ tree belongs to tools/gen_skill.py, never to this generator: a planted
+        # 2b. A skills/ tree under the hooks plugin (which now carries no copy of the skill; a leftover from an
+        #     earlier release is tools/gen_skill.py's to judge) never belongs to this generator: a planted
         #     skills/aiqt/SKILL.md survives a write run byte for byte and is not reported as drift by --check.
         #     Red if the orphan prune widens from hooks/ to the plugin root (the same file under hooks/ is
         #     pruned and reported, case 2), or if this generator starts to render or compare skills/.
@@ -5597,7 +5603,7 @@ def self_test_main(_nested=False):
           "refuses, hand edits and CRLF line ends are drift, a hooks/ directory under the skill plugin root is "
           "drift or a refusal, malformed tables (a skill plugin without a marketplace included) exit 2, "
           "undeclared files are pruned as orphans, an adopter tree never gets them and its hooks plugin manifest "
-          "carries no dependency, and this repository's manifest renders exactly aiqt and aiqt-hooks in the "
+          "declares the dependency, and this repository's manifest renders exactly aiqt and aiqt-hooks in the "
           "marketplace aiqt; a marketplace not named as the skill plugin, a plugin manifest lacking a standard "
           "field, a reserved name prefix and a missing or malformed repository or SPDX license are refused; "
           "under pack 1.1.1 the skill plugin at 1.1.0, a marketplace entry at 1.1.0 and the hooks plugin at 0.7.0 "

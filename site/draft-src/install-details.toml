@@ -19,7 +19,11 @@ html = '''Both shipped files are prose instructions and reference material only,
 
 [[body]]
 component = "prose"
-html = '''<p>Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio have not yet been tested against AIQT. The $HOOK_COUNT Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="$BASE/install/#plugin">the install page</a> gives their install commands. The generated adapters, a guided install, and a setup doctor arrive with the 1.2.0 developer release.</p>'''
+# Source for the plugin sentences (the Claude Code documentation, as the maintainer read it on 2026-11-29): the
+# Plugins reference, https://code.claude.com/docs/en/plugins-reference, on the plugin.json "dependencies" field
+# (installed by claude plugin install, /reload-plugins, marketplace auto-update and marketplace add) and on
+# namespaced plugin skills, which load beside a personal, project or organization-synced skill of the same name.
+html = '''<p>Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio have not yet been tested against AIQT. The $HOOK_COUNT Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="$BASE/install/#plugin">the install page</a> gives their install commands. Installing <code>aiqt-hooks</code> also installs <code>aiqt</code>. If you use either plugin and also have the skill installed on its own, Claude Code loads both copies and you will see the skill twice; you can remove the standalone copy. The generated adapters, a guided install, and a setup doctor arrive with the 1.2.0 developer release.</p>'''
 
 [[body]]
 component = "label"
