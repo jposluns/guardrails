@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "2edc5635e41e76ca1d87859ad2cc813c661a16ba0a6742ba76429cc219913d68"
+tree-sha256 = "65e16ea7c6ee1bb45df38328d5852f22fb2f7c370609e1dd74b263800d9a4168"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4832,8 +4832,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3115358
-sha256 = "bec31d8aa353e3feebc39183bceff3b8e21b6a6f226bece31bec18a17246e066"
+bytes = 3139767
+sha256 = "0994e908ec3f43cc65bb09c99bd49d02589b1ca1f5f0e0df52ca7ddfc122a078"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
