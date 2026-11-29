@@ -52083,10 +52083,10 @@ def _landing_segment_surface(seg, tool_bases, command, memo):
         return "a make reading its makefile from standard input, which this guard does not read"
     # An interpreter running a module (python3 -m httpie) is read as a client of no known option family: its
     # words are searched for the API surfaces below, and httpie's for an unreadable request too.
-    modules = [k for k in range(i, len(names)) if _LANDING_INTERP_RE.match(names[k]) and (k == i or wrapped)
-               and _landing_interp_mode(argv, opaque, k) == "module"][:1]
+    module_runs = [k for k in range(i, len(names)) if _LANDING_INTERP_RE.match(names[k]) and (k == i or wrapped)
+                   and _landing_interp_mode(argv, opaque, k) == "module"][:1]
     module_client = None
-    for k in modules:
+    for k in module_runs:
         at = next((j for j in range(k + 1, len(argv)) if argv[j].startswith("-m")), None)
         name = (argv[at][2:] or (argv[at + 1] if at + 1 < len(argv) else "")) if at is not None else ""
         if name.split(".", 1)[0] in _LANDING_HTTP_MODULES:
@@ -52101,7 +52101,7 @@ def _landing_segment_surface(seg, tool_bases, command, memo):
     # The first gh word and the first client of each name in command position: a scan from it covers every
     # later word, so a command of many such words is scanned a bounded number of times, not once per word.
     firsts = sorted({names[k]: k for k in reversed(gh_at[:1] + clients)}.values())
-    if gh_at or modules or any(name in _LANDING_HTTP for name in names):
+    if gh_at or module_runs or any(name in _LANDING_HTTP for name in names):
         readings = [_landing_decoded(word) for word in argv]
         for word_readings in readings:
             surface = _landing_api_readings(word_readings)
@@ -52114,7 +52114,7 @@ def _landing_segment_surface(seg, tool_bases, command, memo):
                 word == "--input" or word.startswith(("--input=", "@")) or "=@" in word for word in argv):
             return "a GraphQL request whose body is read from a file this guard does not read"
         if any(_LANDING_REST_REF_RE.search(reading) for word_readings in readings[i:] for reading in word_readings) \
-                and (modules or not all(_landing_http_read(argv, names, k) for k in firsts)):
+                and (module_runs or not all(_landing_http_read(argv, names, k) for k in firsts)):
             return "a REST write to a protected branch's ref or to the repository's contents"
         for k in firsts:
             if names[k] in _LANDING_HTTP:
