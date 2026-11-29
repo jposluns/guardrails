@@ -50465,7 +50465,7 @@ def _skill_copy_read(path, cap, what):
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise _SkillCopyUnreadable("{} (not UTF-8)".format(what))
-    return text[1:] if text.startswith("﻿") else text
+    return text[1:] if text.startswith(chr(0xFEFF)) else text
 
 
 def _skill_copy_value(raw):
