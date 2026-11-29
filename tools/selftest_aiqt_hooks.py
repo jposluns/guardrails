@@ -20232,13 +20232,55 @@ def _fixture_tmpdir(prefix):
 # parameter expansion or a backquote, a brace or glob before the arguments, a comment, a redirect, a path to git, a
 # subcommand that is no reader (or spelled in another case), a commit word in an option value before the subcommand,
 # and a commit in another segment. pl-rdr-c* are controls that were outside before and stay outside.
+# pl-rdr-f1-* and pl-rdr-f2-* are the reader admissions an adversarial review found commit on a protected HEAD, and
+# pl-rdr-x* the same two holes in further spellings: a reader's output another part of the command consumes (a pipe
+# to sh, bash, xargs or tee, a command substitution the shell runs, a subshell, group or compound piped or
+# redirected, an exec or eval redirect, a later or background command opening /dev/stdout) and a reader that writes
+# a file (--output, its separated, globbed and brace-built spellings, -o, rev-list --output). Each was outside with
+# the reader admission alone; it keeps main's reading now (_commit_reader_isolated, _commit_reader_writes).
+# pl-rdr-a* keep the four admitted forms outside when joined by && to other admitted readers or to a non-git command
+# that does not read their output. pl-rdr-6 is piped, so it keeps main's reading too.
 _PL_RDR_SYNTAX_ROWS = (
     ("pl-rdr-1", "git cat-file commit HEAD", "outside"),
     ("pl-rdr-2", "git cat-file -p HEAD^{commit}", "outside"),
     ("pl-rdr-3", "git rev-parse HEAD^{commit}", "outside"),
     ("pl-rdr-4", 'git log --format="commit %H" -1', "outside"),
     ("pl-rdr-5", "git -C /abs/repo show --no-patch --format='commit %H' HEAD^{commit}", "outside"),
-    ("pl-rdr-6", "git --no-pager rev-list --format=commit -n1 HEAD | head -n 3", "outside"),
+    ("pl-rdr-6", "git --no-pager rev-list --format=commit -n1 HEAD | head -n 3", "unverifiable"),
+    ("pl-rdr-a1", "git cat-file commit HEAD && git rev-parse HEAD^{commit}", "outside"),
+    ("pl-rdr-a2", 'git cat-file -p HEAD^{commit} && git log --format="commit %H" -1', "outside"),
+    ("pl-rdr-a3", "git rev-parse HEAD^{commit} && echo ok", "outside"),
+    ("pl-rdr-a4", "echo start && git cat-file commit HEAD", "outside"),
+    ("pl-rdr-a5", 'git log --oneline --format="commit %H" -1', "outside"),
+    ("pl-rdr-f1-1", "git log -1 --format='git commit --allow-empty -m x%n' | sh", "unverifiable"),
+    ("pl-rdr-f1-2", "git log -1 --format='git commit --allow-empty -m x%n' | bash", "unverifiable"),
+    ("pl-rdr-f1-3", "git show -s --format='git commit --allow-empty -m x%n' HEAD | sh", "unverifiable"),
+    ("pl-rdr-f1-4", "git rev-list --format='git commit --allow-empty -m x%n' -n1 HEAD | sh", "unverifiable"),
+    ("pl-rdr-f1-5", "git log -1 --format='commit --allow-empty -m x%n' | xargs git", "unverifiable"),
+    ("pl-rdr-f1-6", "$(git log -1 --format='git commit --allow-empty -m x%n')", "unverifiable"),
+    ("pl-rdr-f1-7", "git log -1 --format='git commit --allow-empty -m x%n' | sh -s", "unverifiable"),
+    ("pl-rdr-f1-8", "git log -1 --format='git commit --allow-empty -m x%n' | tee /dev/null | sh", "unverifiable"),
+    ("pl-rdr-f1-9", "git -C /tmp log -1 --format='git commit --allow-empty -m x%n' | sh", "unverifiable"),
+    ("pl-rdr-f2-1", "git log -1 --format='[alias]%n%x09zz = commit --allow-empty -m pwn%n' --output=.git/config"
+     " && git zz", "unverifiable"),
+    ("pl-rdr-f2-2", "git show -s --format='[alias]%n%x09zz = commit --allow-empty -m pwn%n' HEAD"
+     " --output=.git/config && git zz", "unverifiable"),
+    ("pl-rdr-f2-3", "git log -1 --format='git commit --allow-empty -m x%n' --output=s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x1", "(git log -1 --format='git commit -m x%n') | sh", "unverifiable"),
+    ("pl-rdr-x2", "x=$(git log -1 --format='git commit -m x%n') && sh -c \"$x\"", "unverifiable"),
+    ("pl-rdr-x3", "exec > s.sh; git log -1 --format='git commit -m x%n'; sh s.sh", "unverifiable"),
+    ("pl-rdr-x4", "eval 'exec >s.sh'; git log -1 --format='git commit -m x%n'; sh s.sh", "unverifiable"),
+    ("pl-rdr-x5", "git log -1 --format='git commit -m x%n' && sh /dev/stdout", "unverifiable"),
+    ("pl-rdr-x6", "git log -1 --format='git commit -m x%n' & sh /dev/stdout", "unverifiable"),
+    ("pl-rdr-x7", "git log -1 --format='git commit -m x%n' |& sh", "unverifiable"),
+    ("pl-rdr-x8", "git log -1 --format='git commit -m x%n' && cd / && sh dev/stdout", "unverifiable"),
+    ("pl-rdr-x9", "git log -1 --format='git commit -m x%n' && X=1 exec sh s.sh", "unverifiable"),
+    ("pl-rdr-x10", "git log --outp=s.sh -1 --format='git commit -m x%n' && sh s.sh", "unverifiable"),
+    ("pl-rdr-x11", "git log -1 --format='git commit -m x%n' {--output=s.sh,-1} && sh s.sh", "unverifiable"),
+    ("pl-rdr-x12", "git log -1 --format='git commit -m x%n' --outpu[t]=s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x13", "git log -1 --format='git commit -m x%n' --output s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x14", "git log -1 --format='git commit -m x%n' -o s.sh && sh s.sh", "unverifiable"),
+    ("pl-rdr-x15", "git rev-list --output=s.sh --format='git commit -m x%n' -n1 HEAD && sh s.sh", "unverifiable"),
     ("pl-rdr-k1", "git -c alias.x=commit cat-file -p HEAD", "unverifiable"),
     ("pl-rdr-k2", 'git cat-file -p "$(git commit -m x)"', "unverifiable"),
     ("pl-rdr-k3", "git log --format=x $(git commit -m y)", "unverifiable"),
@@ -20273,7 +20315,13 @@ _PL_RDR_HANDLER_ROWS = (
     ("pl-rdr-h1", "git cat-file commit HEAD", "allow"),
     ("pl-rdr-h2", "git rev-parse HEAD^{commit}", "allow"),
     ("pl-rdr-h3", "git rev-parse HEAD && git commit -m z", "deny"),
-    ("pl-rdr-h4", 'git cat-file -p "$(git commit -m x)"', "deny"))
+    ("pl-rdr-h4", 'git cat-file -p "$(git commit -m x)"', "deny"),
+    ("pl-rdr-h5", "git log -1 --format='git commit --allow-empty -m x%n' | sh", "deny"),
+    ("pl-rdr-h6", "$(git log -1 --format='git commit --allow-empty -m x%n')", "deny"),
+    ("pl-rdr-h7", "git log -1 --format='[alias]%n%x09zz = commit --allow-empty -m pwn%n' --output=.git/config"
+     " && git zz", "deny"),
+    ("pl-rdr-h8", 'git log --format="commit %H" -1', "allow"),
+    ("pl-rdr-h9", "git cat-file -p HEAD^{commit}", "allow"))
 # A GIT_CONFIG_PARAMETERS or GIT_CONFIG_KEY_<n> naming an alias in the hook's own environment keeps a reader apparent
 # (_git_alias_inherited); unrelated configuration there does not.
 _PL_RDR_ENV_ROWS = (
