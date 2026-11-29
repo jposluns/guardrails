@@ -556,7 +556,7 @@ def _inline(site, value, cell=False):
 # it), rendered wherever the $HOOK_COUNT token appears, so a hook added to or removed from the manifest drifts
 # the pages that state it. The self-test row hooks/live-count-matches-registration holds the live count to the
 # number of launchers the committed plugin hooks.json registers.
-HOOKS_JSON = "plugin/aiqt-guardrails-hooks/hooks/hooks.json"
+HOOKS_JSON = "plugin/aiqt-hooks/hooks/hooks.json"
 HOOKS_SOURCE = ".aiqt/core/hooks/manifest.toml"
 
 
@@ -852,6 +852,118 @@ def _version_and_status(root=None):
             if isinstance(date, str) and date:
                 return "AIQT pack " + version, "Published " + date
     raise RefusedPage("changelog.toml: no dated release entry for VERSION {}".format(version))
+
+
+# The unified-version site text (packaging change 6, check N4): from the first unified pack release on, the skill,
+# the plugins and the pack carry one version (the maintainer's unified-version ruling, with its ruled wording), so the aiqt.ai data
+# files must no longer describe two independent versions. On a release VERSION at or above VERSION_TEXT_FIRST:
+#   - the install-details data file must carry the ruled sentence with both numbers equal to VERSION in a string
+#     value (a TOML comment does not count, and TOML escapes are decoded first), and the retired phrase must be gone
+#     from it;
+#   - on each of the three pages (install-details, teams, future), every sentence of the ruled form must name
+#     VERSION twice, so the ruled sentence itself passes on every one of them;
+#   - on each of the three pages, every other Skill version mention is refused when it names a version at or below
+#     VERSION: "chat Skill (1.0.6)", "chat Skill (v1.0.6)", "chat Skill, version 1.0.6,", "chat Skill&nbsp;(1.0.6)",
+#     "chat Skill 1.0.6" and "The Skill is version 1.0.6." (no matching clause) alike. A mention above VERSION is a
+#     roadmap mention and passes ("The repository Skill is version 1.2.0 work, in development." or "A later chat
+#     Skill (2.0) is planned." at VERSION 1.1.1), and so do "the 1.2.0 design" and "Every Skill is
+#     version-controlled", which tie no number to the Skill.
+# The refusals judge both the raw text (a stale form in a TOML comment is refused too) and the decoded string values
+# (an escaped spelling cannot get past them); only the presence rule is limited to the values. Like every alignment
+# rule it is a release-time rule: a development VERSION (X.Y.Z-dev, main between cuts) and a release below the first
+# are not judged. Read from ROOT, like the page data and the control strip; build() runs it for the declared pages
+# only, so a refusal is exit 2 in both modes.
+VERSION_TEXT_FIRST = "1.1.1"
+VERSION_TEXT_SENTENCE = "The Skill is version {0}, matching AIQT pack release {0}."
+VERSION_TEXT_SENTENCE_FILE = "install-details.toml"
+VERSION_TEXT_RETIRED_PHRASE = "carries its own version"
+VERSION_TEXT_PLAIN_FILES = ("teams.toml", "future.toml")
+_VERSION_TEXT_NUMBER = r"[0-9]+(?:\.[0-9]+)+"
+# A gap between "Skill" and the version it names: whitespace (\s on a str pattern matches the no-break space
+# character too), a no-break space as an HTML entity, and the comma of an apposition.
+_VERSION_TEXT_GAP = r"(?:\s|&nbsp;|&#160;|&#[xX]0*[aA]0;|,)"
+_VERSION_TEXT_SENTENCE_RE = re.compile(r"Skill is version ({0}), matching AIQT pack release ({0})".format(
+    _VERSION_TEXT_NUMBER), re.IGNORECASE)
+_VERSION_TEXT_MENTION_RE = re.compile(
+    (r"(?:\bchat{g}+)?\bSkill{g}*(?P<open>\({g}*)?(?:(?:is|was){g}+)?(?:version{g}*)?v?(?P<number>{n})"
+     r"(?(open)\)?)").format(g=_VERSION_TEXT_GAP, n=_VERSION_TEXT_NUMBER), re.IGNORECASE)
+
+
+def _version_text_key(number):
+    """The comparable key of a version number as the site text spells it ('2.0' is (2, 0, 0)); None when a part is
+    too long to convert (judged as not above VERSION, so refused)."""
+    try:
+        parts = tuple(int(part) for part in number.split("."))
+    except ValueError:
+        return None
+    return parts + (0,) * (3 - len(parts))
+
+
+def _version_text_values(node):
+    """Every string value in a parsed TOML document, in document order."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _version_text_values(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _version_text_values(value)
+
+
+def version_text_problems(root=None, src="site/draft-src"):
+    """Every way the aiqt.ai data files under root/src break the unified-version site text (check N4 above), as a
+    list of messages; empty on a development VERSION, on a release below VERSION_TEXT_FIRST, or when the text
+    holds. RefusedPage (cannot evaluate) when VERSION or a named data file cannot be read or parsed, or VERSION is
+    neither X.Y.Z nor X.Y.Z-dev."""
+    root = ROOT if root is None else Path(root)
+    try:
+        with open(root / "VERSION", encoding="utf-8") as handle:
+            version = handle.read().strip()
+    except (OSError, UnicodeError) as exc:
+        raise RefusedPage("site version text: cannot read VERSION ({})".format(exc)) from exc
+    tree = parse_tree_version(version)
+    if tree is None:
+        raise RefusedPage("site version text: VERSION {!r} is neither X.Y.Z nor X.Y.Z{}".format(version, DEV_SUFFIX))
+    if tree[1] or tree[0] < _parse(VERSION_TEXT_FIRST):
+        return []
+    texts = {}
+    for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
+        try:
+            with open(root / src / name, encoding="utf-8") as handle:
+                raw = handle.read()
+        except (OSError, UnicodeError) as exc:
+            raise RefusedPage("site version text: cannot read {}/{} ({})".format(src, name, exc)) from exc
+        try:
+            values = "\n".join(_version_text_values(tomllib.loads(raw)))
+        except (RecursionError, MemoryError, ValueError) as exc:
+            raise RefusedPage("site version text: cannot parse {}/{} ({}: {})".format(
+                src, name, type(exc).__name__, exc)) from exc
+        texts[name] = (raw, values)
+    problems = []
+    ruled = VERSION_TEXT_SENTENCE.format(version)
+    details_raw, details_values = texts[VERSION_TEXT_SENTENCE_FILE]
+    details_where = "{}/{}".format(src, VERSION_TEXT_SENTENCE_FILE)
+    if ruled not in details_values:
+        problems.append("{}: lacks the ruled sentence {!r} in a string value".format(details_where, ruled))
+    for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
+        where = "{}/{}".format(src, name)
+        found = {}
+        for kind, text in zip(("raw", "values"), texts[name]):
+            found[kind] = []
+            for match in _VERSION_TEXT_SENTENCE_RE.finditer(text):
+                if (match.group(1), match.group(2)) != (version, version):
+                    found[kind].append("{}: {!r} must name VERSION {} twice".format(where, match.group(0), version))
+            for match in _VERSION_TEXT_MENTION_RE.finditer(_VERSION_TEXT_SENTENCE_RE.sub(" ", text)):
+                key = _version_text_key(match.group("number"))
+                if key is None or key <= tree[0]:
+                    found[kind].append("{}: names a separate Skill version ({!r})".format(where, match.group(0)))
+        # A mention in a plain string value is in the raw text too: the decoded values add only what the raw text
+        # does not already name (an escaped spelling).
+        problems.extend(found["raw"] + [problem for problem in found["values"] if problem not in found["raw"]])
+    if any(VERSION_TEXT_RETIRED_PHRASE.lower() in text.lower() for text in (details_raw, details_values)):
+        problems.append("{}: still says the Skill {!r}".format(details_where, VERSION_TEXT_RETIRED_PHRASE))
+    return problems
 
 
 def _c_control(site, doc, where):
@@ -2048,6 +2160,10 @@ def build(pages=None, sites=SITES, registered=True, tree=ROOT):
         if set(outputs) != targets:
             raise RefusedPage("built outputs {} differ from GENSRC_OUTPUTS {}".format(
                 sorted(outputs), sorted(targets)))
+        # The unified-version site text (check N4), on the declared aiqt.ai data files.
+        problems = version_text_problems(ROOT, SITES[0]["src"])
+        if problems:
+            raise RefusedPage("the unified-version site text does not hold: " + "; ".join(problems))
     return outputs
 
 
@@ -3245,6 +3361,137 @@ def _self_test():
                for label in (dev_label, cut_label))
            and "<dd>AIQT pack " in control and bare_label.search(control) is None,
            (dev_label, cut_label, control))
+
+    # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the three data
+    # files under a temporary root; the good text carries the ruled sentence and keeps the roadmap's "1.2.0 design"
+    # and "development assistant (1.2.0)" mentions, so the targeted patterns are shown not to ban every version
+    # number. Each negative fixture breaks exactly one rule at VERSION 1.1.1 (one also at 1.2.0), so each row is
+    # held by its own pattern; a development VERSION and a release below 1.1.1 are not judged even with the
+    # pre-cut text; a malformed VERSION or a missing data file cannot be evaluated; and build() refuses a page set
+    # whose text the check refuses (the wiring row, with the check standing in).
+    good_details = ("html = '''Do not unzip it. The Skill is version {v}, matching AIQT pack release {v}.'''\n")
+    good_teams = ("html = '''With the chat Skill, that record lives in the conversation. Repository-level records "
+                  "are part of the 1.2.0 design, in development. The development assistant (1.2.0) is not "
+                  "available yet.'''\n")
+    good_future = "html = '''What you can use today is the AIQT chat assistant, which each person adds.'''\n"
+    stale_details = ("html = '''Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT "
+                     "pack release 1.0.5.'''\n")
+
+    def text_problems(version_text, details=None, teams=good_teams, future=good_future, drop=None):
+        with tempfile.TemporaryDirectory(prefix="gen-draft-site-version-text-") as tmp:
+            data = Path(tmp) / "site" / "draft-src"
+            data.mkdir(parents=True)
+            (Path(tmp) / "VERSION").write_text(version_text, encoding="utf-8")
+            v = version_text.strip()
+            files = {VERSION_TEXT_SENTENCE_FILE: good_details.format(v=v) if details is None else details,
+                     "teams.toml": teams, "future.toml": future}
+            for name, text in files.items():
+                if name != drop:
+                    (data / name).write_text(text, encoding="utf-8")
+            return version_text_problems(tmp)
+
+    for label, version_text, kwargs in (
+            ("n4/dev-version-not-judged", "1.1.1-dev\n",
+             {"details": stale_details, "teams": "the chat Skill (1.0.6)\n",
+              "future": "(its chat Skill is version 1.0.6)\n"}),
+            ("n4/release-below-first-not-judged", "1.0.5\n",
+             {"details": stale_details, "teams": "the chat Skill (1.0.6)\n"}),
+            ("n4/ruled-text-at-1.1.1-passes-with-roadmap-1.2.0", "1.1.1\n", {}),
+            ("n4/ruled-text-at-1.2.0-passes", "1.2.0\n", {})):
+        got = accepted(label, lambda: text_problems(version_text, **kwargs))
+        expect(label, got == [], got)
+    for label, version_text, kwargs, needle in (
+            ("n4/install-details-without-ruled-sentence-refused", "1.1.1\n",
+             {"details": "html = '''Do not unzip it.'''\n"}, "lacks the ruled sentence"),
+            ("n4/retired-phrase-beside-ruled-sentence-refused", "1.1.1\n",
+             {"details": good_details.format(v="1.1.1") + "# The Skill carries its own version.\n"},
+             "carries its own version"),
+            ("n4/second-sentence-naming-1.1.0-refused", "1.1.1\n",
+             {"details": good_details.format(v="1.1.1")
+              + "note = '''The Skill is version 1.1.0, matching AIQT pack release 1.1.1.'''\n"},
+             "must name VERSION 1.1.1 twice"),
+            ("n4/sentence-naming-1.1.1-at-1.2.0-refused", "1.2.0\n",
+             {"details": good_details.format(v="1.2.0")
+              + "note = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"},
+             "must name VERSION 1.2.0 twice"),
+            ("n4/teams-chat-skill-version-refused", "1.1.1\n",
+             {"teams": good_teams + "note = '''the chat Skill (1.0.6) where the assistant accepts Skills'''\n"},
+             "teams.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
+            ("n4/teams-skill-is-version-refused", "1.1.1\n",
+             {"teams": good_teams + "note = '''(its chat Skill is version 1.0.6)'''\n"},
+             "teams.toml: names a separate Skill version ('chat Skill is version 1.0.6')"),
+            ("n4/future-skill-is-version-refused", "1.1.1\n",
+             {"future": "html = '''the AIQT chat assistant (its chat Skill is version 1.0.6), which'''\n"},
+             "future.toml: names a separate Skill version ('chat Skill is version 1.0.6')"),
+            ("n4/future-chat-skill-version-refused", "1.1.1\n",
+             {"future": "html = '''the chat Skill (1.1.1)'''\n"},
+             "future.toml: names a separate Skill version ('chat Skill (1.1.1)')")):
+        got = accepted(label, lambda: text_problems(version_text, **kwargs))
+        expect(label, len(got) == 1 and needle in got[0], got)
+    # The pre-cut install-details sentence itself breaks two rules at once: the ruled sentence is missing and the
+    # retired phrase is there.
+    got = accepted("n4/pre-cut-install-details-sentence-refused", text_problems, "1.1.1\n", stale_details)
+    expect("n4/pre-cut-install-details-sentence-refused",
+           len(got) == 2 and "lacks the ruled sentence" in got[0] and "carries its own version" in got[1], got)
+    # A roadmap mention that ties a version ABOVE VERSION to the Skill passes, and the ruled
+    # sentence itself passes on every page where it belongs (install-details, teams and future), as do a Skill
+    # sentence with no number and a version number not tied to the Skill. Red if the mention rule refuses every
+    # number (the above-VERSION reading reverted) or stops masking the ruled sentence before it looks for mentions.
+    ruled_111 = "html = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"
+    for label, kwargs in (
+            ("n4/teams-roadmap-skill-is-version-1.2.0-work-passes",
+             {"teams": good_teams + "note = '''The repository Skill is version 1.2.0 work, in development.'''\n"}),
+            ("n4/future-roadmap-chat-skill-2.0-passes",
+             {"future": good_future + "note = '''A later chat Skill (2.0) is planned.'''\n"}),
+            ("n4/teams-ruled-sentence-passes", {"teams": good_teams + ruled_111.replace("html", "note")}),
+            ("n4/future-ruled-sentence-passes", {"future": good_future + ruled_111.replace("html", "note")}),
+            ("n4/skill-without-number-and-unrelated-number-pass",
+             {"teams": good_teams + "note = '''Every Skill is version-controlled. Claude Code 2.1.295.'''\n"})):
+        got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
+        expect(label, got == [], got)
+    # Each stale spelling of a separate Skill version at or below VERSION is refused on both
+    # the teams and the future page (one problem each); an extra "The Skill is version 1.0.6." on install-details
+    # beside the ruled sentence is refused; a ruled sentence that sits only in a TOML comment does not satisfy the
+    # presence rule; a TOML-escaped stale spelling is refused (the decoded values are judged); and a ruled-form
+    # sentence naming another version on the teams page is refused as such. Red if the gap, the "v" prefix, the
+    # optional "version" word, the install-details mention scan, the values-only presence rule or the decoded scan
+    # is reverted.
+    for page in ("teams", "future"):
+        base = good_teams if page == "teams" else good_future
+        for slug, stale in (("v-prefix", "chat Skill (v1.0.6)"), ("comma-version", "chat Skill, version 1.0.6,"),
+                            ("nbsp-entity", "chat Skill&nbsp;(1.0.6)"), ("bare-number", "chat Skill 1.0.6")):
+            label = "n4/{}-{}-refused".format(page, slug)
+            got = accepted(label, lambda: text_problems(
+                "1.1.1\n", **{page: base + "note = '''the {} where the assistant accepts Skills'''\n".format(stale)}))
+            expect(label, len(got) == 1 and "{}.toml: names a separate Skill version".format(page) in got[0], got)
+    for label, kwargs, needle in (
+            ("n4/install-details-extra-skill-is-version-refused",
+             {"details": good_details.format(v="1.1.1") + "note = '''The Skill is version 1.0.6.'''\n"},
+             "install-details.toml: names a separate Skill version ('Skill is version 1.0.6')"),
+            ("n4/ruled-sentence-only-in-toml-comment-refused",
+             {"details": "# The Skill is version 1.1.1, matching AIQT pack release 1.1.1.\n"
+                         "html = '''Do not unzip it.'''\n"},
+             "lacks the ruled sentence"),
+            ("n4/toml-escaped-chat-skill-version-refused",
+             {"teams": good_teams + 'note = "the chat Skill \\u00281.0.6)"\n'},
+             "teams.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
+            ("n4/teams-ruled-form-naming-1.1.0-refused",
+             {"teams": good_teams + "note = '''The Skill is version 1.1.0, matching AIQT pack release 1.1.1.'''\n"},
+             "teams.toml: 'Skill is version 1.1.0, matching AIQT pack release 1.1.1' must name VERSION 1.1.1 twice")):
+        got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
+        expect(label, len(got) == 1 and needle in got[0], got)
+    refused("n4/unparseable-data-file-refused", text_problems, "1.1.1\n", None, "html = '''unterminated\n")
+    for label, version_text, drop in (("n4/malformed-version-refused", "1.1.1-rc1\n", None),
+                                      ("n4/missing-teams-file-refused", "1.1.1\n", "teams.toml")):
+        refused(label, text_problems, version_text, None, good_teams, good_future, drop)
+    real_text_problems = globals()["version_text_problems"]
+    globals()["version_text_problems"] = lambda root=None, src="site/draft-src": ["n4 stand-in problem"]
+    try:
+        message = refused("n4/build-refuses-what-the-check-refuses", build)
+        expect("n4/build-refuses-what-the-check-refuses", "n4 stand-in problem" in message, message)
+    finally:
+        globals()["version_text_problems"] = real_text_problems
+
     clause = rendered('component = "clause"\nid = "st-1"\nnum = "1"\ntitle = "T"\nlbl = "Clause 1"\n'
                       'rail = "T"\n')
     expect("component/clause", clause == (
@@ -5576,8 +5823,11 @@ def _self_test():
           "cycle, base path, every "
           "component's reference markup, the control strip's Version and Status on a cut and on a "
           "development VERSION (a missing, malformed, mismatched or not-above [unreleased] or an undated latest "
-          "release refused, the Version cell named \"AIQT pack <version>\", never bare), the data-file refusals, "
-          "derived scripts with rail.js only where "
+          "release refused, the Version cell named \"AIQT pack <version>\", never bare), "
+          "the unified-version site text from release 1.1.1 on (the ruled install-details "
+          "sentence required with both numbers equal to VERSION, the retired phrase and a separate team or "
+          "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
+          "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
           "the rail lists sections, the link rules, kept live paths, the mappings bodies, promotion "
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "

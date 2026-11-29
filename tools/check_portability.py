@@ -10,8 +10,9 @@ repo's operational vocabulary, leaks nothing but ships governance that is not th
 What portability adds beyond the leak gate (nothing here duplicates it):
   C1 operator identity outside its attribution: the identity is public attribution, not a secret, so the
      hashed leak denylist must never deny it; here it is denied everywhere in the surface EXCEPT the two
-     attribution FIELDS that legitimately carry it (the manifest [plugin] author-name/author-email, and the
-     generated plugin.json author.name/author.email). The rest of those two files, and their PATHNAMES, are
+     attribution FIELDS that legitimately carry it (the manifest [plugin] author-name/author-email, the
+     generated plugin.json author.name/author.email, and the generated marketplace.json owner.name/owner.email).
+     The rest of those files, and their PATHNAMES, are
      scanned normally: the identity in a description, a comment, or a filename is a finding. Both the name
      and the email are matched through the leak gate's n-gram normalization, so a case-folded, spaced, or
      hyphenated spelling all match, and email matching is scoped to the OPERATOR address, not any address.
@@ -126,7 +127,8 @@ REQUIRED_DIR_ROOTS = [
     ".aiqt/core",                        # rules, hooks and scripts, chat-skill source, conformance checklist
     ".claude/rules",                     # the generated read tree
     ".cursor/rules/aiqt-guardrails",     # the generated Cursor tree
-    "plugin/aiqt-guardrails-hooks",      # the shipped plugin surface
+    "plugin/aiqt-hooks",                 # the shipped hooks plugin surface
+    "plugin/aiqt",                       # the shipped skill plugin surface
     "site/downloads",                    # the published artefacts (skill dir, instructions, zip, mappings)
     "opf/spec",                          # the OPF specification pair, relocated from .aiqt/core/opf/ (OPF-SELF-CONTAIN)
     "opf/enforcement",                   # the enforcement pack (CI recipe + workflow template, U16): the ownership
@@ -142,16 +144,26 @@ REQUIRED_FILE_ROOTS = [
     "GEMINI.md",                         # generated adapter
     ".github/copilot-instructions.md",   # generated adapter
     "aiqt-barebones.md",                 # a shipped starter file, in scope (GD-46)
+    ".claude-plugin/marketplace.json",   # the published plugin marketplace (its owner is masked like author)
 ]
 
 # The single source of the operator identity (the same file the hooks generator renders from). Read at
 # runtime so no personal data is hardcoded in this gate; an absent or unparseable source is fail-closed.
 IDENTITY_MANIFEST = ".aiqt/core/hooks/manifest.toml"
-PLUGIN_JSON = "plugin/aiqt-guardrails-hooks/.claude-plugin/plugin.json"
+PLUGIN_JSON = "plugin/aiqt-hooks/.claude-plugin/plugin.json"
+# The skill plugin's manifest, rendered by the hooks generator from the same [plugin] author values.
+SKILL_PLUGIN_JSON = "plugin/aiqt/.claude-plugin/plugin.json"
+PLUGIN_JSONS = frozenset((PLUGIN_JSON, SKILL_PLUGIN_JSON))
+# The repository's plugin marketplace, rendered by the hooks generator with its owner from the same [plugin]
+# author values.
+MARKETPLACE_JSON = ".claude-plugin/marketplace.json"
+# Each generated JSON attribution file and the TOP-LEVEL object whose name/email values carry the attribution.
+ATTRIBUTION_JSONS = {PLUGIN_JSON: "author", SKILL_PLUGIN_JSON: "author", MARKETPLACE_JSON: "owner"}
 
-# The operator identity is legitimate ONLY in the specific attribution VALUES of these two files: the
-# manifest [plugin] author-name/author-email values, and the plugin.json TOP-LEVEL author.name/author.email
-# values the hooks generator renders from them. mask_identity_attribution() blanks ONLY those exact value
+# The operator identity is legitimate ONLY in the specific attribution VALUES of these files: the
+# manifest [plugin] author-name/author-email values, each plugin.json's (PLUGIN_JSONS) TOP-LEVEL
+# author.name/author.email values and marketplace.json's TOP-LEVEL owner.name/owner.email values
+# (ATTRIBUTION_JSONS), which the hooks generator renders from them. mask_identity_attribution() blanks ONLY those exact value
 # spans; everywhere ELSE in these files (a comment, a description, an extra or nested-author field, or a
 # value split across lines) and everywhere else in the surface, the identity is a finding. An adopter keeps
 # the original attribution (Apache License 2.0), so these values ship the identity by design.
@@ -178,7 +190,8 @@ ATTRIBUTION_SOURCE_URL = "https://github.com/jposluns/guardrails"
 ATTRIBUTION_EXEMPT_FILES = {
     "site/downloads/aiqt/SKILL.md",           # the generated skill body the download zip carries
     "site/downloads/aiqt-instructions.md",    # the same body wrapped for platforms with no Skills feature
-    "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md",  # the same SKILL.md bytes inside the hooks plugin
+    "plugin/aiqt-hooks/skills/aiqt/SKILL.md",  # the same SKILL.md bytes inside the hooks plugin
+    "plugin/aiqt/skills/aiqt/SKILL.md",        # and inside the skill plugin
 }
 
 # The generated SKILL.md carries, directly under its `# AIQT™` H1, a visible metadata header block whose
@@ -188,8 +201,9 @@ ATTRIBUTION_EXEMPT_FILES = {
 # plugin's, which tools/gen_skill.py writes from the same bytes), never in the instructions fallback or
 # anywhere else.
 SKILL_MD_REL = "site/downloads/aiqt/SKILL.md"
-PLUGIN_SKILL_MD_REL = "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"
-SKILL_MD_RELS = frozenset((SKILL_MD_REL, PLUGIN_SKILL_MD_REL))
+PLUGIN_SKILL_MD_REL = "plugin/aiqt-hooks/skills/aiqt/SKILL.md"
+SKILL_PLUGIN_SKILL_MD_REL = "plugin/aiqt/skills/aiqt/SKILL.md"
+SKILL_MD_RELS = frozenset((SKILL_MD_REL, PLUGIN_SKILL_MD_REL, SKILL_PLUGIN_SKILL_MD_REL))
 
 
 def attribution_line(name):
@@ -277,10 +291,15 @@ TEXT_SUFFIXES = {".md", ".mdc", ".py", ".sh", ".yml", ".yaml", ".toml", ".json",
 # Shipped text files whose NAME is fixed by an outside convention and so carries no text suffix: git runs a
 # hook only under its exact name, so the enforcement pack's pre-commit hook is named pre-commit; the plugin's
 # LICENSE and NOTICE copies (tools/gen_hooks.py) carry the conventional names Apache License 2.0 section 4
-# recipients look for. Each is an exact path, scanned as text like any TEXT_SUFFIXES file.
+# recipients look for; the release checksum list site/downloads/SHA256SUMS carries the sha256sum convention's
+# name (the fleet plugin distribution standard names it; tools/build_plugin_release.py writes it at a release
+# cut). Each is an exact path, scanned as text like any TEXT_SUFFIXES file.
 TEXT_PATHS = frozenset(("opf/enforcement/precommit/pre-commit",
-                        "plugin/aiqt-guardrails-hooks/LICENSE",
-                        "plugin/aiqt-guardrails-hooks/NOTICE"))
+                        "plugin/aiqt-hooks/LICENSE",
+                        "plugin/aiqt-hooks/NOTICE",
+                        "plugin/aiqt/LICENSE",
+                        "plugin/aiqt/NOTICE",
+                        "site/downloads/SHA256SUMS"))
 
 # The NOTICE copy exemption (NARROW and REVIEWED, like GD-56): Apache License 2.0 section 4(d) requires a
 # redistributed work to carry the NOTICE, and the root NOTICE names the operator as author and trademark owner,
@@ -290,7 +309,7 @@ TEXT_PATHS = frozenset(("opf/enforcement/precommit/pre-commit",
 # source fails closed (exit 2). Neither file is read through a symlink: a root NOTICE (or a copy) that is a
 # symlink or any other non-regular file fails closed (exit 2), so a root NOTICE linked to the copy can never
 # make the copy match itself. The personal-handle C1 match, C2 and C5 still apply to the copy.
-NOTICE_COPIES = {"plugin/aiqt-guardrails-hooks/NOTICE": "NOTICE"}
+NOTICE_COPIES = {"plugin/aiqt-hooks/NOTICE": "NOTICE", "plugin/aiqt/NOTICE": "NOTICE"}
 
 
 def _read_regular_nofollow(path, opener):
@@ -364,8 +383,9 @@ def find_identity(text, ident_forms, ident_maxn):
 
 def mask_identity_attribution(rel, text):
     """Return text with ONLY the operator-identity attribution VALUE spans blanked out: the manifest
-    [plugin] author-name/author-email values, or plugin.json's TOP-LEVEL author.name/author.email values.
-    Those are the two places the identity ships by design (Apache License 2.0 attribution). Every OTHER occurrence in
+    [plugin] author-name/author-email values, plugin.json's TOP-LEVEL author.name/author.email values, or
+    marketplace.json's TOP-LEVEL owner.name/owner.email values (ATTRIBUTION_JSONS).
+    Those are the places the identity ships by design (Apache License 2.0 attribution). Every OTHER occurrence in
     these files (a comment, a description, an extra field, a NESTED non-top-level author, or a value split
     across lines) survives the mask and faces the whole-document C1 scan. Each masked span is replaced by
     equal-length spaces so line and column offsets elsewhere are preserved for the finding message.
@@ -373,8 +393,8 @@ def mask_identity_attribution(rel, text):
     cannot be parsed must never scan as clean. A non-attribution file is returned unchanged (no masking)."""
     if rel == IDENTITY_MANIFEST:
         return _mask_manifest_identity(text)
-    if rel == PLUGIN_JSON:
-        return _mask_plugin_json_identity(text)
+    if rel in ATTRIBUTION_JSONS:
+        return _mask_plugin_json_identity(text, rel, ATTRIBUTION_JSONS[rel])
     return text
 
 
@@ -424,17 +444,18 @@ def _mask_manifest_identity(text):
     return "".join(out)
 
 
-def _mask_plugin_json_identity(text):
-    """Blank the TOP-LEVEL author.name/author.email VALUE spans in plugin.json, and only those: a nested
-    (non-top-level) author is NOT exempt, so its identity survives the mask and is flagged. The value spans
-    are located on the top-level author object's name/email lines (the generator's multiline shape, one key
-    per line); an unrecognized shape masks nothing, which errs safe (the identity is then FLAGGED, never
+def _mask_plugin_json_identity(text, rel=PLUGIN_JSON, top_key="author"):
+    """Blank the TOP-LEVEL <top_key>.name/<top_key>.email VALUE spans in a generated JSON attribution file
+    (top_key is "author" in a plugin.json, "owner" in marketplace.json; ATTRIBUTION_JSONS), and only those: a nested
+    (non-top-level) object of that name is NOT exempt, so its identity survives the mask and is flagged. The
+    value spans are located on the top-level object's name/email lines (the generator's multiline shape, one
+    key per line); an unrecognized shape masks nothing, which errs safe (the identity is then FLAGGED, never
     passed). Malformed JSON is fail-closed."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise GateError("attribution source {} does not parse ({})".format(PLUGIN_JSON, exc))
-    author = data.get("author") if isinstance(data, dict) else None
+        raise GateError("attribution source {} does not parse ({})".format(rel, exc))
+    author = data.get(top_key) if isinstance(data, dict) else None
     values = {}
     if isinstance(author, dict):
         for key in ("name", "email"):
@@ -451,7 +472,7 @@ def _mask_plugin_json_identity(text):
             key_match = re.match(r'"(name|email)"\s*:', stripped)
             if key_match and key_match.group(1) in values:
                 masked = _blank_first(line, values[key_match.group(1)])
-        elif depth == 1 and re.match(r'"author"\s*:', stripped):
+        elif depth == 1 and re.match(r'"{}"\s*:'.format(re.escape(top_key)), stripped):
             in_top_author, author_open_depth = True, depth
         out.append(masked)
         depth += line.count("{") - line.count("}")
@@ -869,19 +890,25 @@ def _build_surface(base, name, email):
     manifest = base / IDENTITY_MANIFEST
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(
-        '[plugin]\nname = "aiqt-guardrails-hooks"\nversion = "0.1.0"\n'
+        '[plugin]\nname = "aiqt-hooks"\nversion = "0.1.0"\n'
         'author-name = "{}"\nauthor-email = "{}"\n'.format(name, email), encoding="utf-8")
     entries.append((0o100644, IDENTITY_MANIFEST))
-    plugin_json = base / PLUGIN_JSON
-    plugin_json.parent.mkdir(parents=True, exist_ok=True)
-    plugin_json.write_text(
-        '{{\n  "name": "aiqt-guardrails-hooks",\n  "author": {{\n    "name": "{}",\n'
-        '    "email": "{}"\n  }}\n}}\n'.format(name, email), encoding="utf-8")
-    entries.append((0o100644, PLUGIN_JSON))
+    for rel, plugin_name in ((PLUGIN_JSON, "aiqt-hooks"), (SKILL_PLUGIN_JSON, "aiqt")):
+        plugin_json = base / rel
+        plugin_json.parent.mkdir(parents=True, exist_ok=True)
+        plugin_json.write_text(
+            '{{\n  "name": "{}",\n  "author": {{\n    "name": "{}",\n'
+            '    "email": "{}"\n  }}\n}}\n'.format(plugin_name, name, email), encoding="utf-8")
+        entries.append((0o100644, rel))
     for rel in REQUIRED_FILE_ROOTS:
         f = base / rel
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(_CLEAN_MD, encoding="utf-8")
+        if rel == MARKETPLACE_JSON:
+            # The marketplace carries the identity in its owner attribution, which the gate masks.
+            f.write_text('{{\n  "name": "aiqt",\n  "owner": {{\n    "name": "{}",\n'
+                         '    "email": "{}"\n  }}\n}}\n'.format(name, email), encoding="utf-8")
+        else:
+            f.write_text(_CLEAN_MD, encoding="utf-8")
         entries.append((0o100644, rel))
     for rel in sorted(BINARY_ALLOW):
         (base / rel).write_bytes(b"PK\x03\x04 synthetic zip bytes, not text")
@@ -2743,7 +2770,7 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     # Finding 1: VALUE-SPAN masked identity. In the manifest, only the [plugin] author-name/author-email
     # VALUE spans are masked; the SAME identity in a description field on another line survives and fails.
     manifest_text = (
-        '[plugin]\nname = "aiqt-guardrails-hooks"\n'
+        '[plugin]\nname = "aiqt-hooks"\n'
         'author-name = "{0}"\nauthor-email = "{1}"\n'
         'description = "governance authored by {0}"\n'.format(name, email))
     mf = scan_text(IDENTITY_MANIFEST, manifest_text, ident_forms, ident_maxn, term_grams, maxn)
@@ -2756,21 +2783,50 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     # Finding 1 (plugin.json): only the TOP-LEVEL author object's name/email value spans are masked; a
     # description carrying the identity fails, and the top-level package "name" is not the identity.
     pj_text = (
-        '{{\n  "name": "aiqt-guardrails-hooks",\n  "author": {{\n'
+        '{{\n  "name": "aiqt-hooks",\n  "author": {{\n'
         '    "name": "{0}",\n    "email": "{1}"\n  }},\n'
         '  "description": "by {0}"\n}}\n'.format(name, email))
-    pj = scan_text(PLUGIN_JSON, pj_text, ident_forms, ident_maxn, term_grams, maxn)
-    pj_c1 = [f for f in pj if "portability C1" in f]
-    if any(":4:" in f or ":5:" in f for f in pj_c1):
-        failures.append("finding 1: identity flagged in the plugin.json author object (should mask)")
-    if not any(":7:" in f for f in pj_c1):
-        failures.append("finding 1: identity in a non-attribution plugin.json field was not flagged")
+    # The same holds for the skill plugin's manifest (PLUGIN_JSONS), and for no other plugin.json path.
+    for pj_rel in (PLUGIN_JSON, "plugin/aiqt/.claude-plugin/plugin.json"):
+        pj = scan_text(pj_rel, pj_text, ident_forms, ident_maxn, term_grams, maxn)
+        pj_c1 = [f for f in pj if "portability C1" in f]
+        if any(":4:" in f or ":5:" in f for f in pj_c1):
+            failures.append("finding 1: identity flagged in the {} author object (should mask)".format(pj_rel))
+        if not any(":7:" in f for f in pj_c1):
+            failures.append("finding 1: identity in a non-attribution {} field was not flagged".format(pj_rel))
+    other_pj = [f for f in scan_text("plugin/other/.claude-plugin/plugin.json", pj_text, ident_forms, ident_maxn,
+                                     term_grams, maxn) if "portability C1" in f]
+    if not any(":4:" in f for f in other_pj):
+        failures.append("finding 1: a plugin.json off PLUGIN_JSONS must not have its author object masked")
+
+    # Finding 1 (marketplace.json): the file is a portability root, and only its TOP-LEVEL owner object's
+    # name/email value spans are masked; the identity in a plugin description there is flagged, an "author"
+    # object in its place is not masked, and the same text at another path is not masked.
+    if MARKETPLACE_JSON not in REQUIRED_FILE_ROOTS:
+        failures.append("finding 1: {} must be a required portability root".format(MARKETPLACE_JSON))
+    mk_text = (
+        '{{\n  "name": "aiqt",\n  "owner": {{\n'
+        '    "name": "{0}",\n    "email": "{1}"\n  }},\n'
+        '  "plugins": [\n    {{\n      "name": "aiqt",\n      "description": "by {0}"\n    }}\n  ]\n}}\n'
+    ).format(name, email)
+    mk_c1 = [f for f in scan_text(MARKETPLACE_JSON, mk_text, ident_forms, ident_maxn, term_grams, maxn)
+             if "portability C1" in f]
+    if any(":4:" in f or ":5:" in f for f in mk_c1):
+        failures.append("finding 1: identity flagged in the marketplace owner object (should mask)")
+    if not any(":10:" in f for f in mk_c1):
+        failures.append("finding 1: identity in a marketplace plugin description was not flagged")
+    for label, rel, text in (("an author object in the marketplace", MARKETPLACE_JSON,
+                              mk_text.replace('"owner"', '"author"')),
+                             ("a marketplace.json off ATTRIBUTION_JSONS", "plugin/other/marketplace.json", mk_text)):
+        if not any(":4:" in f for f in scan_text(rel, text, ident_forms, ident_maxn, term_grams, maxn)
+                   if "portability C1" in f):
+            failures.append("finding 1: the identity in {} must not be masked".format(label))
 
     # Value-span C1a: an identity split across lines (name across two lines, email across two lines) is
     # caught by the WHOLE-DOCUMENT scan even though no single line carries the whole identity, and the two
     # legitimate attribution values above are still masked (not re-flagged).
     split_manifest = (
-        '[plugin]\nname = "aiqt-guardrails-hooks"\n'
+        '[plugin]\nname = "aiqt-hooks"\n'
         'author-name = "{0}"\nauthor-email = "{1}"\n'
         '# Jeff\n# Posluns wrote this; reach jeff@\n# posluns.ca\n'.format(name, email))
     sm_c1 = [f for f in scan_text(IDENTITY_MANIFEST, split_manifest, ident_forms, ident_maxn,
@@ -2783,7 +2839,7 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     # Value-span C1b: a NESTED (non-top-level) plugin.json author is NOT exempt; its identity survives the
     # mask (which only blanks the TOP-LEVEL author values) and is flagged.
     nested_json = (
-        '{{\n  "name": "aiqt-guardrails-hooks",\n  "author": {{\n'
+        '{{\n  "name": "aiqt-hooks",\n  "author": {{\n'
         '    "name": "{0}",\n    "email": "{1}"\n  }},\n'
         '  "meta": {{\n    "author": {{\n      "name": "{0}"\n    }}\n  }}\n}}\n'.format(name, email))
     nj_c1 = [f for f in scan_text(PLUGIN_JSON, nested_json, ident_forms, ident_maxn, term_grams, maxn)
@@ -2885,34 +2941,35 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
                                  attribution=attr, header_line=hdr) if "portability C1" in f]:
         failures.append("GD-56 author-header: the header line was exempted outside SKILL.md (scope too broad)")
 
-    # GD-56 hooks-plugin copy: tools/gen_skill.py writes plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md from
-    # the same bytes as the download's SKILL.md, so both exemptions extend to that one path and no other.
-    # (P1) the Author header and the attribution line in the plugin copy mask clean, while the same two lines
-    # in any other plugin file still trip C1; (P2) a duplicated attribution line in the plugin copy raises the
-    # placement finding. Red if either exemption set drops the plugin path, widens to the plugin tree, or
+    # GD-56 plugin copies: tools/gen_skill.py writes <root>/skills/aiqt/SKILL.md, for the hooks plugin root
+    # plugin/aiqt-hooks and the skill plugin root plugin/aiqt, from the same bytes as the download's SKILL.md,
+    # so both exemptions extend to those two paths and no other.
+    # (P1) the Author header and the attribution line in each plugin copy mask clean, while the same two lines
+    # in any other plugin file still trip C1; (P2) a duplicated attribution line in a plugin copy raises the
+    # placement finding. Red if either exemption set drops a plugin path, widens to the plugin tree, or
     # widens to the skills/aiqt/ prefix (the notes.md sibling).
-    plugin_skill = "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"
-
     def _plugin_c1(rel_, txt):
         return [f for f in scan_text(rel_, txt, ident_forms, ident_maxn, term_grams, maxn,
                                      attribution=attr, header_line=hdr) if "portability C1" in f]
-    if _plugin_c1(plugin_skill, "# AIQT\n\n" + hdr + "  \n" + attr + "\ncontent\n"):
-        failures.append("GD-56 plugin copy (P1): the Author header and attribution line in {} were not masked "
-                        "clean".format(plugin_skill))
-    # The siblings include one INSIDE skills/aiqt/ (notes.md), so an exemption widened to the skills/aiqt/
-    # prefix (a startswith match rather than exact membership) is red too.
-    for other_rel in ("plugin/aiqt-guardrails-hooks/skills/other/SKILL.md", "plugin/aiqt-guardrails-hooks/NOTICE.md",
-                      "plugin/aiqt-guardrails-hooks/skills/aiqt/notes.md"):
-        if not _plugin_c1(other_rel, "# AIQT\n\n" + hdr + "  \n" + attr + "\ncontent\n"):
-            failures.append("GD-56 plugin copy (P1): the Author header and attribution line were exempted in "
-                            "{} (scope too broad)".format(other_rel))
-    if not any("exactly one standalone GD-56 attribution" in f
-               for f in _plugin_c1(plugin_skill, hdr + "\n" + attr + "\n" + attr + "\n")):
-        failures.append("GD-56 plugin copy (P2): a duplicated attribution line in {} did not raise the "
-                        "placement finding".format(plugin_skill))
-    if any("exactly one standalone" in f for f in _plugin_c1(plugin_skill, hdr + "\n" + attr + "\n")):
-        failures.append("GD-56 plugin copy (P2): a single attribution line in {} raised a placement "
-                        "finding".format(plugin_skill))
+    for plugin_root in ("plugin/aiqt-hooks", "plugin/aiqt"):
+        plugin_skill = plugin_root + "/skills/aiqt/SKILL.md"
+        if _plugin_c1(plugin_skill, "# AIQT\n\n" + hdr + "  \n" + attr + "\ncontent\n"):
+            failures.append("GD-56 plugin copy (P1): the Author header and attribution line in {} were not masked "
+                            "clean".format(plugin_skill))
+        # The siblings include one INSIDE skills/aiqt/ (notes.md), so an exemption widened to the skills/aiqt/
+        # prefix (a startswith match rather than exact membership) is red too.
+        for other_rel in (plugin_root + "/skills/other/SKILL.md", plugin_root + "/NOTICE.md",
+                          plugin_root + "/skills/aiqt/notes.md"):
+            if not _plugin_c1(other_rel, "# AIQT\n\n" + hdr + "  \n" + attr + "\ncontent\n"):
+                failures.append("GD-56 plugin copy (P1): the Author header and attribution line were exempted in "
+                                "{} (scope too broad)".format(other_rel))
+        if not any("exactly one standalone GD-56 attribution" in f
+                   for f in _plugin_c1(plugin_skill, hdr + "\n" + attr + "\n" + attr + "\n")):
+            failures.append("GD-56 plugin copy (P2): a duplicated attribution line in {} did not raise the "
+                            "placement finding".format(plugin_skill))
+        if any("exactly one standalone" in f for f in _plugin_c1(plugin_skill, hdr + "\n" + attr + "\n")):
+            failures.append("GD-56 plugin copy (P2): a single attribution line in {} raised a placement "
+                            "finding".format(plugin_skill))
 
     # Personal-handle check (round-1 QA finding 2): an @-prefixed operator handle in shipped content is
     # flagged, while the bare owner segment inside a legitimate source URL (the attribution URL and a normal
@@ -3120,7 +3177,7 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     # The NOTICE copy exemption: only a NOTICE_COPIES member byte-identical to its root source skips the
     # operator name and email match; a copy differing by one byte, any other path, and an unreadable copy or
     # source each keep the gate closed. The C5 marker and the personal handle still flag in an exempt copy.
-    notice_rel = "plugin/aiqt-guardrails-hooks/NOTICE"
+    notice_rel = "plugin/aiqt-hooks/NOTICE"
     notice_bytes = "AIQT Guardrails is authored and maintained by {}.\n".format(name).encode("utf-8")
 
     def _notice_opener(files):
@@ -3134,6 +3191,14 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     if not notice_copy_matches(iw_root, notice_rel,
                                _notice_opener({notice_rel: notice_bytes, "NOTICE": notice_bytes})):
         failures.append("NOTICE copy: a byte-identical copy must match its root source")
+    # The skill plugin's NOTICE copy is exempt on the same terms.
+    skill_notice_rel = "plugin/aiqt/NOTICE"
+    if not notice_copy_matches(iw_root, skill_notice_rel,
+                               _notice_opener({skill_notice_rel: notice_bytes, "NOTICE": notice_bytes})):
+        failures.append("NOTICE copy: the skill plugin's byte-identical copy must match its root source")
+    if notice_copy_matches(iw_root, skill_notice_rel,
+                           _notice_opener({skill_notice_rel: notice_bytes + b"x", "NOTICE": notice_bytes})):
+        failures.append("NOTICE copy: the skill plugin's copy differing by one byte must not match")
     if notice_copy_matches(iw_root, notice_rel,
                            _notice_opener({notice_rel: notice_bytes + b"x", "NOTICE": notice_bytes})):
         failures.append("NOTICE copy: a copy differing by one byte must not match")
@@ -3406,19 +3471,34 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
             if _run_quiet(sroot, entries) != 1:
                 failures.append("e2e: an operational term in the pre-commit hook expected exit 1")
 
+            # (d3b) the release checksum list site/downloads/SHA256SUMS (TEXT_PATHS) is scanned as text: a clean
+            # sha256sum line passes (without TEXT_PATHS it is a C3 file-class finding), and an operational term
+            # in it fails, so the allowance is a text scan, never a skip.
+            for tag, body, want in (("sums-clean", "{}  aiqt-plugin-1.1.1.zip\n".format("0" * 64), 0),
+                                    ("sums-term", "{}  session-handoff.zip\n".format("0" * 64), 1)):
+                sroot, entries = _fresh(tag)
+                entries.append((0o100644, "site/downloads/SHA256SUMS"))
+                (sroot / "site/downloads/SHA256SUMS").write_text(body, encoding="utf-8")
+                if _run_quiet(sroot, entries) != want:
+                    failures.append("e2e: site/downloads/SHA256SUMS ({}) expected exit {}{}".format(
+                        tag, want, " (is it on TEXT_PATHS?)" if want == 0 else ""))
+
             # (d4) the plugin's LICENSE and NOTICE copies (TEXT_PATHS) are scanned as text: a clean LICENSE copy
             # and a NOTICE copy byte-identical to the root NOTICE pass (off TEXT_PATHS each is a C3 file-class
             # finding), and an operational term in the LICENSE copy fails, so the allowance is a text scan.
-            plugin_licence = "plugin/aiqt-guardrails-hooks/LICENSE"
-            plugin_notice = "plugin/aiqt-guardrails-hooks/NOTICE"
+            # Both plugins' copies are planted (the hooks plugin and the skill plugin).
+            plugin_licence = "plugin/aiqt-hooks/LICENSE"
+            plugin_notice = "plugin/aiqt-hooks/NOTICE"
             e2e_notice = "Self-test NOTICE\n\nauthored and maintained by {}.\n".format(e2e_name).encode("utf-8")
 
             def _licence_surface(tag, licence_text, notice_copy_bytes):
                 lroot, lentries = _fresh(tag)
-                (lroot / plugin_licence).write_text(licence_text, encoding="utf-8")
-                (lroot / plugin_notice).write_bytes(notice_copy_bytes)
+                for licence_rel, notice_rel_ in ((plugin_licence, plugin_notice),
+                                                 ("plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE")):
+                    (lroot / licence_rel).write_text(licence_text, encoding="utf-8")
+                    (lroot / notice_rel_).write_bytes(notice_copy_bytes)
+                    lentries.extend(((0o100644, licence_rel), (0o100644, notice_rel_)))
                 (lroot / "NOTICE").write_bytes(e2e_notice)
-                lentries.extend(((0o100644, plugin_licence), (0o100644, plugin_notice)))
                 return lroot, lentries
 
             sroot, entries = _licence_surface("licence-copies-clean", "Licence text\n", e2e_notice)

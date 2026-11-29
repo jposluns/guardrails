@@ -1,5 +1,6 @@
 # The aiqt.ai draft install page: the prompt for a development assistant first, then the skill download in
-# 1 line with a link to the step-by-step page (install/details/, not in the nav), then OPF.
+# 1 line with a link to the step-by-step page (install/details/, not in the nav), then the Claude Code plugin
+# install commands, then OPF.
 path = "install/index.html"
 title = "Install"
 kind = "document"
@@ -31,6 +32,33 @@ id = "skill"
 [[body]]
 component = "prose"
 html = '''<p><a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="$BASE/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
+
+[[body]]
+component = "section"
+lbl = "Claude Code"
+heading = "Or install the Claude Code plugins"
+id = "plugin"
+
+[[body]]
+component = "prose"
+html = '''<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p>'''
+
+[[body]]
+component = "code"
+id = "plugin-install"
+# The plugin install commands (the fleet plugin distribution standard, section 5): add the marketplace once, by
+# the hosted catalog or by the repository, then install one of the two plugins. No version is typed here; the
+# hosted catalog (site/marketplace.json) is rendered by tools/build_plugin_release.py at each release cut.
+text = """# Add the marketplace: the hosted catalog
+/plugin marketplace add https://aiqt.ai/marketplace.json
+# or the GitHub repository
+/plugin marketplace add jposluns/guardrails
+
+# The skill only
+/plugin install aiqt@aiqt
+# The skill and the hooks
+/plugin install aiqt-hooks@aiqt"""
+note = "The hosted catalog and the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip, each listed in /downloads/SHA256SUMS) are published with each release, starting with the first release that ships the plugins."
 
 [[body]]
 component = "section"

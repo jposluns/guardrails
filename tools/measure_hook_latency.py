@@ -4,7 +4,7 @@ never a gate. It decides nothing on timing; it prints what it measured and the c
 so a later change to the hook timeout (tools/gen_hooks.py TIMEOUT) can be sized from figures.
 
 WHAT RUNS. Each hook runs as hooks.json launches it: the command and args of its PreToolUse entry in
-plugin/aiqt-guardrails-hooks/hooks/hooks.json, with ${CLAUDE_PLUGIN_ROOT} replaced by the plugin directory,
+plugin/aiqt-hooks/hooks/hooks.json, with ${CLAUDE_PLUGIN_ROOT} replaced by the plugin directory,
 the event JSON on stdin, and the interpreter in isolated mode as those args already say (-I). The hook id is
 the dispatcher mode the entry passes as its last argument; hooks.json carries no other name (the kebab-case
 control ids live only in .aiqt/core/hooks/manifest.toml). A matcher is applied to the tool name as a
@@ -181,7 +181,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _selftest_exit_report  # noqa: E402  (the execution report, finalized at interpreter exit)
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_REL = "plugin/aiqt-guardrails-hooks"
+PLUGIN_REL = "plugin/aiqt-hooks"
 HOOKS_JSON_REL = PLUGIN_REL + "/hooks/hooks.json"
 PLUGIN_ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"
 EVENT = "PreToolUse"

@@ -43,6 +43,47 @@ by this gate (see RESIDUALS below):
      newer release without it is exit 1. This constrains later releases only; it does not prevent
      disarming the armed release itself by editing its own table (see RESIDUALS below).
 
+PACKAGING (an armed target release at or above PACKAGING_FIRST_VERSION, 1.1.1, the first release that ships
+the plugin archives; equal to gen_skill.PACK_ALIGN_FIRST_VERSION, which the self-test pins). The fleet plugin
+distribution standard of 2026-11-15 sets the names; tools/build_plugin_release.py writes
+the files. The archive names and the plugin list come from that tool (skill_archive_name, archive_name, and
+the plugins of the repository marketplace .claude-plugin/marketplace.json read by its
+load_repo_marketplace), so the gate and the builder share one source. Changing the plugin set after a cut
+therefore fails C1 until the next release records it, the same accepted interplay as a changed recorded
+artifact below. Below the threshold the checks above behave as before.
+  C2 the target release's version is a plain X.Y.Z; anything else is exit 2 (the archive names and the
+     threshold comparison need it). C2 runs for every armed target, below the threshold too, because a
+     malformed version cannot be placed against the threshold.
+  C1 the recorded set is exactly required_artifacts(<V>): the standard's skill archive
+     site/downloads/aiqt-<V>.zip, site/downloads/aiqt-instructions.md, and site/downloads/<plugin>-plugin-<V>.zip
+     for each plugin of the repository marketplace (today aiqt and aiqt-hooks); a missing or extra path is
+     exit 1, so the old aiqt-skill-<V>.zip spelling is refused. The hosted marketplace (site/marketplace.json)
+     is not recorded: it is rendered from this record and checked by L1.
+  R2 every EARLIER armed release at or above the threshold keeps the plugin archives it recorded (every
+     recorded site/downloads/<plugin>-plugin-<its version>.zip, so a later change of the plugin set does not
+     rewrite history): a missing one is exit 2 (a catalog that once named it would point at a dead link),
+     changed bytes are exit 1. The standard keeps every versioned plugin zip a catalog has named published;
+     the skill zip keeps the latest-only rule of RELEASING.md, so R2 does not cover older skill zips.
+  L1 site/marketplace.json names, for each plugin archive the release records, exactly one archive source
+     whose url is https://aiqt.ai/downloads/<archive> and whose sha256 equals the recorded digest; a mismatch
+     or a missing or extra entry is exit 1; an absent or unparseable file is exit 2.
+  S1 site/downloads/SHA256SUMS lists exactly the versioned files, in sha256sum format sorted by name: the
+     target release's skill zip and plugin archives and every earlier armed release's retained plugin
+     archives, each with its recorded digest. An alias (a plugin's or the skill's aiqt-latest.zip) or an
+     unversioned file (aiqt-instructions.md) is never listed. A mismatch is exit 1; an absent file is exit 2.
+  L2 site/_redirects carries, for each plugin, /downloads/<plugin>-plugin-latest.zip answering 302 (never 301)
+     to /downloads/<plugin>-plugin-<V>.zip of the target release, exactly once; anything else is exit 1. The
+     skill's /downloads/aiqt-latest.zip line belongs to the 1.1.1 freeze (gen_skill), not to this gate's
+     writer: it is accepted, and when present it must be exactly one line answering 302 to
+     /downloads/aiqt-<V>.zip of the target release (a 301, a second line or a stale target is exit 1).
+  P1 each recorded file appears on the evidence page in one <li> as <code>/downloads/<name></code> followed
+     by <code>sha256:<64 lowercase hex></code> equal to its recorded digest, matched after HTML comments are
+     removed, with the digest bounded by its element (a longer hex run or an uppercase digest does not match);
+     anything else is exit 1. Exactly one pairing per file: the page lists the target release's files only,
+     so a previous release's line for the unversioned aiqt-instructions.md left beside the new one is a
+     finding (RELEASING.md step 4 replaces the list rather than appending to it).
+  B4 a recorded path whose real path (symlinks resolved) leaves site/downloads/ is exit 2, at every version.
+
 Interplay accepted by design: after arming, a change to the bytes of a RECORDED artifact (a skill-source or
 rule edit regenerating the deterministic zip) fails this gate until the release protocol runs again with new
 digests. That fail-closed behaviour holds only for the artifacts a release actually records; the gate does
@@ -70,8 +111,12 @@ the LA-2 PR-2 cross-history layer):
      token-bounded, so an uppercase digest evades D1 and a digest that is a substring of a longer hex run
      satisfies A5; A5 also tests presence, not adjacency to the correct artifact filename.
 The PR-2 arming layer (a cross-history check: a release armed at BASE must be armed at HEAD, and a shipped
-release's artifacts table byte-identical base-to-head) closes B1/B2 before the gate arms; the
-set-completeness (B3), real-path containment (B4), and evidence-token (M3) hardenings land with arming too.
+release's artifacts table byte-identical base-to-head) closes B1/B2 before the gate arms.
+For an armed target release at or above PACKAGING_FIRST_VERSION: C1 closes B3; P1 closes M1 and M3,
+including adjacency to the correct filename; R2 closes B2 for the retained plugin archives only (older
+recorded digests of the skill zip and the instruction file are still not re-hashed); B4 is closed at every
+version by the real-path check. B1 and M2 stay open (M2: D1 still keys on the sha256: prefix). Below the
+threshold B3, M1 and M3 stay as described above.
 
   check_artifact_checksums.py            check the invariants against the working tree
   check_artifact_checksums.py --self-test  deterministic self-test (no wall clock; a random temp-root path suffix does not affect the verdict)
@@ -97,12 +142,15 @@ if tuple(sys.version_info[:2]) < (3, 14):
 
 import hashlib
 import io
+import json
+import os
 import re
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _gen_common import repo_root, load_toml  # noqa: E402
+import build_plugin_release  # noqa: E402  (the archive names and the plugin list: one source)
 
 ARTIFACT_ROOT = "site/downloads/"
 EVIDENCE_PATH = "site/evidence.html"
@@ -111,6 +159,53 @@ EVIDENCE_PATH = "site/evidence.html"
 DIGEST_RE = re.compile(r"^sha256:([0-9a-f]{64})$")
 # A published full digest token on the evidence page (D1 dormant honesty; A5 raw-text match uses the hex).
 EVIDENCE_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+
+# Packaging (C1, C2, R2, L1, S1, L2, P1). Equal to gen_skill.PACK_ALIGN_FIRST_VERSION and to
+# build_plugin_release.PACKAGING_FIRST_VERSION; the self-test pins all three together.
+PACKAGING_FIRST_VERSION = "1.1.1"
+SITE_ORIGIN = "https://aiqt.ai"
+CATALOG_PATH = "site/marketplace.json"
+SUMS_PATH = "site/downloads/SHA256SUMS"
+REDIRECTS_PATH = "site/_redirects"
+PLAIN_VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII)
+HEX64_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL | re.ASCII)
+_LI_RE = re.compile(r"<li\b[^>]*>(.*?)</li>", re.DOTALL | re.ASCII)
+_PAIR_RE = re.compile(r"<code>/downloads/([^<\s]+)</code>\s*<code>sha256:([^<]*)</code>", re.ASCII)
+
+
+def version_tuple(text):
+    if not isinstance(text, str) or PLAIN_VERSION_RE.fullmatch(text) is None:
+        return None
+    return tuple(int(p) for p in text.split("."))
+
+
+def packaging_applies(version):
+    vt = version_tuple(version)
+    return vt is not None and vt >= version_tuple(PACKAGING_FIRST_VERSION)
+
+
+def plugin_archive(plugin, version):
+    return build_plugin_release.archive_name(plugin, version)
+
+
+def skill_archive(version):
+    return build_plugin_release.skill_archive_name(version)
+
+
+def plugin_names(root):
+    """The plugins of the repository marketplace, in its order: the list the builder packs (one source)."""
+    try:
+        mp = build_plugin_release.load_repo_marketplace(root)
+    except build_plugin_release.BuildError as exc:
+        raise GateError("cannot read the plugin list (C1): {}".format(exc))
+    return tuple(name for name, _rel in build_plugin_release.plugin_roots(mp))
+
+
+def required_artifacts(version, plugins):
+    """The complete recorded set of a packaging release (C1)."""
+    return {ARTIFACT_ROOT + skill_archive(version), ARTIFACT_ROOT + "aiqt-instructions.md"} | {
+        ARTIFACT_ROOT + plugin_archive(p, version) for p in plugins}
 
 
 class GateError(Exception):
@@ -213,6 +308,170 @@ def hash_file(root, path):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_containment(root, version, paths):
+    """B4. A recorded path whose real path leaves site/downloads/ fails closed (exit 2)."""
+    top = os.path.realpath(root / ARTIFACT_ROOT)
+    for path in sorted(paths):
+        real = os.path.realpath(root / path)
+        if os.path.commonpath([top, real]) != top:
+            raise GateError("release {} artifact {} resolves to {}, outside {} (B4)".format(
+                version, path, real, ARTIFACT_ROOT))
+
+
+def check_version_shape(version):
+    """C2. A packaging gate needs a plain X.Y.Z target version (exit 2 otherwise)."""
+    if version_tuple(version) is None:
+        raise GateError("armed release version {!r} is not a plain X.Y.Z (C2)".format(version))
+
+
+def check_completeness(version, digests, plugins):
+    """C1. The recorded set equals required_artifacts(version, plugins)."""
+    want, got = required_artifacts(version, plugins), set(digests)
+    out = []
+    for path in sorted(want - got):
+        out.append("release {} does not record required artifact {} (C1)".format(version, path))
+    for path in sorted(got - want):
+        out.append("release {} records {}, outside the release artifact set (C1)".format(version, path))
+    return out
+
+
+def earlier_plugin_archives(releases, target):
+    """{path: hex} of the plugin archives every earlier armed packaging release records: each recorded
+    site/downloads/<plugin>-plugin-<that release's version>.zip, read from its own record (an earlier release
+    that records none is exit 2: a packaging release always records its plugin archives)."""
+    out = {}
+    for rel in releases:
+        if rel is target or rel["artifacts"] is None or not packaging_applies(rel["version"]):
+            continue
+        found = 0
+        for path, value in rel["artifacts"].items():
+            name = path[len(ARTIFACT_ROOT):] if path.startswith(ARTIFACT_ROOT) else ""
+            m = build_plugin_release.ARCHIVE_RE.fullmatch(name)
+            if m is None or m.group(2) != rel["version"]:
+                continue
+            d = DIGEST_RE.fullmatch(value) if isinstance(value, str) else None
+            if d is None:
+                raise GateError("release {} does not record {} as sha256 + 64 lowercase hex (R2)".format(
+                    rel["version"], path))
+            out[path] = d.group(1)
+            found += 1
+        if not found:
+            raise GateError("release {} records no plugin archive (R2)".format(rel["version"]))
+    return out
+
+
+def check_retention(root, retained):
+    """R2. Every earlier release's plugin archive is still published with its recorded bytes."""
+    out = []
+    check_containment(root, "earlier", retained)
+    for path, expected in sorted(retained.items()):
+        try:
+            got = hash_file(root, path)
+        except GateError as exc:
+            raise GateError("retained archive {} is no longer published, so a catalog that named it points at "
+                            "a dead link (R2): {}".format(path, exc))
+        if got != expected:
+            out.append("retained archive {}: recorded sha256:{} but the working tree hashes to sha256:{} "
+                       "(R2)".format(path, expected, got))
+    return out
+
+
+def check_catalog_link(root, version, digests, plugins):
+    """L1. The hosted marketplace names each recorded plugin archive with its recorded digest."""
+    try:
+        catalog = json.loads((root / CATALOG_PATH).read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise GateError("cannot read {} (L1): {}".format(CATALOG_PATH, exc))
+    entries = catalog.get("plugins") if isinstance(catalog, dict) else None
+    if not isinstance(entries, list):
+        raise GateError("{} has no plugins array (L1)".format(CATALOG_PATH))
+    seen = {}
+    for entry in entries:
+        src = entry.get("source") if isinstance(entry, dict) else None
+        url = src.get("url") if isinstance(src, dict) else None
+        seen.setdefault(url, []).append(src.get("sha256") if isinstance(src, dict) else None)
+    out = []
+    want_urls = set()
+    for p in plugins:
+        path = ARTIFACT_ROOT + plugin_archive(p, version)
+        url = SITE_ORIGIN + "/downloads/" + plugin_archive(p, version)
+        want_urls.add(url)
+        hits = seen.get(url, [])
+        if len(hits) != 1:
+            out.append("{} names {} {} time(s), not once (L1)".format(CATALOG_PATH, url, len(hits)))
+        elif hits[0] != digests.get(path):
+            out.append("{}: {} carries sha256 {!r}, not the recorded {} (L1)".format(
+                CATALOG_PATH, url, hits[0], digests.get(path)))
+    for url in sorted(set(seen) - want_urls, key=str):
+        out.append("{} names {!r}, which the release does not record (L1)".format(CATALOG_PATH, url))
+    return out
+
+
+def expected_sums(version, digests, retained, plugins):
+    """The SHA256SUMS text: the target's versioned zips and every retained plugin archive, sorted by name."""
+    versioned = {skill_archive(version)} | {plugin_archive(p, version) for p in plugins}
+    names = {path[len(ARTIFACT_ROOT):]: hx for path, hx in retained.items()}
+    for path, hx in digests.items():
+        if path[len(ARTIFACT_ROOT):] in versioned:
+            names[path[len(ARTIFACT_ROOT):]] = hx
+    return "".join("{}  {}\n".format(hx, n) for n, hx in sorted(names.items()))
+
+
+def check_sums(root, version, digests, retained, plugins):
+    """S1. SHA256SUMS lists exactly the versioned files with their recorded digests."""
+    try:
+        text = (root / SUMS_PATH).read_bytes().decode("ascii")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GateError("cannot read {} (S1): {}".format(SUMS_PATH, exc))
+    want = expected_sums(version, digests, retained, plugins)
+    if text != want:
+        return ["{} does not list exactly the versioned files with their recorded digests (S1); want:\n{}"
+                .format(SUMS_PATH, want.rstrip("\n"))]
+    return []
+
+
+def check_latest_alias(root, version, plugins):
+    """L2. Each plugin's latest alias answers 302 to the target release's archive, exactly once. The skill's
+    alias (the freeze writes it) is accepted; when present it must answer 302 to the target's skill archive,
+    exactly once."""
+    try:
+        lines = (root / REDIRECTS_PATH).read_text(encoding="utf-8").split("\n")
+    except (OSError, ValueError) as exc:
+        raise GateError("cannot read {} (L2): {}".format(REDIRECTS_PATH, exc))
+    out = []
+    wanted = [("/downloads/" + build_plugin_release.latest_name(p), "/downloads/" + plugin_archive(p, version),
+               True) for p in plugins]
+    wanted.append(("/downloads/" + build_plugin_release.SKILL_LATEST_NAME, "/downloads/" + skill_archive(version),
+                   False))
+    for alias, target, required in wanted:
+        rows = [line.split() for line in lines if line.split()[:1] == [alias]]
+        want = [alias, target, "302"]
+        if rows != [want] and (required or rows):
+            out.append("{} must carry exactly one {!r} (302, never 301), got {!r} (L2)".format(
+                REDIRECTS_PATH, " ".join(want), [" ".join(r) for r in rows]))
+    return out
+
+
+def check_evidence_pairing(evidence, digests):
+    """P1. Each recorded file is paired with its own digest in one <li>, outside comments, lowercase,
+    bounded by its element."""
+    visible = _COMMENT_RE.sub("", evidence)
+    pairs = {}
+    for item in _LI_RE.findall(visible):
+        for name, value in _PAIR_RE.findall(item):
+            pairs.setdefault(name, []).append(value)
+    out = []
+    for path, hx in sorted(digests.items()):
+        name = path[len(ARTIFACT_ROOT):]
+        values = pairs.get(name, [])
+        if values != [hx] or HEX64_RE.fullmatch(values[0]) is None:
+            out.append("{}: {} is not paired once with <code>sha256:{}</code> in one <li>, got {!r}{} (P1)".format(
+                EVIDENCE_PATH, "/downloads/" + name, hx, values,
+                "; the page lists the target release's files only, so remove the previous release's line "
+                "(RELEASING.md step 4)" if len(values) > 1 else ""))
+    return out
+
+
 def check_evidence_dormant(evidence):
     """D1. While dormant, the evidence page must not assert any published digest. Returns findings."""
     if EVIDENCE_DIGEST_RE.search(evidence):
@@ -237,6 +496,18 @@ def armed(root, releases, evidence):
     findings = check_ratchet(releases)
     target = latest_armed(releases)
     digests = validate_table(target["version"], target["artifacts"])
+    check_containment(root, target["version"], digests)
+    check_version_shape(target["version"])
+    if packaging_applies(target["version"]):
+        version = target["version"]
+        plugins = plugin_names(root)
+        retained = earlier_plugin_archives(releases, target)
+        findings += check_completeness(version, digests, plugins)
+        findings += check_retention(root, retained)
+        findings += check_catalog_link(root, version, digests, plugins)
+        findings += check_sums(root, version, digests, retained, plugins)
+        findings += check_latest_alias(root, version, plugins)
+        findings += check_evidence_pairing(evidence, digests)
     for path, expected in sorted(digests.items()):
         got = hash_file(root, path)
         if got != expected:
@@ -317,6 +588,218 @@ def _build(base, specs, evidence, downloads):
 def _run_quiet(root):
     with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
         return run(root)
+
+
+def _run_capture(root):
+    """(exit code, stdout and stderr text) of run(root)."""
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(out):
+        rc = run(root)
+    return rc, out.getvalue()
+
+
+_FX_PLUGINS = ("aiqt", "aiqt-hooks")
+
+
+def _fx_repo_marketplace(plugins):
+    return (json.dumps({"name": "aiqt", "owner": {"name": "o"}, "plugins": [
+        {"name": p, "source": "./plugin/" + p} for p in plugins]}, indent=2) + "\n").encode()
+
+
+def _pkg_layout(target, earlier=None):
+    """A packaging release fixture: ({root-relative path: bytes}, changelog specs). The earlier release, when
+    given, keeps only its plugin archives on disk (the skill zip is latest-only)."""
+    PLUGINS = _FX_PLUGINS
+    files, specs, retained = {}, [], {}
+    files[".claude-plugin/marketplace.json"] = _fx_repo_marketplace(PLUGINS)
+    for v in ([earlier] if earlier else []) + [target]:
+        content = {skill_archive(v): b"skill zip " + v.encode(),
+                   "aiqt-instructions.md": b"instructions " + v.encode()}
+        for p in PLUGINS:
+            content[plugin_archive(p, v)] = "{} plugin archive {}".format(p, v).encode()
+        table = {ARTIFACT_ROOT + n: "sha256:" + hashlib.sha256(b).hexdigest() for n, b in content.items()}
+        specs.append((v, table))
+        for n, b in content.items():
+            if v == target or n.startswith(tuple(p + "-plugin-" for p in PLUGINS)):
+                files[ARTIFACT_ROOT + n] = b
+        if v != target:
+            retained.update({n: hashlib.sha256(b).hexdigest() for n, b in content.items()
+                             if n.endswith(".zip") and "-plugin-" in n})
+    table = specs[-1][1]
+    hexes = {path[len(ARTIFACT_ROOT):]: value[len("sha256:"):] for path, value in table.items()}
+    files[EVIDENCE_PATH] = ("<ul>\n" + "".join(
+        "<li><code>/downloads/{}</code> <code>sha256:{}</code></li>\n".format(n, h)
+        for n, h in sorted(hexes.items())) + "</ul>\n").encode()
+    files[CATALOG_PATH] = json.dumps({"name": "aiqt", "plugins": [
+        {"name": p, "source": {"source": "archive",
+                               "url": "https://aiqt.ai/downloads/" + plugin_archive(p, target),
+                               "sha256": hexes[plugin_archive(p, target)]}} for p in PLUGINS]}).encode()
+    listed = dict(retained)
+    listed.update({n: h for n, h in hexes.items() if n.endswith(".zip")})
+    files[SUMS_PATH] = "".join("{}  {}\n".format(h, n) for n, h in sorted(listed.items())).encode()
+    files[REDIRECTS_PATH] = ("/rule1 /rules/#rule1 301\n" + "".join(
+        "/downloads/{}-plugin-latest.zip /downloads/{} 302\n".format(p, plugin_archive(p, target))
+        for p in PLUGINS)).encode()
+    return files, specs
+
+
+def _pkg_write(base, files, specs):
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "changelog.toml").write_text(_changelog_text(specs), encoding="utf-8")
+    for rel, data in files.items():
+        if data is None:
+            continue
+        p = base / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(data, tuple):
+            os.symlink(data[1], p)
+        else:
+            p.write_bytes(data)
+    return base
+
+
+def _packaging_vectors(base_tmp, failures):
+    """The packaging checks (C1, C2, R2, L1, S1, L2, P1, B4): each vector names the exit and the check tag
+    its finding must carry, so a check with its part removed fails here even when another check also fires."""
+    v = PACKAGING_FIRST_VERSION
+    skill, instr = ARTIFACT_ROOT + skill_archive(v), ARTIFACT_ROOT + "aiqt-instructions.md"
+    a_zip, h_zip = ARTIFACT_ROOT + plugin_archive("aiqt", v), ARTIFACT_ROOT + plugin_archive("aiqt-hooks", v)
+
+    def vector(label, want_rc, tag, mutate=None, target=v, earlier=None):
+        files, specs = _pkg_layout(target, earlier)
+        if mutate is not None:
+            mutate(files, specs[-1][1], specs)
+        root = _pkg_write(base_tmp / ("pkg-" + label), files, specs)
+        rc, out = _run_capture(root)
+        if rc != want_rc or (tag and "({})".format(tag) not in out):
+            failures.append("packaging {}: expected exit {}{} (got exit {}: {})".format(
+                label, want_rc, " with a {} finding".format(tag) if tag else "", rc,
+                " ".join(out.split())[:300]))
+
+    def drop(path):
+        return lambda files, table, specs: table.pop(path)
+
+    def edit(path, old, new):
+        def apply(files, table, specs):
+            files[path] = files[path].replace(old.encode(), new.encode())
+        return apply
+
+    hexes = {p: v2[len("sha256:"):] for p, v2 in _pkg_layout(v)[1][-1][1].items()}
+    vector("baseline", 0, None)
+    vector("baseline-retained", 0, None, target="1.1.2", earlier=v)
+    vector("C1-aiqt-archive-dropped", 1, "C1", drop(a_zip))
+    vector("C1-hooks-archive-dropped", 1, "C1", drop(h_zip))
+    vector("C1-instructions-dropped", 1, "C1", drop(instr))
+
+    def extra(files, table, specs):
+        files[ARTIFACT_ROOT + "extra.txt"] = b"extra"
+        table[ARTIFACT_ROOT + "extra.txt"] = "sha256:" + hashlib.sha256(b"extra").hexdigest()
+        files[EVIDENCE_PATH] += "<ul><li><code>/downloads/extra.txt</code> <code>sha256:{}</code></li></ul>\n".format(
+            hashlib.sha256(b"extra").hexdigest()).encode()
+    vector("C1-extra-path", 1, "C1", extra)
+
+    def renamed_skill(new_name):
+        def apply(files, table, specs):
+            new = ARTIFACT_ROOT + new_name
+            files[new] = files.pop(skill)
+            table[new] = table.pop(skill)
+            files[EVIDENCE_PATH] = files[EVIDENCE_PATH].replace(skill_archive(v).encode(), new_name.encode())
+            files[SUMS_PATH] = files[SUMS_PATH].replace(skill_archive(v).encode(), new_name.encode())
+        return apply
+    vector("C1-stale-skill-name", 1, "C1", renamed_skill(skill_archive("1.1.0")))
+    # The old aiqt-skill-<V>.zip spelling is not the standard's aiqt-<V>.zip.
+    vector("C1-old-skill-spelling", 1, "C1", renamed_skill("aiqt-skill-{}.zip".format(v)))
+
+    # One source for the plugin list: a third plugin in the repository marketplace needs its own archive.
+    def third_plugin(files, table, specs):
+        files[".claude-plugin/marketplace.json"] = _fx_repo_marketplace(_FX_PLUGINS + ("aiqt-extra",))
+    vector("C1-plugin-list-from-marketplace", 1, "C1", third_plugin)
+    vector("C1-plugin-list-unreadable", 2, "C1",
+           lambda files, table, specs: files.update({".claude-plugin/marketplace.json": b"{"}))
+    vector("C2-version-not-plain", 2, "C2", target="1.1.1-rc1")
+
+    def lose_retained(files, table, specs):
+        files[ARTIFACT_ROOT + plugin_archive("aiqt-hooks", v)] = None
+    vector("R2-retained-deleted", 2, "R2", lose_retained, target="1.1.2", earlier=v)
+
+    def change_retained(files, table, specs):
+        files[ARTIFACT_ROOT + plugin_archive("aiqt", v)] += b"!"
+    vector("R2-retained-changed", 1, "R2", change_retained, target="1.1.2", earlier=v)
+
+    # R2 reads an earlier release's plugin archives from its own record, not from today's plugin list: a
+    # plugin dropped from the marketplace keeps its published archives.
+    def dropped_plugin_deleted(files, table, specs):
+        files[".claude-plugin/marketplace.json"] = _fx_repo_marketplace(("aiqt",))
+        files[ARTIFACT_ROOT + plugin_archive("aiqt-hooks", v)] = None
+    vector("R2-dropped-plugin-retained-deleted", 2, "R2", dropped_plugin_deleted, target="1.1.2", earlier=v)
+
+    def earlier_extra_recorded(files, table, specs):
+        specs[0][1][ARTIFACT_ROOT + plugin_archive("aiqt-extra", v)] = "sha256:" + "e" * 64
+    vector("R2-earlier-extra-plugin-missing", 2, "R2", earlier_extra_recorded, target="1.1.2", earlier=v)
+    vector("L1-catalog-digest-differs", 1, "L1", edit(CATALOG_PATH, hexes[a_zip], "0" * 64))
+    vector("L1-catalog-missing", 2, "L1", lambda files, table, specs: files.update({CATALOG_PATH: None}))
+
+    def sums_extra(name):
+        def apply(files, table, specs):
+            files[SUMS_PATH] += "{}  {}\n".format("1" * 64, name).encode()
+        return apply
+    vector("S1-unversioned-listed", 1, "S1", sums_extra("aiqt-instructions.md"))
+    vector("S1-alias-listed", 1, "S1", sums_extra("aiqt-plugin-latest.zip"))
+    vector("S1-skill-alias-listed", 1, "S1", sums_extra(build_plugin_release.SKILL_LATEST_NAME))
+    vector("S1-retained-omitted", 1, "S1",
+           lambda files, table, specs: files.update({SUMS_PATH: b"".join(
+               line + b"\n" for line in files[SUMS_PATH].split(b"\n")
+               if line and plugin_archive("aiqt", v).encode() not in line)}),
+           target="1.1.2", earlier=v)
+    vector("S1-missing", 2, "S1", lambda files, table, specs: files.update({SUMS_PATH: None}))
+    vector("L2-alias-301", 1, "L2", edit(REDIRECTS_PATH, plugin_archive("aiqt", v) + " 302",
+                                         plugin_archive("aiqt", v) + " 301"))
+    vector("L2-alias-stale", 1, "L2", edit(REDIRECTS_PATH, "/downloads/" + plugin_archive("aiqt-hooks", v),
+                                           "/downloads/" + plugin_archive("aiqt-hooks", "1.1.0")))
+
+    # The skill latest alias (the freeze writes it): accepted when it answers 302 to the target's aiqt-<V>.zip.
+    def skill_alias(target_name, code, copies=1):
+        def apply(files, table, specs):
+            files[REDIRECTS_PATH] += "/downloads/{} /downloads/{} {}\n".format(
+                build_plugin_release.SKILL_LATEST_NAME, target_name, code).encode() * copies
+        return apply
+    vector("L2-skill-alias-accepted", 0, None, skill_alias(skill_archive(v), "302"))
+    vector("L2-skill-alias-301", 1, "L2", skill_alias(skill_archive(v), "301"))
+    vector("L2-skill-alias-stale", 1, "L2", skill_alias(skill_archive("1.1.0"), "302"))
+    vector("L2-skill-alias-twice", 1, "L2", skill_alias(skill_archive(v), "302", copies=2))
+
+    def swap(files, table, specs):
+        a, h = hexes[a_zip], hexes[h_zip]
+        files[EVIDENCE_PATH] = files[EVIDENCE_PATH].replace(a.encode(), b"@").replace(
+            h.encode(), a.encode()).replace(b"@", h.encode())
+    vector("P1-digest-next-to-wrong-file", 1, "P1", swap)
+
+    def commented(files, table, specs):
+        line = "<li><code>/downloads/{}</code> <code>sha256:{}</code></li>\n".format(
+            plugin_archive("aiqt", v), hexes[a_zip]).encode()
+        files[EVIDENCE_PATH] = files[EVIDENCE_PATH].replace(line, b"<!-- " + line + b" -->")
+    vector("P1-digest-only-in-comment", 1, "P1", commented)
+    vector("P1-uppercase-digest", 1, "P1", edit(EVIDENCE_PATH, hexes[a_zip], hexes[a_zip].upper()))
+    vector("P1-longer-hex-run", 1, "P1", edit(EVIDENCE_PATH, hexes[a_zip] + "</code>", hexes[a_zip] + "0</code>"))
+
+    # The page lists the target release's files only: the previous release's line for the unversioned
+    # instruction file, left beside the new one, is a finding (RELEASING.md step 4 replaces the list).
+    def previous_line_kept(files, table, specs):
+        files[EVIDENCE_PATH] += "<ul><li><code>/downloads/aiqt-instructions.md</code> <code>sha256:{}</code></li></ul>\n".format(
+            hashlib.sha256(b"instructions 1.1.0").hexdigest()).encode()
+    vector("P1-previous-release-line-kept", 1, "P1", previous_line_kept)
+
+    def symlinked(files, table, specs):
+        files["outside.zip"] = files[h_zip]
+        files[h_zip] = ("symlink", "../../outside.zip")
+    vector("B4-symlink-outside", 2, "B4", symlinked)
+
+    # The threshold must not drift between the three tools that use it.
+    import gen_skill
+    if not (PACKAGING_FIRST_VERSION == gen_skill.PACK_ALIGN_FIRST_VERSION
+            == build_plugin_release.PACKAGING_FIRST_VERSION):
+        failures.append("PACKAGING_FIRST_VERSION must equal gen_skill.PACK_ALIGN_FIRST_VERSION and "
+                        "build_plugin_release.PACKAGING_FIRST_VERSION")
 
 
 def _not_run(failures, case, cause):
@@ -465,6 +948,9 @@ def self_test_main(_mkdtemp=None, _vectors=True):
             r = _build(base_tmp / "armed-trailing-newline", [("1.0.0", newline)], evidence_armed, content)
             if _run_quiet(r) != 2:
                 failures.append("a digest with a trailing newline expected fail-closed exit 2 (A2)")
+
+            # 13. the packaging checks at and above PACKAGING_FIRST_VERSION.
+            _packaging_vectors(base_tmp, failures)
         finally:
             shutil.rmtree(base_tmp, ignore_errors=True)
 
@@ -478,7 +964,11 @@ def self_test_main(_mkdtemp=None, _vectors=True):
         return 1
     print("SELF-TEST PASS: the inertness companion, the dormant clean path and D1 honesty catch, and "
           "each armed fail case (A1 path, A2 malformed, A3 missing, A4 mismatch, A5 stale evidence, R1 "
-          "forward ratchet), and the invalid-UTF-8 evidence fail-closed all hold; an unavailable temp "
+          "forward ratchet), the invalid-UTF-8 evidence fail-closed, and the packaging checks (C1 completeness "
+          "with the aiqt-<V>.zip skill name and the marketplace's plugin list, C2 version shape, R2 retention "
+          "from each release's record, L1 catalog link, S1 SHA256SUMS, L2 latest aliases including the skill's, "
+          "P1 evidence "
+          "pairing, B4 containment, the threshold constant) all hold; an unavailable temp "
           "directory is a NOT RUN failure (nonzero exit), never a PASS (PARTIAL)")
     return 0
 

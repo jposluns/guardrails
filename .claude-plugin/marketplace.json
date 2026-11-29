@@ -1,0 +1,21 @@
+{
+  "name": "aiqt",
+  "owner": {
+    "name": "Jeff Posluns",
+    "email": "jeff@posluns.ca"
+  },
+  "plugins": [
+    {
+      "name": "aiqt",
+      "source": "./plugin/aiqt",
+      "description": "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules.",
+      "version": "0.7.0"
+    },
+    {
+      "name": "aiqt-hooks",
+      "source": "./plugin/aiqt-hooks",
+      "description": "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus.",
+      "version": "0.7.0"
+    }
+  ]
+}

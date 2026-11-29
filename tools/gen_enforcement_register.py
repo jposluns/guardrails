@@ -961,6 +961,8 @@ description = "Self-test plugin."
 author-name = "Self Test"
 author-email = "selftest@example.invalid"
 homepage = "https://example.invalid"
+repository = "https://example.invalid/selftest"
+license = "Apache-2.0"
 
 [[hook]]
 id = "hook-one"

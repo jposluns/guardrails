@@ -37,5 +37,9 @@ path = "site/downloads/aiqt/SKILL.md"
 rationale = "Chat-skill identity header: five-line Version/Author/Website/GitHub/Licence render via two-space hard breaks; sanitizing viewers drop backslash and <br> breaks."
 
 [[hardbreak]]
-path = "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"
+path = "plugin/aiqt-hooks/skills/aiqt/SKILL.md"
 rationale = "The hooks plugin's copy of the chat skill, written by tools/gen_skill.py from the same bytes as site/downloads/aiqt/SKILL.md, so it carries the same two-space hard-break identity header."
+
+[[hardbreak]]
+path = "plugin/aiqt/skills/aiqt/SKILL.md"
+rationale = "The skill plugin's copy of the chat skill, written by tools/gen_skill.py from the same bytes as site/downloads/aiqt/SKILL.md, so it carries the same two-space hard-break identity header."

@@ -888,7 +888,7 @@ _STOP_FIELD_CLAIM_RES = tuple(re.compile(p, re.IGNORECASE) for p in (
 # preview hooks, and the residue renderings generated from the manifest.
 _STOP_FIELD_CLAIM_FILES = (
     ".aiqt/core/hooks/scripts/aiqt_hooks.py",
-    "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py",
+    "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py",
     ".aiqt/core/hooks/manifest.toml",
     ".aiqt/core/hooks/preview.toml",
     ".aiqt/core/hooks/ORCHESTRATION.md",
@@ -22134,7 +22134,7 @@ def _main_isolated(monitor):
         _rmo_dead = ("_DISCARD_OPTOUT_RE", "_DISCARD_FALSY", "_segment_has_optout", "_OPTOUT_PRISTINE",
                      "_OPTOUT_REISSUE")
         _rmo_copies = (Path(aiqt_hooks.__file__),
-                       repo_root() / "plugin" / "aiqt-guardrails-hooks" / "hooks" / "scripts" / "aiqt_hooks.py")
+                       repo_root() / "plugin" / "aiqt-hooks" / "hooks" / "scripts" / "aiqt_hooks.py")
         for _copy in _rmo_copies:
             _bound = set()
             for _node in ast.parse(_copy.read_text(encoding="utf-8")).body:
@@ -26129,7 +26129,7 @@ def _main_isolated(monitor):
                 "allow", cwd=plf, certificate=("A", "refs/heads/other"))
 
         # Exercise the generated entry point named by hooks.json, including its actual exit/JSON shape.
-        _pl239_plugin = repo_root() / "plugin" / "aiqt-guardrails-hooks"
+        _pl239_plugin = repo_root() / "plugin" / "aiqt-hooks"
         _pl239_hooks = json.loads((_pl239_plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         _pl239_entries = [
             hook for group in _pl239_hooks["hooks"]["PreToolUse"]
@@ -39842,7 +39842,7 @@ def _main_isolated(monitor):
             _gb_hook = [h for h in load_toml(repo_root() / ".aiqt" / "core" / "hooks" / "manifest.toml")["hook"]
                         if h.get("id") == "gensrc-edit-guard"][0]
             _gb_settings = json.loads((repo_root() / ".claude" / "settings.json").read_text(encoding="utf-8"))
-            _gb_plugin = json.loads((repo_root() / "plugin" / "aiqt-guardrails-hooks" / "hooks" / "hooks.json")
+            _gb_plugin = json.loads((repo_root() / "plugin" / "aiqt-hooks" / "hooks" / "hooks.json")
                                     .read_text(encoding="utf-8"))
             _gb_matchers = {g.get("matcher") for g in _gb_plugin["hooks"]["PreToolUse"]
                             if any("gensrc_guard" in json.dumps(x) for x in g.get("hooks", []))}

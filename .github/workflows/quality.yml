@@ -2992,6 +2992,14 @@ jobs:
       - name: Skill drift
         shell: bash
         run: python3 -I -B tools/gen_skill.py --check
+      # Packaging change 3: the plugin release builder. Between cuts it writes nothing and --check covers the
+      # retained releases only.
+      - name: Plugin release self-test
+        shell: bash
+        run: python3 -I -B tools/build_plugin_release.py --self-test
+      - name: Plugin release
+        shell: bash
+        run: python3 -I -B tools/build_plugin_release.py --check
 
       - name: Gensrc registry self-test
         shell: bash

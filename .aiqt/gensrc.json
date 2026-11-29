@@ -127,6 +127,15 @@
     },
     {
       "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        ".aiqt/core/hooks/manifest.toml"
+      ],
+      "target": ".claude-plugin/marketplace.json"
+    },
+    {
+      "kind": "file",
       "regenerate": "python3 tools/gen_claude.py",
       "sources": [
         ".aiqt/core/rules/"
@@ -397,7 +406,7 @@
         ".aiqt/core/hooks/manifest.toml",
         ".aiqt/core/hooks/scripts/aiqt_hooks.py"
       ],
-      "target": "plugin/aiqt-guardrails-hooks/.claude-plugin/plugin.json"
+      "target": "plugin/aiqt-hooks/.claude-plugin/plugin.json"
     },
     {
       "kind": "file",
@@ -406,7 +415,7 @@
       "sources": [
         "LICENSE"
       ],
-      "target": "plugin/aiqt-guardrails-hooks/LICENSE"
+      "target": "plugin/aiqt-hooks/LICENSE"
     },
     {
       "kind": "file",
@@ -415,7 +424,7 @@
       "sources": [
         "NOTICE"
       ],
-      "target": "plugin/aiqt-guardrails-hooks/NOTICE"
+      "target": "plugin/aiqt-hooks/NOTICE"
     },
     {
       "kind": "tree",
@@ -424,7 +433,7 @@
         ".aiqt/core/hooks/manifest.toml",
         ".aiqt/core/hooks/scripts/aiqt_hooks.py"
       ],
-      "target": "plugin/aiqt-guardrails-hooks/hooks/"
+      "target": "plugin/aiqt-hooks/hooks/"
     },
     {
       "kind": "tree",
@@ -434,7 +443,44 @@
         ".aiqt/core/rules/",
         ".aiqt/core/hooks/manifest.toml"
       ],
-      "target": "plugin/aiqt-guardrails-hooks/skills/"
+      "target": "plugin/aiqt-hooks/skills/"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        ".aiqt/core/hooks/manifest.toml"
+      ],
+      "target": "plugin/aiqt/.claude-plugin/plugin.json"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        "LICENSE"
+      ],
+      "target": "plugin/aiqt/LICENSE"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        "NOTICE"
+      ],
+      "target": "plugin/aiqt/NOTICE"
+    },
+    {
+      "kind": "tree",
+      "regenerate": "python3 tools/gen_skill.py",
+      "sources": [
+        ".aiqt/core/skill/skill-source.md",
+        ".aiqt/core/rules/",
+        ".aiqt/core/hooks/manifest.toml"
+      ],
+      "target": "plugin/aiqt/skills/"
     },
     {
       "kind": "file",

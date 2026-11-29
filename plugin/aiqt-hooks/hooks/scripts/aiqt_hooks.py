@@ -2,7 +2,7 @@
 """AIQT Guardrails enforcement hooks for Claude Code. Stdlib only, offline.
 
 SOURCE tree copy: this file lives at .aiqt/core/hooks/scripts/aiqt_hooks.py and is copied
-byte-identical into the generated plugin surface plugin/aiqt-guardrails-hooks/hooks/scripts/
+byte-identical into the generated plugin surface plugin/aiqt-hooks/hooks/scripts/
 aiqt_hooks.py by tools/gen_hooks.py; edit the source, never the generated copy. One dispatcher, one
 handler function per control declared in .aiqt/core/hooks/manifest.toml:
 
@@ -25166,20 +25166,47 @@ def _gensrc_holds(entries, directory, root_c, cache=None):
     return None
 
 
+def _gensrc_prefix_fits(command, start, parent_parts):
+    """Whether the path text written straight before command[start] can lead to an entry whose parent
+    directory is parent_parts (a tuple of repository-relative components, empty for a root-level entry). The
+    prefix is the run of path characters [A-Za-z0-9_./-] ending at start. It fits unless it is a clean
+    literal path ending in '/' whose last components and parent_parts' last components (as many as the shorter
+    holds) differ: no prefix, one not ending in '/', any '.', '..' or empty component, and a root-level entry
+    all fit, so only a spelled-out different directory (plugin/aiqt/ for the entry .claude/rules/aiqt/) is
+    ruled out. RESIDUAL: a directory symlinked to the entry's parent under another name is then not a mention."""
+    prefix = re.search(r"[A-Za-z0-9_./-]*\Z", command[:start]).group(0)
+    if not prefix.endswith("/") or not parent_parts:
+        return True
+    parts = prefix.rstrip("/").split("/")
+    if parts[0] == "":
+        parts = parts[1:]  # an absolute path
+    if any(part in ("", ".", "..") for part in parts):
+        return True
+    count = min(len(parts), len(parent_parts))
+    return tuple(parts[len(parts) - count:]) == tuple(parent_parts[len(parent_parts) - count:])
+
+
 def _gensrc_mentions(entries, command, root_c):
     """The first registry entry the raw command text names, as (entry_target, sources, regenerate), or
     None: each entry both by its basename and by its repository-relative path (a file or tree alike),
     case-sensitively as this filesystem is, each bounded by characters that cannot continue a path word
-    (so GEN.md.bak and gen-extra name neither GEN.md nor gen/). An authoring-scoped entry counts only
-    where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
+    (so GEN.md.bak and gen-extra name neither GEN.md nor gen/). A basename written after a path prefix
+    counts only where that prefix can lead to the entry's directory (_gensrc_prefix_fits), so a command
+    naming plugin/aiqt/LICENSE does not name the entry .claude/rules/aiqt/, while aiqt/x, rules/aiqt/x,
+    ./aiqt/x and an absolute path ending in .claude/rules/aiqt/x still do. An authoring-scoped entry counts
+    only where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
     over-denial: naming a registered target in a command whose writes cannot be cleared is treated as
     touching it) and notes otherwise."""
     marker = None
     for _kind, entry_target, sources, regenerate, scope in entries:
         stripped = entry_target.rstrip("/")
-        names = {stripped, posixpath.basename(stripped)}
-        if not any(name and re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_.-])",
-                                      command) for name in names):
+        base = posixpath.basename(stripped)
+        parent_parts = tuple(part for part in posixpath.dirname(stripped).split("/") if part)
+        if not any(
+                name and (name == stripped or _gensrc_prefix_fits(command, match.start(), parent_parts))
+                for name in {stripped, base}
+                for match in re.finditer(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_.-])",
+                                         command)):
             continue
         if scope is not None:
             if marker is None:

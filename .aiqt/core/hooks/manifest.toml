@@ -6,9 +6,12 @@
 # same no-orphan pattern check_mappings uses for standards ids). A rule may back more than one control
 # (cnsdif has both a Stop layer and a PreToolUse diff-source layer), so the control key is `id`, not the
 # corpus-id, and `rules` carries the corpus linkage. tools/gen_hooks.py renders this manifest into the
-# shipped Claude Code plugin surface under plugin/aiqt-guardrails-hooks/ (hooks/hooks.json,
+# shipped Claude Code plugin surface under plugin/aiqt-hooks/ (hooks/hooks.json,
 # hooks/scripts/aiqt_hooks.py, .claude-plugin/plugin.json) and drift-gates it in CI; this file and the
-# scripts/ tree beside it are the single edit point, the generated surface is never hand-edited.
+# scripts/ tree beside it are the single edit point, the generated surface is never hand-edited. In the
+# authoring tree it also renders, from the [skill-plugin] and [marketplace] tables below, the skill
+# plugin's manifest (plugin/aiqt/.claude-plugin/plugin.json) and the repository's plugin marketplace
+# (.claude-plugin/marketplace.json); tools/gen_skill.py writes the one rendered SKILL.md into both plugins.
 #
 # Fields per [[hook]]:
 #   id       a stable, unique control identifier (kebab-case slug)
@@ -81,12 +84,17 @@
 # untranslated line ends and the read that returns no data in its stdin-once rows.
 
 [plugin]
-name = "aiqt-guardrails-hooks"
+name = "aiqt-hooks"
 version = "0.7.0"
 description = "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus."
 author-name = "Jeff Posluns"
 author-email = "jeff@posluns.ca"
 homepage = "https://aiqt.ai"
+# The repository and the SPDX licence identifier every plugin.json carries (the fleet distribution standard of
+# 2026-11-15, section 2: name, version, description, author, homepage, repository
+# and an SPDX license). Both plugins render them from here. The licence is the root LICENSE, Apache License 2.0.
+repository = "https://github.com/jposluns/guardrails"
+license = "Apache-2.0"
 # Fail-closed onFailure handling is AUTHORED but NOT RENDERED: on-failure-render stays false because how
 # a client older than 2.1.295 treats the unknown onFailure key in hooks.json is unverified (it could
 # ignore the key, warn, reject that entry, or reject the whole hooks.json; the last would silently
@@ -98,6 +106,39 @@ homepage = "https://aiqt.ai"
 # hook does not block the tool call.
 claude-code-min-version = "2.1.295"
 on-failure-render = false
+
+# The skill plugin (the maintainer's two-plugin decision of 2026-11-14: a skill plugin aiqt, and a hooks
+# plugin aiqt-hooks that declares a dependency on aiqt so installing it installs aiqt, in one marketplace). With this
+# table present, tools/gen_hooks.py renders, in the authoring tree only, plugin/aiqt/.claude-plugin/plugin.json
+# (this name and description; the version, author, homepage, repository and licence of the [plugin] table above, so the two
+# plugins carry one version and the existing alignment gate covers both), and renders into the hooks
+# plugin's plugin.json a dependency on this name, also in the authoring tree only: an adopter tree has neither
+# this skill plugin nor the marketplace that resolves the name, so its hooks plugin.json carries no dependency
+# (it still carries the skill itself, skills/aiqt/SKILL.md). The dependency is the "dependencies" array of
+# plugin names, the form the Claude Code plugin manifest reference documents, a bare name resolving against
+# the declaring plugin's own marketplace (read from the published documentation on 2026-11-28; how the CLI
+# loads it awaits the pinned-CLI validation). This table needs the [marketplace] table below, and that table
+# needs this one. The skill plugin carries no hooks: it holds only that manifest, the LICENSE and NOTICE
+# copies and skills/aiqt/SKILL.md (tools/gen_skill.py).
+# OPEN QUESTION for the maintainer (not decided here): both plugins carry the aiqt skill, and installing
+# aiqt-hooks from the marketplace also installs aiqt through this dependency, so such a user is expected to see
+# the skill twice, as aiqt:aiqt and aiqt-hooks:aiqt (an inference from the documented plugin namespacing; not
+# observed). It follows from two decisions taken together, the dependency and the skill carried in the hooks
+# plugin, and which to change, if either, is the maintainer's call.
+[skill-plugin]
+name = "aiqt"
+description = "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules."
+
+# The plugin marketplace this repository publishes. tools/gen_hooks.py renders it, in the authoring tree
+# only, as .claude-plugin/marketplace.json at the repository root, listing exactly the two plugins above
+# (the [skill-plugin] first, then the [plugin]), each with the plugin root's path relative to the
+# repository root as its source, so the file never names a branch, a tag or a commit. Only the marketplace
+# name is authored here; the owner comes from the [plugin] author. The name is the project name, aiqt, the same
+# as the skill plugin's (the fleet distribution standard of 2026-11-15, section 1, and the maintainer's ruling of
+# 2026-11-15, which supersedes the earlier name aiqt-guardrails); tools/gen_hooks.py packaging_problems refuses
+# a marketplace whose name differs from the [skill-plugin] name.
+[marketplace]
+name = "aiqt"
 
 [[hook]]
 id = "diff-wall-stop"

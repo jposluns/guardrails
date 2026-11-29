@@ -498,7 +498,7 @@ def _skill_drift(root, corpus):
 
 def _plugin_skill_drift(root, corpus):
     """Mirror gen_skill's plugin-copy leg, re-rooted at root (never call run_gen, which WRITES). gen_skill
-    writes the hooks plugin's copy of the chat skill (plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md) only
+    writes the hooks plugin's copy of the chat skill (plugin/aiqt-hooks/skills/aiqt/SKILL.md) only
     when the plugin root exists, from the SAME string as the reserved SKILL.md, and owns the plugin skills/
     tree in full. So:
 
@@ -532,7 +532,8 @@ def _plugin_skill_drift(root, corpus):
     .aiqt/core/skill/skill-source.md) cannot be checked, because the expected copy cannot be rendered, and
     gen_skill cannot regenerate it either: it is MALFORMED (exit 2), and the message tells the adopter what to
     do: install the chat-skill source (with the rules it cites) and regenerate with tools/gen_skill.py, or, if
-    the chat skill is not used, remove the plugin's skills/ folder (plugin/aiqt-guardrails-hooks/skills/)."""
+    the chat skill is not used, remove the plugin's skills/ folder (plugin/aiqt-hooks/skills/). The skill plugin
+    (plugin/aiqt/) is not judged here: only the authoring tree carries it, and gen_skill --check gates its copy."""
     plugin_root = root.joinpath(*gen_skill.PLUGIN_ROOT_PARTS)
     present, err = _reachable(plugin_root, root, dir_chain_or_absent)
     if err:
@@ -1403,12 +1404,14 @@ def stub_handler(data):
 """.format(timeout=gen_hooks.TIMEOUT)
 
 _HOOKS_MANIFEST = """[plugin]
-name = "aiqt-guardrails-hooks"
+name = "aiqt-hooks"
 version = "0.1.0"
 description = "Self-test hooks plugin."
 author-name = "Self Test"
 author-email = "selftest@example.invalid"
 homepage = "https://example.invalid"
+repository = "https://example.invalid/selftest"
+license = "Apache-2.0"
 
 [[hook]]
 id = "stub-control"
