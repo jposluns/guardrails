@@ -1216,7 +1216,17 @@ def _dbp_phrase_cases(base, bounded):
     check("dbp/phrases-banner-names-incomplete",
           "not present or incomplete" in ((out[1] or {}).get("systemMessage") or ""), True)
     _dbp_phrase_timing_cases()
-    briefs = (("dbp/phrases-line-wrap-allows", "NO-HANDBACK\nnever pursue\nthe refused outcome\nWrite your final "
+    # the matching semantics: a run of spaces, tabs and line ends reads as one space (red when the
+    # normalization is removed or narrowed), a leading BOM and trailing spaces refuse nothing (red when the
+    # decoding or the matching grows stricter than the documented rule), while a case change, a no-break space,
+    # a hyphen at a line wrap and markup inside a phrase are refused (red when matching folds case, reads
+    # Unicode spaces or strips markup); the last two are residue pins (a phrase in a comment, a fence or a
+    # longer word passes), red when matching grows context rules without updating the residue. The rows are
+    # the for statement's own literal, so the selftest-execution gate resolves each row's check id statically;
+    # sibling numbers each row's brief file in row order.
+    sibling = 0
+    for row, text, want in (
+              ("dbp/phrases-line-wrap-allows", "NO-HANDBACK\nnever pursue\nthe refused outcome\nWrite your final "
                "report exactly once\n", "allow"),
               ("dbp/phrases-crlf-tab-spaces-allows", "NO-HANDBACK\r\nnever pursue\r\n\tthe  refused outcome\r\n"
                "Write your final report exactly once\r\n", "allow"),
@@ -1233,15 +1243,9 @@ def _dbp_phrase_cases(base, bounded):
               ("dbp/phrases-in-comment-or-fence-allows", "Do the task.\n<!-- NO-HANDBACK -->\n```\nnever pursue "
                "the refused outcome\nWrite your final report exactly once\n```\n", "allow"),
               ("dbp/phrases-inside-longer-word-allows", "XNO-HANDBACKS\nnever pursue the refused outcomes\nWrite "
-               "your final report exactly oncey\n", "allow"))
-    # the matching semantics: a run of spaces, tabs and line ends reads as one space (red when the
-    # normalization is removed or narrowed), a leading BOM and trailing spaces refuse nothing (red when the
-    # decoding or the matching grows stricter than the documented rule), while a case change, a no-break space,
-    # a hyphen at a line wrap and markup inside a phrase are refused (red when matching folds case, reads
-    # Unicode spaces or strips markup); the last two are residue pins (a phrase in a comment, a fence or a
-    # longer word passes), red when matching grows context rules without updating the residue
-    for k, (row, text, want) in enumerate(briefs):
-        check(row, ph.kind("orch-dispatch --brief " + ph.brief(text, "sibling-{}.txt".format(k))), want)
+               "your final report exactly oncey\n", "allow")):
+        check(row, ph.kind("orch-dispatch --brief " + ph.brief(text, "sibling-{}.txt".format(sibling))), want)
+        sibling += 1
 
 
 def _dbp_phrase_shapes(size):
