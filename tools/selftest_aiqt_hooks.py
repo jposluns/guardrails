@@ -8265,8 +8265,9 @@ def _test_heredoc_terminator(failures):
 # main() runs every PreToolUse mode that is not fail-open inside one aiqt_hooks._DeadlineWindow of
 # PRETOOL_BUDGET_SECONDS and fails closed (exit 2) when its check has not decided by then, and the raw
 # 'git ... <verb>' scans are aiqt_hooks._RawSequence probes of linear cost. The checks that set timers or
-# SIGALRM dispositions, and the shape timings, run in a child process (_deadline_child), so that state
-# belongs to that process alone and a regression that hangs is cut by the child's timeout.
+# SIGALRM dispositions run in a child process (_deadline_child), and the shape timings in the deadline shard
+# child processes (_deadline_shard_child, _deadline_shards), so that state belongs to those processes alone
+# and a regression that hangs is cut by each child's own timeout.
 
 # The single regexes the _RawSequence probes replaced: the reference the differential check holds each
 # probe equal to, over short texts where their super-linear cost does not matter.
@@ -11128,8 +11129,31 @@ _DEADLINE_OWN_WORK_BOUND = aiqt_hooks.PRETOOL_BUDGET_SECONDS
 # _DEADLINE_OWN_WORK_BOUND, well below it.
 _DEADLINE_HANG_SECONDS = 60.0
 # The deadline child's fixed wall-clock limit (_deadline_child_wait): a child still running after it is
-# killed, whatever the load, and nothing is divided by anything.
+# killed, whatever the load, and nothing is divided by anything. The deadline child runs every deadline
+# check but the timed dl-shape sweep (_deadline_child); on one 96-CPU host at main 3ae46076 its parts took
+# 58.5 and 68.3 s (two sweeps, 2026-11-29) and the whole child 60.9, 61.1 and 66.1 s (three runs, the same
+# day), a margin of over 13 times.
 _DEADLINE_CHILD_TIMEOUT = 900
+# The timed dl-shape sweep runs in _DEADLINE_SHARD_COUNT deadline shard children (_deadline_shard_child),
+# one after another, each over a fixed share of the _DEADLINE_CASES handlers (_deadline_shards, which deals
+# a new handler into a shard with no other change) and each under its own fixed wall-clock limit,
+# _DEADLINE_SHARD_TIMEOUT (_deadline_child_wait); every shard must finish within it and pass for the row to
+# pass (_deadline_children_failures). As one child the sweep took 650.7 and 812.8 s of wall-clock time on a
+# 96-CPU host at main 3ae46076 (two sweeps, 2026-11-29), and with the deadline child's other parts 709 to
+# 881 s, 79 to 98 percent of the former single 900 s limit. Split in five, on the same host and day, the
+# shards took, over four passes, 85.8, 169.2, 104.3, 151.6 and 123.7 s (634.6 s together); 97.2, 176.0,
+# 98.7, 144.7 and 110.5 s (627.1 s); 89.5, 171.1, 109.5, 189.1 and 140.6 s (699.8 s); and 121.4, 207.5,
+# 123.8, 192.3 and 152.7 s (797.7 s), each shard run with the other four alongside (the deadline child too
+# in the first, third and fourth passes). The slowest, 207.5 s, came in the most loaded pass, from the
+# shard holding inline_errexit, so the 800 s limit leaves a margin of about 3.9 times over it. As a further
+# allowance, the worst slowdown measured for one handler's shapes was inline_errexit's, from 102 to 154 s
+# between the two single-child sweeps, 1.51 times (the whole sweep went 1.25 times); 1.51 times 207.5 s is
+# 313.3 s, a margin of about 2.55 times. A handler added to the table adds its shapes' time to one shard: a
+# new handler with seven shapes measured about 90 to 106 s on that host, which would bring even the slowest
+# shard to about 314 s, and 1.51 times that, 473 s, is still within the limit (a margin of about 1.7
+# times).
+_DEADLINE_SHARD_COUNT = 5
+_DEADLINE_SHARD_TIMEOUT = 800
 
 
 def _deadline_fixtures(tmp):
@@ -11879,12 +11903,19 @@ def _deadline_run_text(run):
     return "{:.2f}s wall-clock, {:.2f}s of CPU time, {}, outcome {}".format(run[1], run[0], queued_text, run[2])
 
 
-def _deadline_shape_runs(tmp, sizes):
+def _deadline_shape_runs(tmp, sizes, names=None):
     """Every (handler, shape, size) case _TIMED_RUNS times (_timed_runs over _deadline_shape_case):
-    [(handler, shape, size, cwd, (cpu_seconds, wall_seconds, outcome) for each run...)]."""
+    [(handler, shape, size, cwd, (cpu_seconds, wall_seconds, outcome) for each run...)]. With names (a
+    collection of _DEADLINE_CASES keys, one deadline shard's share, _deadline_shards), only those handlers'
+    cases run, their _DEADLINE_PLAIN_CASES included; with None, every handler's."""
     plain, orch, gensrc, dbp = _deadline_fixtures(tmp)
+    unknown = sorted(set(names or ()) - set(_DEADLINE_CASES))
+    if unknown:
+        raise ValueError("no dl-shape handler {}".format(", ".join(unknown)))
     runs = []
     for name, shapes in sorted(_DEADLINE_CASES.items()):
+        if names is not None and name not in names:
+            continue
         cwd = str(_deadline_cwd(name, plain, orch, gensrc, dbp))
         for shape in shapes + _DEADLINE_HASH_SHAPES:
             for size in sorted(sizes):
@@ -11892,6 +11923,8 @@ def _deadline_shape_runs(tmp, sizes):
                     lambda: _deadline_shape_case(name, shape, size, cwd))[1]))
     with _no_registry_above(plain):
         for name, shapes in sorted(_DEADLINE_PLAIN_CASES.items()):
+            if names is not None and name not in names:
+                continue
             for shape in shapes:
                 for size in sorted(sizes):
                     runs.append((name, shape, size, str(plain)) + tuple(_timed_runs(
@@ -12080,9 +12113,23 @@ def _deadline_shape_verdicts(runs, retime, replay=None):
     return out
 
 
-def _deadline_shape_failures(tmp):
-    """(dl-shape) Every PreToolUse handler (the warn-only PreToolUse class, PRETOOL_WARN_ONLY, included) has
-    shapes here, and on each shape at 64 KB, 256 KB and 1 MB it reaches a decision within the hang guard,
+def _deadline_shape_scope_failures(tmp):
+    """(dl-shape-coverage, dl-shape-dbp-scope) Every PreToolUse handler (the warn-only PreToolUse class,
+    PRETOOL_WARN_ONLY, included) has shapes in _DEADLINE_CASES, and dispatch_brief_present's are timed where
+    its key is declared. These run in the deadline child (_deadline_child); the timed sweep itself runs in
+    the deadline shards (_deadline_shard_child, _deadline_shape_failures)."""
+    out = []
+    missing = sorted(name for name, event in aiqt_hooks.HANDLER_EVENT.items()
+                     if event in (aiqt_hooks.PRETOOL, aiqt_hooks.PRETOOL_WARN_ONLY) and name not in _DEADLINE_CASES)
+    if missing:
+        out.append("(dl-shape-coverage) PreToolUse handlers with no timed shape: {}".format(", ".join(missing)))
+    return out + _deadline_dbp_scope_failures(tmp / "dl-dbp-scope")
+
+
+def _deadline_shape_failures(tmp, names):
+    """(dl-shape) For each handler of names (one deadline shard's share of _DEADLINE_CASES,
+    _deadline_shards; every PreToolUse handler has shapes there, _deadline_shape_scope_failures), on each
+    shape at 64 KB, 256 KB and 1 MB it reaches a decision within the hang guard,
     that size's CPU-time bound and the production budget on its own work (below), denying where the case
     carries a hazard and reaching the pinned base commit's decision on each uncertain '#' shape
     (_DEADLINE_HASH_SHAPES, which every handler runs) (_deadline_shape_verdicts: a case whose median own
@@ -12106,14 +12153,8 @@ def _deadline_shape_failures(tmp):
     the thread's waits on I/O and locks at full length, so a slow filesystem on the runner can fail an
     honest case; and (5) as before, these are measured bounds, not a complexity guarantee: a super-linear
     cost small enough on these sizes passes."""
-    out = []
-    missing = sorted(name for name, event in aiqt_hooks.HANDLER_EVENT.items()
-                     if event in (aiqt_hooks.PRETOOL, aiqt_hooks.PRETOOL_WARN_ONLY) and name not in _DEADLINE_CASES)
-    if missing:
-        out.append("(dl-shape-coverage) PreToolUse handlers with no timed shape: {}".format(", ".join(missing)))
-    out += _deadline_dbp_scope_failures(tmp / "dl-dbp-scope")
-    return out + _deadline_shape_verdicts(_deadline_shape_runs(tmp, _DEADLINE_SIZES), _deadline_shape_case,
-                                          _deadline_shape_replay)
+    return _deadline_shape_verdicts(_deadline_shape_runs(tmp, _DEADLINE_SIZES, names), _deadline_shape_case,
+                                    _deadline_shape_replay)
 
 
 def _deadline_shape_rerun_failures():
@@ -14464,7 +14505,8 @@ def _deadline_rearm_failures():
     scheduling delay at the exit, and fails if the window's own timer is armed for real again.
     Neither case shows that no delay can fail the run: two bounds remain that these checks do not remove,
     the 1 s allowed for the kernel to expire the re-armed timer and the deadline child's
-    _DEADLINE_CHILD_TIMEOUT (900 s of wall-clock time, _deadline_child_wait)."""
+    _DEADLINE_CHILD_TIMEOUT (900 s of wall-clock time, _deadline_child_wait), which bounds the child these
+    checks run in."""
     out = []
     take = aiqt_hooks._DeadlineWindow._take.__code__
     twice = aiqt_hooks._DeadlineWindow._twice.__code__
@@ -15826,8 +15868,9 @@ def _deadline_entry_message_failures():
 
 
 def _deadline_child(tmp):
-    """The deadline checks that set timers and dispositions, plus the shape timings, in this (child)
-    process; returns their failures."""
+    """The deadline checks that set timers and dispositions, plus the shape sweep's coverage and scope
+    checks (_deadline_shape_scope_failures), in this (child) process; returns their failures. The timed
+    shape sweep runs in the deadline shards instead (_deadline_shard_child)."""
     return (_deadline_path_failures() + _deadline_restore_failures() + _deadline_race_failures()
             + _deadline_take_failures() + _deadline_defer_failures() + _deadline_defer_countdown_failures()
             + _deadline_defer_countdown_failures(1.0) + _deadline_defer_countdown_judging_failures()
@@ -15837,7 +15880,105 @@ def _deadline_child(tmp):
             + _deadline_outer_deadline_failures() + _deadline_restore_fault_failures()
             + _deadline_unknown_failures() + _deadline_fire_take_failures() + _deadline_window_error_failures()
             + _deadline_result_failures()
-            + _deadline_entry_message_failures() + _deadline_shape_failures(Path(tmp)))
+            + _deadline_entry_message_failures() + _deadline_shape_scope_failures(Path(tmp)))
+
+
+def _deadline_shard_weight(name):
+    """The number of timed (shape, size) cases handler name runs in its deadline shard
+    (_deadline_shape_runs): its _DEADLINE_CASES shapes plus every _DEADLINE_HASH_SHAPES shape, plus its
+    _DEADLINE_PLAIN_CASES shapes, each at every _DEADLINE_SIZES size (a name the table does not hold, as
+    dl-shard-partition-new deals one, counts the hash shapes alone)."""
+    return ((len(_DEADLINE_CASES.get(name, ())) + len(_DEADLINE_HASH_SHAPES)
+             + len(_DEADLINE_PLAIN_CASES.get(name, ()))) * len(_DEADLINE_SIZES))
+
+
+def _deadline_shards(names=None, count=None):
+    """The deadline shards: count (default _DEADLINE_SHARD_COUNT) tuples of handler names, each sorted,
+    together holding every name of names (default every _DEADLINE_CASES key) exactly once. Fixed and
+    computed, never listed by hand, so a handler added to _DEADLINE_CASES lands in a shard with no other
+    change: the names are dealt heaviest first (_deadline_shard_weight, ties by name) each to the shard with
+    the fewest cases so far (ties to the lowest index)."""
+    names = sorted(_DEADLINE_CASES if names is None else names)
+    count = _DEADLINE_SHARD_COUNT if count is None else count
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for name in sorted(names, key=lambda name: (-_deadline_shard_weight(name), name)):
+        lightest = min(range(count), key=lambda index: (loads[index], index))
+        shards[lightest].append(name)
+        loads[lightest] += _deadline_shard_weight(name)
+    return [tuple(sorted(shard)) for shard in shards]
+
+
+def _deadline_shard_partition_problems(shards, names):
+    """What is wrong with shards (a sequence of handler-name sequences) as a partition of names: the
+    names in no shard, the names in two or more (or twice in one), the shard entries that are not names, and
+    the _DEADLINE_PLAIN_CASES handlers that are not names (their plain cases would run in no shard), as a
+    list of phrases ([] for none)."""
+    counts = collections.Counter(name for shard in shards for name in shard)
+    problems = []
+    missing = sorted(set(names) - set(counts))
+    if missing:
+        problems.append("handlers in no shard: {}".format(", ".join(missing)))
+    twice = sorted(name for name, seen in counts.items() if seen > 1)
+    if twice:
+        problems.append("handlers in more than one shard: {}".format(", ".join(twice)))
+    unknown = sorted(set(counts) - set(names))
+    if unknown:
+        problems.append("shard entries with no timed shapes: {}".format(", ".join(unknown)))
+    orphans = sorted(set(_DEADLINE_PLAIN_CASES) - set(names))
+    if orphans:
+        problems.append("plain-cwd handlers outside the partitioned table: {}".format(", ".join(orphans)))
+    return problems
+
+
+def _deadline_shard_partition_failures():
+    """(dl-shard-partition, dl-shard-partition-*) The deadline shards (_deadline_shards) cover every handler
+    of _DEADLINE_CASES exactly once, so every handler's shapes are timed in exactly one shard child:
+    dl-shard-partition: the shards in use are _DEADLINE_SHARD_COUNT of them and hold every _DEADLINE_CASES
+    handler exactly once (_deadline_shard_partition_problems gives nothing).
+    dl-shard-partition-missing: the shards in use with one handler (each in turn) taken out must give a
+    line naming that handler as in no shard.
+    dl-shard-partition-twice: the shards in use with one handler also put in a second shard must give a
+    line naming it as in more than one shard.
+    dl-shard-partition-new: a handler added to the table (a name it does not hold) lands in exactly one
+    shard of _deadline_shards over the larger table, with every other handler still in exactly one."""
+    out = []
+    names = sorted(_DEADLINE_CASES)
+    shards = _deadline_shards()
+    problems = _deadline_shard_partition_problems(shards, names)
+
+    def names_it(problems, lead, name):
+        return any(problem.startswith(lead) and name in problem[len(lead):].split(", ") for problem in problems)
+    if len(shards) != _DEADLINE_SHARD_COUNT or problems:
+        out.append("(dl-shard-partition) the {} deadline shards must hold every _DEADLINE_CASES handler "
+                   "exactly once, got {} shard(s): {}".format(_DEADLINE_SHARD_COUNT, len(shards),
+                                                               "; ".join(problems) or "no problem"))
+    for name in names:
+        cut = [tuple(entry for entry in shard if entry != name) for shard in shards]
+        if not names_it(_deadline_shard_partition_problems(cut, names), "handlers in no shard: ", name):
+            out.append("(dl-shard-partition-missing) the shards with {} taken out must name it as in no shard"
+                       .format(name))
+    extra = names[0]
+    other = next((index for index, shard in enumerate(shards) if extra not in shard), None)
+    if other is not None:
+        doubled = [shard + (extra,) if index == other else shard for index, shard in enumerate(shards)]
+        if not names_it(_deadline_shard_partition_problems(doubled, names), "handlers in more than one shard: ",
+                        extra):
+            out.append("(dl-shard-partition-twice) the shards with {} also in shard {} must name it as in "
+                       "more than one shard".format(extra, other))
+    new = "dl_shard_new_handler"
+    grown = _deadline_shards(names + [new])
+    landed = [index for index, shard in enumerate(grown) if new in shard]
+    if len(landed) != 1 or _deadline_shard_partition_problems(grown, names + [new]):
+        out.append("(dl-shard-partition-new) a new handler must land in exactly one shard, got shard(s) {!r}: "
+                   "{}".format(landed, "; ".join(_deadline_shard_partition_problems(grown, names + [new]))))
+    return out
+
+
+def _deadline_shard_child(tmp, index):
+    """The timed dl-shape sweep (_deadline_shape_failures) over deadline shard index (_deadline_shards), in
+    this (child) process; returns its failures."""
+    return _deadline_shape_failures(Path(tmp), _deadline_shards()[int(index)])
 
 
 def _deadline_relation_failures():
@@ -15999,28 +16140,116 @@ def _test_deadline_posture(failures, tmp):
     failures.extend(_lex_fork_failures())
     failures.extend(_errexit_runs_failures())
     failures.extend(_deadline_child_wait_failures(tmp))
+    with _timing_notes_quiet():
+        failures.extend(_deadline_children_run_failures(tmp / "dl-children-run"))
+    failures.extend(_deadline_shard_partition_failures())
+    failures.extend(_deadline_children_failures(_deadline_children(tmp)))
+
+
+# The deadline child and each deadline shard, as one child process each: the Python source each runs
+# (_deadline_child_wait), given the tools directory and its own fixture directory (and a shard's index).
+_DEADLINE_CHILD_CODE = ("import json, sys; sys.path.insert(0, sys.argv[1]); import selftest_aiqt_hooks as m; "
+                        "sys.stdout.write(json.dumps(m._deadline_child(sys.argv[2])))")
+_DEADLINE_SHARD_CODE = ("import json, sys; sys.path.insert(0, sys.argv[1]); import selftest_aiqt_hooks as m; "
+                        "sys.stdout.write(json.dumps(m._deadline_shard_child(sys.argv[2], int(sys.argv[3]))))")
+
+
+def _deadline_children(tmp):
+    """[(label, code, args, limit)]: the deadline child (_deadline_child, under _DEADLINE_CHILD_TIMEOUT),
+    then one deadline shard child for each of the _DEADLINE_SHARD_COUNT shards (_deadline_shard_child, each
+    under its own _DEADLINE_SHARD_TIMEOUT), each with a fresh fixture directory under tmp."""
+    tools = str(Path(__file__).resolve().parent)
     child_tmp = tmp / "deadline"
     child_tmp.mkdir()
-    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import selftest_aiqt_hooks as m; "
-            "sys.stdout.write(json.dumps(m._deadline_child(sys.argv[2])))")
-    proc, waited = _deadline_child_wait(code, (str(Path(__file__).resolve().parent), str(child_tmp)),
-                                        _DEADLINE_CHILD_TIMEOUT)
-    if proc is None:
-        failures.append("(dl-child-timeout) the deadline child did not finish within its {}s wall-clock limit ({})"
-                        .format(_DEADLINE_CHILD_TIMEOUT, waited))
-        return
-    try:
-        found = json.loads(proc.stdout)
-    except ValueError:
-        found = None
-    if proc.returncode != 0 or not isinstance(found, list):
-        failures.append("(dl-child-failed) the deadline child failed (exit {}): {}".format(
-            proc.returncode, (proc.stdout + proc.stderr)[-2000:]))
-        return
-    for line in proc.stderr.splitlines():
-        if line.startswith("timing-note: "):
-            _timing_note("(from the deadline child)", line[len("timing-note: "):], "")
-    failures.extend(found)
+    children = [("the deadline child", _DEADLINE_CHILD_CODE, (tools, str(child_tmp)), _DEADLINE_CHILD_TIMEOUT)]
+    for index, shard in enumerate(_deadline_shards()):
+        shard_tmp = tmp / "deadline-shard-{}".format(index)
+        shard_tmp.mkdir()
+        children.append(("deadline shard {} of {} ({})".format(index + 1, _DEADLINE_SHARD_COUNT, ", ".join(shard)),
+                         _DEADLINE_SHARD_CODE, (tools, str(shard_tmp), str(index)), _DEADLINE_SHARD_TIMEOUT))
+    return children
+
+
+def _deadline_children_failures(children):
+    """(dl-child-timeout, dl-child-failed) The failures of every child of children [(label, code, args,
+    limit)], each run in turn (_deadline_child_wait under its own limit) whatever an earlier one gave, so
+    the row passes only when every child ran and passed: a child stopped at or finished past its limit gives
+    a dl-child-timeout line, one that exits nonzero or prints anything but a JSON list a dl-child-failed
+    line, and one that passes gives the failures it printed. A child's timing-note lines are passed on."""
+    out = []
+    for label, code, args, limit in children:
+        proc, waited = _deadline_child_wait(code, args, limit)
+        if proc is None:
+            out.append("(dl-child-timeout) {} did not finish within its {}s wall-clock limit ({})".format(
+                label, limit, waited))
+            continue
+        try:
+            found = json.loads(proc.stdout)
+        except ValueError:
+            found = None
+        if proc.returncode != 0 or not isinstance(found, list):
+            out.append("(dl-child-failed) {} failed (exit {}): {}".format(
+                label, proc.returncode, (proc.stdout + proc.stderr)[-2000:]))
+            continue
+        for line in proc.stderr.splitlines():
+            if line.startswith("timing-note: "):
+                _timing_note("(from {})".format(label), line[len("timing-note: "):], "")
+        out.extend(found)
+    return out
+
+
+def _deadline_children_run_failures(tmp):
+    """(dl-children-run-*) _deadline_children_failures fails the whole row when any one child fails, and
+    still runs every child after it. Stand-in children (no handler runs), each under its own limit:
+    dl-children-run-control: three children that print [] give no line.
+    dl-children-run-timeout: a passing child, then one sleeping 600 s under a 1-second limit, then one that
+    writes a marker file and prints [] give exactly one dl-child-timeout line, naming the second child,
+    and the third child still ran (its marker exists).
+    dl-children-run-exit: a child that exits 3, then one that writes a marker and prints [] give exactly one
+    dl-child-failed line naming the first and its exit, and the second still ran.
+    dl-children-run-malformed: a child that exits 0 printing a JSON object, not a list, gives exactly one
+    dl-child-failed line.
+    dl-children-run-found: a child that exits 0 printing a list holding one failure, beside a passing one,
+    gives exactly that failure."""
+    out = []
+    tmp.mkdir(parents=True, exist_ok=True)
+    passing = "import sys; sys.stdout.write('[]')"
+    marking = "import sys; open(sys.argv[1], 'w').write('ran'); sys.stdout.write('[]')"
+
+    def ran(marker):
+        return marker.is_file() and marker.read_text(encoding="ascii") == "ran"
+
+    got = _deadline_children_failures([("shard a", passing, (), 30.0), ("shard b", passing, (), 30.0),
+                                       ("shard c", passing, (), 30.0)])
+    if got != []:
+        out.append("(dl-children-run-control) three passing children must give no line, got {!r}".format(got))
+    marker = tmp / "after-timeout"
+    got = _deadline_children_failures([("shard a", passing, (), 30.0),
+                                       ("shard b", "import time; time.sleep(600)", (), 1.0),
+                                       ("shard c", marking, (str(marker),), 30.0)])
+    if not (len(got) == 1 and got[0].startswith("(dl-child-timeout) shard b did not finish within its 1.0s")
+            and ran(marker)):
+        out.append("(dl-children-run-timeout) a child stopped at its limit must fail the row with one "
+                   "dl-child-timeout line naming it while the next child still runs, got {!r}, the next child "
+                   "{}".format(got, "ran" if ran(marker) else "did not run"))
+    marker = tmp / "after-exit"
+    got = _deadline_children_failures([("shard a", "import sys; sys.exit(3)", (), 30.0),
+                                       ("shard b", marking, (str(marker),), 30.0)])
+    if not (len(got) == 1 and got[0].startswith("(dl-child-failed) shard a failed (exit 3)") and ran(marker)):
+        out.append("(dl-children-run-exit) a child exiting 3 must fail the row with one dl-child-failed line "
+                   "naming it while the next child still runs, got {!r}, the next child {}".format(
+                       got, "ran" if ran(marker) else "did not run"))
+    got = _deadline_children_failures([("shard a", "import sys; sys.stdout.write('{}')", (), 30.0)])
+    if not (len(got) == 1 and got[0].startswith("(dl-child-failed) shard a failed (exit 0)")):
+        out.append("(dl-children-run-malformed) a child printing a JSON object must fail the row with one "
+                   "dl-child-failed line, got {!r}".format(got))
+    got = _deadline_children_failures([
+        ("shard a", passing, (), 30.0),
+        ("shard b", "import sys; sys.stdout.write('[\"(dl-shape-x) stand-in failure\"]')", (), 30.0)])
+    if got != ["(dl-shape-x) stand-in failure"]:
+        out.append("(dl-children-run-found) a child printing one failure must fail the row with exactly that "
+                   "failure, got {!r}".format(got))
+    return out
 
 
 # --- clock hooks: future_stamp_write (the dispatcher handler ported from the former standalone preview
@@ -29632,7 +29861,12 @@ def _main_isolated(monitor):
         # probe that re-read the remaining comment lines from every '|' grew about fourfold per doubling
         # there and took about 20 s of CPU in gate_weakening on a quarter of this input, far over the bound;
         # the single-pass test took at most 0.21 s on the full input as the max of five runs on one host
-        # across the three guards, a margin of about five times against the same enforced 1 s bound.
+        # across the three guards, about 4.8 times under the same enforced 1 s bound there. That margin is
+        # host-specific and does not hold on every host: on a loaded 96-CPU host at main 3ae46076
+        # (2026-11-29), gate_weakening's median of three runs on this input was 0.643 to 0.699 s of CPU over
+        # three tries, a margin of about 1.4 to 1.6 times against the same bound, and single runs reached
+        # 1.065 and 1.442 s (each under 0.57 s on a fresh-process replay); at five branch commits built on it
+        # the medians were 0.476 to 0.640 s, a margin of about 1.6 to 2.1 times.
         _cost_form = "git commit -m \"$(cat <<'EOF'\n# Don't\nEOF\n)\"\n"
         _cost_inputs = (("long-comment-line", 'echo "$(echo ' + "# " * (128 * 1024) + '\n)"\ngit status'),
                         ("deep-nesting", "(" * 56000 + " `a`" * (56000 // 3)),
