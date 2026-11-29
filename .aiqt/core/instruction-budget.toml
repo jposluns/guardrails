@@ -255,30 +255,38 @@
 #                        Measured from the merge base fd3b9c61 (PACK 140034, rule files 123411), the two
 #                        entries together raise 140034 -> 140154 (+120 units: the sentence's 118 characters
 #                        and two line feeds).
-#                        Raised 140154 -> 141046 on 2026-11-29 under the maintainer's recorded decision of 2026-10-31
-#                        to raise the ratchet by exactly the measured delta, when records-first gained its sentence
-#                        that a ruling made by choosing among offered options is recorded with the option exactly as
-#                        offered, its label or position included, and the maintainer's own typed words verbatim, or a
-#                        none-typed marker only when no words were given, any reading drawn from them kept apart and
-#                        labelled as interpretation, a brief or review that cites the ruling as evidence quoting the
-#                        verbatim fields, and a verbatim record alone not making a ruling count (recfst.3 to recfst.6
-#                        added; recfst.1 and recfst.2 unchanged), and change-record gained its sentence that, before
-#                        committing, every claim the commit message makes about what the commit changes is reconciled
-#                        with the staged content and the intended commit diff, changed items told apart from
-#                        contextual references, and any supplied message is a draft whose unsupported claims are
-#                        corrected or whose change is completed first (chtrk1.7 and chtrk1.8 added; chtrk1.1 to
-#                        chtrk1.6 unchanged): measured PACK 140148 at the base 3ae46076 -> 141046 (+898 units); rule
-#                        files 123525 -> 124423; managed block 360 and file headers 16263 unchanged. The ratchet
-#                        rises by 892, 140154 + 892 = 141046, not by the full measured delta: the 6 units PACK stood
-#                        under the ratchet at the base absorb the rest, so PACK equals the ratchet and no headroom
-#                        remains. The raise is within the maintainer's authorization of 2026-11-08 for raises up to
-#                        148000.
+#                        Raised 140154 -> 141332 on 2026-11-29 under the maintainer's authorization of 2026-11-08
+#                        for raises up to 148000, when records-first gained its paragraph that a ruling given in
+#                        reply to offered options is recorded with the option chosen exactly as offered, its
+#                        label or position included, and the maintainer's own words verbatim, however they were
+#                        given, or a note that no words were given when there were none, and that a reply in the
+#                        maintainer's own words given instead of an option is recorded verbatim with the options
+#                        that were offered; that any reading drawn from the record is kept apart and labelled as
+#                        interpretation; that a brief or review citing the ruling as evidence quotes the verbatim
+#                        record; and that a verbatim record alone does not make a ruling count (recfst.3 to
+#                        recfst.7 added; recfst.1 and recfst.2 unchanged), and change-record gained its paragraph
+#                        that, before committing, every claim the commit message makes about what the commit
+#                        changes is reconciled with the diff the commit will record against its parent, which the
+#                        staged content governs, changed items told apart from contextual references, and that a
+#                        supplied message is a draft: the change behind an unsupported claim is completed only
+#                        when the task in hand requires it, otherwise the claim is removed, and a corrected
+#                        message is reported to whoever supplied it (chtrk1.7 to chtrk1.9 added; chtrk1.1 to
+#                        chtrk1.6 unchanged): PACK 140148 at the base 3ae46076 (measured by the first draft of
+#                        this change and by its review, not remeasured here) -> 141332 with this change (+1184
+#                        units); rule files 123525 (the first draft's figure) -> 124709; managed block 360 and
+#                        file headers 16263 unchanged. Two steps were taken: the 6 units PACK stood under the
+#                        ratchet at the base were absorbed, and the ratchet was then set to the measured PACK, so
+#                        it rises by 1178 units, 6 fewer than the measured delta, and no headroom remains.
+#                        Correction to the two 2026-11-24 entries above: their figure of PACK 140154 (rule files
+#                        123531) never matched the merged tree. The review measured PACK 140148 (rule files
+#                        123525) at ddf445e8 itself, so the 6 units of headroom date from that merge and no entry
+#                        recorded them until this one.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 141046
+ratchet = 141332
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"

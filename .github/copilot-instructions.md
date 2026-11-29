@@ -942,9 +942,11 @@ discipline from a single session's lease to selection from a shared pool.
 Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in.
 Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded.
 
-Before committing, reconcile every claim the commit message makes about what the commit changes with the
-staged content and the intended commit diff, distinguishing changed items from contextual references; treat
-any supplied message as a draft, and correct an unsupported claim or complete the change before committing.
+Before committing, reconcile every claim the commit message makes about what the commit changes with the diff
+the commit will record against its parent, which the staged content governs, distinguishing changed items from
+contextual references. Treat any supplied message as a draft: complete the change behind an unsupported claim
+only when the task in hand requires it, and otherwise remove the claim; report a corrected message to whoever
+supplied it.
 
 ## Change record has a curated public face
 
@@ -1123,11 +1125,12 @@ or explicitly marks a supersession.
 Every ruling and decision is recorded to the durable store the session it is made. The record, not the
 conversation, is the source of truth: a decision that is not recorded did not happen.
 
-A ruling made by choosing among offered options is recorded with the option exactly as offered, its label
-or position included, and the maintainer's own typed words verbatim, or a none-typed marker only when no
-words were given; any reading drawn from them is kept apart and labelled as interpretation; a brief or
-review that cites the ruling as evidence quotes the verbatim fields and may discuss a labelled
-interpretation; and a verbatim record alone does not make a ruling count, since the
+A ruling given in reply to offered options is recorded with the option chosen exactly as offered, its label or
+position included, and the maintainer's own words verbatim, however they were given, or a note that no words
+were given when there were none; a reply in the maintainer's own words given instead of an option is recorded
+verbatim, with the options that were offered. Any reading drawn from the record is kept apart and labelled as
+interpretation; a brief or review that cites the ruling as evidence quotes the verbatim record and may discuss
+a labelled interpretation; and a verbatim record alone does not make a ruling count, since the
 decision-classification rule's test of the store it is recorded in still applies.
 
 ## Close each session on green

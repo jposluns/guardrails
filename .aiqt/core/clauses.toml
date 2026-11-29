@@ -5085,7 +5085,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5095,7 +5095,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5105,7 +5105,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5115,7 +5115,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5125,7 +5125,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 18
 end-line = 18
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5135,7 +5135,7 @@ source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 19
 end-line = 19
 canonical-text = "Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5143,19 +5143,29 @@ clause-id = "chtrk1.7"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
 start-line = 21
-end-line = 22
-canonical-text = "Before committing, reconcile every claim the commit message makes about what the commit changes with the\nstaged content and the intended commit diff, distinguishing changed items from contextual references;"
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+end-line = 23
+canonical-text = "Before committing, reconcile every claim the commit message makes about what the commit changes with the diff\nthe commit will record against its parent, which the staged content governs, distinguishing changed items from\ncontextual references."
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.8"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 22
-end-line = 23
-canonical-text = "treat\nany supplied message as a draft, and correct an unsupported claim or complete the change before committing."
-source-digest = "ccd12cf27fdde60a898fed33394d05fe8da890920b55e198bf941815c620040a"
+start-line = 23
+end-line = 24
+canonical-text = "Treat any supplied message as a draft: complete the change behind an unsupported claim\nonly when the task in hand requires it, and otherwise remove the claim;"
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
+layer = "core"
+
+[[clause]]
+clause-id = "chtrk1.9"
+corpus-id = "chtrk1"
+source-path = ".aiqt/core/rules/trust-change-record.md"
+start-line = 24
+end-line = 25
+canonical-text = "report a corrected message to whoever\nsupplied it."
+source-digest = "b58afc94c01b1ced9c98e2ee4bc4a729d881b2aad8190c725a5cf02c1c9d2d61"
 layer = "core"
 
 [[clause]]
@@ -5285,7 +5295,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 17
 end-line = 17
 canonical-text = "Every ruling and decision is recorded to the durable store the session it is made."
-source-digest = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
 layer = "core"
 
 [[clause]]
@@ -5295,7 +5305,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 17
 end-line = 18
 canonical-text = "The record, not the\nconversation, is the source of truth: a decision that is not recorded did not happen."
-source-digest = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
 layer = "core"
 
 [[clause]]
@@ -5304,38 +5314,48 @@ corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 20
 end-line = 22
-canonical-text = "A ruling made by choosing among offered options is recorded with the option exactly as offered, its label\nor position included, and the maintainer's own typed words verbatim, or a none-typed marker only when no\nwords were given;"
-source-digest = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
+canonical-text = "A ruling given in reply to offered options is recorded with the option chosen exactly as offered, its label or\nposition included, and the maintainer's own words verbatim, however they were given, or a note that no words\nwere given when there were none;"
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
+layer = "core"
+
+[[clause]]
+clause-id = "recfst.7"
+corpus-id = "recfst"
+source-path = ".aiqt/core/rules/trust-records-first.md"
+start-line = 22
+end-line = 23
+canonical-text = "a reply in the maintainer's own words given instead of an option is recorded\nverbatim, with the options that were offered."
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.4"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 22
-end-line = 22
-canonical-text = "any reading drawn from them is kept apart and labelled as interpretation;"
-source-digest = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
+start-line = 23
+end-line = 24
+canonical-text = "Any reading drawn from the record is kept apart and labelled as\ninterpretation;"
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.5"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 22
-end-line = 24
-canonical-text = "a brief or\nreview that cites the ruling as evidence quotes the verbatim fields and may discuss a labelled\ninterpretation;"
-source-digest = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
+start-line = 24
+end-line = 25
+canonical-text = "a brief or review that cites the ruling as evidence quotes the verbatim record and may discuss\na labelled interpretation;"
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.6"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 24
-end-line = 25
+start-line = 25
+end-line = 26
 canonical-text = "and a verbatim record alone does not make a ruling count, since the\ndecision-classification rule's test of the store it is recorded in still applies."
-source-digest = "a4b6ac1bbda337068bae040dd7dce1c589551b89c8ceb4525645686593ab8a7d"
+source-digest = "c5c2347b0c531a03ef462010b3f3853c5693c583d4e7858a6ccd2b9db3c8630a"
 layer = "core"
 
 [[clause]]
