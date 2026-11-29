@@ -1220,7 +1220,7 @@ def _dbp_phrase_cases(base, bounded):
                "report exactly once\n", "allow"),
               ("dbp/phrases-crlf-tab-spaces-allows", "NO-HANDBACK\r\nnever pursue\r\n\tthe  refused outcome\r\n"
                "Write your final report exactly once\r\n", "allow"),
-              ("dbp/phrases-bom-trailing-space-allows", "﻿NO-HANDBACK   \nnever pursue the refused outcome  "
+              ("dbp/phrases-bom-trailing-space-allows", "\ufeffNO-HANDBACK   \nnever pursue the refused outcome  "
                "\nWrite your final report exactly once   \n", "allow"),
               ("dbp/phrases-case-differs-denies", "No-Handback\nNever Pursue The Refused Outcome\nWrite Your Final "
                "Report Exactly Once\n", "deny"),
