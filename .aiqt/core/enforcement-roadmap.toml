@@ -36,7 +36,7 @@ mechanisms = []
 [[rule]]
 corpus-id = "artbr1"
 status = "enforced"
-mechanisms = ["hook:protected-line-guard"]
+mechanisms = ["hook:landing-route-guard", "hook:protected-line-guard"]
 
 [[rule]]
 corpus-id = "asadv1"
@@ -286,7 +286,7 @@ mechanisms = ["hook:git-discard"]
 [[rule]]
 corpus-id = "prtbrn"
 status = "enforced"
-mechanisms = ["hook:protected-line-guard"]
+mechanisms = ["hook:landing-route-guard", "hook:protected-line-guard"]
 
 [[rule]]
 corpus-id = "prtwhl"

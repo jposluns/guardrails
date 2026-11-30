@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.29** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.30** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -196,6 +196,7 @@ that run, never refuses the commit and keeps no `--wait` polling), so a head wit
 reads as missing (exit 1), never as passing. Such a read also refuses a commit with any non-success run other
 than an advisory one, a cancelled one included, so a cancelled run on a live head (a label added while its run is in progress, the `merge-train` label
 re-applied included, or a push back to an earlier head) needs a new head commit, labelled again.
+A merge-lane read of a commit's CI is `tools/ci-status.sh <sha> --require-base main` (with `--pr <n> --require-status local-quality` where that is required), the same read `tools/merge_pr.py` runs before it merges.
 `--match-tree` (matched by tree; see the script's THE TREE MATCH) and `--main-health` are separate reads
 with their own rules, not these.
 Before a merge, `tools/ci-status.sh --main-health` reads main's own health from the newest completed push run of `.github/workflows/quality.yml` on `main` (exit 0 success, 1 red, 2 cannot evaluate, advisory runs only named); it reads no commit of the checkout, that newest run alone decides (an older run that did not succeed, on the same commit included, refuses nothing) and runs of other workflow files are passed over. After a merge `--main-health --merge-commit <full sha>` waits, bounded by `CI_STATUS_TIMEOUT`, for main's push run on that merge commit and exits 1 loudly when it is red (see the script's THE MAIN HEALTH).

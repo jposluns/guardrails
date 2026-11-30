@@ -942,6 +942,13 @@ discipline from a single session's lease to selection from a shared pool.
 Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in.
 Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded.
 
+Before committing, reconcile every claim the commit message makes about what the commit changes with the diff
+the commit will record against its base (its sole parent, its first parent for a merge commit, or the empty
+tree for a root commit), which the staged content governs, distinguishing changed items from contextual
+references. Treat any supplied message as a draft: correct a claim that misstates a change the diff makes, and
+for a claim about a change the diff does not make, complete that change only when the task in hand requires it
+and otherwise remove the claim; report a corrected message, before committing, to whoever supplied it.
+
 ## Change record has a curated public face
 
 A change record's public surface, produced only when the change is release-significant, is a slim
@@ -1118,6 +1125,14 @@ or explicitly marks a supersession.
 
 Every ruling and decision is recorded to the durable store the session it is made. The record, not the
 conversation, is the source of truth: a decision that is not recorded did not happen.
+
+A ruling that chooses an offered option is recorded with the option chosen exactly as offered, its label or
+position included, and the maintainer's own words verbatim, however they were given, or a note that no words
+were given when there were none; a reply in the maintainer's own words given instead of an option is recorded
+verbatim, with the options that were offered. Any reading drawn from that verbatim record is kept apart and
+labelled as interpretation; a brief or review that cites the ruling as evidence quotes the verbatim record and
+may discuss a labelled interpretation; and a verbatim record alone does not make a ruling count, since the
+decision-classification rule's test of the store it is recorded in still applies.
 
 ## Close each session on green
 
