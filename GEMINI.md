@@ -1077,8 +1077,8 @@ authority rather than estimated: the effective floor is the lesser of the floor 
 supports and falls as soon as the share is lowered, and work the share cannot run at once is queued,
 which is continuation, not a stop.
 
-Every step of a recorded maintainer decision that is not recorded done is an open backlog item, and
-only a pending decision the maintainer grants holds it, never a reason the assistant writes.
+Every step of a recorded maintainer decision not recorded done is an open item of the authoritative
+backlog set, held only as any other open item is held, never by a reason the assistant writes.
 
 ## Express authorization before execution
 

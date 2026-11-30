@@ -19799,9 +19799,10 @@ def _record_surface_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
 
 def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     """The decided-steps record (record.decided_steps): each step of a recorded maintainer decision not
-    marked done is an open backlog item for the Stop and TeammateIdle guards, held only by a hold naming a
-    pending-decisions row, never by text the assistant writes; a record the reader refuses is a
-    cannot-evaluate; and the resume audit (and the doctor sharing its probes) fails closed on the same
+    marked done is an open backlog item for the Stop, TeammateIdle, yield-tool and attended-ask guards, held
+    only by a hold on the one open, maintainer-granted pending-decisions row for that id, never by text the
+    assistant writes; the record decides an id the enumeration also lists, a disagreement being a
+    cannot-evaluate; a record the reader refuses is a cannot-evaluate; and the resume audit (and the doctor sharing its probes) fails closed on the same
     record. hooks and hooks_file let a mutated copy of the hook script be checked in place of the real one."""
     hooks_file = hooks_file or hooks.__file__
     bound = hooks._ORCH_BARRIER_MAX_BYTES
@@ -19838,13 +19839,67 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     check("decided/undone-step-denies-stop", (verdict, "D-1.1" in reason), ("block2", True))
     f = fixture("done", b"done: D-1.1 ship the decided change\n")
     check("decided/done-step-allows", stop(f)[0], "allow")
+    granted_row = "D-9: open granted: maintainer the licence is the maintainer's call\n"
     f = fixture("hold-row", b"open: D-1.1 ship the decided change hold: D-9\n")
-    f.pending.write_text("D-9: the maintainer decides the licence\n", encoding="utf-8")
-    check("decided/hold-granted-blocks", stop(f)[0], "allow")
+    f.pending.write_text(granted_row, encoding="utf-8")
+    check("decided/hold-granted-blocks", (stop(f)[0], held(f)), ("allow", []))
     f = fixture("hold-no-row", b"open: D-1.1 ship the decided change hold: D-9\n")
-    check("decided/hold-without-row-actionable", stop(f)[0], "block2")
+    check("decided/hold-without-row-cannot-evaluate", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    # A hold counts only when the named pending-decisions row is the one open, maintainer-granted row for
+    # that id, and the decision is not one whose own steps the record lists; every other hold is held as a
+    # cannot-evaluate on the step (each of these allowed the stop when any row-id match counted).
+    for cid, steps, pending in (
+            ("decided/hold-resolved-row-held", b"open: D-1.1 ship hold: D-9\n",
+             "D-9: resolved 2026-11-01, the maintainer chose option A\n"),
+            ("decided/hold-ungranted-row-held", b"open: D-1.1 ship hold: D-9\n",
+             "D-9: open the assistant proposes holding this step\n"),
+            ("decided/hold-duplicate-row-held", b"open: D-1.1 ship hold: D-9\n", granted_row + granted_row),
+            ("decided/hold-own-decision-held", b"open: D-9.1 ship hold: D-9\n", granted_row)):
+        f = fixture(cid.split("/")[1], steps)
+        f.pending.write_text(pending, encoding="utf-8")
+        check(cid, (stop(f)[0], held(f)), ("block2", [steps.split()[1].decode("ascii")]))
     f = fixture("reason", b"open: D-1.1 held, waiting for review before the merge\n")
     check("decided/assistant-reason-no-hold", stop(f)[0], "block2")
+    # The record decides an id the enumeration also lists: an enumerated twin that says anything else (an
+    # external, not-before, proposed or ungranted item for an open step, or an open item for a done step) is
+    # held as a cannot-evaluate, never blocked, proposed or closed. Each twin row allowed the stop (or, for
+    # the done step, read actionable) when the enumeration's item was kept.
+    for cid, steps, twin in (
+            ("decided/twin-external-held", b"open: D-1.1 ship\n",
+             item("D-1.1", blocker={"kind": "external", "ref": "review",
+                                    "evidence": "assistant says waiting on review", "observed_at_utc": now_iso(0)})),
+            ("decided/twin-not-before-held", b"open: D-1.1 ship\n",
+             item("D-1.1", blocker={"kind": "not-before", "ref": now_iso(-24 * 365)})),
+            ("decided/twin-proposed-held", b"open: D-1.1 ship\n", item("D-1.1", state="proposed")),
+            ("decided/twin-ungranted-held", b"open: D-1.1 ship\n", item("D-1.1", granted=False)),
+            ("decided/twin-open-for-done-held", b"done: D-1.1 ship\n", item("D-1.1"))):
+        f = fixture(cid.split("/")[1], steps, items=[twin])
+        check(cid, (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    # A twin that agrees with the record is classified as the record's item: open is actionable, and the
+    # same granted hold blocks.
+    f = fixture("twin-agrees", b"open: D-1.1 ship\n", items=[item("D-1.1")])
+    verdict, reason = stop(f)
+    check("decided/twin-agrees-actionable", (verdict, "D-1.1" in reason, held(f)), ("block2", True, []))
+    f = fixture("twin-same-hold", b"open: D-1.1 ship hold: D-9\n",
+                items=[item("D-1.1", blocker={"kind": "human-decision", "ref": "D-9"})])
+    f.pending.write_text(granted_row, encoding="utf-8")
+    check("decided/twin-same-hold-blocks", (stop(f)[0], held(f)), ("allow", []))
+    # Every line break str.splitlines knows ends a line, so an open step after one is seen, not swallowed by
+    # a done line's title (each allowed the stop when only LF, CR and CRLF ended a line); a CR alone ends a
+    # line too, and any other C0 or C1 control character puts the line outside the grammar.
+    for name, brk in (("cr", b"\r"), ("line-separator", b"\xe2\x80\xa8"),
+                      ("paragraph-separator", b"\xe2\x80\xa9"), ("nel", "\x85".encode("utf-8")),
+                      ("vt", b"\x0b"), ("ff", b"\x0c"), ("record-separator", b"\x1e")):
+        f = fixture("break-" + name, b"done: D-1.1 a" + brk + b"open: D-1.2 b" + brk)
+        verdict, reason = stop(f)
+        check("decided/line-break-{}-splits".format(name), (verdict, "D-1.2" in reason), ("block2", True))
+    f = fixture("control", b"open: D-1.1 ship\x1b[0m\n")
+    check("decided/control-character-malformed", held(f), ["record:decided_steps"])
+    f = fixture("hold-on-done", b"done: D-1.1 ship hold: D-9\n")
+    f.pending.write_text(granted_row, encoding="utf-8")
+    check("decided/hold-on-done-malformed", held(f), ["record:decided_steps"])
+    f = fixture("hold-word", b"open: D-1.1 ship hold: later\n")
+    check("decided/hold-word-in-title-malformed", held(f), ["record:decided_steps"])
     f = fixture("missing")
     check("decided/unreadable-cannot-evaluate", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
     # A FIFO with no writer runs in a child under a timeout and a memory limit, so a blocking open is a red
@@ -19876,6 +19931,25 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     f = fixture("idle", b"open: D-1.1 ship the decided change\n")
     verdict, reason = stop(f, event="TeammateIdle")
     check("decided/teammate-idle-parity", (verdict, "D-1.1" in reason), ("block2", True))
+    # The yield-tool and attended-ask bindings read the same record (ctx kinds schedule_idle and ask), so an
+    # undone step with an empty enumeration denies the scheduled idle and the attended question, naming it.
+
+    def deny_reason(result):
+        _c, obj, _e = result
+        if isinstance(obj, dict) and isinstance(obj.get("hookSpecificOutput"), dict):
+            return obj["hookSpecificOutput"].get("permissionDecisionReason", "")
+        return ""
+    f = fixture("yield", b"open: D-1.1 ship the decided change\n")
+    f.set_turn_state({})
+    result = hooks.orch_yield_tool(f.payload("PreToolUse", "ScheduleWakeup", {"prompt": "recheck D-1.1"}))
+    check("decided/yield-tool-parity", (_verdict(result), "D-1.1" in deny_reason(result)), ("deny", True))
+    f = fixture("ask", b"open: D-1.1 ship the decided change\n")
+    f.mode.write_text("Operating-mode: attended-autonomous\n", encoding="utf-8")
+    f.set_turn_state({})
+    result = hooks.orch_ask_guard(f.payload("PreToolUse", "AskUserQuestion",
+                                            {"questions": [{"question": "pick"}]},
+                                            extra={"tool_use_id": "tu-decided"}))
+    check("decided/attended-ask-parity", (_verdict(result), "D-1.1" in deny_reason(result)), ("deny", True))
     # With no record.decided_steps the stop context and its basis are exactly those built with the merge
     # skipped altogether.
     f = Fixture(base, "undeclared")

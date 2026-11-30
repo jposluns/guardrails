@@ -306,17 +306,23 @@ would otherwise read as 1 and 0). An enumerator stopped at its timeout is an enu
 is optional; a registry without it decides exactly as before. Each line is `open: <step> <title>` or
 `done: <step> <title>`, where `<step>` is a decision id (as a pending-decisions row id, for example
 `D-12`), a dot and a step number from 1 to 9999 (`D-12.3`), and an `open:` line may end with
-`hold: <decision id>`. Blank lines and lines starting with `#` are skipped. The Stop, TeammateIdle,
-yield-tool and attended-ask bindings add every `open:` step the enumeration does not already list as a
-granted open item, and every `done:` step as its closed receipt, before classification and the
-anti-shrinkage checkpoint, so an undone step is actionable work and a step that leaves the record with no
-`done:` mark is held. A step is held only by its `hold:` reference, resolved against the pending-decisions
-record exactly as an enumerated human-decision blocker is; no other text on the line holds it. A record
-that cannot be read, is not a regular file, is larger than 65536 bytes or is not UTF-8, or that has a line
-outside this grammar, a repeated step id or a hold on a `done:` line, is a cannot-evaluate
-(`record:decided_steps`), and a step the record holds open while the enumeration closes it is held as a
-conflict. The resume audit probes and parses the same record, and the resume barrier does not exempt it,
-because the record is the maintainer's, not the session's.
+`hold: <decision id>`. Every line break Python's `str.splitlines` knows ends a line (LF, CR, CRLF, VT, FF,
+the file, group and record separators, NEL, U+2028 and U+2029), and any other C0 or C1 control character
+except a tab puts the line outside the grammar. Blank lines and lines starting with `#` are skipped. The
+Stop, TeammateIdle, yield-tool and attended-ask bindings merge the record into the enumeration before
+classification and the anti-shrinkage checkpoint: every `open:` step is an open, granted item and every
+`done:` step its closed receipt, so an undone step is actionable work and a step that leaves the record
+with no `done:` mark is held. The record decides an id the enumeration also lists: an enumerated item that
+says anything else (another state, an ungranted item, or any blocker but the step's own hold) is a
+cannot-evaluate on that id, never a blocked, waiting, proposed or closed item. A step is held only by its
+`hold:` reference, and only when the pending-decisions record has exactly one row for that id, of the form
+`<decision id>: open granted: maintainer` with optional text after it, and the decided-steps record lists
+no step of that decision itself; any other hold is a cannot-evaluate on the step, and no other text on the
+line holds it. A step dispatched to a live task is not held as waiting, since the record carries no
+tracked-task blocker. A record that cannot be read, is not a regular file, is larger than 65536 bytes or is
+not UTF-8, or that has a line outside this grammar, a repeated step id or a hold on a `done:` line, is a
+cannot-evaluate (`record:decided_steps`). The resume audit probes and parses the same record, and the
+resume barrier does not exempt it, because the record is the maintainer's, not the session's.
 
 `state_dir` defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/aiqt-guardrails/orch/<repo-key>/`
 (repo-key is a digest of the root path). The machine-written state there is `dispatch-ledger.jsonl`,
