@@ -23982,6 +23982,33 @@ _GENSRC_DOUBT_RE = re.compile(r">|(?<![a-z0-9_])(?:python|(?:{})(?![a-z0-9_]))".
     sorted(re.escape(word) for word in _GENSRC_WRITERS | _GENSRC_BARE_WRAPPERS | set(_GATE_WRAPPER_GRAMMAR)))))
 _GENSRC_OPAQUE_RE = re.compile(r"[$`*?\[{]")
 _GENSRC_GLOB_CHARS = frozenset("*?[")
+# The extglob openers bash reads as a pattern under shopt -s extglob (_gensrc_extglob_word): a sink or cd word
+# holding one names whatever the pattern matches at run time (.@(c)laude matching .claude), as the git gate reads
+# _GATE_EXTGLOB_OPENERS. '*(' and '?(' are named too, so a quoted one is opaque as well (an over-reading).
+_GENSRC_EXTGLOB_OPENERS = ("@(", "!(", "+(", "*(", "?(")
+
+
+def _gensrc_extglob_word(word):
+    """True when word, a de-quoted sink or cd word, holds an extglob opener (_GENSRC_EXTGLOB_OPENERS). The
+    word is de-quoted, so a quoted opener, which bash keeps literal, is read the same way (an over-reading)."""
+    return any(opener in word for opener in _GENSRC_EXTGLOB_OPENERS)
+
+
+def _gensrc_extglob_segment(seg):
+    """seg, with the '(' of an extglob opener the lexer split off given back to the word before it. The shared
+    lexer ends a segment at an unquoted '(' (sep_after '('), so a word bash reads as the pattern .@(c)laude under
+    shopt -s extglob reaches the gensrc walk as a word .@ that ends its segment, and the rest as other segments.
+    In a segment ending in '(', every argv word and redirect target whose last character is the head of an
+    opener (@ ! + * ?) gets the '(' back, so _gensrc_extglob_word reads it as opaque; the lexer keeps no word
+    positions, so every such word of the segment is marked, not only the one the '(' follows (an over-reading).
+    A bare ! argv word, the reserved word of ! (cmd), is left as it is."""
+    if seg.sep_after != "(":
+        return seg
+    heads = tuple(opener[0] for opener in _GENSRC_EXTGLOB_OPENERS)
+    argv = [word + "(" if word.endswith(heads) and word != "!" else word for word in seg.argv]
+    redirects = [red._replace(target=red.target + "(") if isinstance(red.target, str) and red.target.endswith(heads)
+                 else red for red in seg.redirects]
+    return seg._replace(argv=argv, redirects=redirects)
 _GENSRC_HEREDOC_WORD_RE = re.compile(r"[A-Za-z0-9_.-]+\Z")
 _GENSRC_REMOTE_RE = re.compile(r"[^/]*:|rsync://")
 # The writer specs gensrc adds beside the review-dispatch-pin table (_RDP_WRITER_OPTIONS, whose cp, mv and ln
@@ -24165,9 +24192,13 @@ def _gensrc_resolve(word, opaque, tilde, base):
     (_GENSRC_INNER_TILDE_RE: bash expands it outside posix mode and keeps it literal inside), so it cannot either,
     and never resolves as a literal ~ path; a
     .. component cannot (the shell resolves it logically, the filesystem physically); a relative word with no
-    known working directory cannot."""
+    known working directory cannot, and neither can a word holding an extglob opener (_gensrc_extglob_word:
+    with shopt -s extglob, .@(c)laude names .claude)."""
     if not word or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in word):
         return None, "a sink whose target is empty or carries a control character"
+    if _gensrc_extglob_word(word):
+        return None, ("a sink whose target holds an extglob opener (@( !( +( *( or ?( ), a pattern under shopt -s "
+                      "extglob that may match any path")
     if tilde and not opaque:
         return None, ("a sink word holding a ~ after = or :, which bash expands as a tilde in an assignment-shaped "
                       "word (dd of=~/x) outside posix mode and keeps literal inside it")
@@ -24385,8 +24416,8 @@ def _gensrc_cd_context(segments):
 def _gensrc_cd(prog, argv, aop, atl, base, context, visited):
     """The working directories a cd or pushd segment (argv starts at the command word) may leave, as a tuple:
     (path,) when its effect is CERTAIN; (None,) when the guard can name no directory it reaches (popd, a bare
-    cd or pushd, cd -, more than one operand, an opaque operand other than a clean leading tilde, a relative
-    operand with no base); and (None, path, ...) when it is UNCERTAIN: the directory is unknown, and these are
+    cd or pushd, cd -, more than one operand, an opaque operand other than a clean leading tilde, an operand
+    holding an extglob opener (_gensrc_extglob_word), a relative operand with no base); and (None, path, ...) when it is UNCERTAIN: the directory is unknown, and these are
     directories it may reach, at most _GENSRC_MAX_CD. A literal operand resolves lexically (absolute, or joined
     onto base and normalized) under the _GENSRC_MAX_TARGET length bound, and that reading is certain only when
     nothing steers the change elsewhere. It is uncertain for: a pushd stack rotation (+N or -N), reaching any
@@ -24412,6 +24443,8 @@ def _gensrc_cd(prog, argv, aop, atl, base, context, visited):
         return (None,)                                # no operand (HOME/rotate) or ambiguous
     at = operands[0]
     word = argv[at]
+    if _gensrc_extglob_word(word):
+        return (None,)                                # an extglob pattern names no directory the guard knows
     if not aop[at] and _GENSRC_INNER_TILDE_RE.search(word):
         return (None,)                                # a ~ after = or : that bash may expand
     if aop[at]:
@@ -25011,7 +25044,9 @@ def _bash_write_effects(segments, cwd):
     ~ is. Each segment contributes every
     output redirect (>, >>, >|, &>, &>>, <> and >& to a file, never only the last; a /dev or /proc target or
     a descriptor is no sink, an opaque target is uncleared), the time -o output, and its peeled program
-    effects (_gensrc_program_effects); env -C makes that segment working directory unknown."""
+    effects (_gensrc_program_effects); env -C makes that segment working directory unknown. A segment ending
+    in ( is read with the ( of an extglob opener given back to the word before it (_gensrc_extglob_segment),
+    so a sink or cd word holding one is opaque."""
     effects = []
     bases = (cwd,)   # the unknown directory (None) first, then each one an uncertain change may reach
     visited = [] if cwd is None else [cwd]   # every directory reached so far, what a stack rotation may reach
@@ -25020,7 +25055,7 @@ def _bash_write_effects(segments, cwd):
     anchored = True  # bases hold whatever earlier commands did; False after a cd whose success is assumed
     stack = []
     prev = ""
-    for seg in segments:
+    for seg in map(_gensrc_extglob_segment, segments):
         argv, aop, atl = seg.argv, seg.argv_opaque, seg.argv_leading_tilde
         pi, chdir, outputs, fault = _gensrc_peel(argv)
         prog = _gate_word(argv[pi]) if fault is None and pi < len(argv) and not aop[pi] else None
@@ -25183,34 +25218,41 @@ def _gensrc_holds(entries, directory, root_c, cache=None):
     return None
 
 
-# The characters after which a path run is no literal prefix (_gensrc_prefix_fits): a $ and the ) closing a $( or
-# $((, a backquote, a quote, a tilde, a brace and a backslash; the special-parameter characters @ * ? ! # that
-# follow a $ ($@, $*, $?, $!, $#); and the glob characters * ? [ ]. The other special parameters, $- and the
-# positional $0 to $9, put the - or digit inside the run, so the $ is the character before it.
-_GENSRC_PREFIX_UNKNOWN = frozenset("$`)'\"~{}\\@*?!#[]")
+# The only characters a path run may start after and still be read as a literal prefix (_gensrc_prefix_fits): a
+# blank (a space, a tab or a newline) and the plain redirection and command-separator characters > < | ; &. The
+# start of the command counts too. This is an ALLOWLIST: a run after any other character (a $, a quote, a brace,
+# a comma, a colon, an =, a glob character, a closing paren, any character at all) is no literal prefix, so the
+# class of characters before a run that can spell part of the directory is closed by construction, not by naming
+# each one.
+_GENSRC_PREFIX_BOUNDARY = frozenset(" \t\n><|;&")
 
 
 def _gensrc_prefix_fits(command, start, parent_parts):
     """Whether the path text written straight before command[start] can lead to an entry whose parent
     directory is parent_parts (a tuple of repository-relative components, empty for a root-level entry). The
     prefix is the run of path characters [A-Za-z0-9_./-] ending at start. It fits unless it is a clean
-    literal path ending in '/' whose last components and parent_parts' last components (as many as the shorter
-    holds) differ: no prefix, one not ending in '/', any '.', '..' or empty component, and a root-level entry
-    all fit, so only a spelled-out different directory (plugin/aiqt/ for the entry .claude/rules/aiqt/) is
-    ruled out. A run written straight after an expansion, a glob or a character that changes how the shell
-    reads it (_GENSRC_PREFIX_UNKNOWN: a $ of any expansion, the ) closing a $( or $(( and a backquote, a single
-    or double quote, a tilde, a brace, a backslash, a special-parameter character after a $ (@ * ? ! #; $- and
-    a positional digit sit inside the run, right after its $) and a glob character (* ? [ ])) is not a literal
-    prefix: the text before it can spell any directory (R=.claude/rules then $R/aiqt/a.md, set -- .c then
-    $@laude/rules/aiqt/a.md, or .*laude/rules/aiqt/a.md matching .claude), so it fits. That also counts a
-    quoted literal other directory ("plugin/aiqt/a.md"), and a run after one of those characters written as a
-    literal (a@b/aiqt/a.md), as a mention, a disclosed over-denial. RESIDUAL: a directory symlinked to the
-    entry's parent under another name is then not a mention."""
+    literal path ending in '/' that starts a word and whose last components and parent_parts' last components
+    (as many as the shorter holds) differ: no prefix, one not ending in '/', any '.', '..' or empty component,
+    and a root-level entry all fit, so only a spelled-out different directory (plugin/aiqt/ for the entry
+    .claude/rules/aiqt/) is ruled out. The run starts a word only where it starts the command or follows a
+    character of _GENSRC_PREFIX_BOUNDARY (a space, a tab, a newline, or one of > < | ; &) that no backslash
+    stands before (a backslash and a newline are a line continuation that joins the run to the text before
+    it); a run in any other position fits (an ALLOWLIST, so a run after $R, ${X:-, a quote, a brace or a comma
+    of a brace list, a glob character or any character not named there counts: the text before it can spell
+    any directory, as R=.claude/rules then $R/aiqt/a.md, ${X:-.claude/rules/aiqt/a.md} or
+    .c{x,laude/rules/aiqt/a.md} do). A run that starts with '-' fits too, since an option may glue its value to
+    its letter (-o.claude/rules/aiqt/a.md). That also counts a quoted literal other directory
+    ("plugin/aiqt/a.md"), an assigned one (F=plugin/aiqt/a.md) and any run after a character outside the
+    allowlist written as a literal (a@b/aiqt/a.md, of=plugin/aiqt/a.md) as a mention, a disclosed over-denial.
+    RESIDUAL: a directory symlinked to the entry's parent under another name is then not a mention."""
     prefix = re.search(r"[A-Za-z0-9_./-]*\Z", command[:start]).group(0)
     if not prefix.endswith("/") or not parent_parts:
         return True
     before = start - len(prefix)
-    if before > 0 and command[before - 1] in _GENSRC_PREFIX_UNKNOWN:
+    if before > 0 and (command[before - 1] not in _GENSRC_PREFIX_BOUNDARY
+                       or command[before - 2:before - 1] == "\\"):
+        return True
+    if prefix.startswith("-"):
         return True
     parts = prefix.rstrip("/").split("/")
     if parts[0] == "":
@@ -25227,9 +25269,10 @@ def _gensrc_mentions(entries, command, root_c):
     case-sensitively as this filesystem is, each bounded by characters that cannot continue a path word
     (so GEN.md.bak and gen-extra name neither GEN.md nor gen/). A basename written after a path prefix
     counts only where that prefix can lead to the entry's directory (_gensrc_prefix_fits), so a command
-    naming plugin/aiqt/LICENSE does not name the entry .claude/rules/aiqt/, while aiqt/x, rules/aiqt/x,
-    ./aiqt/x, an absolute path ending in .claude/rules/aiqt/x and a prefix written after an expansion, quote,
-    tilde, brace, backslash, special parameter or glob character ($R/aiqt/x, $@x/aiqt/x, .*x/aiqt/x) still do.
+    naming plugin/aiqt/LICENSE as a word of its own does not name the entry .claude/rules/aiqt/, while aiqt/x,
+    rules/aiqt/x, ./aiqt/x, an absolute path ending in .claude/rules/aiqt/x and a prefix that does not start a
+    word after a blank, the start of the command or one of > < | ; & ($R/aiqt/x, ${X:-x/aiqt/x}, .c{x,x/aiqt/x},
+    .*x/aiqt/x) still do.
     An authoring-scoped entry counts only where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
     over-denial: naming a registered target in a command whose writes cannot be cleared is treated as
     touching it) and notes otherwise."""

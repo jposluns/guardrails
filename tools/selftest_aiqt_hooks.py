@@ -20190,10 +20190,12 @@ def _heredoc_text_mark_failures():
 # (gb-pf-*) The mention prefix rule of the gensrc Bash channel (_gensrc_prefix_fits), judged in a repository
 # carrying the shipped .aiqt/gensrc.json, whose unscoped tree entry .claude/rules/aiqt/ has a parent directory.
 # Each command holds a write the guard cannot clear, so it denies where the text names that entry and notes
-# where it does not. A path run written straight after an expansion ($ in any form, a backquote), a quote, a
-# tilde, a brace, a backslash, a special-parameter character after a $ (@ * ? ! #) or a glob character (* ? [ ])
-# is an unknown prefix that may spell .claude/rules/, so the aiqt after it is a mention; a literal prefix naming
-# another directory is still none. Each row is (label, expected, command).
+# where it does not. The prefix rule is an ALLOWLIST: a path run is a literal prefix only where it starts the
+# command or follows a blank (space, tab, newline) or one of > < | ; & with no backslash before that character,
+# and does not start with -; a run in any other position (after an expansion, a quote, a brace or a comma of a
+# brace list, a colon, an =, a glob character, any character not named) is an unknown prefix that may spell
+# .claude/rules/, so the aiqt after it is a mention. A literal prefix naming another directory in a word of its
+# own is still none. Each row is (label, expected, command).
 _GB_PREFIX_CASES = (
     ("(gb-pf-dollar) an unquoted $R before /aiqt/ is an unknown prefix, so the mention denies", "deny",
      "echo x > $R/aiqt/a.md"),
@@ -20219,10 +20221,12 @@ _GB_PREFIX_CASES = (
      "echo x > \"$F\" .clau\\de/rules/aiqt/a.md"),
     ("(gb-pf-quoted-literal) a quoted literal other directory is read as an unknown prefix too (a disclosed "
      "over-denial), so the mention denies", "deny", "echo x > \"$F\" \"plugin/aiqt/a.md\""),
-    ("(gb-pf-keep-relative) a literal relative prefix naming another directory is still no mention, so it notes",
-     "allow-note", "F=plugin/aiqt/a.md; echo x > \"$F\""),
-    ("(gb-pf-keep-absolute) a literal absolute prefix naming another directory is still no mention, so it notes",
-     "allow-note", "F=/srv/repo/plugin/aiqt/a.md; echo x > \"$F\""),
+    ("(gb-pf-assign-relative) a relative prefix after the = of an assignment is outside the allowlist, so the "
+     "mention denies (a disclosed over-denial)", "deny", "F=plugin/aiqt/a.md; echo x > \"$F\""),
+    ("(gb-pf-assign-absolute) an absolute prefix after the = of an assignment is outside the allowlist, so the "
+     "mention denies (a disclosed over-denial)", "deny", "F=/srv/repo/plugin/aiqt/a.md; echo x > \"$F\""),
+    ("(gb-pf-keep-absolute) a literal absolute prefix naming another directory in its own word is still no "
+     "mention, so it notes", "allow-note", "echo x > \"$F\" /srv/repo/plugin/aiqt/a.md"),
     ("(gb-pf-keep-word) a literal other directory in its own word is still no mention, so it notes",
      "allow-note", "echo x > \"$F\" plugin/aiqt/a.md"),
     ("(gb-pf-keep-earlier-expansion) an expansion in an earlier word leaves a later literal prefix known, so it "
@@ -20255,6 +20259,93 @@ _GB_PREFIX_CASES = (
      "echo x > $-laude/rules/aiqt/a.md"),
     ("(gb-pf-digit-control) a positional $1 puts its digit inside the run, right after the $, so the mention "
      "denies", "deny", "echo x > $1laude/rules/aiqt/a.md"),
+    # Reproduced spellings: a default-value expansion puts its - inside the run after a colon,
+    # and a brace list puts the run after a comma. Each failed open to a note under the deny set.
+    ("(gb-pf-default-redirect) a run inside ${X:-...} follows a colon, outside the allowlist, so the mention "
+     "denies", "deny", "echo x > ${X:-.claude/rules/aiqt/00-project-integrity.md}"),
+    ("(gb-pf-default-quoted) a run inside a double-quoted ${X:-...} follows a colon, so the mention denies",
+     "deny", "echo x > \"${X:-.claude/rules/aiqt/00-project-integrity.md}\""),
+    ("(gb-pf-default-tee) a tee operand ${X:-...} puts its run after a colon, so the mention denies", "deny",
+     "echo x | tee ${X:-.claude/rules/aiqt/00-project-integrity.md}"),
+    ("(gb-pf-brace-comma) a run after the comma of a brace list (.c{x,laude/...}) denies", "deny",
+     "echo x | tee .c{x,laude/rules/aiqt/00-project-integrity.md}"),
+    ("(gb-pf-brace-comma-deeper) a run after a comma deeper in the path (.claude/rule{x,s/...}) denies", "deny",
+     "echo x | tee .claude/rule{x,s/aiqt/00-project-integrity.md}"),
+    # One row per character class the deny set missed before a run: each failed open to a note under it.
+    ("(gb-pf-colon) a run after a colon is outside the allowlist, so the mention denies", "deny",
+     "echo x > \"$F\" a:x/aiqt/a.md"),
+    ("(gb-pf-comma) a run after a comma is outside the allowlist, so the mention denies", "deny",
+     "echo x > \"$F\" a,x/aiqt/a.md"),
+    ("(gb-pf-equals) a run after an = is outside the allowlist, so the mention denies", "deny",
+     "echo x > \"$F\" of=x/aiqt/a.md"),
+    ("(gb-pf-percent) a run after a % (${X%...}) is outside the allowlist, so the mention denies", "deny",
+     "echo x > ${X%x/aiqt/a.md}"),
+    ("(gb-pf-plus) a run after a + (${X:+...}) is outside the allowlist, so the mention denies", "deny",
+     "echo x > ${X:+x/aiqt/a.md}"),
+    ("(gb-pf-caret) a run after a ^ is outside the allowlist, so the mention denies", "deny",
+     "echo x > \"$F\" a^x/aiqt/a.md"),
+    ("(gb-pf-paren-open) a run after an opening paren is outside the allowlist, so the mention denies", "deny",
+     "echo x > \"$F\"; (x/aiqt/a.md)"),
+    ("(gb-pf-carriage-return) a run after a carriage return (not a bash blank) is outside the allowlist, so the "
+     "mention denies", "deny", "echo x > \"$F\" a\rx/aiqt/a.md"),
+    ("(gb-pf-form-feed) a run after a form feed (not a bash blank) is outside the allowlist, so the mention denies",
+     "deny", "echo x > \"$F\" a\x0cx/aiqt/a.md"),
+    ("(gb-pf-non-ascii) a run after a non-ASCII character is outside the allowlist, so the mention denies", "deny",
+     "echo x > \"$F\" aéx/aiqt/a.md"),
+    ("(gb-pf-line-continuation) a backslash and a newline join the run to the text before it, so a newline after "
+     "a backslash is no word start and the mention denies", "deny",
+     "echo x > ${X:-.c\\\nlaude/rules/aiqt/00-project-integrity.md}"),
+    ("(gb-pf-option-glued) a run starting with - may be an option with its value glued on (sort -o.claude/...), "
+     "so the mention denies", "deny", "echo x > \"$F\"; sort -o.claude/rules/aiqt/a.md a"),
+    # The honest cases the prefix rule exists for: a literal other directory starting a word after a blank, the
+    # start of the command or one of > < | ; & is still no mention, and a cleared write there still allows.
+    ("(gb-pf-keep-tab) a literal other directory after a tab is still no mention, so it notes", "allow-note",
+     "echo x > \"$F\"\tplugin/aiqt/a.md"),
+    ("(gb-pf-keep-newline) a literal other directory after a newline is still no mention, so it notes",
+     "allow-note", "echo x > \"$F\"\ncat plugin/aiqt/a.md"),
+    ("(gb-pf-keep-command-start) a literal other directory starting the command is still no mention, so it notes",
+     "allow-note", "plugin/aiqt/run.sh > \"$F\""),
+    ("(gb-pf-keep-redirect) a literal other directory right after > is still no mention, so it notes",
+     "allow-note", "echo x >plugin/aiqt/a.md; echo y > \"$F\""),
+    ("(gb-pf-keep-input) a literal other directory right after < is still no mention, so it notes", "allow-note",
+     "cat <plugin/aiqt/a.md > \"$F\""),
+    ("(gb-pf-keep-pipe) a literal other directory right after | is still no mention, so it notes", "allow-note",
+     "echo x > \"$F\"|plugin/aiqt/run.sh"),
+    ("(gb-pf-keep-semicolon) a literal other directory right after ; is still no mention, so it notes",
+     "allow-note", "echo x > \"$F\";plugin/aiqt/run.sh"),
+    ("(gb-pf-keep-ampersand) a literal other directory right after & is still no mention, so it notes",
+     "allow-note", "echo x > \"$F\"&plugin/aiqt/run.sh"),
+    ("(gb-pf-keep-cleared-redirect) a literal write to plugin/aiqt/ is cleared, so it still allows silently",
+     "allow", "echo x > plugin/aiqt/a.md"),
+    ("(gb-pf-keep-cleared-copy) a literal copy into plugin/aiqt/ is cleared, so it still allows silently",
+     "allow", "cp a.md plugin/aiqt/"),
+)
+
+
+# (gb-eg-*) Extglob sink words in the gensrc Bash channel, judged as the gb-pf-* rows are: with shopt -s extglob
+# on a line before the write, bash reads a word holding @( !( +( *( or ?( as a pattern that may match the
+# generated path, so the word is opaque (an uncleared write), as the git gate reads _GATE_EXTGLOB_OPENERS. Each
+# deny and note row here was allowed silently before, its pattern read as a literal unregistered path.
+_GB_EXTGLOB_CASES = (
+    ("(gb-eg-at-redirect) a redirect target .@(c)laude/... is opaque and names aiqt, so it denies", "deny",
+     "shopt -s extglob\necho x > .@(c)laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-eg-bang-redirect) a redirect target .!(x)laude/... is opaque and names aiqt, so it denies", "deny",
+     "shopt -s extglob\necho x > .!(x)laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-eg-at-component) a redirect target with @(aiqt) as a component is opaque and names aiqt, so it denies",
+     "deny", "shopt -s extglob\necho x > .claude/rules/@(aiqt)/00-project-integrity.md"),
+    ("(gb-eg-at-tee) a tee operand .@(c)laude/... is opaque and names aiqt, so it denies", "deny",
+     "shopt -s extglob\necho x | tee .@(c)laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-eg-at-cp) a copy destination .@(c)laude/... is opaque and names aiqt, so it denies", "deny",
+     "shopt -s extglob\ncp /etc/hostname .@(c)laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-eg-at-root-file) a redirect target @(AGENTS).md is opaque and spells no registered name, so it notes "
+     "rather than allowing silently", "allow-note", "shopt -s extglob\necho x > @(AGENTS).md"),
+    ("(gb-eg-plus-redirect) a redirect target .+(c)laude/... is opaque and names aiqt, so it denies", "deny",
+     "shopt -s extglob\necho x > .+(c)laude/rules/aiqt/00-project-integrity.md"),
+    ("(gb-eg-cd) a cd operand .@(c)laude/rules names no directory the guard knows, so the relative sink after it "
+     "is uncleared and names aiqt, and it denies", "deny",
+     "shopt -s extglob\ncd .@(c)laude/rules && echo x > aiqt/a.md"),
+    ("(gb-eg-control-literal) a literal unregistered target with no opener keeps its silent allow", "allow",
+     "shopt -s extglob\necho x > notes/a.md"),
 )
 
 
@@ -20306,6 +20397,11 @@ def _gensrc_prefix_expansion_failures():
 def _gensrc_ansi_c_failures():
     """(gb-ac-*) Every _GB_ANSI_C_CASES row, judged as _gensrc_prefix_expansion_failures judges its rows."""
     return _gensrc_registry_case_failures(_GB_ANSI_C_CASES, "gb-ac")
+
+
+def _gensrc_extglob_failures():
+    """(gb-eg-*) Every _GB_EXTGLOB_CASES row, judged as _gensrc_prefix_expansion_failures judges its rows."""
+    return _gensrc_registry_case_failures(_GB_EXTGLOB_CASES, "gb-eg")
 
 
 def _gensrc_registry_case_failures(cases, tag):
@@ -40209,6 +40305,7 @@ def _main_isolated(monitor):
             bexpect(_gb_label, _gb_want, _gb_cmd, _gb_cwd)
         failures.extend(_gensrc_prefix_expansion_failures())
         failures.extend(_gensrc_ansi_c_failures())
+        failures.extend(_gensrc_extglob_failures())
         # (gb-reach-*) the skip_empty pre-pass of _gensrc_bash against the full lex, on every gb command: both
         # lexes give the same flags (gb-reach-flags); a command any reading of whose full lex has an effect holds a
         # segment that can add one (_gensrc_reach, gb-reach-writes); and where its text holds no ) and no segment
