@@ -318,14 +318,18 @@ that leaves the record with no `done:` mark is held. The record decides an id th
 an enumerated item that says anything else (another state, an ungranted item, or any blocker but the
 step's own hold) is a cannot-evaluate on that id, never a blocked, waiting, proposed or closed item. A step
 is held only by its `hold:` reference, and only when the decided-steps record lists no step of that
-decision itself, the pending-decisions record passes the escape sentinel's acceptance test (a regular
-file with one hard link, reached without following a symlink, owned by a uid other than the guard's
-effective uid, and not group- or other-writable), and, its text split on LF with look-alike hyphens read as
-`-`, that record has exactly one row for that id, written exactly `<decision id>: open granted: maintainer`
-with nothing after it. Any other hold is a cannot-evaluate on the step, and no other text on the line holds
-it. A row in a pending-decisions record the assistant's uid owns or can write is the assistant's own text,
-so it never holds a step; the test proves only that the record is not the guard's uid's, never who wrote
-the row. A step held as a cannot-evaluate by a disagreeing item or a refused hold is also classified as the
+decision itself, the pending-decisions record passes the escape sentinel's acceptance test with the
+repository root, not the state directory, as its anchor (the same code: a path with no `..` component,
+resolved under the root, so an absolute path outside it is refused, reached without following any
+symlinked path component, the final name included, then a regular file with one hard link, owned by a uid
+other than the guard's effective uid, and not group- or other-writable), and, its text read from the
+descriptor that test stat'ed and split on LF with look-alike hyphens read as `-`, that record has exactly
+one row for that id, written exactly `<decision id>: open granted: maintainer` with nothing after it. Any
+other hold is a cannot-evaluate on the step, and no other text on the line holds it. A row in a
+pending-decisions record the assistant's uid owns or can write is the assistant's own text, so it never
+holds a step; the test proves only that the record is not the guard's uid's, never who wrote the row, and,
+as for the sentinel, the component walk is a best-effort lstat walk, so a narrow window remains between it
+and the open. A step held as a cannot-evaluate by a disagreeing item or a refused hold is also classified as the
 record's own item with its hold removed, so an undone step stays actionable and the attended-ask deny for
 actionable work, which the ask cap never relieves, stands; that deny leaves decided steps out of its
 record-as-blocked exit. A step dispatched to a live task is not held as waiting, since the record carries

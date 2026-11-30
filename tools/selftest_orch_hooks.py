@@ -19840,14 +19840,18 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     f = fixture("done", b"done: D-1.1 ship the decided change\n")
     check("decided/done-step-allows", stop(f)[0], "allow")
 
-    def as_operator(f, mode=0o100644):
+    def as_operator(f, mode=0o100644, nlink=1, seam=None):
         # (stop verdict, held ids) with the hold's ownership seam standing in a pending-decisions record owned
-        # by another uid (this host has one uid, so a real one cannot be made here); mode is its st_mode
+        # by another uid (this host has one uid, so a real one cannot be made here); mode and nlink are its
+        # st_mode and st_nlink, and seam, when given, replaces the stand-in whole. An exception is returned
+        # as its type name, so a reverted leg that raises reads as a red row, not a stopped family.
         saved_stat = hooks._orch_pending_owner_stat
-        hooks._orch_pending_owner_stat = lambda _path: type("St", (), {
-            "st_mode": mode, "st_nlink": 1, "st_uid": os.geteuid() + 1})()
+        hooks._orch_pending_owner_stat = seam or (lambda _fd: type("St", (), {
+            "st_mode": mode, "st_nlink": nlink, "st_uid": os.geteuid() + 1})())
         try:
             return (stop(f)[0], held(f))
+        except Exception as exc:  # noqa: BLE001 - a red row, not a stopped family
+            return type(exc).__name__
         finally:
             hooks._orch_pending_owner_stat = saved_stat
     granted_row = "D-9: open granted: maintainer\n"
@@ -19860,6 +19864,66 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     # allowed the stop when the ownership test was skipped).
     check("decided/hold-actor-owned-record-held", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
     check("decided/hold-operator-owned-writable-held", as_operator(f, 0o100664), ("block2", ["D-1.1"]))
+    # The other ownership legs, each on a stand-in that passes every leg but its own: a second hard link,
+    # a directory, and a descriptor the seam cannot stat (each allowed the stop with its leg removed, the
+    # last by raising).
+    check("decided/hold-operator-owned-hard-linked-held", as_operator(f, nlink=2), ("block2", ["D-1.1"]))
+    check("decided/hold-operator-owned-not-regular-held", as_operator(f, 0o040755), ("block2", ["D-1.1"]))
+    check("decided/hold-operator-owned-unopenable-held", as_operator(f, seam=lambda _fd: None),
+          ("block2", ["D-1.1"]))
+    # The record's path passes the escape sentinel's path legs with the repository root as the anchor: a
+    # record reached through a symlinked directory, one outside the root, and one named with a '..'
+    # component are each refused, though the stand-in stat says operator-owned (each allowed the stop
+    # with its leg gone; the first two at 19d297e0, which checked only the final component).
+    (f.root / "real").mkdir()
+    (f.root / "real" / "pending.md").write_text(granted_row, encoding="utf-8")
+    os.symlink(str(f.root / "real"), str(f.root / "link"))
+    outside = base / "hold-row-outside"
+    outside.mkdir()
+    (outside / "pending.md").write_text(granted_row, encoding="utf-8")
+    for cid, value in (("decided/hold-record-through-symlinked-dir-held", str(f.root / "link" / "pending.md")),
+                       ("decided/hold-record-outside-root-held", str(outside / "pending.md")),
+                       ("decided/hold-record-dotdot-path-held", str(f.root / "real" / ".." / "real" / "pending.md")),
+                       ("decided/hold-record-in-root-subdir-blocks", str(f.root / "real" / "pending.md"))):
+        f.reg["record"]["pending_decisions"] = value
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        check(cid, as_operator(f), ("allow", []) if cid.endswith("-blocks") else ("block2", ["D-1.1"]))
+    # The row is read from the descriptor the ownership test stats: here the seam replaces the record with
+    # an operator-owned one holding no granted row the moment it is asked, so a row read from the inode
+    # first opened is the assistant's own and the stat of that inode refuses it (a read from a second open,
+    # before or after the stat, paired the assistant's row with the operator's stat and allowed the stop).
+    f = fixture("hold-swap", b"open: D-1.1 ship hold: D-9\n")
+    f.pending.write_text(granted_row, encoding="utf-8")
+    swap = f.root / "operator-pending.md"
+    swap.write_text("D-9: resolved 2026-11-01, chose A\n", encoding="utf-8")
+    operator_inode = (os.stat(swap).st_dev, os.stat(swap).st_ino)
+
+    def swap_seam(arg):
+        if swap.exists():
+            os.replace(str(swap), str(f.pending))
+        real = os.fstat(arg) if isinstance(arg, int) else os.stat(arg, follow_symlinks=False)
+        if (real.st_dev, real.st_ino) != operator_inode:
+            return real
+        return type("St", (), {"st_mode": 0o100644, "st_nlink": 1, "st_uid": os.geteuid() + 1})()
+    check("decided/hold-row-read-from-stat-descriptor", as_operator(f, seam=swap_seam), ("block2", ["D-1.1"]))
+    # The other order: the record is the operator's when it is stat'ed, and the seam puts the assistant's
+    # granted row in its place right after the stat, so a row read from a second open after the stat (rather
+    # than from the stat'ed descriptor) allowed the stop.
+    f = fixture("hold-swap-after", b"open: D-1.1 ship hold: D-9\n")
+    f.pending.write_text("D-9: resolved 2026-11-01, chose A\n", encoding="utf-8")
+    actor = f.root / "actor-pending.md"
+    actor.write_text(granted_row, encoding="utf-8")
+    operator_inode = (os.stat(f.pending).st_dev, os.stat(f.pending).st_ino)
+
+    def swap_after_seam(arg):
+        real = os.fstat(arg) if isinstance(arg, int) else os.stat(arg, follow_symlinks=False)
+        if actor.exists():
+            os.replace(str(actor), str(f.pending))
+        if (real.st_dev, real.st_ino) != operator_inode:
+            return real
+        return type("St", (), {"st_mode": 0o100644, "st_nlink": 1, "st_uid": os.geteuid() + 1})()
+    check("decided/hold-row-not-read-from-second-open", as_operator(f, seam=swap_after_seam),
+          ("block2", ["D-1.1"]))
     f = fixture("hold-no-row", b"open: D-1.1 ship the decided change hold: D-9\n")
     check("decided/hold-without-row-cannot-evaluate", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
     # A hold counts only when the named pending-decisions row is the one row for that id, written exactly as

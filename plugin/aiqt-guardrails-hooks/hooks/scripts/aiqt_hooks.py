@@ -26828,6 +26828,48 @@ def _orch_escape_stat(path):
         os.close(fd)
 
 
+_ORCH_ESCAPE_PATH_DETAIL = {
+    "parent": "escape sentinel path contains '..' (rejected)",
+    "outside": "escape sentinel path is outside the operator-trusted anchor (rejected)",
+    "component": "escape sentinel has a symlinked path component (rejected)",
+    "symlink": "escape sentinel is a symlink (not followed; ignored)",
+}
+
+
+def _orch_anchored_path(anchor, raw):
+    """The path legs of the escape sentinel's acceptance test, shared by the sentinel (anchor: the state
+    dir) and the pending-decisions record a decided-steps hold reads (anchor: the repository root), so the
+    two cannot drift: (norm, None) for raw normalized, under anchor and reached from it through no
+    symlinked component, else (None, leg) naming the first leg it fails. "parent": raw has a '..'
+    component. "outside": raw is not under anchor (anchor is already a realpath). "component": a
+    component from anchor down to, not including, the final name is a symlink (a best-effort lstat walk,
+    not an openat under the anchor, so a narrow window remains between it and the caller's O_NOFOLLOW
+    open). "missing": such a component cannot be lstat'ed or holds a NUL character. "symlink": the final
+    name is a symlink, classified here by lstat so it surfaces as its own leg (an O_NOFOLLOW open would
+    report it only as unopenable). A final name lstat cannot reach is left to the caller's open."""
+    if os.pardir in raw.split(os.sep):
+        return (None, "parent")
+    norm = os.path.normpath(raw)
+    if not (norm == anchor or norm.startswith(anchor.rstrip(os.sep) + os.sep)):
+        return (None, "outside")
+    rel = os.path.relpath(norm, anchor)
+    parts = [] if rel in ("", os.curdir) else rel.split(os.sep)
+    cur = anchor
+    for comp in parts[:-1]:
+        cur = os.path.join(cur, comp)
+        try:
+            if stat.S_ISLNK(os.lstat(cur).st_mode):
+                return (None, "component")
+        except (OSError, ValueError):
+            return (None, "missing")
+    try:
+        if stat.S_ISLNK(os.lstat(norm).st_mode):
+            return (None, "symlink")
+    except (OSError, ValueError):
+        pass  # absent on disk, or a NUL character in the name: the caller's open is authoritative
+    return (norm, None)
+
+
 def _orch_escape_active(reg, root):
     """C.1: the escape sentinel opens the clean-ALLOW channel only when it is demonstrably an
     operator-created artefact in a trusted place, NOT the assistant's own: a REGULAR file with a single
@@ -26859,33 +26901,10 @@ def _orch_escape_active(reg, root):
         raw = declared if os.path.isabs(declared) else os.path.join(anchor, declared)
     else:
         raw = os.path.join(anchor, _ORCH_ESCAPE_NAME)
-    if os.pardir in raw.split(os.sep):
-        return (False, "escape sentinel path contains '..' (rejected)")
-    norm = os.path.normpath(raw)
-    if not (norm == anchor or norm.startswith(anchor.rstrip(os.sep) + os.sep)):
-        return (False, "escape sentinel path is outside the operator-trusted anchor (rejected)")
-    # refuse to follow a symlinked component from the anchor down to (not including) the final name
-    rel = os.path.relpath(norm, anchor)
-    parts = [] if rel in ("", os.curdir) else rel.split(os.sep)
-    cur = anchor
-    for comp in parts[:-1]:
-        cur = os.path.join(cur, comp)
-        try:
-            if stat.S_ISLNK(os.lstat(cur).st_mode):
-                return (False, "escape sentinel has a symlinked path component (rejected)")
-        except OSError:
-            return (False, None)  # a missing intermediate directory is simply no sentinel
-        except ValueError:
-            return (False, None)  # a component holding a NUL character names no sentinel
-    # a symlink AT the final name is a spoof: classify via lstat so it surfaces a detail (the seam's
-    # O_NOFOLLOW open would otherwise report it only as an unopenable None)
-    try:
-        if stat.S_ISLNK(os.lstat(norm).st_mode):
-            return (False, "escape sentinel is a symlink (not followed; ignored)")
-    except OSError:
-        pass  # absent on disk here: the seam is authoritative (and may be injected under test)
-    except ValueError:
-        pass  # a name holding a NUL character: the seam reads it as unopenable (None)
+    norm, leg = _orch_anchored_path(anchor, raw)
+    if leg is not None:
+        # a missing intermediate directory, or a component holding a NUL character, is simply no sentinel
+        return (False, _ORCH_ESCAPE_PATH_DETAIL.get(leg))
     st = _orch_escape_stat(norm)
     if st is None:
         return (False, None)
@@ -27163,56 +27182,101 @@ def _orch_decided_agrees(step, it):
             and blocker.get("ref") == step["blocker"]["ref"])
 
 
-def _orch_pending_owner_stat(path):
-    """The stat seam of the decided-steps hold's ownership test: _orch_escape_stat (an O_NOFOLLOW open and
-    an fstat of that descriptor, or None) on the pending-decisions record. Its own one-line helper so the
-    self-test can stand in an operator-owned stat on a single-uid host without also standing it in for the
-    escape sentinel."""
-    return _orch_escape_stat(path)
+_ORCH_PENDING_PATH_DETAIL = {
+    "parent": "has a '..' path component",
+    "outside": "is outside the repository root",
+    "component": "has a symlinked path component",
+    "missing": "has a path component that cannot be reached",
+    "symlink": "is a symlink",
+}
 
 
-def _orch_pending_owner_detail(reg, root):
-    """Why the declared pending-decisions record is not operator-owned for a decided-steps hold, or None
-    when it is. The escape sentinel's acceptance test (_orch_escape_active) applied to the record's final
-    component: reached without following a symlink, a regular file with a single hard link, owned by a uid
-    other than this guard's effective uid, and not group- or other-writable. A row the assistant can write
-    is a self-attestation, so a hold never counts from a record that fails this. Uid inequality proves
-    not-self, never operator identity; the stat and the read of the text are two opens, so a swap between
-    them is a residual (as for the sentinel)."""
+def _orch_pending_owner_stat(fd):
+    """The stat seam of the decided-steps hold's ownership test: os.fstat of the descriptor the
+    pending-decisions record was opened on with O_NOFOLLOW (the descriptor its text is then read from), or
+    None when that open failed (fd None) or the fstat fails. Its own helper so the self-test can stand in a
+    stat owned by another uid on a single-uid host without also standing it in for the escape sentinel."""
+    if fd is None:
+        return None
+    try:
+        return os.fstat(fd)
+    except OSError:
+        return None
+
+
+def _orch_pending_owned_text(reg, root):
+    """(text, owner) for the declared pending-decisions record a decided-steps hold reads: owner is why the
+    record is not operator-owned, or None when it is; text is its text, None when owner is not None or when
+    the read fails or the file is longer than _ORCH_BARRIER_MAX_BYTES. The test is the escape sentinel's
+    acceptance test (_orch_escape_active) with the realpath of the repository root as its anchor: the path
+    legs of _orch_anchored_path (no '..' component, under the root, no symlinked path component, the final
+    name not a symlink), then an O_NOFOLLOW open and, on the fstat of that descriptor, a regular file with a
+    single hard link, owned by a uid other than this guard's effective uid, and not group- or other-writable.
+    The text is read from that same descriptor, so the row judged is the row of the inode the stat judged. A
+    row the assistant can write is a self-attestation, so a hold never counts from a record that fails this.
+    Uid inequality proves not-self, never operator identity, and the component walk is best effort (a narrow
+    window remains between it and the open, as for the sentinel)."""
     rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
-    declared = _orch_path(root, rec.get("pending_decisions"))
-    if not declared:
-        return "is undeclared"
-    st = _orch_pending_owner_stat(declared)
-    if st is None:
-        return "cannot be opened without following a symlink"
-    if not stat.S_ISREG(st.st_mode):
-        return "is not a regular file"
-    if st.st_nlink != 1:
-        return "has more than one hard link"
-    if st.st_uid == os.geteuid():
-        return "is owned by the guard's own effective uid, so the assistant can write it"
-    if st.st_mode & 0o022:
-        return "is group- or other-writable"
-    return None
+    value = rec.get("pending_decisions")
+    if not _orch_path(root, value):
+        return (None, "is undeclared")
+    try:
+        anchor = os.path.realpath(root)
+    except (OSError, ValueError):
+        return (None, "cannot be placed under the repository root")
+    norm, leg = _orch_anchored_path(anchor, value if os.path.isabs(value) else os.path.join(anchor, value))
+    if leg is not None:
+        return (None, _ORCH_PENDING_PATH_DETAIL[leg])
+    try:
+        fd = os.open(norm, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_CLOEXEC", 0))
+    except (OSError, ValueError):
+        fd = None
+    data = None
+    try:
+        st = _orch_pending_owner_stat(fd)
+        if st is None:
+            return (None, "cannot be opened")
+        if not stat.S_ISREG(st.st_mode):
+            return (None, "is not a regular file")
+        if st.st_nlink != 1:
+            return (None, "has more than one hard link")
+        if st.st_uid == os.geteuid():
+            return (None, "is owned by the guard's own effective uid, so the assistant can write it")
+        if st.st_mode & 0o022:
+            return (None, "is group- or other-writable")
+        if fd is not None:
+            data = _orch_read_bounded(fd)
+    except OSError:
+        data = None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)  # once: after a failed close the descriptor number may already be reused
+            except OSError:
+                data = None
+    if data is None or len(data) > _ORCH_BARRIER_MAX_BYTES:
+        return (None, None)
+    return (_orch_record_surface_text(data), None)
 
 
 def _orch_decided_hold_detail(hold, decided, haystack, owner=None):
     """Why a decided-steps hold on decision id hold does not count, or None when it does. It counts only
     when the record lists no step of that decision itself (a decision whose steps are recorded is decided,
-    not pending), the pending-decisions record is operator-owned (owner, the _orch_pending_owner_detail
-    reason, is None), and its text (haystack, None when undeclared or unreadable) has exactly one line
-    holding the id at the row-id position classify_backlog reads, that line being exactly "<id>: open
-    granted: maintainer". The text is split on LF alone, as classify_backlog's row match reads it (the
-    surface reader has already read a CR and a CRLF as LF), and look-alike hyphens are folded to ASCII
-    before the rows are counted, so a row written with one makes the hold ambiguous rather than unseen."""
+    not pending), the pending-decisions record is operator-owned (owner, the _orch_pending_owned_text
+    reason, is None), and its text (haystack, read from the descriptor the ownership test judged; None when
+    it cannot be read in full) has exactly one line holding the id at the row-id position classify_backlog
+    reads, that line being exactly "<id>: open granted: maintainer". The text is split on LF alone, as
+    classify_backlog's row match reads it (the text has already had a CR and a CRLF read as LF), and
+    look-alike hyphens are folded to ASCII before the rows are counted, so a row written with one makes the
+    hold ambiguous rather than unseen."""
     if hold in decided:
         return "its hold names decision {}, whose own steps the decided-steps record lists; held".format(
             _orch_clip(hold, _ORCH_NAMED_ID_MAX))
-    if haystack is None:
-        return "its hold cannot be checked: the pending-decisions record is undeclared or unreadable; held"
     if owner is not None:
         return "its hold cannot count: the pending-decisions record {}; held".format(owner)
+    if haystack is None:
+        return "its hold cannot be checked: the pending-decisions record cannot be read in full; held"
     ref = re.escape(hold)
     rows = [ln for ln in haystack.split("\n")
             if re.match(_ORCH_PENDING_ROW_ID.format(ref), ln.translate(_ORCH_HYPHEN_FOLD))]
@@ -27261,8 +27325,7 @@ def _orch_merge_decided_steps(reg, root, payload):
     decided = {step["id"].rsplit(".", 1)[0] for step in steps}
     holds = [step for step in steps if step["state"] == "open" and step["blocker"] is not None
              and step["id"] not in conflicted]
-    haystack = _orch_pending_haystack(reg, root) if holds else None
-    owner = _orch_pending_owner_detail(reg, root) if holds else None
+    haystack, owner = _orch_pending_owned_text(reg, root) if holds else (None, None)
     for step in holds:
         why = _orch_decided_hold_detail(step["blocker"]["ref"], decided, haystack, owner)
         if why is not None:
@@ -41931,17 +41994,12 @@ def _orch_record_surface_read(path):
                      | getattr(os, "O_CLOEXEC", 0))
     except (OSError, ValueError) as exc:  # ValueError: a path with a NUL character
         return (None, str(exc))
-    chunks, total, detail = [], 0, None
+    data, detail = b"", None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             detail = "not a regular file"
         else:
-            while total <= _ORCH_BARRIER_MAX_BYTES:
-                chunk = os.read(fd, _ORCH_BARRIER_MAX_BYTES + 1 - total)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
+            data = _orch_read_bounded(fd)
     except OSError as exc:
         detail = str(exc)
     finally:
@@ -41951,7 +42009,22 @@ def _orch_record_surface_read(path):
             detail = detail or str(exc)
     if detail is not None:
         return (None, detail)
-    return (b"".join(chunks), None)
+    return (data, None)
+
+
+def _orch_read_bounded(fd):
+    """Read an open record descriptor up to its end but never past the bound: at most
+    _ORCH_BARRIER_MAX_BYTES + 1 bytes in all, so a caller tells a file longer than the bound by
+    len(data) > _ORCH_BARRIER_MAX_BYTES. Shared by _orch_record_surface_read and the decided-steps hold's
+    pending-decisions read; an OSError propagates to the caller, which owns the descriptor."""
+    chunks, total = [], 0
+    while total <= _ORCH_BARRIER_MAX_BYTES:
+        chunk = os.read(fd, _ORCH_BARRIER_MAX_BYTES + 1 - total)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
 
 
 def _orch_record_surface_text(data):
