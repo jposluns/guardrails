@@ -27291,14 +27291,17 @@ def _orch_decided_steps(reg, root):
     directory), a file longer than _ORCH_BARRIER_MAX_BYTES (a truncated record could drop a step), bytes that
     are not UTF-8, and any line the parser refuses are each a detail, which the caller holds as
     cannot-evaluate. A record block that is not a table reads as declaring nothing here, as it does for the
-    pending-decisions haystack; the resume audit raises it."""
+    pending-decisions haystack; the resume audit raises it. The key is read once, with a sentinel default
+    that tells an absent key from a present one whatever its value (None included)."""
+    undeclared = object()
     rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
-    if "decided_steps" not in rec:
+    value = rec.get("decided_steps", undeclared)
+    if value is undeclared:
         return (None, None)
-    path = _orch_path(root, rec.get("decided_steps"))
+    path = _orch_path(root, value)
     if not path:
         return (None, "the registry declares record.decided_steps with an unusable value ({})".format(
-            _orch_record_value_kind(rec.get("decided_steps"))))
+            _orch_record_value_kind(value)))
     data, detail = _orch_record_surface_read(path)
     if detail is not None:
         return (None, "declared decided-steps record unreadable ({})".format(

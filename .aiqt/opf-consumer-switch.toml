@@ -38,7 +38,7 @@ format-version = 1
 
 [detect]
 names = ["TODO.md", "changelog.toml", "roadmap.toml", "pending-fixes.toml", "orchestration.json", "orchestration.local.json"]
-keys = ["mistakes_register", "attestations", "pending_decisions", "handoff", "findings", "mode", "state_dir", "lease", "record"]
+keys = ["mistakes_register", "attestations", "pending_decisions", "handoff", "findings", "mode", "state_dir", "lease", "record", "decided_steps"]
 flags = ["--backlog"]
 modules = ["aiqt_hooks", "check_mistakes_register"]
 
