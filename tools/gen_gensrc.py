@@ -1231,38 +1231,21 @@ def self_test_main():
                                         "match its scoped entry, got {!r} and {!r}".format(label, rel, held, named))
                     # The full shipped registry in the adopter-shaped tree: _gensrc_mentions bounds an entry's name
                     # only by characters that cannot continue a path word, and '/' is not one of them, so the name
-                    # of the unscoped root NOTICE entry matches the basename of either NOTICE copy in a command,
+                    # of the unscoped root NOTICE entry matches the basename of a NOTICE copy in a command,
                     # which still matches that entry (a fail-safe over-denial: an uncleared write naming it is
-                    # denied). The unscoped tree entry .claude/rules/aiqt/ is NOT matched by a command naming a
-                    # path under the skill plugin root plugin/aiqt/: a basename after a spelled-out prefix counts
-                    # only where that prefix can lead to the entry's directory (_gensrc_prefix_fits), and plugin/
-                    # cannot lead to .claude/rules/. So the skill plugin's NOTICE copy matches the root NOTICE
-                    # entry like the others, and its LICENSE copy and manifest match none. No unscoped entry is
-                    # named LICENSE or marketplace.json, so a command naming the hooks plugin's LICENSE copy or
-                    # the marketplace file matches none (the twins). A change to any outcome fails here.
+                    # denied). Likewise the basename aiqt of the unscoped tree entry .claude/rules/aiqt/ matches
+                    # the aiqt component of any path under the skill plugin root plugin/aiqt/, and that entry
+                    # comes first in the registry, so a command naming any file there matches it (the same
+                    # fail-safe over-denial). No unscoped entry is named LICENSE or marketplace.json, so a command
+                    # naming a LICENSE copy outside plugin/aiqt/ or the marketplace file matches none (the twins).
+                    # A change to any outcome fails here.
                     if marker is None:
                         full = guard._gensrc_mentions(loaded, "cp x {}".format(rel), root_c)
-                        want_full = "NOTICE" if rel.endswith("/NOTICE") else None
+                        want_full = (".claude/rules/aiqt/" if rel.startswith("plugin/aiqt/")
+                                     else "NOTICE" if rel.endswith("/NOTICE") else None)
                         if (None if full is None else full[0]) != want_full:
                             failures.append("licence copies: {} with the full registry: a command naming {} "
                                             "must match {!r}, got {!r}".format(label, rel, want_full, full))
-                # The prefix rule keeps every mention that can reach the tree entry .claude/rules/aiqt/ (the
-                # full path, a bare aiqt/, rules/aiqt/ from .claude/, ./aiqt/, an absolute path ending in it, a
-                # prefix through '..', a quoted or variable prefix) and drops only a spelled-out other directory.
-                if marker is None:
-                    for command, want in (("cp x .claude/rules/aiqt/a.md", ".claude/rules/aiqt/"),
-                                          ("cp x aiqt/a.md", ".claude/rules/aiqt/"),
-                                          ("cp x rules/aiqt/a.md", ".claude/rules/aiqt/"),
-                                          ("cp x ./aiqt/a.md", ".claude/rules/aiqt/"),
-                                          ("cp x /srv/repo/.claude/rules/aiqt/a.md", ".claude/rules/aiqt/"),
-                                          ("cp x plugin/../aiqt/a.md", ".claude/rules/aiqt/"),
-                                          ('cp x "$R"/aiqt/a.md', ".claude/rules/aiqt/"),
-                                          ("cp x plugin/aiqt/a.md", None),
-                                          ("cp x /srv/repo/plugin/aiqt/a.md", None)):
-                        got = guard._gensrc_mentions(loaded, command, root_c)
-                        if (None if got is None else got[0]) != want:
-                            failures.append("licence copies: {} with the full registry: {!r} must match {!r}, "
-                                            "got {!r}".format(label, command, want, got))
     finally:
         if unread_tools is not None:
             os.chmod(unread_tools, 0o755)  # restore even on an unexpected early exit
@@ -1300,11 +1283,10 @@ def self_test_main():
           "and the marketplace file \"authoring\" (off the never-ship roster), so gensrc_guard's file matcher "
           "treats none as generated in an adopter-shaped tree and matches each in the authoring tree, as do "
           "_gensrc_holds and _gensrc_mentions given each file's own entry; with the full registry in the "
-          "adopter-shaped tree, _gensrc_mentions still matches a command naming any of the three NOTICE copies "
-          "to the unscoped root NOTICE entry (a fail-safe over-denial), never matches a file under plugin/aiqt/ "
-          "to the unscoped .claude/rules/aiqt/ entry, matches none for any LICENSE copy, the skill plugin "
-          "manifest or the marketplace file, and still matches .claude/rules/aiqt/ by its full path, a bare, "
-          "relative, dotted, absolute, quoted or variable prefix"
+          "adopter-shaped tree, _gensrc_mentions still matches a command naming the .aiqt or hooks plugin "
+          "NOTICE copy to the unscoped root NOTICE entry and a command naming any file under plugin/aiqt/ to "
+          "the unscoped .claude/rules/aiqt/ entry (fail-safe over-denials), and matches none for the .aiqt or "
+          "hooks plugin LICENSE copy or the marketplace file"
           + note)
     return 0
 

@@ -673,26 +673,18 @@ class _AnsiCQuotes:
     (_ansi_c_decode), where it can, and, inside _WordSpellings too, records each word that holds one with an
     _AnsiCSpelling (_AnsiCExact or _AnsiCInexact), and each redirect target that holds one as opaque. Outside it
     the reader keeps each escaped character as the character itself (\\n read as n), the reading every other caller
-    relies on. The citation check lexes inside it (_citechk_commands), and so does the gensrc Bash channel
-    (_gensrc_readings) with resolve True: then a word holding a quote that cannot be decoded exactly is opaque,
-    and a redirect target whose every ANSI-C part was decoded exactly is read as that decoded text, not as
-    opaque, so a write to $'\\x2e'claude/x is judged as the write to .claude/x that bash makes. It restores the
-    previous settings on exit, as _WordSpellings does."""
+    relies on. Only the citation check lexes inside it (_citechk_commands). It restores the previous setting on
+    exit, as _WordSpellings does."""
 
     on = False
-    resolve = False
-
-    def __init__(self, resolve=False):
-        self.wanted = bool(resolve)
 
     def __enter__(self):
-        self.was_on = (_AnsiCQuotes.on, _AnsiCQuotes.resolve)
+        self.was_on = _AnsiCQuotes.on
         _AnsiCQuotes.on = True
-        _AnsiCQuotes.resolve = self.wanted
         return self
 
     def __exit__(self, *exc_info):
-        _AnsiCQuotes.on, _AnsiCQuotes.resolve = self.was_on
+        _AnsiCQuotes.on = self.was_on
         return False
 
 
@@ -1784,8 +1776,6 @@ def _read_word(command, i, n, nest=None, glued=False, hash_reading=None, locale=
                 decoded = _ansi_c_decode(command[ansi_at:i - 1])
                 if decoded is None:
                     ansi_c = 2
-                    if _AnsiCQuotes.resolve:
-                        opaque = True  # resolve: a word whose text is not the one bash passes names no path
                 else:
                     del chars[ansi_from:]
                     chars.append(decoded)
@@ -3936,10 +3926,8 @@ def _lex_pass(command, partial, hash_reading, locale, subst_heredocs, skip_empty
                                                                       spans=spans, nested=nested, marks=True)
         if not started:
             raise ValueError("malformed redirect target")
-        if t_spelled is not None and isinstance(t_spelled[0], _AnsiCSpelling) and not _AnsiCQuotes.resolve:
-            # Inside _AnsiCQuotes a target spelled through an ANSI-C quote is one not resolved, except with resolve
-            # (the gensrc channel), where an exact one is its decoded text and an inexact one is already opaque.
-            t_opaque = True
+        if t_spelled is not None and isinstance(t_spelled[0], _AnsiCSpelling):
+            t_opaque = True  # inside _AnsiCQuotes a target spelled through an ANSI-C quote is one not resolved
         redirects.append(_classify_redirect(op, src_fd, target, t_opaque, t_ltilde))
         return k2
 
@@ -23982,36 +23970,6 @@ _GENSRC_DOUBT_RE = re.compile(r">|(?<![a-z0-9_])(?:python|(?:{})(?![a-z0-9_]))".
     sorted(re.escape(word) for word in _GENSRC_WRITERS | _GENSRC_BARE_WRAPPERS | set(_GATE_WRAPPER_GRAMMAR)))))
 _GENSRC_OPAQUE_RE = re.compile(r"[$`*?\[{]")
 _GENSRC_GLOB_CHARS = frozenset("*?[")
-# The extglob openers bash reads as a pattern under shopt -s extglob (_gensrc_extglob_word): a sink or cd word
-# holding one names whatever the pattern matches at run time (.@(c)laude matching .claude), as the git gate reads
-# _GATE_EXTGLOB_OPENERS. '*(' and '?(' are named too, so a quoted one is opaque as well (an over-reading).
-_GENSRC_EXTGLOB_OPENERS = ("@(", "!(", "+(", "*(", "?(")
-
-
-def _gensrc_extglob_word(word):
-    """True when word, a de-quoted sink or cd word, holds an extglob opener (_GENSRC_EXTGLOB_OPENERS). The
-    word is de-quoted, so a quoted opener, which bash keeps literal, is read the same way (an over-reading)."""
-    return any(opener in word for opener in _GENSRC_EXTGLOB_OPENERS)
-
-
-def _gensrc_extglob_segment(seg):
-    """seg, with the '(' of an extglob opener the lexer split off given back to the word before it. The shared
-    lexer ends a segment at an unquoted '(' (sep_after '('), so a word bash reads as the pattern .@(c)laude under
-    shopt -s extglob reaches the gensrc walk as a word .@ that ends its segment, and the rest as other segments.
-    In a segment ending in '(', every argv word and redirect target whose last character is the head of an
-    opener (@ ! + * ?) gets the '(' back, so _gensrc_extglob_word reads it as opaque; the lexer keeps no word
-    positions, so every such word of the segment is marked, not only the one the '(' follows (an over-reading).
-    A bare ! is left as it is only as the command word (argv[0]), where it is the reserved word of ! (cmd); a
-    bare ! in any later position is an operand (tee !(x), cp -t !(x) f, cd !(x)) that bash reads as the
-    pattern !(x), so it gets the '(' back and is opaque like any other opener."""
-    if seg.sep_after != "(":
-        return seg
-    heads = tuple(opener[0] for opener in _GENSRC_EXTGLOB_OPENERS)
-    argv = [word + "(" if word.endswith(heads) and (index or word != "!") else word
-            for index, word in enumerate(seg.argv)]
-    redirects = [red._replace(target=red.target + "(") if isinstance(red.target, str) and red.target.endswith(heads)
-                 else red for red in seg.redirects]
-    return seg._replace(argv=argv, redirects=redirects)
 _GENSRC_HEREDOC_WORD_RE = re.compile(r"[A-Za-z0-9_.-]+\Z")
 _GENSRC_REMOTE_RE = re.compile(r"[^/]*:|rsync://")
 # The writer specs gensrc adds beside the review-dispatch-pin table (_RDP_WRITER_OPTIONS, whose cp, mv and ln
@@ -24138,20 +24096,15 @@ def _gensrc_lex(command, skip_empty=False):
 
 def _gensrc_readings(command, skip_empty):
     """One partial lex of command under every reading of its uncertain '#' characters, as _lex_command makes
-    it, its readings kept apart: (readings, complete, doubt), as _gensrc_lex returns them. It lexes inside
-    _AnsiCQuotes with resolve True, so each ANSI-C quote $'...' in a word (a redirect target, a sink program
-    operand or destination, a cd or pushd operand, the program word itself) is read as the text bash 5.3 passes
-    for it (_ansi_c_decode), and a word holding one that cannot be decoded exactly (a NUL, or a value past 0x7f)
-    is opaque, so a sink on it is uncleared rather than resolved to a path bash does not write."""
-    with _AnsiCQuotes(resolve=True):
-        try:
-            lexed = _lex_readings(command, True, False, skip_empty)
-            doubt = False
-        except _UncertainHashError as exc:
-            if isinstance(exc, _ReadingLimitError):
-                raise
-            lexed = _lex_resume_readings(command, exc, False, skip_empty)
-            doubt = True
+    it, its readings kept apart: (readings, complete, doubt), as _gensrc_lex returns them."""
+    try:
+        lexed = _lex_readings(command, True, False, skip_empty)
+        doubt = False
+    except _UncertainHashError as exc:
+        if isinstance(exc, _ReadingLimitError):
+            raise
+        lexed = _lex_resume_readings(command, exc, False, skip_empty)
+        doubt = True
     return [segs for segs, _done, _open in lexed], all(done for _segs, done, _open in lexed) and not doubt, doubt
 
 
@@ -24195,13 +24148,9 @@ def _gensrc_resolve(word, opaque, tilde, base):
     (_GENSRC_INNER_TILDE_RE: bash expands it outside posix mode and keeps it literal inside), so it cannot either,
     and never resolves as a literal ~ path; a
     .. component cannot (the shell resolves it logically, the filesystem physically); a relative word with no
-    known working directory cannot, and neither can a word holding an extglob opener (_gensrc_extglob_word:
-    with shopt -s extglob, .@(c)laude names .claude)."""
+    known working directory cannot."""
     if not word or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in word):
         return None, "a sink whose target is empty or carries a control character"
-    if _gensrc_extglob_word(word):
-        return None, ("a sink whose target holds an extglob opener (@( !( +( *( or ?( ), a pattern under shopt -s "
-                      "extglob that may match any path")
     if tilde and not opaque:
         return None, ("a sink word holding a ~ after = or :, which bash expands as a tilde in an assignment-shaped "
                       "word (dd of=~/x) outside posix mode and keeps literal inside it")
@@ -24419,8 +24368,8 @@ def _gensrc_cd_context(segments):
 def _gensrc_cd(prog, argv, aop, atl, base, context, visited):
     """The working directories a cd or pushd segment (argv starts at the command word) may leave, as a tuple:
     (path,) when its effect is CERTAIN; (None,) when the guard can name no directory it reaches (popd, a bare
-    cd or pushd, cd -, more than one operand, an opaque operand other than a clean leading tilde, an operand
-    holding an extglob opener (_gensrc_extglob_word), a relative operand with no base); and (None, path, ...) when it is UNCERTAIN: the directory is unknown, and these are
+    cd or pushd, cd -, more than one operand, an opaque operand other than a clean leading tilde, a relative
+    operand with no base); and (None, path, ...) when it is UNCERTAIN: the directory is unknown, and these are
     directories it may reach, at most _GENSRC_MAX_CD. A literal operand resolves lexically (absolute, or joined
     onto base and normalized) under the _GENSRC_MAX_TARGET length bound, and that reading is certain only when
     nothing steers the change elsewhere. It is uncertain for: a pushd stack rotation (+N or -N), reaching any
@@ -24446,8 +24395,6 @@ def _gensrc_cd(prog, argv, aop, atl, base, context, visited):
         return (None,)                                # no operand (HOME/rotate) or ambiguous
     at = operands[0]
     word = argv[at]
-    if _gensrc_extglob_word(word):
-        return (None,)                                # an extglob pattern names no directory the guard knows
     if not aop[at] and _GENSRC_INNER_TILDE_RE.search(word):
         return (None,)                                # a ~ after = or : that bash may expand
     if aop[at]:
@@ -25047,9 +24994,7 @@ def _bash_write_effects(segments, cwd):
     ~ is. Each segment contributes every
     output redirect (>, >>, >|, &>, &>>, <> and >& to a file, never only the last; a /dev or /proc target or
     a descriptor is no sink, an opaque target is uncleared), the time -o output, and its peeled program
-    effects (_gensrc_program_effects); env -C makes that segment working directory unknown. A segment ending
-    in ( is read with the ( of an extglob opener given back to the word before it (_gensrc_extglob_segment),
-    so a sink or cd word holding one is opaque."""
+    effects (_gensrc_program_effects); env -C makes that segment working directory unknown."""
     effects = []
     bases = (cwd,)   # the unknown directory (None) first, then each one an uncertain change may reach
     visited = [] if cwd is None else [cwd]   # every directory reached so far, what a stack rotation may reach
@@ -25058,7 +25003,7 @@ def _bash_write_effects(segments, cwd):
     anchored = True  # bases hold whatever earlier commands did; False after a cd whose success is assumed
     stack = []
     prev = ""
-    for seg in map(_gensrc_extglob_segment, segments):
+    for seg in segments:
         argv, aop, atl = seg.argv, seg.argv_opaque, seg.argv_leading_tilde
         pi, chdir, outputs, fault = _gensrc_peel(argv)
         prog = _gate_word(argv[pi]) if fault is None and pi < len(argv) and not aop[pi] else None
@@ -25221,170 +25166,20 @@ def _gensrc_holds(entries, directory, root_c, cache=None):
     return None
 
 
-# The only characters a path run may start after and still be read as a literal prefix (_gensrc_prefix_fits): a
-# blank (a space, a tab or a newline) and the plain redirection and command-separator characters > < | ; &. The
-# start of the command counts too. This is an ALLOWLIST: a run after any other character (a $, a quote, a brace,
-# a comma, a colon, an =, a glob character, a closing paren, any character at all) is no literal prefix, so the
-# class of characters before a run that can spell part of the directory is closed by construction, not by naming
-# each one.
-_GENSRC_PREFIX_BOUNDARY = frozenset(" \t\n><|;&")
-
-
-def _gensrc_bare_positions(command):
-    """A bytearray as long as command holding 1 at each position bash reads at the top level of the command
-    text: unquoted, not escaped by a backslash, and outside every parameter expansion ${...}, command
-    substitution $(...) or `...`, arithmetic expansion $((...)), process substitution <(...) or >(...) and
-    brace pair {...}; 0 everywhere else. Only a bare character of _GENSRC_PREFIX_BOUNDARY starts a word for
-    _gensrc_prefix_fits, so a blank, ; or newline inside quotes or an expansion ("x plugin/...",
-    ${F/ plugin}) is no word start and the path run after it keeps its mention. One pass, on a stack of the
-    open contexts: inside a single quote only ' closes; inside $'...' a backslash escapes and ' closes;
-    inside a double quote a backslash escapes, " closes, and only ${ $( and ` open; elsewhere ' " $' ${ $(
-    <( >( ` and { open, } closes a { or ${, and ) closes a $( or a ( opened inside one. A brace group
-    { cmd; } is read as a brace pair too, so a run inside one keeps its mention (a disclosed over-denial).
-    It reads no comment and no heredoc, and it pairs parentheses without reading case patterns, so a quote
-    character in a comment or heredoc body opens a quote, and the unmatched ) of a case pattern inside $(...)
-    closes the substitution. Left open, such a context keeps every mention after it (an over-denial).
-    RESIDUAL: a quote so opened that pairs with a later quote, or a substitution so closed early, leaves the
-    text after it read as the top level, so a run there loses its mention and the write notes as it did
-    before this scan (a heredoc body holding it's, then F='.claude/rules/ plugin/aiqt/x' and a write to
-    "${F/ plugin}", notes)."""
-    bare = bytearray(len(command))
-    stack = []
-    index = 0
-    size = len(command)
-    while index < size:
-        char = command[index]
-        pair = command[index:index + 2]
-        top = stack[-1] if stack else None
-        if top == "'":
-            if char == "'":
-                stack.pop()
-            index += 1
-            continue
-        if top == "$'":
-            if char == "\\":
-                index += 2
-                continue
-            if char == "'":
-                stack.pop()
-            index += 1
-            continue
-        if char == "\\":
-            index += 2
-            continue
-        if pair in ("${", "$("):
-            stack.append(pair)
-            index += 2
-            continue
-        if char == "`":
-            if top == "`":
-                stack.pop()
-            else:
-                stack.append("`")
-            index += 1
-            continue
-        if top == '"':
-            if char == '"':
-                stack.pop()
-            index += 1
-            continue
-        if pair == "$'":
-            stack.append(pair)
-            index += 2
-            continue
-        if pair in ("<(", ">("):
-            stack.append("$(")
-            index += 2
-            continue
-        if char in "'\"{":
-            stack.append(char)
-        elif char == "(" and stack:
-            stack.append(char)
-        elif char == "}" and top in ("{", "${"):
-            stack.pop()
-        elif char == ")" and top in ("(", "$("):
-            stack.pop()
-        elif not stack:
-            bare[index] = 1
-        index += 1
-    return bare
-
-
-def _gensrc_prefix_fits(command, start, parent_parts, bare=None):
-    """Whether the path text written straight before command[start] can lead to an entry whose parent
-    directory is parent_parts (a tuple of repository-relative components, empty for a root-level entry). The
-    prefix is the run of path characters [A-Za-z0-9_./-] ending at start. It fits unless it is a clean
-    literal path ending in '/' that starts a word and whose last components and parent_parts' last components
-    (as many as the shorter holds) differ: no prefix, one not ending in '/', any '.', '..' or empty component,
-    and a root-level entry all fit, so only a spelled-out different directory (plugin/aiqt/ for the entry
-    .claude/rules/aiqt/) is ruled out. The run starts a word only where it starts the command or follows a
-    character of _GENSRC_PREFIX_BOUNDARY (a space, a tab, a newline, or one of > < | ; &) that no backslash
-    stands before (a backslash and a newline are a line continuation that joins the run to the text before
-    it) and that is bare (_gensrc_bare_positions: unquoted and outside every expansion, substitution and
-    brace pair; bare is its result for command, computed here when not given). A run in any other position
-    fits (an ALLOWLIST, so a run after $R, ${X:-, a quote, a brace or a comma of a brace list, a glob character
-    or any character not named there counts: the text before it can spell any directory, as R=.claude/rules
-    then $R/aiqt/a.md, ${X:-.claude/rules/aiqt/a.md} or .c{x,laude/rules/aiqt/a.md} do), and so does a run
-    after a blank, ; or newline inside quotes or an expansion, which bash does not split there (a pattern
-    substitution ${F/ plugin} can delete that text: F=".claude/rules/ plugin/aiqt/a.md" then "${F/ plugin}"
-    names .claude/rules//aiqt/a.md; the RESIDUAL of _gensrc_bare_positions aside). A run that starts with '-'
-    fits too, since an option may glue its value to its letter (-o.claude/rules/aiqt/a.md). That also counts
-    as a mention, each a disclosed over-denial: a
-    quoted literal other directory ("plugin/aiqt/a.md", "x plugin/aiqt/a.md"), an assigned one
-    (F=plugin/aiqt/a.md, PYTHONPATH=plugin/aiqt/lib), one after a colon or = (HEAD:plugin/aiqt/a.md,
-    --target-directory=plugin/aiqt/, of=plugin/aiqt/a.md), a glued option value (-Iplugin/aiqt/include), one
-    after an opening paren or inside a substitution ((plugin/aiqt/run.sh), $(plugin/aiqt/run.sh)), one after
-    an escaped blank (a\\ plugin/aiqt/a.md), one inside a brace group ({ plugin/aiqt/run.sh; }) and any run
-    after a character outside the allowlist written as a literal (a@b/aiqt/a.md).
-    RESIDUAL: a directory symlinked to the entry's parent under another name is then not a mention."""
-    prefix = re.search(r"[A-Za-z0-9_./-]*\Z", command[:start]).group(0)
-    if not prefix.endswith("/") or not parent_parts:
-        return True
-    before = start - len(prefix)
-    if before > 0 and (command[before - 1] not in _GENSRC_PREFIX_BOUNDARY
-                       or command[before - 2:before - 1] == "\\"):
-        return True
-    if before > 0:
-        if bare is None:
-            bare = _gensrc_bare_positions(command)
-        if not bare[before - 1]:
-            return True
-    if prefix.startswith("-"):
-        return True
-    parts = prefix.rstrip("/").split("/")
-    if parts[0] == "":
-        parts = parts[1:]  # an absolute path
-    if any(part in ("", ".", "..") for part in parts):
-        return True
-    count = min(len(parts), len(parent_parts))
-    return tuple(parts[len(parts) - count:]) == tuple(parent_parts[len(parent_parts) - count:])
-
-
 def _gensrc_mentions(entries, command, root_c):
     """The first registry entry the raw command text names, as (entry_target, sources, regenerate), or
     None: each entry both by its basename and by its repository-relative path (a file or tree alike),
     case-sensitively as this filesystem is, each bounded by characters that cannot continue a path word
-    (so GEN.md.bak and gen-extra name neither GEN.md nor gen/). A basename written after a path prefix
-    counts only where that prefix can lead to the entry's directory (_gensrc_prefix_fits), so a command
-    naming plugin/aiqt/LICENSE as a word of its own does not name the entry .claude/rules/aiqt/, while aiqt/x,
-    rules/aiqt/x, ./aiqt/x, an absolute path ending in .claude/rules/aiqt/x and a prefix that does not start a
-    word after a blank, the start of the command or one of > < | ; & ($R/aiqt/x, ${X:-x/aiqt/x}, .c{x,x/aiqt/x},
-    .*x/aiqt/x) still do, as does one after such a character that is quoted or inside an expansion or brace
-    pair ("${F/ x}" with F="x/ x/aiqt/x"; _gensrc_bare_positions, read once per command).
-    An authoring-scoped entry counts only where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
+    (so GEN.md.bak and gen-extra name neither GEN.md nor gen/). An authoring-scoped entry counts only
+    where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
     over-denial: naming a registered target in a command whose writes cannot be cleared is treated as
     touching it) and notes otherwise."""
     marker = None
-    bare = _gensrc_bare_positions(command)
     for _kind, entry_target, sources, regenerate, scope in entries:
         stripped = entry_target.rstrip("/")
-        base = posixpath.basename(stripped)
-        parent_parts = tuple(part for part in posixpath.dirname(stripped).split("/") if part)
-        if not any(
-                name and (name == stripped or _gensrc_prefix_fits(command, match.start(), parent_parts, bare))
-                for name in {stripped, base}
-                for match in re.finditer(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_.-])",
-                                         command)):
+        names = {stripped, posixpath.basename(stripped)}
+        if not any(name and re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_.-])",
+                                      command) for name in names):
             continue
         if scope is not None:
             if marker is None:
