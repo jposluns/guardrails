@@ -19977,12 +19977,17 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     # Every line break str.splitlines knows ends a line, so an open step after one is seen, not swallowed by
     # a done line's title (each allowed the stop when only LF, CR and CRLF ended a line); a CR alone ends a
     # line too, and any other C0 or C1 control character puts the line outside the grammar.
-    for name, brk in (("cr", b"\r"), ("line-separator", b"\xe2\x80\xa8"),
-                      ("paragraph-separator", b"\xe2\x80\xa9"), ("nel", "\x85".encode("utf-8")),
-                      ("vt", b"\x0b"), ("ff", b"\x0c"), ("record-separator", b"\x1e")):
+    for check_id, name, brk in (("decided/line-break-cr-splits", "cr", b"\r"),
+                                ("decided/line-break-line-separator-splits", "line-separator", b"\xe2\x80\xa8"),
+                                ("decided/line-break-paragraph-separator-splits", "paragraph-separator",
+                                 b"\xe2\x80\xa9"),
+                                ("decided/line-break-nel-splits", "nel", "\x85".encode("utf-8")),
+                                ("decided/line-break-vt-splits", "vt", b"\x0b"),
+                                ("decided/line-break-ff-splits", "ff", b"\x0c"),
+                                ("decided/line-break-record-separator-splits", "record-separator", b"\x1e")):
         f = fixture("break-" + name, b"done: D-1.1 a" + brk + b"open: D-1.2 b" + brk)
         verdict, reason = stop(f)
-        check("decided/line-break-{}-splits".format(name), (verdict, "D-1.2" in reason), ("block2", True))
+        check(check_id, (verdict, "D-1.2" in reason), ("block2", True))
     f = fixture("control", b"open: D-1.1 ship\x1b[0m\n")
     check("decided/control-character-malformed", held(f), ["record:decided_steps"])
     f = fixture("hold-on-done", b"done: D-1.1 ship hold: D-9\n")
