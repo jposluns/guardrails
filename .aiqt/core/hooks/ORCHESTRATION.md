@@ -1510,23 +1510,37 @@ Limits:
 ## The dispatch brief declaration
 
 The optional `dispatch_briefs` key turns on the dispatch brief presence hook (`dispatch-brief-present`,
-rules nocncl and exetgt). It is a non-empty array of objects, each with exactly two keys: `commands`, a
-non-empty list of command basenames, and `brief_option`, the one option word that names the brief:
+rules nocncl and exetgt). It is a non-empty array of objects. Each has `commands`, a non-empty list of
+command basenames, and exactly one locator: `brief_option`, the one option word that names the brief,
+or `brief_position`, an integer from 1 to 16 naming the brief as that word after the command (for a
+dispatcher called as `COMMAND FAMILY BRIEF [WORKDIR] [options]`, position 2). Each may also have
+`required_phrases`, the phrases the brief must hold:
 
 ```json
 "dispatch_briefs": [
-  {"commands": ["orch-dispatch"], "brief_option": "--brief"},
+  {"commands": ["orch-dispatch"], "brief_option": "--brief",
+   "required_phrases": ["NO-HANDBACK", "never pursue the refused outcome"]},
+  {"commands": ["fam-dispatch"], "brief_position": 2,
+   "required_phrases": ["Write your final report exactly once"]},
   {"commands": ["run-worker"], "brief_option": "-b"}
 ]
 ```
 
-Any other key, a missing key, a wrong type, or a command named twice (compared without regard to case)
-makes the key malformed. The commands of a `review_dispatch` binding are not added to it: a command is
+Any other key, a missing `commands`, both locators or neither, a wrong type (a `brief_position` that
+is a boolean, a float or a string included), a position outside 1 to 16, or a command named twice
+(compared without regard to case) makes the key malformed. `required_phrases`, when present, is a list
+of 1 to 64 phrases, each of 1 to 256 printable ASCII characters (U+0020 to U+007E), none beginning or
+ending with a space or holding two spaces in a row, and no phrase listed twice (compared exactly); any
+other value, an empty list included, makes the key malformed (leaving the key out is the only way to
+require no phrase). The commands of a `review_dispatch` binding are not added to it: a command is
 checked by this hook only where `dispatch_briefs` lists it.
 
 - **What it refuses.** A provably plain call of a declared command (the shared plain-command
   specification of the review dispatch binding) must give the brief option exactly once and last (a
-  short option never in its `=` form, no `--` before it), naming a brief that is, when the hook runs,
+  short option never in its `=` form, no `--` before it), or, for a brief position N, give at least N
+  words after the command, none of the first N beginning with `-` or `@` (no option, no `--`, no lone
+  `-`, no negative number and no response file before or as the brief) and the Nth, the brief, not
+  empty; words after a positional brief are not read. Either way the brief named must be, when the hook runs,
   an existing, nonempty, regular file the hook can open for reading, reached through no symbolic link
   in any component (the path as written is walked component by component and no link is followed, so a
   `..` never cancels a linked component: `links/x/../brief`, or a relative `../brief` from a cwd reached
@@ -1534,7 +1548,16 @@ checked by this hook only where `dispatch_briefs` lists it.
   implementation-defined, is refused; three or more count as one. A brief that is missing, empty, a
   directory, a FIFO, socket or device, a link in any component, or unreadable is refused the same way,
   with the cause named. A relative brief resolves against the payload cwd. A brief under `/proc` or
-  `/dev` is withheld as cannot-evaluate.
+  `/dev` is withheld as cannot-evaluate. The deny banner reads "brief not present or incomplete".
+- **Required phrases.** Without `required_phrases` the brief is never read. With them, only after the
+  brief passes every test above, it is read once, on the descriptor already opened and checked, up to
+  1 MiB (1048576 bytes); a larger brief (nothing is then read), one that grows while it is read, a
+  read error, the check's budget running out, invalid UTF-8 or a NUL withholds the dispatch as
+  cannot-evaluate, and an empty read is refused as empty. Each run of ASCII spaces, tabs, carriage
+  returns and line feeds is read as one space, and each phrase must then appear as a case-sensitive
+  substring. A leading byte-order mark is read as text; no phrase can hold one, so it blocks no
+  match. A brief lacking any phrase is refused, naming every missing phrase and never any brief text.
+  Declarations of one command in more than one registry file require the union of their phrases.
 - **A brief written in the same call.** It is not modelled: a Bash call that is not one plain command
   and names a declared command anywhere in its text is refused whole, so the brief is written by one
   call and dispatched by the next, and a failed write is visible before the dispatch. A plain `git` or
@@ -1544,7 +1567,8 @@ checked by this hook only where `dispatch_briefs` lists it.
   read on its own (neither the local nor the committed file hides the other's declaration). A registry
   that cannot be read, a malformed key, or an ancestor search that cannot be made withholds every Bash
   call until an operator repairs it. Two registries, or the local and committed files of one, that
-  declare one command with different brief options withhold that dispatch.
+  declare one command with different brief options or positions, or with an option and a position,
+  withhold that dispatch.
 - **The declaration record.** When the hook first sees the session repository's registry (or its
   main worktree's) declare the key, it records the declaration in
   `GIT_COMMON_DIR/aiqt/dispatch-brief-binding/KEY.json` (mode 0600, written without following a
@@ -1556,14 +1580,26 @@ checked by this hook only where `dispatch_briefs` lists it.
   entry lists more than one command, a second file that starts to declare the key (even the same
   thing), or one of two that stops, counts as declaring differently and withholds every declared
   dispatch until the record is removed. This refusal fails closed. With one command per entry the two
-  forms are the same.
+  forms are the same. Adding, removing or changing a phrase or a position is declaring differently;
+  reordering phrases is not, and a declaration without `brief_position` or `required_phrases` keeps
+  the digest it had. A declaration whose record would exceed 1048576 bytes cannot be recorded, which
+  withholds every declared dispatch.
 - **Registry-required mode.** With `AIQT_ORCH_REQUIRE_REGISTRY` set to a value other than an off
   value, a Bash call from a session with no registry at all is denied, as the truncation guard denies
   it.
 - **Residue.** The check runs when the hook runs: a brief removed, emptied or swapped between the
   check and the dispatcher's read, or a directory component swapped for a link between the link test
-  and the open, is not seen. Presence is all it checks (a stale brief under the same name, or one with
-  the wrong content, passes). A dispatcher name assembled at run time (an unset variable or an empty
+  and the open, is not seen. Without required phrases, presence is all it checks (a stale brief under
+  the same name, or one with the wrong content, passes). With them, a phrase found anywhere passes (in
+  another section, a code fence, an HTML comment, a quotation or an example, inside a longer word,
+  negated or contradicted), and so do a brief that lost the context a phrase needs, paragraphs no
+  phrase covers, and a stale brief, or one written for another task, that holds every phrase; a phrase
+  broken by markup, a hyphen at a line wrap, a no-break or other non-ASCII space, or a case change is
+  refused. For a brief position, the words after the brief are not read, so a later word or option
+  that names another brief or a prompt, a dispatcher that reads another option prefix (such as `+` or
+  `/`), a response file after the brief, and a dispatcher whose positional order depends on its
+  options or on the family word are not seen; an option, `--`, a negative number or an `@` word before
+  the brief is refused even where the dispatcher would accept it. A dispatcher name assembled at run time (an unset variable or an empty
   command substitution spliced inside the name, an ANSI-C quoted escape), a dispatch through an undeclared
   command or a non-Bash tool, and a call that removes both the registry and the record are not caught.
   The manifest residue of `dispatch-brief-present` is the full list.

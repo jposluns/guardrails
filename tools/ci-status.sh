@@ -91,6 +91,11 @@
 #                                                   # configured default host picks the API host (THE
 #                                                   # API HOST below); tools/merge_pr.py passes it
 #
+# Environment: CI_STATUS_TIMEOUT bounds --wait and the --main-health --merge-commit wait, in whole
+# seconds: a plain decimal integer from 0 to 86400 with no sign, white space or leading zero ("0" itself
+# is accepted); unset or empty means 900, and any other value is refused with exit 2 before any read,
+# without echoing it (THE TIMEOUT below).
+#
 # This script reads CI evidence and merges nothing. The merge itself is tools/merge_pr.py, which runs
 # --main-health and the head's --require-base read before its squash request, and --main-health
 # --merge-commit on the landing commit after it; a non-zero exit of a read before the request refuses the
@@ -108,9 +113,10 @@
 # into the base is decided by its runs alone), 2 a rev that does not name exactly one commit in this
 # checkout (one that does not resolve, or an ambiguous short id), no run found, API error, a malformed run
 # record (in one-shot and --wait mode alike), a missing, unusable or repeated --require-base or
-# --require-workflow value, the repository cannot be determined (see THE REPOSITORY IS THE
-# CHECKOUT'S OWN below), or a --wait whose pull-request probe is refused the pull requests, reads a
-# malformed response, or at its bound still reads UNKNOWN, a pull request that changed between the
+# --require-workflow value, a CI_STATUS_TIMEOUT that is set, nonempty and not a plain decimal integer
+# from 0 to 86400 (in every mode, before any read; see THE TIMEOUT below), the repository cannot be
+# determined (see THE REPOSITORY IS THE CHECKOUT'S OWN below), or a --wait whose pull-request probe
+# is refused the pull requests, reads a malformed response, or at its bound still reads UNKNOWN, a pull request that changed between the
 # listing and its own read, or a failed read (a response that is not valid JSON included). So each of
 # those three refusals (exit 1) comes only from a read that also read the head's associated pull
 # requests: where that associated read fails at every read, and in none of the PERMANENT forms, the
@@ -361,6 +367,26 @@ if [ -n "$REQUIRE_STATUS" ]; then
       ;;
   esac
 fi
+# THE TIMEOUT. CI_STATUS_TIMEOUT is the number of whole seconds the --wait and --main-health --merge-commit
+# waits may run (DEADLINE below); unset or empty means 900. It is read here, once, in every mode, before
+# any git or API read and before any arithmetic: a set, nonempty value must be a plain decimal integer
+# from 0 to 86400 (one day), digits only, with no sign, no white space and no leading zero ("0" itself
+# is accepted). Anything else is cannot-evaluate (exit 2), and the message does not echo the value. Only
+# TIMEOUT_SECONDS, the validated number, is used afterwards: the raw value is never evaluated as shell
+# arithmetic (where an array subscript such as NOW[$(cmd)] runs cmd, a leading zero is read as octal,
+# and an over-long number wraps) and never printed. The 86400 bound is this script's own choice (no
+# earlier bound was documented): it is far above the default and every caller's value, and keeps
+# NOW + TIMEOUT_SECONDS far from overflow. The character class is spelled out, never a range, so the
+# match does not depend on the locale.
+TIMEOUT_SECONDS=900
+if [ -n "${CI_STATUS_TIMEOUT:-}" ]; then
+  if ! [[ "$CI_STATUS_TIMEOUT" =~ ^(0|[123456789][0123456789]{0,4})$ ]] ||
+      [ "$CI_STATUS_TIMEOUT" -gt 86400 ]; then
+    printf 'ERROR: cannot evaluate: CI_STATUS_TIMEOUT must be a whole number of seconds from 0 to 86400, written as decimal digits with no sign, no white space and no leading zero (unset or empty means 900); its value is not echoed.\n' >&2
+    exit 2
+  fi
+  TIMEOUT_SECONDS="$CI_STATUS_TIMEOUT"
+fi
 if [ "$MATCH_TREE" -eq 1 ]; then
   if [ "$SHA_IN_SET" -eq 1 ]; then
     printf 'ERROR: --match-tree takes its rev through --head only; a positional rev is refused.\n' >&2
@@ -569,7 +595,7 @@ if [ -n "${CI_STATUS_REPO:-}" ] && [ "$CI_STATUS_REPO" != "$REPO" ]; then
   exit 2
 fi
 NOW="$(date +%s)"
-DEADLINE=$(( NOW + ${CI_STATUS_TIMEOUT:-900} ))
+DEADLINE=$(( NOW + TIMEOUT_SECONDS ))
 
 # THE MAIN HEALTH (--main-health [--merge-commit SHA]). A separate read, for a merge lane that must not
 # merge onto a red main and must see main's own run after each merge. It reads no commit of this
@@ -591,8 +617,8 @@ DEADLINE=$(( NOW + ${CI_STATUS_TIMEOUT:-900} ))
 # before the deciding run that is not completed (in progress, queued, ...) is named on a NOTE line and
 # neither passes nor blocks: it does not mask a red deciding run, and it does not erase a green one.
 # Post-merge (--main-health --merge-commit SHA): the main push runs whose head_sha is exactly SHA decide,
-# re-read every MAIN_HEALTH_POLL_SECONDS until CI_STATUS_TIMEOUT (default 900 seconds) has passed since
-# the script started (DEADLINE). Any of them completed with a conclusion other than success: exit 1 at
+# re-read every MAIN_HEALTH_POLL_SECONDS until CI_STATUS_TIMEOUT (whole seconds, 0 to 86400, default 900;
+# see THE TIMEOUT) has passed since the script started (DEADLINE). Any of them completed with a conclusion other than success: exit 1 at
 # once, on a line starting "RESULT: MAIN IS RED"; none still running and at least one completed success:
 # exit 0; none listed yet or one still running at the deadline: exit 2 (cannot evaluate, naming the
 # timeout). THE DEADLINE BINDS EVERY STEP: it is checked before each read and after each read, before any
@@ -709,7 +735,7 @@ main_health_remaining() {
 
 # The post-merge wait's deadline outcome ($1 says what was last read, or why nothing was): exit 2.
 main_health_timeout() {
-  echo "ERROR: cannot evaluate the health of ${MAIN_HEALTH_BRANCH} at merge commit ${MERGE_COMMIT} in ${REPO}: TIMEOUT after ${CI_STATUS_TIMEOUT:-900}s; $1."
+  echo "ERROR: cannot evaluate the health of ${MAIN_HEALTH_BRANCH} at merge commit ${MERGE_COMMIT} in ${REPO}: TIMEOUT after ${TIMEOUT_SECONDS}s; $1."
   exit 2
 }
 
@@ -2174,7 +2200,7 @@ status_requirement() {
         exit 1
       fi
       if [ "$(date +%s)" -ge "$DEADLINE" ]; then
-        echo "RESULT: TIMEOUT after ${CI_STATUS_TIMEOUT:-900}s; ${last_summary}."
+        echo "RESULT: TIMEOUT after ${TIMEOUT_SECONDS}s; ${last_summary}."
         exit 1
       fi
       echo "RESULT: ${last_summary}; waiting."
@@ -2270,7 +2296,7 @@ while :; do
     esac
     [ "$WAIT" != "--wait" ] && exit 2
     if [ "$(date +%s)" -ge "$DEADLINE" ]; then
-      echo "RESULT: TIMEOUT after ${CI_STATUS_TIMEOUT:-900}s; ${last_summary}."
+      echo "RESULT: TIMEOUT after ${TIMEOUT_SECONDS}s; ${last_summary}."
       exit 1
     fi
     sleep "$POLL_SECONDS"
@@ -2468,7 +2494,7 @@ while :; do
   fi
 
   if [ "$(date +%s)" -ge "$DEADLINE" ]; then
-    echo "RESULT: TIMEOUT after ${CI_STATUS_TIMEOUT:-900}s; ${last_summary}."
+    echo "RESULT: TIMEOUT after ${TIMEOUT_SECONDS}s; ${last_summary}."
     exit 1
   fi
   [ "$settled" -eq 1 ] && runs_green

@@ -880,7 +880,8 @@ class Fixture:
             env["CI_STATUS_REPO"] = override
         if creator is not None:
             env["CI_STATUS_STATUS_CREATOR"] = creator
-        env["CI_STATUS_TIMEOUT"] = timeout
+        if timeout is not None:  # None leaves CI_STATUS_TIMEOUT unset (the script's default)
+            env["CI_STATUS_TIMEOUT"] = timeout
         command = [str(SCRIPT)] + ([] if rev is None else [rev])
         if wait:
             command.append("--wait")
@@ -3508,6 +3509,7 @@ def _run_checks():
         check("ci/local-status-option-refusals", option_cases, [(2, [])] * 7)
 
         _main_health_checks(fixture)
+        _timeout_checks(fixture)
 
     # Round 7: main() must print every collected failure and map the exit code by the module docstring's
     # rule on every path. Each case runs a nested main() on seeded state and restores the real state.
@@ -3862,6 +3864,92 @@ def _main_health_checks(fixture):
           [health_git == [["remote", "get-url", "--all", "origin"]],
            any(argv[:1] == ["rev-parse"] for argv in plain_git)],
           [True, True])
+
+
+def _timeout_checks(fixture):
+    # THE TIMEOUT. CI_STATUS_TIMEOUT is read once, in every mode, before any git or API read and before
+    # any arithmetic: unset or empty means 900; a set value must be a plain decimal integer from 0 to
+    # 86400 with no sign, white space or leading zero ("0" itself is accepted); anything else is exit 2
+    # with a message that does not echo it, and only the validated number reaches DEADLINE and the TIMEOUT
+    # lines. Each check holds the case it names and a twin at its boundary.
+    head_sha = fixture.head_sha
+    green = workflow_run(101, "completed", "success", "Quality", head_sha)
+    merge_sha = "c" * 40
+    merge_running = main_run(621, "in_progress", None, merge_sha)
+    merge_green = main_run(621, "completed", "success", merge_sha)
+    merge_args = ("--main-health", "--merge-commit", merge_sha)
+    refusal = ("ERROR: cannot evaluate: CI_STATUS_TIMEOUT must be a whole number of seconds from 0 to "
+               "86400, written as decimal digits with no sign, no white space and no leading zero (unset "
+               "or empty means 900); its value is not echoed.")
+    marker = fixture.repo.parent / "timeout-marker"
+
+    def refused(value, merge=False):
+        # (exit, the whole output exactly the refusal line, so the value is not echoed, no gh call, no git
+        # call, no marker) of one read under CI_STATUS_TIMEOUT=value: a one-shot read of a green HEAD, or a
+        # post-merge wait.
+        if merge:
+            rc, output, _calls = fixture.invoke([], rev=None, extra_args=merge_args, timeout=value,
+                                                main=[main_listing([merge_running])])
+        else:
+            rc, output, _calls = fixture.invoke([[page([green])]], timeout=value)
+        made = marker.exists()
+        marker.unlink(missing_ok=True)
+        return (rc, output == refusal + "\n", fixture.gh_argv == [], fixture.git_argv == [], not made)
+
+    def merge_wait(value, reads):
+        # (exit, green line, TIMEOUT line naming the seconds, sleeps) of one post-merge wait.
+        rc, output, _calls = fixture.invoke([], rev=None, extra_args=merge_args, timeout=value, main=reads)
+        seconds = "900" if not value else value
+        return (rc, "RESULT: main is green at merge commit {}".format(merge_sha) in output,
+                "TIMEOUT after {}s; ".format(seconds) in output, fixture.sleeps)
+
+    def slow(listing, seconds):
+        return [dict(entry, advance=seconds) for entry in listing]
+
+    refused_row = (2, True, True, True, True)
+
+    # A value that would run a command as shell arithmetic (an array subscript holding a command
+    # substitution) is refused before any read and runs nothing: no marker file is created, in the
+    # one-shot read and in the post-merge wait whose TIMEOUT line once echoed it.
+    check("ci/timeout-command-value-refused",
+          [refused("NOW[$(touch {})]".format(marker)),
+           refused("0*NOW[$(touch {})]".format(marker), merge=True)],
+          [refused_row] * 2)
+
+    # A non-numeric value (a variable name, words, a unit suffix, other notations, a number too long for
+    # 64 bits, a value carrying a forged line) is exit 2, cannot evaluate, not a shell error (exit 1).
+    check("ci/timeout-non-numeric-refused",
+          [refused(value) for value in ("abc", "15 minutes", "900s", "1e3", "0x10", "9" * 30,
+                                        "30\nRESULT: main is green", "0*NOW")],
+          [refused_row] * 8)
+
+    # A leading zero (which shell arithmetic reads as octal, or refuses for 08) and a sign are refused,
+    # never normalised, and so is surrounding white space; the bare "0" twin is accepted.
+    check("ci/timeout-leading-zero-or-sign-refused",
+          [refused(value) for value in ("010", "08", "00", "+30", "-5", " 30", "30 ")]
+          + [fixture.invoke([[page([green])]], timeout="0")[0]],
+          [refused_row] * 7 + [0])
+
+    # The default: unset and empty both bound the wait at 900 seconds (a read ending at 899 is accepted,
+    # one ending at 900 is the TIMEOUT line naming 900s); a whitespace-only value is not empty and is
+    # refused.
+    check("ci/timeout-default-900",
+          [merge_wait(None, [slow(main_listing([merge_green]), 899)]),
+           merge_wait(None, [slow(main_listing([merge_green]), 900)]),
+           merge_wait("", [slow(main_listing([merge_green]), 899)]),
+           merge_wait("", [slow(main_listing([merge_green]), 900)]),
+           refused("  ")],
+          [(0, True, False, []), (2, False, True, []), (0, True, False, []), (2, False, True, []),
+           refused_row])
+
+    # A valid value is the bound used and the number named: 30 ends a running wait after two sleeps, the
+    # upper bound 86400 is accepted and bounds the wait at exactly that, and 86401 is refused.
+    check("ci/timeout-valid-value-used",
+          [merge_wait("30", [main_listing([merge_running])]),
+           merge_wait("86400", [slow(main_listing([merge_green]), 86399)]),
+           merge_wait("86400", [slow(main_listing([merge_green]), 86400)]),
+           refused("86401")],
+          [(2, False, True, [15, 15]), (0, True, False, []), (2, False, True, []), refused_row])
 
 
 def _finalise_check(got, want):

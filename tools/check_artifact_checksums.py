@@ -17,7 +17,7 @@ attest, whose history GA-3 already freezes append-only. Shape:
     ...
     [release.artifacts]
     "site/downloads/aiqt-skill-<skill version>.zip" = "sha256:<64 lowercase hex>"
-    "site/downloads/aiqt-instructions.txt" = "sha256:<64 lowercase hex>"
+    "site/downloads/aiqt-instructions.md" = "sha256:<64 lowercase hex>"
 
 DORMANT (no release carries `artifacts`): print NOT APPLICABLE and contribute exit 0. One dormant-side
 honesty invariant still runs, because a page must not claim a baseline that does not yet exist:
@@ -378,12 +378,12 @@ def self_test_main(_mkdtemp=None, _vectors=True):
     import shutil
     import tempfile
 
-    content = {"aiqt-skill.zip": b"skill artifact bytes", "aiqt-instructions.txt": b"instruction bytes"}
+    content = {"aiqt-skill.zip": b"skill artifact bytes", "aiqt-instructions.md": b"instruction bytes"}
     hx = {name: hashlib.sha256(data).hexdigest() for name, data in content.items()}
-    zip_key, txt_key = "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-instructions.txt"
-    good = {zip_key: "sha256:" + hx["aiqt-skill.zip"], txt_key: "sha256:" + hx["aiqt-instructions.txt"]}
+    zip_key, md_key = "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-instructions.md"
+    good = {zip_key: "sha256:" + hx["aiqt-skill.zip"], md_key: "sha256:" + hx["aiqt-instructions.md"]}
     evidence_armed = "<html><body><code>{}</code><code>{}</code></body></html>\n".format(
-        hx["aiqt-skill.zip"], hx["aiqt-instructions.txt"])
+        hx["aiqt-skill.zip"], hx["aiqt-instructions.md"])
 
     try:
         base_tmp = Path((_mkdtemp or tempfile.mkdtemp)(prefix="aiqt-checksums-selftest-"))
@@ -425,7 +425,7 @@ def self_test_main(_mkdtemp=None, _vectors=True):
 
             # 6. missing artifact file -> exit 2 (A3).
             r = _build(base_tmp / "armed-missing", [("1.0.0", good)], evidence_armed,
-                       {"aiqt-instructions.txt": content["aiqt-instructions.txt"]})
+                       {"aiqt-instructions.md": content["aiqt-instructions.md"]})
             if _run_quiet(r) != 2:
                 failures.append("missing artifact file expected fail-closed exit 2 (A3)")
 
