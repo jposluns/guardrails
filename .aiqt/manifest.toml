@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "da84850a02b97f68ea167b64044003d38a81bea66f26bf4290f290e056e354c2"
+tree-sha256 = "4e3c3cc6389eb6ce551c822aeac8780c111b618b3ee9f88d9d7a59529c6168ad"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 671194
-sha256 = "708017329c04c68bedba029270654468222f2a4419d77d3665de4f527dde03b6"
+bytes = 673269
+sha256 = "eb1fd105f3ceb7c5add842e4602acb7320a9752e0b0453d655569bd1f0b17c5a"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -4272,8 +4272,8 @@ sha256 = "9ec3224a7e8f517b357ab6738f82a4ce41a9bca6fcba66c3194b3a9157ff9ce0"
 
 [[sources]]
 path = "tools/check_brief_capability.py"
-bytes = 820079
-sha256 = "8f6160ed569d8cf62a556c7283e58597e8c3555b31175a5ac66ac2f13cde957c"
+bytes = 826509
+sha256 = "8b42e0223460883251f064f110a3092ba38c33f46e2817d889be1da38d1b2a52"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
@@ -4832,8 +4832,8 @@ sha256 = "ca4b013641ae06846e0151cedbab2ee6d52d01eb8e33a55cf30ca5f414817087"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 357452
-sha256 = "20678aaf231f4acf53e1261023bbc8b8ff83b22cb5a9caf9a93ae5d641cbef00"
+bytes = 357603
+sha256 = "602bd6b6a3739c8c1c3454ce8dd3e4f56242d83bf07c4a57915f8155b6cae9ab"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
