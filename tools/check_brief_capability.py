@@ -15,13 +15,14 @@ INPUT: line that does not exist on the host the lint runs on (P6), or a git comm
 or push when the family's row says git-write = "no" (W1). The signal is structural, not certain: the lint fails
 closed, so some text a human would pass refuses (see RESIDUALS). Every rule that infers a request from free prose (R1, R5, R6, R7) is ADVISORY:
 its hits are printed so a human sees them, and it never refuses; so is P8, a warning on a request that the
-worker write the harness's status line, and so is T1, a WARN on a task line that asks to remove a test or check,
+worker write the harness's status line, so is P10, a warning on a path the brief forbids that it also declares as
+an input or names as a gate's input, and so is T1, a WARN on a task line that asks to remove a test or check,
 carried in the summary line, and so is D1, a WARN on a sentence that seems to tell the worker to achieve a refused or
 denied step another way, carried in the same line. For a family that can execute (`yes` or
 `read-only-sandbox`) no execution rule applies; the PREFLIGHT rules and GIT WRITE (W1) below apply to every family.
 
-PREFLIGHT (the input paths, pins and residuals a brief names, and the attestation lines it asks for; read over the
-whole brief, line by line, before scope is applied):
+PREFLIGHT (the input paths, pins and residuals a brief names, the attestation lines it asks for, and the paths it
+forbids; read over the whole brief, line by line, before scope is applied):
 
   P1 relative input    ADVISORY. The brief names a workdir (the word workdir, work dir or working directory)
                        and an input by a relative path: a token with a slash whose last component has a file
@@ -410,6 +411,39 @@ whole brief, line by line, before scope is applied):
                        heading in other words ("## Example"), and an ask split from its line by more than one
                        sentence. P8 reads only this structural part of the rule that the verdict and
                        completion lines are the only status lines a worker writes.
+  P10 forbidden input  ADVISORY, a WARNING for every family that never refuses: a hit prints its ADVISORY line
+                       and the exit code is whatever the other rules set. (P9 is reserved by another change.)
+                       It flags a brief that forbids a path and also asks for it, so the worker must break one
+                       instruction to obey the other. A FORBIDDEN path is a word P2 does not judge because of a
+                       prohibition: a path word (path_words, placed) that starts after the end of the first
+                       PROHIBITION_RE match on its line (never, do not, don't, must not, not to, as a whole
+                       word, in any case), the same lexical reading P2 takes, not a second one. It is matched
+                       against each path the brief DECLARES on an INPUT: line, read by the shared parser P6 uses
+                       (tools/_input_declarations.py), and each path a line names after a tool (NAMED_TOOL_RE:
+                       a .py or .sh path, or a --check or --self-test flag) when both the tool and the path start
+                       before that line's first prohibition (a gate or check the brief orders, with its input
+                       named on its line). A forbidden path covers a declared one when the two are the same path
+                       or the forbidden one is a directory that holds the declared one, read lexically as P2
+                       reads a workdir (`//`, `.` and `..` folded, no link followed; /w/repo covers /w/repo/x
+                       and not /w/repository). One finding per pair of lines, on the prohibition's line; the
+                       message names both lines and both paths. So "INPUT: /w/in.md" with "Never read
+                       /w/in.md." or "Do not touch /w." elsewhere warns, and "Run tools/c.py /w/in.md." with
+                       "Never read /w/in.md." warns; a prohibition of an unrelated path, a prohibition with no
+                       INPUT line and no named gate input, an INPUT line with no prohibition, and a path before
+                       the prohibition on its line are quiet. RESIDUALS (no warning): a gate or check whose read
+                       set is not named in the brief (the lint does not know what a gate reads: "Run the
+                       manifest check." with "Never read /w/MANIFEST."), a gate input named on another line than
+                       the tool or after a prohibition on the tool's line, a tool named without a .py or .sh
+                       path, a forbidden file inside a declared directory ("INPUT: /w" with "Never read
+                       /w/secret": the brief may mean read the rest), a relative path, a path in an http:// or
+                       https:// word, a path the forbidding words name on another line ("Do not read the file
+                       below:" then a path), a prohibition in other words (avoid, stay out of, forbidden,
+                       off limits) and a path covered only through a symbolic link. FALSE WARNINGS: the
+                       prohibition is lexical and reads no verb, so a prohibition of another act on a declared
+                       input warns ("INPUT: /w/repo" with "Never write to /w/repo."), and so does every path
+                       after the first prohibition on its line whatever the line goes on to ask ("Do not stop
+                       until you have read /w/in.md."), a prohibition quoted in a fence or a code span, and a
+                       tool line that names a path it writes rather than reads.
 
 What the preflight cannot know: whether the worker's uid can read a path (permissions, ACLs, a mount, a
 sandbox); that is the dispatcher's check, made where the worker runs, and the hard readability check belongs
@@ -865,7 +899,9 @@ Outcomes, printed one finding per line (HARD, INFO, or ADVISORY) and then one su
                            can write (W1).
                            A P8 warning never sets the exit code: it adds its hint (ask only for the verdict and
                            completion lines and state the harness-owned attestation line as a prohibition) to the
-                           OK or REFUSE line the other rules select, after that line's own advice. A T1 WARN never
+                           OK or REFUSE line the other rules select, after that line's own advice. A P10 warning
+                           never sets it either: its ADVISORY line is printed and counted with the other advisory
+                           lines. A T1 WARN never
                            sets the exit code either: each adds "; WARN T1 <brief>:<line>: <message>: <excerpt>" to
                            that same line, after the P8 hint. A D1 WARN never sets it either: each adds "; WARN D1
                            <brief>:<line>: <message>: <excerpt>" to that same line, after the T1 text.
@@ -2438,7 +2474,8 @@ class PreflightText:
     top-level or list-item paragraph line of the parsed CommonMark document whose rendered, folded text
     begins with INPUT: declares one path, code declares nothing, and a rendered paragraph line, heading
     or table cell opening with the folded token INPUT or INPUTS and a colon (or a cell that is exactly
-    the token) is bad; and whether a
+    the token) is bad; the placed path words after a line's first prohibition (forbidden) and the placed path
+    words a line names after a tool before any prohibition (gate_inputs), both for P10; and whether a
     hand-back file is named (the words hand-back file or path and an absolute path on one line). `raw` is the
     brief's text before decode_brief removes format characters, which the P5 cure reads (cure_lines); None stands
     for `text` itself."""
@@ -2453,6 +2490,9 @@ class PreflightText:
         self.reviewed_heads = []   # [(line, pin)] for the pin lines labelled REVIEWED HEAD
         self.near_pins = []   # [(line, commit id)] for the look-alike pin lines (near_pin)
         self.unclear = []   # [(line, reason)] for a declaration whose workdir cannot be read
+        # [(line, path)] for the placed path words that start after the end of a line's first prohibition (the words
+        # P2 does not judge), and for those a line names after a tool (NAMED_TOOL_RE) before any prohibition (P10)
+        self.forbidden, self.gate_inputs = [], []
         # the INPUT declarations P6 checks and the malformed or look-alike INPUT lines, each [(line, ...)],
         # read from the raw text by the shared parser so P6 and C1 cannot disagree; a raw text that
         # parser cannot read is CannotEvaluate, never an empty reading
@@ -2473,6 +2513,12 @@ class PreflightText:
             for start, path, placed in words:
                 if not negation or start < negation.end():
                     (self.absolute if placed else self.unplaced).append((number, path))
+                elif placed:
+                    self.forbidden.append((number, path))
+            tool = NAMED_TOOL_RE.search(line)
+            if tool and (not negation or tool.start() < negation.start()):
+                self.gate_inputs.extend((number, path) for start, path, placed in words if placed and (
+                    tool.end() <= start and (not negation or start < negation.start())))
             for match in REL_PATH_RE.finditer(line):
                 path = _path_token(match.group(0))
                 if inside(match.start()):
@@ -4096,7 +4142,42 @@ def rule_p8(names, row, repo):
     return findings
 
 
-# ---------- W1: a git command line that writes, for a family whose row says it cannot ----------
+# ---------- P10: a brief that forbids a path it also declares as an input or names as a gate's input ----------
+# (P9 is reserved for another change; the id is not reused here)
+
+P10_MESSAGE = ("possible conflicting instructions: line {} forbids {}, which covers {}, {} on line {}; the worker must "
+               "break one instruction to obey the other, so drop or narrow the prohibition, or drop the input")
+
+
+def forbids_path(forbidden, path):
+    """Whether a forbidden absolute path covers `path`: the same path or a directory that holds it, read lexically
+    as P2 reads a workdir (under_workdir: `//`, `.` and `..` folded, no link followed; /w/repo covers /w/repo/x,
+    /w/repository is not covered by /w/repo). A forbidden file inside a declared directory does not cover it."""
+    return under_workdir(path, [forbidden])
+
+
+def rule_p10(names, row, repo):
+    """P10 ADVISORY (a warning that never refuses), for every family: a path the brief forbids (a placed path word
+    after the end of its line's first PROHIBITION_RE match, the words P2 does not judge) covers (forbids_path) a
+    path the brief declares on an INPUT: line (read by the shared parser, names.inputs) or names after a tool on a
+    line before any prohibition there (names.gate_inputs: a gate or check the brief orders, with its input). One
+    finding per pair of lines, on the prohibition's line; the message names both lines and both paths. Advisory
+    because the prohibition is read lexically from free prose."""
+    lines = names.text.split("\n")
+    declared = [(line, path, "the input declared") for line, path in _first_seen(names.inputs)] + [
+        (line, path, "the path a named gate or check reads") for line, path in _first_seen(names.gate_inputs)]
+    findings, seen = [], set()
+    for forbidden_line, forbidden in names.forbidden:
+        for line, path, what in declared:
+            if (forbidden_line, line, what) in seen or not forbids_path(forbidden, path):
+                continue
+            seen.add((forbidden_line, line, what))
+            findings.append(("P10", "ADVISORY", forbidden_line, P10_MESSAGE.format(
+                forbidden_line, forbidden, path, what, line), _excerpt(lines[forbidden_line - 1].strip())))
+    return findings
+
+
+# ---------- W1:a git command line that writes, for a family whose row says it cannot ----------
 
 # the subcommands the git-write row governs, matched where GIT_SUBCOMMAND_RE matches a git subcommand
 GIT_WRITE_SUBCOMMAND_RE = re.compile(r"\s+(?:commit|push)(?![\w-])")
@@ -4192,12 +4273,13 @@ def rule_w1(text, row, family, families, scoped=True):
 
 
 def preflight(text, row, repo, raw):
-    """The preflight findings (P1 to P8) for a brief's text and its family's row; they apply to every family. `raw`
-    is the text before decode_brief removed format characters, which the P5 cure and the P7 declarations read."""
+    """The preflight findings (P1 to P8, and P10) for a brief's text and its family's row; they apply to every
+    family. `raw` is the text before decode_brief removed format characters, which the P5 cure and the P7
+    declarations read."""
     names = PreflightText(text, raw)
     return rule_p1(names, row, repo) + rule_p2(names, row, repo) + rule_p3(names, row, repo) + rule_p4(
         names, row, repo) + rule_p5(names, row, repo) + rule_p6(names, row, repo) + rule_p7(
-        names, row, repo) + rule_p8(names, row, repo)
+        names, row, repo) + rule_p8(names, row, repo) + rule_p10(names, row, repo)
 
 
 # T1: a task line that asks to remove a test or check. The label that makes a line a task line, and the two
@@ -5006,7 +5088,7 @@ COMMAND_LINE_HINT = ("to ask about a command line, name the function, row or ent
                      "embedding the command (for example: quote the def line of X, not the line that runs git push)")
 
 
-PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"))
+PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P10"))
 # the rules that apply to every family, whether or not it can execute
 EVERY_FAMILY_RULES = PREFLIGHT_RULES | frozenset(("W1", "T1", "D1"))
 # added to a REFUSE line when a P6 hit is among the hard hits
@@ -10504,6 +10586,44 @@ def self_test(report_path=None):
         check("revert/p6-red", *flip([missing], [0], rule_p6=nothing))
         check("revert/p6-probe-red", *flip([missing], [0], input_state=lambda path: (None, None)))
         check("revert/p6-eacces-red", *flip([unreadable_code], [1], MISSING_ERRNOS=MISSING_ERRNOS | {errno.EACCES}))
+        # ---------- P10: a forbidden path the brief also declares on an INPUT line or names as a gate input ----------
+        p10_warned, p10_quiet = (0, [("P10", "ADVISORY")]), (0, [])   # P10 warns and never sets the exit code
+        p10_same = lambda: p6("INPUT: {T}/in.md\n\nNever read {T}/in.md.\n")  # noqa: E731
+        p10_parent = lambda: p6("INPUT: {T}/in.md\n\nDo not touch {T} at all.\n")  # noqa: E731
+        p10_gate = lambda: p6("Run tools/check_x.py {T}/data.md.\n\nNever read {T}/data.md.\n")  # noqa: E731
+        p10_gate_parent = lambda: p6("Run tools/check_x.py --input={T}/data.md.\n\nDo not touch {T}.\n")  # noqa: E731
+        p10_families = [lambda family=family: p6("INPUT: {T}/in.md\n\nNever read {T}/in.md.\n", family)
+                        for family in ("alpha", "beta", "gamma")]
+        check("p10/input-forbidden-warned", [p10_same(), p10_parent()], [p10_warned] * 2)
+        check("p10/gate-input-forbidden-warned", [p10_gate(), p10_gate_parent()], [p10_warned] * 2)
+        # quiet: an unrelated path, a sibling that shares a prefix, a prohibition with no INPUT line, an INPUT line with
+        # no prohibition, a forbidden file inside a declared directory, a path before the prohibition on its line, a
+        # tool named after a prohibition, and a gate whose read set the brief does not name
+        p10_quiet_briefs = ("INPUT: {T}/in.md\n\nNever read {T}/other.md.\n",
+                            "INPUT: {T}/in.md\n\nNever read {T}/in.\n",
+                            "Never read {T}/in.md.\n",
+                            "INPUT: {T}/in.md\n\nRead {T}/in.md.\n",
+                            "INPUT: {T}\n\nNever read {T}/in.md.\n",
+                            "INPUT: {T}/in.md\n\nRead {T}/in.md and never anything else.\n",
+                            "Never run tools/check_x.py {T}/data.md.\n\nNever read {T}/data.md.\n",
+                            "Run tools/check_x.py.\n\nNever read {T}/data.md.\n")
+        check("p10/unrelated-and-one-sided-quiet", [p6(text) for text in p10_quiet_briefs],
+              [p10_quiet] * len(p10_quiet_briefs))
+        check("p10/every-family", [outcome() for outcome in p10_families], [p10_warned] * 3)
+        # the finding stands on the prohibition's line and its message names both lines and both paths
+        p10_found = rule_p10(PreflightText("INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(inputs)), None, None)
+        check("p10/message-names-both-lines",
+              [(rule, severity, line, "line 3 forbids {},".format(inputs) in message,
+                "covers {}/in.md, the input declared on line 1;".format(inputs) in message) for rule, severity, line,
+               message, _ in p10_found], [("P10", "ADVISORY", 3, True, True)])
+        # each warning row fails with the rule removed, with the containment read as exact match only (the parent rows),
+        # and with the shared prohibition reading patched out
+        p10_warning_rows = [p10_same, p10_parent, p10_gate, p10_gate_parent] + p10_families
+        check("revert/p10-red", *flip(p10_warning_rows, [p10_quiet] * len(p10_warning_rows), rule_p10=nothing))
+        check("revert/p10-containment-red", *flip(
+            [p10_parent, p10_gate_parent], [p10_quiet] * 2,
+            forbids_path=lambda forbidden, path: normalise(forbidden) == normalise(path)))
+        check("revert/p10-prohibition-red", *flip([p10_same, p10_gate], [p10_quiet] * 2, PROHIBITION_RE=never))
         check("revert/p6-near-input-red", *parser_flip([lambda: p6_code("Input: {T}/in.md\n")], [0],
                                                        NEAR_INPUT_RE=never))
         check("revert/p6-shape-red", *parser_flip([lambda: p6_code("INPUT: {T}/*.md\n")], [1],
@@ -11197,7 +11317,7 @@ def self_test(report_path=None):
     # the named lead misses rest on the lead carry: with no lead prohibition each warns
     check("revert/d1-reading-misses-lead-red", *flip([reroutes(D1_READING_MISSES[index]) for index in (1, 2)],
                                                      [[2], [6]], d1_prohibits=lambda clauses, carried=False: False))
-    check("revert/every-flip-ran", len(flipped), 331)
+    check("revert/every-flip-ran", len(flipped), 334)
 
     for check_id in sorted(expected - _EXECUTED_SET):
         FAILURES.append("execution-set/missing: {}".format(check_id))
@@ -11271,7 +11391,10 @@ def self_test(report_path=None):
           "line, a fence introduction or a sentence pointing at the next, failing toward a warning at its length "
           "caps, and is quiet on prohibitions, application fields, the token as a modifier, descriptions of what "
           "the harness prints, analysis of quoted status output, code fences and the verdict and completion "
-          "lines (P8), and "
+          "lines (P8), warns, for every family and never refusing, on a path after a prohibition on its line that is, "
+          "or is a directory holding, a path declared on an INPUT line or named after a tool on a line before any "
+          "prohibition, naming both lines, and is quiet on an unrelated path, a sibling sharing a prefix, a "
+          "forbidden file inside a declared directory and either side alone (P10), and "
           "each preflight rule and guard patched out flips its fixture; D1 warns, for every family and never "
           "refusing, once per sentence that pairs an eligible refused, denied, blocked or rejected with an action "
           "clause marked as another way, across wrapped lines and semicolons but never across a sentence stop, "
