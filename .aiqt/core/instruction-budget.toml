@@ -255,12 +255,23 @@
 #                        Measured from the merge base fd3b9c61 (PACK 140034, rule files 123411), the two
 #                        entries together raise 140034 -> 140154 (+120 units: the sentence's 118 characters
 #                        and two line feeds).
+#                        Raised 140154 -> 140474 on 2026-11-29 to set the ratchet equal to the measured PACK,
+#                        when continue-by-default gained its sentence that every step of a recorded
+#                        maintainer decision not recorded done is an open backlog item, held only by a
+#                        pending decision the maintainer grants, never by a reason the assistant writes
+#                        (cntdef.12), and session-resume-from-handoff gained its sentence that resume
+#                        re-reads those steps and takes each one not recorded done as open work (sesres.3):
+#                        measured PACK 140148 at the base 3ae46076 -> 140474 (+326 units); rule files 123525
+#                        -> 123851; managed block 360 and file headers 16263 unchanged. PACK stood 6 units
+#                        under the ratchet at that base, so the ratchet rises by 320 units to the measured
+#                        PACK, 140154 + 320 = 140474, and PACK equals the ratchet, within the maintainer's
+#                        authorization of 2026-11-08 for raises up to 148000.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 140154
+ratchet = 140474
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"

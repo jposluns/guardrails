@@ -126,3 +126,6 @@ share that the operator or host grants the actor, the work it spawns included, r
 authority rather than estimated: the effective floor is the lesser of the floor and what the share
 supports and falls as soon as the share is lowered, and work the share cannot run at once is queued,
 which is continuation, not a stop.
+
+Every step of a recorded maintainer decision that is not recorded done is an open backlog item, and
+only a pending decision the maintainer grants holds it, never a reason the assistant writes.

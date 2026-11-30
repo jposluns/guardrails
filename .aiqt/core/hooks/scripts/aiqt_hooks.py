@@ -25684,6 +25684,15 @@ _ORCH_QUIET_CLAIM_RE = re.compile(r"(\d+(?:\.\d+)?)\s*min(?:ute)?s?\b")  # minut
 # never a bare lowercase word or a session-id substring, so a common word present in the pending
 # surface cannot forge a human-decision block. Mirrors the record-drift typed-ref discipline.
 _ORCH_DECISION_ID_RE = re.compile(r"^[A-Z][A-Z0-9]*-[A-Z0-9][A-Za-z0-9-]*$")
+# One line of the declared decided-steps record (record.decided_steps): "open:" or "done:", a step id (a
+# decision id as above, a dot and a step number from 1 to 9999), a nonempty title, and, on an open line only,
+# an optional trailing "hold: <decision id>" naming the pending-decisions row that holds the step. A hold is
+# only that typed reference, resolved against the maintainer's pending-decisions record exactly as an
+# enumerated human-decision blocker is; no other text on the line (a reason, a status word) holds a step.
+_ORCH_DECIDED_STEP_RE = re.compile(
+    r"^(open|done):[ \t]+([A-Z][A-Z0-9]*-[A-Z0-9][A-Za-z0-9-]*\.[1-9][0-9]{0,3})[ \t]+(\S.*?)"
+    r"(?:[ \t]+hold:[ \t]+([A-Z][A-Z0-9]*-[A-Z0-9][A-Za-z0-9-]*))?[ \t]*$")
+_ORCH_DECIDED_HOLD_WORD_RE = re.compile(r"(?:^|[ \t])hold:")  # a hold word left in a title is a malformed line
 _ORCH_CLOCK_SKEW = 300  # seconds of tolerance for a proof timestamp slightly ahead of the guard clock
 _ORCH_ATTEST_APPROVED = frozenset(("accepted", "landed"))  # FIX 3: a ref counts only from an approved row
 
@@ -27056,6 +27065,95 @@ def _orch_pending_haystack(reg, root):
     return _orch_record_surface_text(data)
 
 
+def _orch_decided_steps_parse(text):
+    """Parse the decided-steps record (pure): (items, None) or (None, detail). Blank lines and lines whose
+    first non-blank character is '#' are skipped; every other line must match _ORCH_DECIDED_STEP_RE. A line
+    outside that grammar (a hold word left in a title included), a step id given twice, or a hold on a done
+    line is a detail, and the whole record is then held, never read in part. Each step becomes an AEI-shaped
+    item, granted: an open line is an open item whose blocker is None, or a human-decision blocker on the
+    decision id its hold names; a done line is a closed item, the receipt that lets the id leave the
+    anti-shrinkage checkpoint. A detail names a line number and the step id only, never the line."""
+    items, seen = [], set()
+    for number, line in enumerate(text.split("\n"), 1):
+        body = line.strip(" \t")
+        if not body or body.startswith("#"):
+            continue
+        m = _ORCH_DECIDED_STEP_RE.match(body)
+        if m is None or _ORCH_DECIDED_HOLD_WORD_RE.search(m.group(3)):
+            return (None, "decided-steps line {} is outside the record's grammar".format(number))
+        mark, step, title, hold = m.groups()
+        if step in seen:
+            return (None, "decided-steps line {} repeats step id {}".format(
+                number, _orch_clip(step, _ORCH_NAMED_ID_MAX)))
+        seen.add(step)
+        if hold is not None and mark == "done":
+            return (None, "decided-steps line {} puts a hold on a done step".format(number))
+        items.append({"id": step, "title": title, "state": "open" if mark == "open" else "closed",
+                      "granted": True,
+                      "blocker": {"kind": "human-decision", "ref": hold} if hold is not None else None})
+    return (items, None)
+
+
+def _orch_decided_steps(reg, root):
+    """The declared decided-steps record (record.decided_steps): (None, None) when the registry declares
+    none, (items, None) for a record read in full and parsed, else (None, detail). A key present with a value
+    _orch_path refuses, a surface _orch_record_surface_read cannot read (a missing file, a FIFO, a device, a
+    directory), a file longer than _ORCH_BARRIER_MAX_BYTES (a truncated record could drop a step), bytes that
+    are not UTF-8, and any line the parser refuses are each a detail, which the caller holds as
+    cannot-evaluate. A record block that is not a table reads as declaring nothing here, as it does for the
+    pending-decisions haystack; the resume audit raises it."""
+    rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
+    if "decided_steps" not in rec:
+        return (None, None)
+    path = _orch_path(root, rec.get("decided_steps"))
+    if not path:
+        return (None, "the registry declares record.decided_steps with an unusable value ({})".format(
+            _orch_record_value_kind(rec.get("decided_steps"))))
+    data, detail = _orch_record_surface_read(path)
+    if detail is not None:
+        return (None, "declared decided-steps record unreadable ({})".format(
+            _orch_clip(detail, _ORCH_NAMED_REASON_MAX)))
+    return _orch_decided_steps_bytes(data)
+
+
+def _orch_decided_steps_bytes(data):
+    """Judge the bytes _orch_record_surface_read gave for the decided-steps record, shared by the stop
+    family and the resume audit: more than _ORCH_BARRIER_MAX_BYTES (a truncated record could drop a step)
+    or bytes that are not UTF-8 are a detail; otherwise the text, with CRLF and then a lone CR read as LF,
+    goes to _orch_decided_steps_parse."""
+    if len(data) > _ORCH_BARRIER_MAX_BYTES:
+        return (None, "decided-steps record larger than the {}-byte bound".format(_ORCH_BARRIER_MAX_BYTES))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return (None, "decided-steps record is not UTF-8")
+    return _orch_decided_steps_parse(text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def _orch_merge_decided_steps(reg, root, payload):
+    """Merge the decided steps into a status-ok enumeration BEFORE classification and the C.3 checkpoint
+    union: (payload, held rows). An undeclared record returns the payload unchanged and no rows, so a
+    registry without record.decided_steps decides exactly as before. A record the reader refuses adds one
+    cannot-evaluate row, record:decided_steps. A step id the enumeration does not list is appended; one it
+    does list keeps the enumeration's item (never a duplicate), except that a step the record holds open while
+    the enumeration closes it is a conflict, held as a cannot-evaluate row on that id."""
+    steps, detail = _orch_decided_steps(reg, root)
+    if detail is not None:
+        return (payload, [("record:decided_steps", "cannot-evaluate", detail)])
+    if not steps:
+        return (payload, [])
+    listed = {it["id"]: it for it in payload}
+    merged, held = list(payload), []
+    for step in steps:
+        prior = listed.get(step["id"])
+        if prior is None:
+            merged.append(step)
+        elif prior["state"] == "closed" and step["state"] != "closed":
+            held.append((step["id"], "cannot-evaluate",
+                         "the enumeration closes it but the decided-steps record holds it open; held"))
+    return (merged, held)
+
+
 def _orch_attestation_refs(reg, root, staleness):
     """The C.2 attestation proof surface. Three-valued, matching the proof-source idiom: None when the
     registry declares no attestations register; "unreadable" when one is declared but the validated
@@ -27579,10 +27677,14 @@ def _orch_build_ctx(reg, root, kind, data, wake_text=None, record_checkpoint=Tru
     status, payload = _orch_enumerate(reg, root)
     record_warn = []
     if status == "ok":
+        # the decided steps join the enumeration BEFORE classification and the checkpoint union, so an
+        # undone step is classified like any enumerated item and a step that vanishes is held by C.3
+        payload, step_rows = _orch_merge_decided_steps(reg, root, payload)
         live_ids, ledger_readable, _detail = _orch_live_ledger_ids(root, task_hours)
         classes = classify_backlog(payload, live_ids, ledger_readable,
                                    _orch_pending_haystack(reg, root), staleness,
                                    attestations=_orch_attestation_refs(reg, root, staleness))
+        classes["cannot_evaluate"].extend(step_rows)
         # C.3: an id recorded open/proposed at the checkpoint that vanished from this enumeration
         # with no closed receipt is held (cannot-evaluate); the injected ids enter the class-tagged
         # basis below, so under D12 a shrink is a CHANGED basis, never premature cap relief.
@@ -41734,12 +41836,15 @@ def _orch_resume_probes(reg, root):
     longer than the bound is a finding, since its Branch and Gate lines are parsed and a truncated handoff
     cannot be judged; the findings register's content is parsed by _orch_merge_pending_findings, which
     makes a longer register a finding there; pending_decisions is only required to be readable here, so a
-    longer regular file is no finding from this probe."""
+    longer regular file is no finding from this probe. decided_steps is probed the same way and also parsed
+    by _orch_decided_steps, the reader the stop family uses, so a file longer than the bound, bytes that are
+    not UTF-8, a line outside its grammar, a repeated step id or a hold on a done step is a finding: the
+    probe fails closed exactly where the stop path holds."""
     findings = []
     rec, block_finding = _orch_record_block(reg)
     if block_finding is not None:
         findings.append(block_finding)
-    for key in ("handoff", "findings", "pending_decisions"):
+    for key in ("handoff", "findings", "pending_decisions", "decided_steps"):
         if key in rec and _orch_path(root, rec[key]) is None:
             findings.append(_orch_record_unusable(key, rec[key]))
     handoff_path = _orch_path(root, rec.get("handoff"))
@@ -41771,14 +41876,19 @@ def _orch_resume_probes(reg, root):
             if not sha or not sha.startswith(m.group(1)):
                 findings.append("handoff gate marker cites commit {} but HEAD is {}".format(
                     m.group(1), sha[:12] or "unreadable"))
-    for key in ("findings", "pending_decisions"):
+    for key in ("findings", "pending_decisions", "decided_steps"):
         path = _orch_path(root, rec.get(key))
         if path:
-            _data, detail = _orch_record_surface_read(path)
+            data, detail = _orch_record_surface_read(path)
             if detail is not None:
                 findings.append("declared record surface {} unreadable ({}): cannot-evaluate"
                                 .format(key, detail))
-    lease = reg.get("lease") if isinstance(reg.get("lease"), dict) else None
+            elif key == "decided_steps":
+                _steps, refused = _orch_decided_steps_bytes(data)
+                if refused is not None:
+                    findings.append("declared record surface decided_steps refused ({}): cannot-evaluate"
+                                    .format(refused))
+    lease =reg.get("lease") if isinstance(reg.get("lease"), dict) else None
     if lease:
         path = _orch_path(root, lease.get("path"))
         max_age = lease.get("max_age_hours")
@@ -42600,6 +42710,8 @@ def orch_resume_barrier(data):
     if isinstance(file_path, str) and file_path:
         allow_prefixes = [sd]
         rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
+        # record.decided_steps is deliberately not on this allowlist: it is the maintainer's record of
+        # decided work, so a write to it while the barrier is armed surfaces like any other mutation
         for key in ("findings", "pending_decisions", "handoff"):
             p = _orch_path(root, rec.get(key))
             if p:

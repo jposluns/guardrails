@@ -269,7 +269,8 @@ directory below, and a declaration there arms slice confinement.
   "version": 1,
   "enumerator": {"argv": ["python3", "tools/aei_backlog_md.py", "--backlog", "BACKLOG.md", "--aei"],
                  "timeout": 60},
-  "record": {"findings": "path", "pending_decisions": "path", "handoff": "path"},
+  "record": {"findings": "path", "pending_decisions": "path", "handoff": "path",
+             "decided_steps": "path"},
   "truth": {"changelog": "changelog.toml", "merged_pr_history": true},
   "mode": {"path": "path"},
   "lease": {"path": "path", "max_age_hours": 24, "holder_is_session_id": true,
@@ -300,6 +301,22 @@ directory below, and a declaration there arms slice confinement.
 greater than 0 and at most 600. Any other value runs the enumerator under the default of 60 seconds, for
 example an absent key, 0 or less, more than 600, a string, null, or a JSON `true` or `false` (which Python
 would otherwise read as 1 and 0). An enumerator stopped at its timeout is an enumerator error.
+
+`record.decided_steps` names the maintainer's record of the ordered steps of each recorded decision. It
+is optional; a registry without it decides exactly as before. Each line is `open: <step> <title>` or
+`done: <step> <title>`, where `<step>` is a decision id (as a pending-decisions row id, for example
+`D-12`), a dot and a step number from 1 to 9999 (`D-12.3`), and an `open:` line may end with
+`hold: <decision id>`. Blank lines and lines starting with `#` are skipped. The Stop, TeammateIdle,
+yield-tool and attended-ask bindings add every `open:` step the enumeration does not already list as a
+granted open item, and every `done:` step as its closed receipt, before classification and the
+anti-shrinkage checkpoint, so an undone step is actionable work and a step that leaves the record with no
+`done:` mark is held. A step is held only by its `hold:` reference, resolved against the pending-decisions
+record exactly as an enumerated human-decision blocker is; no other text on the line holds it. A record
+that cannot be read, is not a regular file, is larger than 65536 bytes or is not UTF-8, or that has a line
+outside this grammar, a repeated step id or a hold on a `done:` line, is a cannot-evaluate
+(`record:decided_steps`), and a step the record holds open while the enumeration closes it is held as a
+conflict. The resume audit probes and parses the same record, and the resume barrier does not exempt it,
+because the record is the maintainer's, not the session's.
 
 `state_dir` defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/aiqt-guardrails/orch/<repo-key>/`
 (repo-key is a digest of the root path). The machine-written state there is `dispatch-ledger.jsonl`,

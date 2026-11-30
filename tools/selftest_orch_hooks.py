@@ -19797,6 +19797,133 @@ def _record_surface_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
         check(cid, (len(want), got[1] == got[0], got[2] == got[0]), (len(starts), True, True))
 
 
+def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
+    """The decided-steps record (record.decided_steps): each step of a recorded maintainer decision not
+    marked done is an open backlog item for the Stop and TeammateIdle guards, held only by a hold naming a
+    pending-decisions row, never by text the assistant writes; a record the reader refuses is a
+    cannot-evaluate; and the resume audit (and the doctor sharing its probes) fails closed on the same
+    record. hooks and hooks_file let a mutated copy of the hook script be checked in place of the real one."""
+    hooks_file = hooks_file or hooks.__file__
+    bound = hooks._ORCH_BARRIER_MAX_BYTES
+    base = tmp / "decided-steps"
+    base.mkdir()
+
+    def fixture(name, steps=None, items=()):
+        # a stop fixture whose registry declares record.decided_steps (steps None leaves the file absent)
+        f = Fixture(base, name)
+        f.steps = f.root / "decided-steps.md"
+        if steps is not None:
+            f.steps.write_bytes(steps)
+        reg_path = f.root / ".aiqt" / "orchestration.local.json"
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+        reg["record"]["decided_steps"] = str(f.steps)
+        reg_path.write_text(json.dumps(reg), encoding="utf-8")
+        f.reg = reg
+        f.set_items(list(items))
+        return f
+
+    def stop(f, event="Stop"):
+        f.set_turn_state({})
+        handler = hooks.orch_stop_guard if event == "Stop" else hooks.orch_teammate_idle
+        result = handler(f.payload(event))
+        return _verdict(result), result[2] or ""
+
+    def held(f):
+        # the cannot-evaluate ids of the stop context, built without a checkpoint write
+        ctx = hooks._orch_build_ctx(f.reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)[0]
+        return sorted(i for i, _c, _p in ctx["cannot_evaluate"])
+
+    f = fixture("undone", b"open: D-1.1 ship the decided change\n")
+    verdict, reason = stop(f)
+    check("decided/undone-step-denies-stop", (verdict, "D-1.1" in reason), ("block2", True))
+    f = fixture("done", b"done: D-1.1 ship the decided change\n")
+    check("decided/done-step-allows", stop(f)[0], "allow")
+    f = fixture("hold-row", b"open: D-1.1 ship the decided change hold: D-9\n")
+    f.pending.write_text("D-9: the maintainer decides the licence\n", encoding="utf-8")
+    check("decided/hold-granted-blocks", stop(f)[0], "allow")
+    f = fixture("hold-no-row", b"open: D-1.1 ship the decided change hold: D-9\n")
+    check("decided/hold-without-row-actionable", stop(f)[0], "block2")
+    f = fixture("reason", b"open: D-1.1 held, waiting for review before the merge\n")
+    check("decided/assistant-reason-no-hold", stop(f)[0], "block2")
+    f = fixture("missing")
+    check("decided/unreadable-cannot-evaluate", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    # A FIFO with no writer runs in a child under a timeout and a memory limit, so a blocking open is a red
+    # row rather than a hung run.
+    f = fixture("fifo")
+    os.mkfifo(str(f.steps))
+    timed_out, code, lines = _record_surface_child(hooks_file, f.root, f.reg, mode="hold")
+    check("decided/fifo-not-read",
+          (timed_out, code, json.loads(lines[-1]) if (code == 0 and lines) else lines[-1:]),
+          (False, 0, ["DENY", [["cannot_evaluate", "record:decided_steps", "cannot-evaluate",
+                                "declared decided-steps record unreadable (not a regular file)"]]]))
+    # One byte over the bound: the first bound bytes hold only a done step and a comment, so a truncated
+    # read would parse clean; the whole record is held instead.
+    head = b"done: D-1.1 ship the decided change\n#"
+    f = fixture("over", head + b"#" * (bound + 1 - len(head)))
+    check("decided/over-bound", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    f = fixture("malformed", b"done: D-1.1 ship the decided change\nthe next step is still to come\n")
+    check("decided/malformed-line", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    f = fixture("duplicate", b"open: D-1.1 ship the decided change\ndone: D-1.1 ship the decided change\n")
+    check("decided/duplicate-id", held(f), ["record:decided_steps"])
+    f = fixture("conflict", b"open: D-1.1 ship the decided change\n", items=[item("D-1.1", state="closed")])
+    check("decided/enumerated-closed-conflict", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    # A step that leaves the record with no done mark between two windows is held by the anti-shrinkage
+    # checkpoint, which therefore has to see the merged steps.
+    f = fixture("vanish", b"open: D-1.1 ship the decided change\n")
+    first = stop(f)[0]
+    f.steps.write_bytes(b"")
+    check("decided/vanished-step-held", (first, stop(f)[0], held(f)), ("block2", "block2", ["D-1.1"]))
+    f = fixture("idle", b"open: D-1.1 ship the decided change\n")
+    verdict, reason = stop(f, event="TeammateIdle")
+    check("decided/teammate-idle-parity", (verdict, "D-1.1" in reason), ("block2", True))
+    # With no record.decided_steps the stop context and its basis are exactly those built with the merge
+    # skipped altogether.
+    f = Fixture(base, "undeclared")
+    f.set_items([item("A-1"), item("A-2", blocker={"kind": "human-decision", "ref": "D-9"})])
+    reg = json.loads((f.root / ".aiqt" / "orchestration.local.json").read_text(encoding="utf-8"))
+    got = hooks._orch_build_ctx(reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)
+    saved = hooks._orch_merge_decided_steps
+    hooks._orch_merge_decided_steps = lambda _reg, _root, payload: (payload, [])
+    try:
+        skipped = hooks._orch_build_ctx(reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)
+    finally:
+        hooks._orch_merge_decided_steps = saved
+    check("decided/undeclared-byte-identical", (got[0], got[2]), (skipped[0], skipped[2]))
+    # The resume audit probes the record and parses it.
+    f = fixture("resume-missing")
+    found = hooks._orch_resume_probes(f.reg, str(f.root))
+    check("resume/decided-steps-unreadable",
+          [fi.startswith("declared record surface decided_steps unreadable (") for fi in found], [True])
+    f = fixture("resume-value", b"")
+    f.reg["record"]["decided_steps"] = ""
+    check("resume/decided-steps-unusable-value", hooks._orch_resume_probes(f.reg, str(f.root)),
+          ["the registry declares record.decided_steps with an unusable value (an empty string), not a "
+           "non-empty path string: cannot-evaluate"])
+    f = fixture("resume-malformed", b"open: D-1.1 ship the decided change\nnot a step line\n")
+    check("resume/decided-steps-malformed", hooks._orch_resume_probes(f.reg, str(f.root)),
+          ["declared record surface decided_steps refused (decided-steps line 2 is outside the record's "
+           "grammar): cannot-evaluate"])
+    # An armed resume barrier surfaces a write to the decided-steps record (the maintainer's record, so not
+    # on the record-surface allowlist) and allows one to the pending-decisions record.
+    f = fixture("barrier", b"open: D-1.1 ship the decided change\n")
+    sd = Path(aiqt_hooks._orch_state_dir_for_root(str(f.root)))
+    sd.mkdir(parents=True, exist_ok=True)
+    got = []
+    for target in (f.steps, f.pending):
+        (sd / "resume-barrier.json").write_text(json.dumps({"active": True, "findings": ["drift"]}),
+                                                encoding="utf-8")
+        got.append(_verdict(hooks.orch_resume_barrier(
+            f.payload("PreToolUse", tool="Write", tool_input={"file_path": str(target), "content": "x"}))))
+    check("resume/barrier-warns-on-decided-steps-write", got, ["warn", "allow"])
+    # The doctor's --resume-audit shares the probes, so it reports the same refusal and exits 1.
+    f = fixture("doctor", b"open: D-1.1 ship the decided change\nnot a step line\n")
+    timed_out, code, lines = _record_surface_child(hooks_file, f.root, f.reg, mode="doctor")
+    check("doctor/decided-steps-parity",
+          (timed_out, code, lines[-1:] == ["1"],
+           any("declared record surface decided_steps refused (decided-steps line 2" in ln for ln in lines)),
+          (False, 0, True, True))
+
+
 # Enumerator-supplied text in the stop-family reasons: each named id, title and reason field is one line and
 # cut to its fixed maximum with a visible mark, so a reason stays bounded however long or however many lines
 # that text has. Every row below fails with aiqt_hooks._orch_clip replaced by plain str.
@@ -20460,6 +20587,7 @@ def _main_isolated(report_path=None):
     try:
         aiqt_hooks._orch_dirfd_has_registry = _registry_ceiling(tmp, saved_probe)
         _record_surface_cases(tmp)
+        _decided_steps_cases(tmp)
         _stop_unreadable_input_cases(tmp)
         _stop_state_and_lease_hold_cases(tmp)
         # ---------- component 1: the stop guard ----------
