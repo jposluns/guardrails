@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The one reading of a brief's INPUT declarations, shared by the brief lint's P6
+"""The one reading of a brief's INPUT declarations, shared by the brief lint's P6 and P10
 (tools/check_brief_capability.py) and the delivery check's C1 (tools/check_verifier_delivery.py), so the
-two can never disagree on what a brief declares.
+three can never disagree on what a brief declares.
 
 THE PARSED DOCUMENT. A brief is Markdown, and the worker reads it through a Markdown reader, so the
 declarations are judged on the document the vendored CommonMark parser builds (opf/tools/_vendor/marko,
