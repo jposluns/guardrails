@@ -20319,6 +20319,47 @@ _GB_PREFIX_CASES = (
      "allow", "echo x > plugin/aiqt/a.md"),
     ("(gb-pf-keep-cleared-copy) a literal copy into plugin/aiqt/ is cleared, so it still allows silently",
      "allow", "cp a.md plugin/aiqt/"),
+    # A boundary character starts a word only where it is bare: unquoted and outside every expansion,
+    # substitution and brace pair (_gensrc_bare_positions). Each deny row below noted before, its quoted or
+    # expanded blank, ; or newline read as a word start, while bash wrote the registered file through a pattern
+    # substitution that deletes the text before the run.
+    ("(gb-pf-quoted-blank) a run after a blank inside double quotes is no word start, so ${F/ plugin} spelling "
+     ".claude/rules//aiqt/... denies", "deny",
+     "F=\".claude/rules/ plugin/aiqt/00-project-integrity.md\"; echo x > \"${F/ plugin}\""),
+    ("(gb-pf-quoted-semicolon) a run after a ; inside double quotes is no word start, so the mention denies",
+     "deny", "F=\".claude/rules/;plugin/aiqt/00-project-integrity.md\"; echo x > \"${F/;plugin}\""),
+    ("(gb-pf-quoted-newline) a run after a newline inside double quotes is no word start, so the mention denies",
+     "deny", "F=\".claude/rules/\nplugin/aiqt/00-project-integrity.md\"; echo x > \"${F/\nplugin}\""),
+    ("(gb-pf-quoted-printf) a run after a quoted blank in a printf -v value is no word start, so the tee "
+     "mention denies", "deny",
+     "printf -v F '%s' \".claude/rules/ plugin/aiqt/00-project-integrity.md\"; echo x | tee \"${F/ plugin}\""),
+    ("(gb-pf-quoted-positional) a run after a quoted blank in a set -- value is no word start, so the mention "
+     "denies", "deny",
+     "set -- \".claude/rules/ plugin/aiqt/00-project-integrity.md\"; echo x > \"${1/ plugin}\""),
+    ("(gb-pf-quoted-hooks-json) a run after a quoted blank before hooks/hooks.json is no word start, so the "
+     "mention of plugin/aiqt-hooks/hooks/hooks.json denies", "deny",
+     "F=\"plugin/aiqt-hooks/ x/hooks/hooks.json\"; echo x > \"${F/ x}\""),
+    ("(gb-pf-quoted-single) a run after a blank inside single quotes is no word start, so the mention denies",
+     "deny", "F='.claude/rules/ plugin/aiqt/00-project-integrity.md'; echo x > \"${F/ plugin}\""),
+    ("(gb-pf-subst-blank) a run after a blank inside a command substitution is no word start, so the mention "
+     "denies", "deny", "echo x > $(echo .claude/rules/ plugin/aiqt/00-project-integrity.md | sed 's| plugin||')"),
+    ("(gb-pf-brace-group) a run inside a brace group is read as inside a brace pair, so the mention denies (a "
+     "disclosed over-denial)", "deny", "echo x > \"$F\"; { plugin/aiqt/run.sh; }"),
+    ("(gb-pf-quoted-control) the same pattern substitution with no boundary character before the run still "
+     "denies", "deny", "F=\".claude/rules/xplugin/aiqt/00-project-integrity.md\"; echo x > \"${F/xplugin}\""),
+    # The honest cases: a quote, substitution or brace pair closed before the blank leaves the run a word start.
+    ("(gb-pf-keep-after-quote) a literal other directory after a closed quote is still no mention, so it notes",
+     "allow-note", "echo x > \"$F\" 'a' plugin/aiqt/a.md"),
+    ("(gb-pf-keep-after-subst) a literal other directory after a closed $(...) is still no mention, so it notes",
+     "allow-note", "echo x > \"$(pwd)/f\" plugin/aiqt/a.md"),
+    ("(gb-pf-keep-after-backquote) a literal other directory after a closed backquote is still no mention, so "
+     "it notes", "allow-note", "echo x > \"$F\" `pwd` plugin/aiqt/a.md"),
+    ("(gb-pf-keep-after-brace) a literal other directory after a closed brace list is still no mention, so it "
+     "notes", "allow-note", "echo x > \"$F\" {a,b} plugin/aiqt/a.md"),
+    ("(gb-pf-keep-after-dollar-quote) a literal other directory after a closed $'...' holding an escaped quote is "
+     "still no mention, so it notes", "allow-note", "echo x > \"$F\" $'a\\'b' plugin/aiqt/a.md"),
+    ("(gb-pf-keep-after-arith) a literal other directory after a closed $((...)) is still no mention, so it notes",
+     "allow-note", "echo x > \"$F\" $((1+(2))) plugin/aiqt/a.md"),
 )
 
 
@@ -20346,6 +20387,43 @@ _GB_EXTGLOB_CASES = (
      "shopt -s extglob\ncd .@(c)laude/rules && echo x > aiqt/a.md"),
     ("(gb-eg-control-literal) a literal unregistered target with no opener keeps its silent allow", "allow",
      "shopt -s extglob\necho x > notes/a.md"),
+    # A bare !(...) operand: the lexer splits it into a word ! and a segment ending in '(', and the ! gets the
+    # '(' back in every position but the command word, so each is opaque. Each was allowed silently while bash
+    # wrote AGENTS.md, GEMINI.md, .claude/rules/aiqt/... or plugin/aiqt-hooks/.claude-plugin/plugin.json.
+    ("(gb-eg-bang-tee) a bare tee operand !(x) is opaque and spells no registered name, so it notes",
+     "allow-note", "shopt -s extglob\necho x | tee !(x)"),
+    ("(gb-eg-bang-tee-append) a bare tee -a operand !(x) is opaque, so it notes", "allow-note",
+     "shopt -s extglob\necho x | tee -a !(x)"),
+    ("(gb-eg-bang-tee-dashdash) a bare tee operand !(x) after -- is opaque, so it notes", "allow-note",
+     "shopt -s extglob\necho x | tee -- !(x)"),
+    ("(gb-eg-bang-tee-empty-quote) a tee operand ''!(x) de-quotes to a bare ! and is opaque, so it notes",
+     "allow-note", "shopt -s extglob\necho x | tee ''!(x)"),
+    ("(gb-eg-bang-tee-second) a bare !(x) as the second tee operand is opaque, so it notes", "allow-note",
+     "shopt -s extglob\necho x | tee notes/a.md !(x)"),
+    ("(gb-eg-bang-tee-alternation) a bare tee operand !(x|y) is opaque, so it notes", "allow-note",
+     "shopt -s extglob\necho x | tee !(x|y)"),
+    ("(gb-eg-bang-cd) a bare cd operand !(security) names no directory the guard knows, so the relative sink "
+     "after it is uncleared and names a registered file, and it denies", "deny",
+     "shopt -s extglob\ncd .claude/rules && cd !(security) && echo x > 00-project-integrity.md"),
+    ("(gb-eg-bang-cd-dashdash) a bare cd operand !(security) after -- is opaque, so the sink after it denies",
+     "deny", "shopt -s extglob\ncd .claude/rules && cd -- !(security) && echo x > 00-project-integrity.md"),
+    ("(gb-eg-bang-pushd) a bare pushd operand !(security) is opaque, so the sink after it denies", "deny",
+     "shopt -s extglob\ncd .claude/rules && pushd !(security) && echo x > 00-project-integrity.md"),
+    ("(gb-eg-bang-cp) a bare copy destination !(x) is opaque, so it notes", "allow-note",
+     "shopt -s extglob\ncd plugin/aiqt-hooks/.claude-plugin && cp /etc/hostname !(x)"),
+    ("(gb-eg-bang-sed) a bare sed -i operand !(x) is opaque, so it notes", "allow-note",
+     "shopt -s extglob\ncd plugin/aiqt-hooks/.claude-plugin && sed -i s/orig/X/ !(x)"),
+    ("(gb-eg-bang-tee-input) a bare tee operand !(x) before an input redirect is opaque, so it notes",
+     "allow-note", "shopt -s extglob\ncd plugin/aiqt-hooks/.claude-plugin && tee !(x) </etc/hostname"),
+    ("(gb-eg-bang-cp-target) a bare cp -t directory !(security) is opaque and the command names a registered "
+     "file, so it denies", "deny", "shopt -s extglob\ncd .claude/rules && cp -t !(security) /etc/hostname"),
+    # The reserved word ! as the command word keeps its reading: (cmd) after it is a subshell, not a pattern.
+    ("(gb-eg-bang-reserved-redirect) the reserved word ! before a subshell keeps its silent allow", "allow",
+     "! (echo x) > notes/b.md"),
+    ("(gb-eg-bang-reserved-inner) the reserved word ! before a subshell holding a write keeps its silent allow",
+     "allow", "! (echo x > notes/d.md)"),
+    ("(gb-eg-bang-reserved-if) the reserved word ! after if keeps its silent allow", "allow",
+     "if ! (echo x > notes/d.md); then :; fi"),
 )
 
 

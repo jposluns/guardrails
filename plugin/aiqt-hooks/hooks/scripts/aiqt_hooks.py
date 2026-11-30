@@ -24001,11 +24001,14 @@ def _gensrc_extglob_segment(seg):
     In a segment ending in '(', every argv word and redirect target whose last character is the head of an
     opener (@ ! + * ?) gets the '(' back, so _gensrc_extglob_word reads it as opaque; the lexer keeps no word
     positions, so every such word of the segment is marked, not only the one the '(' follows (an over-reading).
-    A bare ! argv word, the reserved word of ! (cmd), is left as it is."""
+    A bare ! is left as it is only as the command word (argv[0]), where it is the reserved word of ! (cmd); a
+    bare ! in any later position is an operand (tee !(x), cp -t !(x) f, cd !(x)) that bash reads as the
+    pattern !(x), so it gets the '(' back and is opaque like any other opener."""
     if seg.sep_after != "(":
         return seg
     heads = tuple(opener[0] for opener in _GENSRC_EXTGLOB_OPENERS)
-    argv = [word + "(" if word.endswith(heads) and word != "!" else word for word in seg.argv]
+    argv = [word + "(" if word.endswith(heads) and (index or word != "!") else word
+            for index, word in enumerate(seg.argv)]
     redirects = [red._replace(target=red.target + "(") if isinstance(red.target, str) and red.target.endswith(heads)
                  else red for red in seg.redirects]
     return seg._replace(argv=argv, redirects=redirects)
@@ -25227,7 +25230,87 @@ def _gensrc_holds(entries, directory, root_c, cache=None):
 _GENSRC_PREFIX_BOUNDARY = frozenset(" \t\n><|;&")
 
 
-def _gensrc_prefix_fits(command, start, parent_parts):
+def _gensrc_bare_positions(command):
+    """A bytearray as long as command holding 1 at each position bash reads at the top level of the command
+    text: unquoted, not escaped by a backslash, and outside every parameter expansion ${...}, command
+    substitution $(...) or `...`, arithmetic expansion $((...)), process substitution <(...) or >(...) and
+    brace pair {...}; 0 everywhere else. Only a bare character of _GENSRC_PREFIX_BOUNDARY starts a word for
+    _gensrc_prefix_fits, so a blank, ; or newline inside quotes or an expansion ("x plugin/...",
+    ${F/ plugin}) is no word start and the path run after it keeps its mention. One pass, on a stack of the
+    open contexts: inside a single quote only ' closes; inside $'...' a backslash escapes and ' closes;
+    inside a double quote a backslash escapes, " closes, and only ${ $( and ` open; elsewhere ' " $' ${ $(
+    <( >( ` and { open, } closes a { or ${, and ) closes a $( or a ( opened inside one. A brace group
+    { cmd; } is read as a brace pair too, so a run inside one keeps its mention (a disclosed over-denial).
+    It reads no comment and no heredoc, and it pairs parentheses without reading case patterns, so a quote
+    character in a comment or heredoc body opens a quote, and the unmatched ) of a case pattern inside $(...)
+    closes the substitution. Left open, such a context keeps every mention after it (an over-denial).
+    RESIDUAL: a quote so opened that pairs with a later quote, or a substitution so closed early, leaves the
+    text after it read as the top level, so a run there loses its mention and the write notes as it did
+    before this scan (a heredoc body holding it's, then F='.claude/rules/ plugin/aiqt/x' and a write to
+    "${F/ plugin}", notes)."""
+    bare = bytearray(len(command))
+    stack = []
+    index = 0
+    size = len(command)
+    while index < size:
+        char = command[index]
+        pair = command[index:index + 2]
+        top = stack[-1] if stack else None
+        if top == "'":
+            if char == "'":
+                stack.pop()
+            index += 1
+            continue
+        if top == "$'":
+            if char == "\\":
+                index += 2
+                continue
+            if char == "'":
+                stack.pop()
+            index += 1
+            continue
+        if char == "\\":
+            index += 2
+            continue
+        if pair in ("${", "$("):
+            stack.append(pair)
+            index += 2
+            continue
+        if char == "`":
+            if top == "`":
+                stack.pop()
+            else:
+                stack.append("`")
+            index += 1
+            continue
+        if top == '"':
+            if char == '"':
+                stack.pop()
+            index += 1
+            continue
+        if pair == "$'":
+            stack.append(pair)
+            index += 2
+            continue
+        if pair in ("<(", ">("):
+            stack.append("$(")
+            index += 2
+            continue
+        if char in "'\"{":
+            stack.append(char)
+        elif char == "(" and stack:
+            stack.append(char)
+        elif char == "}" and top in ("{", "${"):
+            stack.pop()
+        elif char == ")" and top in ("(", "$("):
+            stack.pop()
+        elif not stack:
+            bare[index] = 1
+        index += 1
+    return bare
+
+
+def _gensrc_prefix_fits(command, start, parent_parts, bare=None):
     """Whether the path text written straight before command[start] can lead to an entry whose parent
     directory is parent_parts (a tuple of repository-relative components, empty for a root-level entry). The
     prefix is the run of path characters [A-Za-z0-9_./-] ending at start. It fits unless it is a clean
@@ -25237,13 +25320,22 @@ def _gensrc_prefix_fits(command, start, parent_parts):
     .claude/rules/aiqt/) is ruled out. The run starts a word only where it starts the command or follows a
     character of _GENSRC_PREFIX_BOUNDARY (a space, a tab, a newline, or one of > < | ; &) that no backslash
     stands before (a backslash and a newline are a line continuation that joins the run to the text before
-    it); a run in any other position fits (an ALLOWLIST, so a run after $R, ${X:-, a quote, a brace or a comma
-    of a brace list, a glob character or any character not named there counts: the text before it can spell
-    any directory, as R=.claude/rules then $R/aiqt/a.md, ${X:-.claude/rules/aiqt/a.md} or
-    .c{x,laude/rules/aiqt/a.md} do). A run that starts with '-' fits too, since an option may glue its value to
-    its letter (-o.claude/rules/aiqt/a.md). That also counts a quoted literal other directory
-    ("plugin/aiqt/a.md"), an assigned one (F=plugin/aiqt/a.md) and any run after a character outside the
-    allowlist written as a literal (a@b/aiqt/a.md, of=plugin/aiqt/a.md) as a mention, a disclosed over-denial.
+    it) and that is bare (_gensrc_bare_positions: unquoted and outside every expansion, substitution and
+    brace pair; bare is its result for command, computed here when not given). A run in any other position
+    fits (an ALLOWLIST, so a run after $R, ${X:-, a quote, a brace or a comma of a brace list, a glob character
+    or any character not named there counts: the text before it can spell any directory, as R=.claude/rules
+    then $R/aiqt/a.md, ${X:-.claude/rules/aiqt/a.md} or .c{x,laude/rules/aiqt/a.md} do), and so does a run
+    after a blank, ; or newline inside quotes or an expansion, which bash does not split there (a pattern
+    substitution ${F/ plugin} can delete that text: F=".claude/rules/ plugin/aiqt/a.md" then "${F/ plugin}"
+    names .claude/rules//aiqt/a.md; the RESIDUAL of _gensrc_bare_positions aside). A run that starts with '-'
+    fits too, since an option may glue its value to its letter (-o.claude/rules/aiqt/a.md). That also counts
+    as a mention, each a disclosed over-denial: a
+    quoted literal other directory ("plugin/aiqt/a.md", "x plugin/aiqt/a.md"), an assigned one
+    (F=plugin/aiqt/a.md, PYTHONPATH=plugin/aiqt/lib), one after a colon or = (HEAD:plugin/aiqt/a.md,
+    --target-directory=plugin/aiqt/, of=plugin/aiqt/a.md), a glued option value (-Iplugin/aiqt/include), one
+    after an opening paren or inside a substitution ((plugin/aiqt/run.sh), $(plugin/aiqt/run.sh)), one after
+    an escaped blank (a\\ plugin/aiqt/a.md), one inside a brace group ({ plugin/aiqt/run.sh; }) and any run
+    after a character outside the allowlist written as a literal (a@b/aiqt/a.md).
     RESIDUAL: a directory symlinked to the entry's parent under another name is then not a mention."""
     prefix = re.search(r"[A-Za-z0-9_./-]*\Z", command[:start]).group(0)
     if not prefix.endswith("/") or not parent_parts:
@@ -25252,6 +25344,11 @@ def _gensrc_prefix_fits(command, start, parent_parts):
     if before > 0 and (command[before - 1] not in _GENSRC_PREFIX_BOUNDARY
                        or command[before - 2:before - 1] == "\\"):
         return True
+    if before > 0:
+        if bare is None:
+            bare = _gensrc_bare_positions(command)
+        if not bare[before - 1]:
+            return True
     if prefix.startswith("-"):
         return True
     parts = prefix.rstrip("/").split("/")
@@ -25272,17 +25369,19 @@ def _gensrc_mentions(entries, command, root_c):
     naming plugin/aiqt/LICENSE as a word of its own does not name the entry .claude/rules/aiqt/, while aiqt/x,
     rules/aiqt/x, ./aiqt/x, an absolute path ending in .claude/rules/aiqt/x and a prefix that does not start a
     word after a blank, the start of the command or one of > < | ; & ($R/aiqt/x, ${X:-x/aiqt/x}, .c{x,x/aiqt/x},
-    .*x/aiqt/x) still do.
+    .*x/aiqt/x) still do, as does one after such a character that is quoted or inside an expansion or brace
+    pair ("${F/ x}" with F="x/ x/aiqt/x"; _gensrc_bare_positions, read once per command).
     An authoring-scoped entry counts only where the authoring marker is present. An uncleared write DENIES on a mention (a deliberate
     over-denial: naming a registered target in a command whose writes cannot be cleared is treated as
     touching it) and notes otherwise."""
     marker = None
+    bare = _gensrc_bare_positions(command)
     for _kind, entry_target, sources, regenerate, scope in entries:
         stripped = entry_target.rstrip("/")
         base = posixpath.basename(stripped)
         parent_parts = tuple(part for part in posixpath.dirname(stripped).split("/") if part)
         if not any(
-                name and (name == stripped or _gensrc_prefix_fits(command, match.start(), parent_parts))
+                name and (name == stripped or _gensrc_prefix_fits(command, match.start(), parent_parts, bare))
                 for name in {stripped, base}
                 for match in re.finditer(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_.-])",
                                          command)):
