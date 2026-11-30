@@ -308,19 +308,29 @@ is optional; a registry without it decides exactly as before. Each line is `open
 `D-12`), a dot and a step number from 1 to 9999 (`D-12.3`), and an `open:` line may end with
 `hold: <decision id>`. Every line break Python's `str.splitlines` knows ends a line (LF, CR, CRLF, VT, FF,
 the file, group and record separators, NEL, U+2028 and U+2029), and any other C0 or C1 control character
-except a tab puts the line outside the grammar. Blank lines and lines starting with `#` are skipped. The
-Stop, TeammateIdle, yield-tool and attended-ask bindings merge the record into the enumeration before
-classification and the anti-shrinkage checkpoint: every `open:` step is an open, granted item and every
-`done:` step its closed receipt, so an undone step is actionable work and a step that leaves the record
-with no `done:` mark is held. The record decides an id the enumeration also lists: an enumerated item that
-says anything else (another state, an ungranted item, or any blocker but the step's own hold) is a
-cannot-evaluate on that id, never a blocked, waiting, proposed or closed item. A step is held only by its
-`hold:` reference, and only when the pending-decisions record has exactly one row for that id, of the form
-`<decision id>: open granted: maintainer` with optional text after it, and the decided-steps record lists
-no step of that decision itself; any other hold is a cannot-evaluate on the step, and no other text on the
-line holds it. A step dispatched to a live task is not held as waiting, since the record carries no
-tracked-task blocker. A record that cannot be read, is not a regular file, is larger than 65536 bytes or is
-not UTF-8, or that has a line outside this grammar, a repeated step id or a hold on a `done:` line, is a
+except a tab puts the line outside the grammar, as does an `open:`, `done:` or `hold:` word (in any letter
+case) inside a title. Blank lines and lines starting with `#` are skipped. The Stop, TeammateIdle and
+yield-tool bindings merge the record into the enumeration before classification and the anti-shrinkage
+checkpoint, and so does the attended-ask binding where the registry declares an enumerator (with none, the
+attended judgement is out of scope and the record is not read there): every `open:` step is an open,
+granted item and every `done:` step its closed receipt, so an undone step is actionable work and a step
+that leaves the record with no `done:` mark is held. The record decides an id the enumeration also lists:
+an enumerated item that says anything else (another state, an ungranted item, or any blocker but the
+step's own hold) is a cannot-evaluate on that id, never a blocked, waiting, proposed or closed item. A step
+is held only by its `hold:` reference, and only when the decided-steps record lists no step of that
+decision itself, the pending-decisions record passes the escape sentinel's acceptance test (a regular
+file with one hard link, reached without following a symlink, owned by a uid other than the guard's
+effective uid, and not group- or other-writable), and, its text split on LF with look-alike hyphens read as
+`-`, that record has exactly one row for that id, written exactly `<decision id>: open granted: maintainer`
+with nothing after it. Any other hold is a cannot-evaluate on the step, and no other text on the line holds
+it. A row in a pending-decisions record the assistant's uid owns or can write is the assistant's own text,
+so it never holds a step; the test proves only that the record is not the guard's uid's, never who wrote
+the row. A step held as a cannot-evaluate by a disagreeing item or a refused hold is also classified as the
+record's own item with its hold removed, so an undone step stays actionable and the attended-ask deny for
+actionable work, which the ask cap never relieves, stands; that deny leaves decided steps out of its
+record-as-blocked exit. A step dispatched to a live task is not held as waiting, since the record carries
+no tracked-task blocker. A record that cannot be read, is not a regular file, is larger than 65536 bytes or
+is not UTF-8, or that has a line outside this grammar, a repeated step id or a hold on a `done:` line, is a
 cannot-evaluate (`record:decided_steps`). The resume audit probes and parses the same record, and the
 resume barrier does not exempt it, because the record is the maintainer's, not the session's.
 
