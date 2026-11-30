@@ -2239,7 +2239,7 @@ class _FailClosed(Exception):
 def _scan_surface(path, rel, site, findings, scanned):
     """Read a required non-HTML surface and scan it. Descriptor-bound (FIX 2, GER-1 round 16): open once with
     no-follow, require a regular file, and cap the read at _ASSET_MAX_BYTES on the OPENED descriptor, so a
-    roster or registered-output surface (e.g. the textual gensrc target site/downloads/aiqt-instructions.txt,
+    roster or registered-output surface (e.g. the textual gensrc target site/downloads/aiqt-instructions.md,
     referenced as a script asset) can no longer be loaded whole before any bound applies. 4 MiB is the same
     ceiling the asset closure uses; the largest real registered output is ~0.5 MiB, so it clears the bound ~8x
     over. A symlink, non-regular file, or over-ceiling surface is _FailClosed (via _read_regular_bounded); a

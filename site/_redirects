@@ -9,3 +9,7 @@
 /rule3 /rules/#rule3 301
 /rule4 /rules/#rule4 301
 /rule5 /rules/#rule5 301
+/downloads/aiqt-instructions.txt /downloads/aiqt-instructions.md 302
+/downloads/aiqt-instructions-8k.txt /downloads/aiqt-instructions-8k.md 302
+/downloads/aiqt-instructions-5k.txt /downloads/aiqt-instructions-5k.md 302
+/downloads/aiqt-instructions-1_5k.txt /downloads/aiqt-instructions-5k.md 302

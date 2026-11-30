@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the universal AIQT chat-assistant skill from a single source, drift-gated like the others.
 
-The shipped chat artefacts (the SKILL.md the zip carries, the aiqt-instructions.txt fallback) were
+The shipped chat artefacts (the SKILL.md the zip carries, the aiqt-instructions.md fallback) were
 hand-maintained copies sitting one layer above the gated rule corpus, with nothing checking them
 against it. This generator closes that gap the same way the rest of the pack is closed: one canonical
 source, .aiqt/core/skill/skill-source.md, carries the distilled chat standard (the apex, the four
@@ -16,7 +16,7 @@ beside it in site/downloads/, and the hooks plugin's copy of SKILL.md, written o
   site/downloads/aiqt/SKILL.md        the generated skill body (the text the zip carries)
   site/downloads/aiqt/manifest.json   version, date, source-corpus hash, included corpus-ids
   site/downloads/aiqt/provenance.md   human-readable provenance for the same facts
-  site/downloads/aiqt-instructions.txt  the same body wrapped in the no-Skills-feature preamble
+  site/downloads/aiqt-instructions.md   the same body wrapped in the no-Skills-feature preamble
   site/downloads/aiqt-skill.zip       the public download, packed deterministically from that SKILL.md
   site/downloads/aiqt-skill-1.0.6.zip the version-numbered copy the site links to (byte-identical alias)
   plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md  the same skill inside the Claude Code hooks plugin: the
@@ -30,10 +30,10 @@ It is written only when the plugin root plugin/aiqt-guardrails-hooks/ already ex
 never installed the opt-in hooks plugin gets nothing under plugin/, so conformance C5 stays NOT APPLICABLE.
 
 Latest only, allow-listed: only the current skill version is served, and the top
-level of site/downloads admits ONLY declared outputs: this generator's (aiqt-instructions.txt,
+level of site/downloads admits ONLY declared outputs: this generator's (aiqt-instructions.md,
 aiqt-skill.zip, the current aiqt-skill-<version>.zip), the generated aiqt/ directory, and the top-level
 outputs of the two sibling owners, read from each owner's own table (gen_mappings.GENSRC_OUTPUTS:
-mappings.csv and mappings.json; check_sized_instructions.SIZED: the three sized condensations). Any OTHER
+mappings.csv and mappings.json; check_sized_instructions.SIZED: the two sized condensations). Any OTHER
 entry, whatever its name, case or type (a stale versioned zip, a backup, a case or separator variant, a
 symlink, directory or special file), fails closed, naming the entry for the maintainer to remove (git rm
 if tracked, rm if untracked: an interrupted run's leftover temporary file is untracked). A normal run exits 2
@@ -128,7 +128,7 @@ AIQT_FACET_ORDER = {"ACCUR": 0, "INTEG": 1, "QUALI": 2, "TRUST": 3, "PROGR": 4}
 
 # Output locations, as relative parts joined under the repo root (or a --self-test temp root).
 RESERVED_PARTS = ("site", "downloads", "aiqt")            # 100% generated: orphan-scanned in full
-INSTRUCTIONS_PARTS = ("site", "downloads", "aiqt-instructions.txt")  # a standalone named output
+INSTRUCTIONS_PARTS = ("site", "downloads", "aiqt-instructions.md")  # a standalone named output
 ZIP_PARTS = ("site", "downloads", "aiqt-skill.zip")       # a standalone named BINARY output: the stable
 # "latest" alias, kept byte-identical to the version-numbered copy so a direct link never breaks across
 # releases. The site links to the version-numbered copy; both are written from the same bytes, so
@@ -379,7 +379,7 @@ GENSRC_OUTPUTS = (
      "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/",
                  ".aiqt/core/hooks/manifest.toml"),
      "regenerate": "python3 tools/gen_skill.py"},
-    {"target": "site/downloads/aiqt-instructions.txt", "kind": "file",
+    {"target": "site/downloads/aiqt-instructions.md", "kind": "file",
      "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/",
                  ".aiqt/core/hooks/manifest.toml"),
      "regenerate": "python3 tools/gen_skill.py"},
@@ -683,7 +683,7 @@ _VERSIONED_ZIP = re.compile(r"^aiqt-skill-[0-9]+\.[0-9]+\.[0-9]+\.zip$")
 def _sibling_downloads_outputs():
     """Basenames of the top-level site/downloads entries owned by the OTHER tools, read from each owner's
     own declared output table, never from a name pattern: gen_mappings.GENSRC_OUTPUTS (mappings.csv,
-    mappings.json) and check_sized_instructions.SIZED (the three hand-authored sized condensations).
+    mappings.json) and check_sized_instructions.SIZED (the two hand-authored sized condensations).
     Imported lazily so the module import graph stays acyclic at load time (check_sized_instructions itself
     imports gen_skill for its parsers; by the time a scan runs, this module is fully loaded)."""
     import gen_mappings           # noqa: PLC0415  lazy by design, see docstring

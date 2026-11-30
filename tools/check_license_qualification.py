@@ -119,10 +119,10 @@ every *.md under docs/ and under opf/spec/ (recursively), and the named files di
 README.md. Raw file text is scanned (not visible-text-stripped): a claim in a meta attribute or an SEO
 snippet ships the same overstatement as one in the body, and the qualifier convention holds identically
 there. The EXCLUDED surfaces the brief names (LICENSE, NOTICE, anything under tools/, .aiqt/, licenses/,
-opf/tools/, and the pure first-party site/downloads/*.txt bundles) fall outside the scanned set by
-construction: none is a scanned named file, and none lives under site/, opf/site/, docs/, or opf/spec/
-(opf/tools/ is a sibling of opf/site/, not under it, and the .txt bundles are not *.html), so the scope
-excludes them without a separate skip list. The .txt bundles carry the pure-first-party "Licensed under the
+opf/tools/, and the pure first-party site/downloads/aiqt-instructions*.md bundles) fall outside the scanned
+set by construction: none is a scanned named file, and none lives under site/, opf/site/, docs/, or opf/spec/
+(opf/tools/ is a sibling of opf/site/, not under it, and the .md bundles are not *.html), so the scope
+excludes them without a separate skip list. The .md bundles carry the pure-first-party "Licensed under the
 Apache License 2.0" line correctly and unqualified; the verb `licensed` is in class-1 scope, so those
 bundles stay honest only because they are outside the scanned surfaces, not because the verb is excluded.
 

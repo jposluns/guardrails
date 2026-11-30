@@ -100,7 +100,7 @@ within the windows above.
    `git-fixture-env-core-host-patch` and the 43 config shard jobs
    `git-fixture-env-config-<lane>-shard-K-host-patch`) in `.github/workflows/quality.yml` together. After the freeze the
    release artifacts (the version-numbered `site/downloads/aiqt-skill-<skill version>.zip`, which the site
-   links to, and `site/downloads/aiqt-instructions.txt`) and their generating inputs (the corpus and
+   links to, and `site/downloads/aiqt-instructions.md`) and their generating inputs (the corpus and
    `tools/gen_skill.py`) do not change; `site/downloads/aiqt-skill.zip` is a stable "latest" alias kept
    byte-identical to the version-numbered copy (both are written from the same bytes, and `gen_skill
    --check` compares each to disk, so they cannot diverge). The hooks plugin's copy of the skill,
@@ -231,8 +231,8 @@ within the windows above.
    the exit code alone: once `KEPT_LIVE_PATHS` names the new zip, a link left at the old zip is refused
    ("is not a site-relative href or a kept live path"); a new zip that `gen_skill.py` has not yet written
    is refused ("kept live path(s) with no target under site/"); and a `VERSION` still at `N-dev` is
-   refused when `gen_changelog.py` has not run since the fold. Finally, set the `Version X.Y.Z` line in the three
-   hand-written condensations (`site/downloads/aiqt-instructions-8k.txt`, `-5k.txt`, `-1_5k.txt`) and
+   refused when `gen_changelog.py` has not run since the fold. Finally, set the `Version X.Y.Z` line in the two
+   hand-written condensations (`site/downloads/aiqt-instructions-8k.md`, `-5k.md`) and
    re-bless them with `python3 tools/check_sized_instructions.py --update`. Before the generator sweep,
    confirm that both index changes are in place: `git rm site/downloads/aiqt-skill-<old>.zip` and
    `git add site/downloads/aiqt-skill-<new>.zip`. Otherwise `gen_manifest.py` refuses the untracked binary
@@ -273,7 +273,7 @@ within the windows above.
    worklog = 1
    ```
 2. Compute. From the repository root on the frozen tree, run
-   `sha256sum site/downloads/aiqt-skill-<skill version>.zip site/downloads/aiqt-instructions.txt` (the one
+   `sha256sum site/downloads/aiqt-skill-<skill version>.zip site/downloads/aiqt-instructions.md` (the one
    version-numbered zip present under `site/downloads/`). These two files are the release artifacts (the
    packaged skill and its instructions), matching the set named in
    the evidence page and the `changelog.toml` reserved-key example. The mapping exports under

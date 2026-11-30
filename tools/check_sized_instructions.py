@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 """Sized-instructions gate: keep the hand-authored condensations in step with their source and caps.
 
-The install page offers the portable AIQT instructions in four sizes. The largest,
-site/downloads/aiqt-instructions.txt, is GENERATED from the chat-skill source by tools/gen_skill.py and is
-drift-gated there. The three smaller ones,
+The install page offers the portable AIQT instructions in three sizes. The largest,
+site/downloads/aiqt-instructions.md, is GENERATED from the chat-skill source by tools/gen_skill.py and is
+drift-gated there. The two smaller ones,
 
-  site/downloads/aiqt-instructions-8k.txt    <= 8000 characters
-  site/downloads/aiqt-instructions-5k.txt    <= 5000 characters
-  site/downloads/aiqt-instructions-1_5k.txt  <= 1500 characters
+  site/downloads/aiqt-instructions-8k.md    <= 8000 characters
+  site/downloads/aiqt-instructions-5k.md    <= 5000 characters
 
 are HAND-AUTHORED condensations of that generated source: a machine cannot write the editorial trim, so
 they have no generator. They sit in the ownership map's "derived" class (site/downloads/**), and this gate
 is the drift control that makes that "derived" claim honest for them, the same shape cleanlanguage's
 tools/check-portable-text-sync.sh uses for its own hand-maintained renderings. Without it a skill version
-bump or a source edit would leave the three condensations silently stale.
+bump or a source edit would leave the two condensations silently stale.
 
 What it verifies (fail-closed):
 
   (a) CHARACTER CAPS. Each condensation is within its labelled character budget (wc -m semantics: Unicode
       characters, not bytes; the trailing newline counts, as it does for wc -m).
-  (b) VERSION CONSISTENCY. The `Version X.Y.Z` line in all three condensations, and in the full generated
-      aiqt-instructions.txt, matches the authoritative skill version (the meta `version` in
+  (b) VERSION CONSISTENCY. The `Version X.Y.Z` line in both condensations, and in the full generated
+      aiqt-instructions.md, matches the authoritative skill version (the meta `version` in
       .aiqt/core/skill/skill-source.md, the same source gen_skill.py reads). A version bump fails this gate
       until the condensations are updated.
-  (c) SOURCE DRIFT. A SHA-256 of the generated source (aiqt-instructions.txt) is recorded in a tracked file,
+  (c) SOURCE DRIFT. A SHA-256 of the generated source (aiqt-instructions.md) is recorded in a tracked file,
       tools/sized-instructions-source.sha256. When the source bytes change, the recorded hash no longer
-      matches and the gate fails until a maintainer reconciles the three condensations and re-blesses with
+      matches and the gate fails until a maintainer reconciles the two condensations and re-blesses with
       --update. --update REFUSES to bless if the source hash changed but a condensation was not also changed
       in git (the reconciliation did not happen), unless --force says no change was needed.
 
@@ -67,13 +66,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_skill  # noqa: E402  reuse its validated section/meta parsers, never a second skill parser
 
-# The three hand-authored condensations and their character caps (wc -m semantics).
+# The two hand-authored condensations and their character caps (wc -m semantics).
 SIZED = (
-    ("site/downloads/aiqt-instructions-8k.txt", 8000),
-    ("site/downloads/aiqt-instructions-5k.txt", 5000),
-    ("site/downloads/aiqt-instructions-1_5k.txt", 1500),
+    ("site/downloads/aiqt-instructions-8k.md", 8000),
+    ("site/downloads/aiqt-instructions-5k.md", 5000),
 )
-SOURCE_REL = "site/downloads/aiqt-instructions.txt"           # the generated source they condense
+SOURCE_REL = "site/downloads/aiqt-instructions.md"            # the generated source they condense
 SKILL_SRC_REL = ".aiqt/core/skill/skill-source.md"            # the authoritative version lives in its meta
 RECORDED_REL = "tools/sized-instructions-source.sha256"       # the blessed source hash (tracked, tools/**)
 
@@ -290,7 +288,7 @@ def run(root, update=False, force=False):
     if recorded != computed:
         findings.append(
             "{}: source hash {} does not match the recorded {}; the generated source changed but the "
-            "condensations were not reconciled. Review the three sized files against {}, then re-record "
+            "condensations were not reconciled. Review the two sized files against {}, then re-record "
             "with check_sized_instructions.py --update".format(
                 SOURCE_REL, computed[:12] + "...", (recorded[:12] + "...") if recorded else "(empty)",
                 SOURCE_REL))
@@ -300,7 +298,7 @@ def run(root, update=False, force=False):
         for f in findings:
             print("  - " + f)
         return 1
-    print("PASS: the three sized condensations are within their caps, agree on version {}, and match the "
+    print("PASS: the two sized condensations are within their caps, agree on version {}, and match the "
           "recorded source hash".format(authoritative))
     return 0
 
@@ -330,7 +328,7 @@ def _wrap(version, body=""):
 
 
 def _build(root, version="1.2.3", caps_ok=True, versions_ok=True, record=True):
-    """A conformant synthetic tree: the skill source (meta version), the generated source, the three
+    """A conformant synthetic tree: the skill source (meta version), the generated source, the two
     condensations (within caps, matching version), and the recorded source hash."""
     (root / ".aiqt" / "core" / "skill").mkdir(parents=True)
     (root / "site" / "downloads").mkdir(parents=True)
@@ -341,8 +339,8 @@ def _build(root, version="1.2.3", caps_ok=True, versions_ok=True, record=True):
     for rel, cap in SIZED:
         v = version if versions_ok else "9.9.9"
         text = _wrap(v)
-        if not caps_ok and cap == 1500:
-            text = _wrap(v, "x" * 2000)   # push the smallest over its cap
+        if not caps_ok and cap == 5000:
+            text = _wrap(v, "x" * 6000)   # push the smallest over its cap
         (root / rel).write_text(text, encoding="utf-8")
     if record:
         h = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
@@ -363,10 +361,10 @@ def _self_test():
     failures = []
 
     # (a) pure content check.
-    clean = [("f-8k", 8000, _wrap("1.2.3")), ("f-1_5k", 1500, _wrap("1.2.3"))]
+    clean = [("f-8k", 8000, _wrap("1.2.3")), ("f-5k", 5000, _wrap("1.2.3"))]
     if compute_findings("1.2.3", _wrap("1.2.3"), clean):
         failures.append("pure: a clean set produced findings")
-    over = [("f-1_5k", 1500, _wrap("1.2.3", "x" * 2000))]
+    over = [("f-5k", 5000, _wrap("1.2.3", "x" * 6000))]
     if not any("over its" in f for f in compute_findings("1.2.3", _wrap("1.2.3"), over)):
         failures.append("pure: an over-cap file produced no cap finding")
     mism = [("f-8k", 8000, _wrap("9.9.9"))]
@@ -439,8 +437,8 @@ def _self_test():
         # read_text() would normalize the CRLF away and undercount it to exactly the cap (a silent pass).
         crlf = _build(tmp / "crlf")
         over_line = "Version 1.2.3.\r\n"
-        crlf_body = over_line + "x" * (1501 - len(over_line))   # 1501 chars counting CR, over the 1500 cap
-        (crlf / SIZED[2][0]).write_bytes(crlf_body.encode("utf-8"))
+        crlf_body = over_line + "x" * (5001 - len(over_line))   # 5001 chars counting CR, over the 5000 cap
+        (crlf / SIZED[1][0]).write_bytes(crlf_body.encode("utf-8"))
         if quiet(crlf) != 1:
             failures.append("a CRLF condensation one char over its cap did not fail (exit 1)")
 
