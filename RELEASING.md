@@ -39,9 +39,12 @@ any spelling the commit-identity hook reads (`Co-Authored-By`, `Co-authored by`,
 like, colon or not) whose name or address names an AI (the GitHub bot noreply address
 `NAME[bot]@users.noreply.github.com` and an address at an AI vendor's domain included), or the robot-emoji
 (or `:robot:`) "Generated with" line, after leading Markdown marks, list numbers, task boxes, a link
-bracket or an HTML tag; each line named once by its field and line position, at most five then a count,
-and never echoed; a form quoted in backquotes, standing later in a line or split across lines is prose
-and lands, while a "Generated with/by" line naming a file such as `CLAUDE.md` is refused; the predicate
+bracket, an HTML tag or an HTML comment opener; each line named once by its field and line position, at
+most five then a count, and never echoed; a form quoted in backquotes, standing later in a line or split
+across lines is prose and lands, while a "Generated with/by" line naming a file such as `CLAUDE.md`, a line
+starting with a trailer-name spelling, colon or not, that names an AI (prose included), a form quoted with
+an HTML tag such as `<code>`, and a robot-face "Generated with/by" line whatever it names are refused; the
+predicate
 is `tools/check_msg_leaks.py`'s, which the pull-request check runs on the title and body too, and an
 import failure of it is cannot-evaluate), requires a single-parent landing commit whose parent is `--expect-base`,
 whose tree is the head's tree and whose message is that title and body, then runs

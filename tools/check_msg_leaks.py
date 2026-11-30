@@ -30,9 +30,13 @@ decision of 2026-11-26 leaves that history as it is), the push mode's landed mes
 otherwise: another wording, a name outside AI_NAME_RE, a trailer or form standing later in a line (which
 the hook, reading a whole message token, does refuse), one split across lines, behind a backquote, a
 character escape or an HTML tag with attributes, and a zero-width, byte-order-mark or look-alike
-character. Over-reads: a line starting "Co-authored by" (no colon) or "Generated with/by" that names an AI
-anywhere after it, a file name such as CLAUDE.md included, is refused even as prose, and so is a person's
-co-author trailer whose address is at an AI vendor's domain (as the hook refuses it).
+character. Over-reads: a line starting with any trailer-name spelling, colon or not, or with "Generated
+with/by", that names an AI anywhere after it, a file name such as CLAUDE.md included, is refused even as
+prose (a hard-wrapped line such as "Co-authored-by trailers naming Claude are refused." included); a form
+quoted with an HTML tag such as <code> or <kbd> is refused, since an HTML tag is a lead mark and only a
+backquote quotes; a robot-face (or :robot: or :robot_face:) line followed by "Generated with/by" is refused
+whatever it names; a <...> part that is no address (<Claude>) is reported under the address label; and a
+person's co-author trailer whose address is at an AI vendor's domain is refused (as the hook refuses it).
 
 MODES (auto-detected from GITHUB_EVENT_NAME/$GITHUB_EVENT_PATH; overridable for testing):
   - pull_request: scan base..head commit messages + composed PR title/body + head ref, and read the PR
@@ -545,6 +549,12 @@ def self_test():
     for alternative in rest.split("|")[1:]:
         _expect(AI_NAME_RE.search(re.sub(r"\\(.)", r"\1", alternative)) is not None,
                 "a hook AI_IDENTITY_RE alternative names no AI_NAME_RE name")
+    # The trailer-name spelling: the hook's CO_AUTHOR_RE up to its value lookahead must be exactly
+    # _COAUTHOR_RE up to its value group, so a separator or spelling the hook gains (co_authored_by, say)
+    # fails here rather than passing only the fixed trailer lines below.
+    hook_name, lookahead, _hook_value = hook["CO_AUTHOR_RE"].partition("(?=")
+    _expect(lookahead == "(?=" and hook_name == _COAUTHOR_RE.pattern.partition("(.*)")[0],
+            "the hook's CO_AUTHOR_RE trailer-name spelling no longer matches _COAUTHOR_RE")
     hook_identity, hook_coauthor = re.compile(identity), re.compile(hook["CO_AUTHOR_RE"])
     hook_refused = [line for line in coauthor_forms + tuple(line for _branch, line in refused)
                     if any(hook_identity.search(m.group(1)) for m in hook_coauthor.finditer(line))]

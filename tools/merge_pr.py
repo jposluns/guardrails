@@ -75,13 +75,15 @@ with" line. The refusal names each such line once, by its field and one-based li
 body line is not named again as a squash message line; at most five, then a count), and never echoes a
 line. A line is read from its first character after leading white space, Markdown quote, list, heading,
 emphasis, strikethrough and table marks, ordered-list numbers, task-list boxes, a link's opening bracket
-and HTML tags, so a form quoted as code (in backquotes) or standing later in a sentence is prose and
-lands. The predicate is tools/check_msg_leaks.py's ai_attribution_lines, imported, not copied, the one the
-pull-request check runs on the title and body, so the two cannot disagree; an import of it that fails runs
-nothing (cannot evaluate, exit 2, no traceback). Its names, over-reads and limits are stated there (another
-wording, a name outside its list, a form later in a line or split across lines, a zero-width or look-alike
-character are not read; a "Generated with/by" line naming a file such as CLAUDE.md, and a person's trailer
-at an AI vendor's domain, are refused). This tool cannot refuse a merge made outside it, and the commit
+and HTML tags or comment openers, so a form quoted as code (in backquotes) or standing later in a sentence
+is prose and lands. The predicate is tools/check_msg_leaks.py's ai_attribution_lines, imported, not copied,
+the one the pull-request check runs on the title and body, so the two cannot disagree; an import of it that
+fails runs nothing (cannot evaluate, exit 2, no traceback). Its names, over-reads and limits are stated
+there (another wording, a name outside its list, a form later in a line or split across lines, a zero-width
+or look-alike character are not read; a "Generated with/by" line naming a file such as CLAUDE.md, a line
+starting with a trailer-name spelling, colon or not, that names an AI, a form quoted with an HTML tag such
+as <code>, a robot-face "Generated with/by" line whatever it names, and a person's trailer at an AI
+vendor's domain, are refused). This tool cannot refuse a merge made outside it, and the commit
 messages already on main are not read.
 
 THE BINDING. Every read and the one action are bound to one validated target, fixed before the first
@@ -246,14 +248,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The AI attribution predicate is the one the pull-request check (tools/check_msg_leaks.py) runs, imported,
 # never copied, so the landing tool and that check cannot disagree on a line. An import that fails (the
 # module or its own import of check_leaks absent, unreadable or broken) runs nothing: cannot evaluate (exit
-# 2), named on one line, never a traceback.
+# 2), named on one line, never a traceback. The handler is the canonical write-flush-exit refusal that
+# tools/check_python_floor.py's fallback leg requires, so its message is a fixed literal (it does not name
+# the exception's type, since a call there could raise, end the process or close the stream).
 try:
     from check_msg_leaks import ai_attribution_lines  # noqa: E402
-except BaseException as _import_failure:
+except BaseException:
+    import os
     try:
         sys.stderr.write(
-            "error: merge_pr.py cannot load the AI attribution predicate from tools/check_msg_leaks.py ({}). "
-            "Nothing was run (cannot evaluate).\n".format(type(_import_failure).__name__))
+            "error: merge_pr.py cannot load the AI attribution predicate from tools/check_msg_leaks.py. "
+            "Nothing was run (cannot evaluate).\n")
         sys.stderr.flush()
     except BaseException:
         pass
@@ -520,9 +525,12 @@ def judge_pr(pr, repo, opts):
 
 def squash_text(pr, opts):
     """(commit title, commit message) for the squash: "TITLE (#N)" and the pull request body (CRLF as LF,
-    trailing white space dropped); Refused for an empty body, CannotEvaluate for a malformed title or body."""
+    trailing white space dropped); Refused for an empty body, CannotEvaluate for a malformed title or body.
+    A title holding any line boundary str.splitlines reads (a line feed, a carriage return, a line or
+    paragraph separator, a form feed and the like) is malformed: stripping one at the start would shift the
+    title's line positions in the composed message."""
     title, body = pr.get("title"), pr.get("body")
-    if not isinstance(title, str) or not title.strip() or "\n" in title or "\r" in title:
+    if not isinstance(title, str) or not title.strip() or title.splitlines() != [title]:
         raise CannotEvaluate("the pull request read carries no usable one-line title for the squash commit")
     if body is not None and not isinstance(body, str):
         raise CannotEvaluate("the pull request read carries a malformed body")
@@ -544,10 +552,12 @@ def judge_attribution(pr, text, opts):
     """None when neither the pull request title, nor its body, nor the composed squash message (text, from
     squash_text) holds an AI attribution line; Refused otherwise, naming each such line by its field and
     one-based position (at most ATTRIBUTION_SHOWN of them, then a count) and never echoing a line. Each line
-    counts once: the composed message is the squash title's lines, a blank line and the body's, so a line
-    already named in the title or the body is not named again as a squash message line; one found only in
-    the composed message is named there. The predicate is check_msg_leaks.ai_attribution_lines, the one the
-    pull-request check runs."""
+    counts once: the composed message is the squash title's one line, a blank line and the body's lines, so a
+    line already named in the title or the body is not named again as a squash message line. squash_text
+    admits only a one-line title and a body with no lone carriage return, so today the composed read finds
+    no line the title and body reads miss; it stays as a backstop on the exact text the request sends, and
+    no self-test row can reach it (a mutant that drops it passes the self-test). The predicate is
+    check_msg_leaks.ai_attribution_lines, the one the pull-request check runs."""
     title_lines = ai_attribution_lines(pr.get("title"))
     body_lines = ai_attribution_lines(pr.get("body") or "")
     found = ["the pull request title line {} ({})".format(position, label) for position, label in title_lines]
@@ -1746,6 +1756,14 @@ def _self_test_attribution():
     check("attribution/added-while-gates-ran-refused",
           refused(result, ("the pull request body line 3 ({})".format(labels["co-author-ai-name"]),), "opus")
           and result[2] == [("--main-health",), (FX_HEAD, "--require-base", "main")], (result[0], result[2], result[4]))
+    # A title holding a line boundary other than LF or CR (here a leading LINE SEPARATOR, which str.strip
+    # drops, so the title's line would shift in the composed message and be named twice) is malformed:
+    # cannot evaluate before any gate or request, and no line is named.
+    code, api, gates_run, out, err = land_text(" \N{LINE SEPARATOR}Generated with Claude", FX_BODY)
+    shown = "\n".join(out + err)
+    check("attribution/title-line-separator-cannot-evaluate",
+          code == 2 and api.puts() == [] and gates_run == [] and "no usable one-line title" in shown
+          and "line 1 (" not in shown and "line 2 (" not in shown, (code, api.calls, err))
     # The mutants: each branch dropped in turn from the shared predicate; its refused form must then land.
     saved = check_msg_leaks.ATTRIBUTION_BRANCHES
     for name, branch, body in (

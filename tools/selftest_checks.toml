@@ -2838,6 +2838,7 @@ expected-check-ids = [
   "attribution/generated-naming-no-ai-lands",
   "attribution/robot-without-generated-lands",
   "attribution/added-while-gates-ran-refused",
+  "attribution/title-line-separator-cannot-evaluate",
   "attribution/mutant-generated-with-reverted-lands",
   "attribution/mutant-co-author-ai-name-reverted-lands",
   "attribution/mutant-co-author-ai-address-reverted-lands",
