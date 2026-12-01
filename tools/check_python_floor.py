@@ -588,9 +588,13 @@ REFUSAL_CHILD = (
     "sys.argv = [path] + sys.argv[3:]\n"
     "sys.version_info = version + ('final', 0)\n"
     "runpy.run_path(path, run_name='__main__')\n")
+# The guard prefix reaches the boundary child on its standard input, read whole as UTF-8 before the
+# prefix runs, never as an argument: a prefix carries the entrypoint's module docstring, and an
+# argument over the kernel's per-argument limit (131072 bytes on Linux) or over the total argument
+# limit fails the launch itself, so a long docstring once turned this leg into cannot-evaluate.
 BOUNDARY_CHILD = (
     "import sys\n"
-    "prefix, version = sys.argv[1], sys.argv[2]\n"
+    "prefix, version = sys.stdin.buffer.read().decode('utf-8'), sys.argv[1]\n"
     "if version != 'real':\n"
     "    sys.version_info = tuple(int(part) for part in version.split('.')) + ('final', 0)\n"
     "exec(compile(prefix, '<guard prefix>', 'exec'), {'__name__': '__main__'})\n"
@@ -1366,11 +1370,12 @@ def expected_warning(name, floor, version, executable, mode):
         % (mode, expected_refusal(name, floor, version, executable).strip())))) + "\n"
 
 
-def _child(code, args, flags, cwd):
+def _child(code, args, flags, cwd, stdin_bytes=None):
+    """Run one child; stdin_bytes, when given, is its whole standard input (otherwise it reads none)."""
     try:
         proc = subprocess.run([sys.executable, "-I", "-B", *flags, "-c", code, *args], cwd=cwd,
-                              env=CHILD_ENV, stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=CHILD_TIMEOUT)
+                              env=CHILD_ENV, stdin=subprocess.DEVNULL if stdin_bytes is None else None,
+                              input=stdin_bytes, capture_output=True, timeout=CHILD_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as exc:
         raise CannotEvaluate("child launch failed: {}".format(exc))
     return (proc.returncode, proc.stdout.decode("utf-8", "backslashreplace"),
@@ -1389,11 +1394,16 @@ def refusal_observed(path, version, flags, args=()):
 
 
 def boundary_observed(prefix, version, flags):
-    """Run a guard prefix at a patched version (or "real"); return (exit, stdout, stderr)."""
+    """Run a guard prefix at a patched version (or "real"); return (exit, stdout, stderr). The prefix
+    goes to the child on stdin, so its size is not bounded by the argument limits."""
     arg = version if version == "real" else "%d.%d.%d" % version
     try:
+        source = prefix.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise CannotEvaluate("guard prefix is not encodable as UTF-8: {}".format(exc))
+    try:
         with tempfile.TemporaryDirectory(prefix="python-floor-cwd-") as cwd:
-            return _child(BOUNDARY_CHILD, [prefix, arg], flags, cwd)
+            return _child(BOUNDARY_CHILD, [arg], flags, cwd, source)
     except OSError as exc:
         raise CannotEvaluate("temporary working directory: {}".format(exc))
 
@@ -3541,6 +3551,18 @@ def _self_test_cases(base):
     check("dynamic/boundary-continues-at-floor", boundary_observed(prefix, floor + (0,), ()),
           (0, CONTINUED + "\n", ""))
     check("dynamic/boundary-refuses-below-floor", boundary_observed(prefix, version, ())[:2], (2, ""))
+    # A guard prefix over the kernel's per-argument limit (131072 bytes on Linux), carried by its
+    # module docstring: launched as an argument, such a prefix failed the child launch itself (E2BIG),
+    # so the boundary leg was cannot-evaluate; through stdin it must still continue at the floor.
+    arg_strlen = 131072
+    oversized = guard_prefix(ast.parse(_entry(good, before='"""' + "x" * (2 * arg_strlen) + '"""\n'
+                                              "from __future__ import annotations\n")), "demo.py", floor)
+    try:
+        got = boundary_observed(oversized, floor + (0,), ())
+    except CannotEvaluate as exc:
+        got = "cannot evaluate: {}".format(exc)
+    check("dynamic/boundary-oversized-prefix-continues-at-floor",
+          (len(oversized.encode("utf-8")) > arg_strlen, got), (True, (0, CONTINUED + "\n", "")))
     got = []
     for exc_class in (MemoryError, RecursionError):
         ast.dump = dump_overflow(exc_class)

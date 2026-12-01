@@ -12,7 +12,8 @@ and for every family, a path outside a declared workdir when the family's row sa
 reset, fetch, pull, worktree add, merge, rebase, restore --source, archive) reaches through a ref that can move with
 no later cure, or through a dispatch ref that resolves to another commit (P5), or an input the brief declares on an
 INPUT: line that does not exist on the host the lint runs on (P6), or a git command line whose subcommand is commit
-or push when the family's row says git-write = "no" (W1). The signal is structural, not certain: the lint fails
+or push when the family's row says git-write = "no" (W1), or a hand-back diff command line whose base is not the
+brief's declared ORCH-RESULT-BASE commit (P9). The signal is structural, not certain: the lint fails
 closed, so some text a human would pass refuses (see RESIDUALS). Every rule that infers a request from free prose (R1, R5, R6, R7) is ADVISORY:
 its hits are printed so a human sees them, and it never refuses; so is P8, a warning on a request that the
 worker write the harness's status line, so is P10, a warning on a path the brief forbids reading that it also
@@ -411,6 +412,152 @@ forbids; read over the whole brief, line by line, before scope is applied):
                        heading in other words ("## Example"), and an ask split from its line by more than one
                        sentence. P8 reads only this structural part of the rule that the verdict and
                        completion lines are the only status lines a worker writes.
+  P9 hand-back base    HARD on a git command line, for every family. A declaration is a column-zero line of the raw
+                       brief text, `ORCH-RESULT-BASE: <commit>`: the label in upper case, one space, exactly 40 or 64
+                       lower-case hex digits and nothing after them. Every declaration holds the first one's value,
+                       character for character, and the value resolves to a commit in the repository the lint is
+                       pointed at (--repo; the P3 reads' hermetic environment, timeout and ownership rule). P9 reads
+                       the brief over P9's lines (p9_lines, P5's lines with a continuation joined as bash joins it)
+                       and judges each git command line (the COMMAND LINE
+                       grammar) that makes a hand-back diff: diff, diff-index, format-patch, show and range-diff
+                       unless an output option asks for no patch (--stat, --name-only, --name-status, --numstat,
+                       --shortstat, --dirstat, --summary, --raw, --check, -s, --no-patch, --quiet, with no -p;
+                       format-patch always; diff and diff-index always when they write an OUTPUT FILE, a standard
+                       output redirection or --output whose target is not /dev/null), and diff-tree, log,
+                       whatchanged and stash show only with -p, -u, --patch, --patch-with-stat, --patch-with-raw,
+                       --binary, -c, --cc, --remerge-diff, --dd, -U<n> or a cluster of short flags holding p or u
+                       (-bp, -rp). THE PLAIN READING comes before all of them (plain_word): on a P9 line the shape
+                       could judge (a part of it, outside code spans or inside one, holds a word whose letters spell
+                       git, or a command word that is not plain text, evaluates shell or is defined by the brief),
+                       every word up to the end of its git command and every command word must be a plain literal
+                       word that the lint reads exactly as bash does: no $ that opens an expansion outside single
+                       quotes, no backtick other than a code span's edge, no glob character, no brace other than
+                       ^{...} or @{...}, no ( after a word, no backslash before anything but a letter, a digit or
+                       - _ . / : = @ ^ ~ + , %, and no command word that evaluates its arguments as shell (eval,
+                       source, ., alias, bash or another shell with -c, a here-string or no plain script path, env
+                       -S, or an alias or function the brief defines); any other such line refuses (HARD) as one the
+                       lint cannot read whole, the message naming the first such word. It accepts what it can read,
+                       never a list of unsafe spellings. Its disclosed over-refusals, each an honest brief shape: a
+                       hand-back line that takes its base or its output path from a variable (git diff --cached
+                       $BASE^{commit} > $OUT, cd $TMPDIR && git diff ...), a git line in prose holding a glob or
+                       a brace (a question mark ending a sentence that names git, a {placeholder}), a git command
+                       run through bash -c, sh -c or a group or subshell, a git line in a brief that defines any
+                       alias or function, a code span right after a word naming git or ending in one with more
+                       words after it (Use git `diff`, the `which git` output), a span glued to a word (`git`s),
+                       and single-star emphasis (*git diff*); Markdown emphasis runs of two or more * or _ at a
+                       prose word's edge outside a code span, a lone list marker at a line's start and a fence's
+                       own delimiter line are read as markup. Measured on 3,308 real hand-back briefs, 4 of the 580
+                       that passed before the plain reading now refuse (about 0.7 percent), each because a hand-back
+                       line in prose begins with the hand-back command and runs on into prose holding a glob, a
+                       brace or a parenthesis, which is refused (git diff --cached <base>^{commit}: refs/tags/v* and
+                       stop automatic tag fetching): keep the hand-back command alone on its own line. THE BASH
+                       READING comes next: P9 reads each line as bash reads it (p9_lines joins
+                       a backslash continuation with nothing, so git d\\ then iff on the next line is git diff; quotes
+                       are removed and backslash escapes resolved, bash_word) and finds git words and subcommands only
+                       there: a word is a git word when its bash value is git or a path ending in /git (g''it, \\git
+                       and 'git' are; --src-prefix=git and any other suffix after = are not), and a word holding a
+                       parameter expansion, a command substitution or an arithmetic expansion (${GIT:-git}, $(which
+                       git)) is one the reader cannot place; its subcommand is the first word after redirections (git
+                       > f diff) and global options, where only SHAPE_GLOBAL_FLAGS and the closed value list (-C, -c,
+                       --git-dir, --work-tree, with their value) are read and any other global option followed by more
+                       words (--attr-source HEAD, --namespace x, --config-env n=v), a -c that defines an alias
+                       (-c alias.d=diff d), an expansion and an unclosed quote leave it unread, which refuses. A
+                       command line the two readers read differently (the older COMMAND LINE grammar and the bash
+                       reading disagree on the git word or its subcommand) refuses, and so does a hand-back line whose
+                       backslash continuation joins two words (bash reads one, P5 two). THE SHAPE (command_shape):
+                       a git word whose run names a diff subcommand or is unread is
+                       judged only when every word from the git word to the run's stop has a place in one closed
+                       shape: git spelt plainly, listed global options (--no-pager, -P, -C <dir>, -c <name>=<value>
+                       other than an alias, --git-dir, --work-tree and a few flags), one of the subcommands above,
+                       options of a closed list read with their values (the value lists below, SHAPE_FLAG_OPTIONS,
+                       clusters of SHAPE_SHORT_FLAGS, -<n>, -U<n>; a revision walk option of WALK_ONLY_OPTIONS only
+                       on log, show, whatchanged and format-patch, where it is judged as a tip that moves, never on
+                       diff, diff-index, diff-tree, range-diff or stash show, whose revision parser adds its refs
+                       too), revision words, an optional -- and paths, and at most one plain trailing output
+                       redirection (>, >> or >|, its target apart or glued to it) to a single word; each word made
+                       only of ASCII letters, digits and - _ . / : = @ ^ ~ + , % (no ~ first), braces only as
+                       ^{...} or @{...} with no comma and no two dots inside. Any other spelling refuses (HARD, fail closed) as a
+                       hand-back line whose base cannot be verified: a quote or a backslash anywhere (--a''ll,
+                       --al\\l, -'p', --output-indicator-new=\\>), a redirection glued to a word or chained (--all>f,
+                       2>&1>f), an input redirection (-p<revs.txt, origin/main<docs/a.md), a redirection before the
+                       git word (Markdown quote markers alone, > > git diff A B, excepted) or between its words (git
+                       > f diff, 2>/dev/null before the base, 2>file after it), a parenthesis (a process
+                       substitution, a subshell), a shell expansion, a glob, a shell operator, and an option outside
+                       the list. The shape decides by what it can place, never by a list of unsafe spellings; a line
+                       it accepts is then judged by the readings below, kept as defence in depth. A REVIEW diff, which compares only commits fixed by their spelling (a commit id,
+                       alone or with ~N or ^N steps or ^{commit}, or followed by :<path>), its trailing path words
+                       dropped (a word with a . in its last part, or a trailing /), and adds no ref by a revision
+                       walk option (below), holds none of the worker's uncommitted work and is not judged: git diff A
+                       B or A..B for two, with no --cached, --staged, --merge-base or --no-index and no output file;
+                       one or more for diff-tree, show, log, whatchanged and range-diff; never format-patch, which
+                       writes patch files. It walks the argument run word by word as P5 does (DIFF_VALUE_OPTIONS, and
+                       FORMAT_PATCH_VALUE_OPTIONS for format-patch or REV_VALUE_OPTIONS for show, log and whatchanged,
+                       take the next word as their value, -O only when that word is a path; `--` ends it; a
+                       redirection word, > >> >| N> N>&M >& &> &>>, is dropped with its target, the next word when
+                       none is glued to it, and one glued to the end of a word is split off it, an option word
+                       included (--all>/dev/shm/h.diff is --all and a redirection to the file, --remotes&>f is
+                       --remotes and &>f), and so is one glued after another redirection's target
+                       (2>/dev/null>/dev/shm/h.diff and 2>&1>/dev/shm/h.diff send standard output to the file), as
+                       bash ends a word or a target at an unquoted >, since the words after it are still git's (a >
+                       quoted inside a word, --word-diff-regex='[^>]+', is split there too and its rest read as a
+                       file, but an escaped \\> at a word's end leaves a bare > that swallows the next word, so this
+                       reading is sound only under the shape, which refuses every quote and backslash first); the |
+                       of >| does not end the run, after the command or before it; a
+                       redirection right before the git word, with no other word between them, is read too:
+                       >/dev/shm/h.diff git diff A B and >| /dev/shm/h.diff git diff A B; a bare redirection whose
+                       next word is itself a redirection word is no redirection there, so a nested Markdown quote
+                       marker, > > git diff A B, is not read as one). The
+                       redirections are applied in order, as bash applies them: the target of >& or 1>& is a file
+                       unless it is digits or - (bash writes >&file, >& file and 1>&file to the file; bash refuses
+                       2>&file as an ambiguous redirect, and it is read as a file, which fails closed), and a copy
+                       of a descriptor (>&2,
+                       1>&3) writes a file when that descriptor was sent to one earlier in the command, so git diff A
+                       B 2>/dev/shm/h.diff 1>&2 writes the diff to the file, while >&2 alone and 1>&2 2>file do not.
+                       A show's blob words (<rev>:<path>, :<path>; not :/<text>) are dropped, and a show of blobs
+                       alone with no revision walk option (below) makes no patch; a log's or whatchanged's trailing
+                       path words are dropped. Its BASE is
+                       the first word that is not an option (--merge-base is read as a flag: git diff --merge-base A B
+                       takes A, and git diff A --merge-base B takes A, with B a tip), and of A..B or A...B the left
+                       side (of ..B, HEAD); for a format-patch with -<n>, --max-count <n> or --root, <word>~<n> or
+                       --root, its first word (HEAD when none) being the tip; stash show has none. Its TIPS are the
+                       right side of each A..B or A...B (HEAD when empty) and each later word that is no range and no
+                       path, for every subcommand but diff-index and stash show (and diff with --cached, --staged or
+                       --no-index): git show <value> origin/main, git log -p <value> origin/main and git format-patch
+                       <value> origin/main. For a log, show, whatchanged or format-patch, a revision walk option that
+                       adds refs which move (MOVING_REF_OPTIONS: --all, --branches, --tags, --remotes and --glob, with
+                       or without =<pattern>, --reflog, --alternate-refs, --bisect and --stdin) is a tip that moves
+                       whatever the positional words name, none included, --not beside it included: git log -p
+                       --remotes --not <value>, git log -p <value>..HEAD --all, git format-patch --stdout --remotes
+                       --not <value> and git log -p --remotes, with no revision word, print the upstream's commits
+                       (git format-patch --stdout --remotes takes them as its base); an input redirection glued
+                       to such an option is split off it (--stdin<revs.txt is --stdin). A run that stops at a
+                       backtick opening a command substitution (outside the code span that holds the command line,
+                       or inside it before its close) reads the substitution as git's next word, unless `--` came
+                       before it: the base when no base word is before it, else a tip (a word holding $ or a backtick
+                       is never a path), and the target of a redirection left open before it. A base
+                       that is the declared value, bare or followed by ^{commit}, ^0 or ~0, character for character,
+                       passes, and so does a refs/dispatch/ ref that resolves to it. Every other base refuses: a ref
+                       that moves in P5's sense (a branch, origin/main, a tag, main~3, @{u}, a <placeholder>,
+                       FETCH_HEAD), ORIG_HEAD (alone or with steps: it holds whatever the last reset, merge or rebase
+                       left), another commit id, a prefix or another case of the value, a dispatch ref that resolves
+                       to another commit, and a word holding $ or a backtick. A TIP that moves (anything but a commit
+                       id, alone or with steps, a dispatch ref, and HEAD or @ alone or with steps: git diff
+                       <value>..origin/main; FETCH_HEAD and ORIG_HEAD move as a tip, though P5 reads them as fixed;
+                       a command substitution) refuses whatever the base. HEAD and @ (alone or with ~N or ^N), a
+                       diff with no base word, a dispatch ref that does not resolve, a declaration with no such
+                       command line and a 40-hex BRIEF-PIN value that is not the declared value are ADVISORY. A PAST
+                       REPORT, a command line (or its code span) right after ran, used or executed in a sentence
+                       whose words before it hold last, previous, prior or earlier and neither you nor your (The
+                       last worker ran `git diff --cached origin/main`), is printed as ADVISORY, never refused;
+                       Check that you ran `git diff --cached origin/main` refuses. The
+                       refusal names the base word and gives the line to copy: git diff --cached <value>^{commit}.
+                       The P5 PROHIBITION governs (prohibition_objects). With no declaration P9 never refuses: a
+                       moving base prints one ADVISORY line when the brief names a hand-back file (P4's reading).
+                       Declarations that disagree, a malformed value (a short id, upper-case hex, a branch, none, a
+                       word after it), a column-zero label with no colon, a LOOK-ALIKE declaration (a line that
+                       opens with ORCH-RESULT-BASE once folded as P3 folds a look-alike pin line: Orch-Result-Base:,
+                       bold, a code span, a table cell), a value that does not resolve to a commit, a repository it
+                       cannot read and a declaration with no repository are CANNOT_EVALUATE (exit 2).
   P10 forbidden input  ADVISORY, a WARNING for every family that never refuses: a hit prints its ADVISORY line
                        and the exit code is whatever the other rules set. (P9 is reserved by another change.)
                        It flags a brief that forbids reading a path and also asks for it, so the worker must
@@ -951,13 +1098,14 @@ not one, so "do not run, build or install" stays negated.
 Outcomes, printed one finding per line (HARD, INFO, or ADVISORY) and then one summary line:
 
   exit 0  OK               no HARD hit (INFO and ADVISORY findings may be printed).
-  exit 1  REFUSE           at least one HARD hit (S1, S2, S3, P2, P5, P6, P7 or W1). Rewrite the brief, or send the
-                           item to a family that can execute (S1 to S3), name paths it can read (P2) or, after the
+  exit 1  REFUSE           at least one HARD hit (S1, S2, S3, P2, P5, P6, P7, P9 or W1). Rewrite the brief, or send
+                           the item to a family that can execute (S1 to S3), name paths it can read (P2) or, after the
                            reach, add the cure line the hit gives (git -C <dir> checkout --detach <pin>^{commit}) or
                            reach the pin by a dispatch ref (P5), or provide each missing declared input or correct
                            its INPUT line (P6), or correct each ACCEPTED-RESIDUAL line or re-pin the brief (P7), or
-                           drop the git commit or push, state it in the PROHIBITED shape, or send it to a family that
-                           can write (W1).
+                           take each hand-back diff against the declared base as the hit gives (git diff --cached
+                           <base>^{commit}) (P9), or drop the git commit or push, state it in the PROHIBITED shape,
+                           or send it to a family that can write (W1).
                            A P8 warning never sets the exit code: it adds its hint (ask only for the verdict and
                            completion lines and state the harness-owned attestation line as a prohibition) to the
                            OK or REFUSE line the other rules select, after that line's own advice. A P10 warning
@@ -973,8 +1121,9 @@ Outcomes, printed one finding per line (HARD, INFO, or ADVISORY) and then one su
                            blank; a scope range runs backwards; a pinned revision does not resolve or
                            cannot be read (P3); an INPUT line P6 cannot check, a look-alike input label, a
                            brief the shared reading's vendored parser cannot read, or a
-                           declared input that exists but cannot be confirmed readable (P6); the family is not
-                           in the table; the
+                           declared input that exists but cannot be confirmed readable (P6); a result-base
+                           declaration that disagrees with another, is malformed or a look-alike, or does not
+                           resolve to a commit (P9); the family is not in the table; the
                            table is missing, unreadable, or malformed (format-version must be the
                            integer 1); or the arguments are wrong (a repeated --family or --table
                            included). A brief that cannot be evaluated is never OK.
@@ -1022,8 +1171,101 @@ brief share their numbers; an unindented lazy continuation line joins its item's
 outside the numbered items (S3) and is not dropped with its item; a family addressed without the `leg` marker
 ("Claude: run ...") is linted as if addressed to the linted family; and an operative marker for another family
 hides that family's text up to the next marker or address, so an instruction for the linted family placed there
-without an address is hidden. The lint reads only the bytes it is given: run it on the final per-family bytes that
-are sent, since a brief composed after the lint runs is not covered. Run alone, it is advisory; it blocks
+without an address is hidden. P9 is lexical: a hand-back diff made by a script, a git alias defined in a config file
+(one defined through -c refuses), a shell variable set elsewhere and used as a plain word (git diff --cached
+$BASE refuses through the shape, but a variable that holds a whole command line is not read), a wrapper (xargs
+git diff <value>, whose revisions come from its input: see the misses below), a free-English request, cherry, am, apply, a diff piped to another command and a git
+subcommand outside the ones listed is not read; a value-taking option missing from DIFF_VALUE_OPTIONS,
+FORMAT_PATCH_VALUE_OPTIONS or REV_VALUE_OPTIONS (--stat-width, --stat-count, --max-depth, a -U with its number
+apart, range-diff's --creation-factor) has its value read as the base, which refuses (fail closed), and one listed
+wrongly would swallow the base word and fail open (each listed option has its own self-test row for diff,
+format-patch or log; diff-tree, show, whatchanged, range-diff and stash show share those lists without rows of
+their own, and the lists were checked against git 2.53.0 only). P9 OVER-REFUSALS, each an honest brief that
+refuses: A...B judged by A alone, though git takes the merge base, so a correct merge-base diff against a moving A
+refuses (git diff origin/main...<value>), and so does git diff --merge-base origin/main <value>; git diff
+--no-index reads its first path as the base (git diff --no-index a.txt b.txt); a base that is a shell variable set
+to the declared value (BASE=<value>; git diff --cached $BASE); a command line written outside a code span and
+followed by prose (Run git diff --cached and keep the output reads `and` as the base, and Run git log -p
+<value>..HEAD and attach the output, with show or format-patch for log too, reads `and` as a tip that moves) or by a
+code span with no base word before it (Run git diff --cached `<value>` reads the span as a command substitution); a
+revision walk option of MOVING_REF_OPTIONS that only narrows the walk (git log -p <value>..HEAD --not --remotes)
+refuses as one that adds refs does, and so does a read-only walk with one of them, which is never a review (Read
+`git log -p --all -- docs/present.md`, Read `git log -p --all --not <value> -- docs/present.md`); a word right before the git word that reads as a redirection with its target
+glued (a >>> prompt: >>> git diff A B) makes the command line one written to a file, and a > before the git word
+with any other word beside it (a quote marker or prose: > Read git diff A B, > $ git diff A B, > - git diff A B,
+>> Read git diff A B) refuses through the shape as a redirection before the git word. SHAPE OVER-REFUSALS, each an
+honest line spelt outside the shape that now refuses, with its rewrite: standard error sent anywhere (git diff
+--cached <value> > f 2>/dev/null, 2>&1 > f, a review with 2> err.txt, >&2, >&2-, or 1>&2 2>file): drop it, the
+lint does not need it; a redirection before the git word, between its words or glued to a word
+(>/dev/shm/h.diff git diff ..., git diff --cached 2>/dev/null <value> > f, <value>^{commit}>f, --binary>f, <value>&>f,
+2>/dev/null>f): write one trailing > <file> apart from the last word; a second output redirection: keep one; a
+quote or a backslash (a path holding a space, git log -p --grep "fix bug" <value>..HEAD, --word-diff-regex='[^>]+'):
+drop the option, or name the path without the space; a glob (-- docs/*.md): list the paths; a parenthesis, a
+subshell or a group ((git diff A B) > f): drop it; an option outside the closed list (--stat-width=80, a value
+option missing from the value lists): drop it, or add it to SHAPE_FLAG_OPTIONS or its value list with its own row;
+a command line in emphasis or double quotes outside a code span (**git diff --cached <value>**, "git diff ..."):
+write it as a code span; a <placeholder> (git diff --cached <value>, which refused already as a moving base); and a
+prose mention of a diff subcommand followed on its line, before the next ;, &&, | or backtick, by a quote, a
+parenthesis or another mark outside the shape (Read the history with git log (it is long), Run git log and check
+the worker's notes): write command lines as code spans and name a git subcommand in prose without the git word,
+or end the line after the mention. BASH READING OVER-REFUSALS, each with its rewrite: a global option outside the
+listed ones followed by more words, on any subcommand (git --namespace x status, git -p log, git --version >
+/dev/null): drop it, or use -C, -c, --git-dir or --work-tree; any -c alias.<name>=... (git -c alias.st=status st):
+call the subcommand by its name; --not or a ref-adding walk option on diff, diff-tree, diff-index, range-diff or
+stash show (git diff --not ...): name the revisions; a git word inside a quoted or double-quoted span of prose or
+glued after a mark (echo "use git diff", **git diff ...**, x>git diff) where the two readers disagree: write the
+command line as a code span; a backslash continuation glued to the next line's first character on a line that
+holds a diff command line (Run\\ then git diff ... on the next line, a Markdown hard break): put a space before the
+backslash or end the line without one; and a path word holding a brace (git diff A B docs/{a}.md), read as a
+revision: put it after --. Also still refusing: a target that opens with ~ (> ~/h.diff: write an absolute
+path), the pathspec exclude magic (-- . :!docs: list the paths), and a prose comma glued to an option (read git
+log -p, which is long, reads the option -p,: put the command in a code span). A past report
+worded with another verb (The last worker typed `git diff --cached origin/main`) or with no marker word (The
+worker ran `git diff --cached origin/main`); a review of a commit named by a ref (git show origin/main, git diff
+origin/main HEAD); a diff whose output option is not in NO_PATCH_OPTIONS though it prints no applicable patch (git
+diff --color-words origin/main); a diff or diff-index written to a file, judged even when it compares commit ids or
+asks for no patch (git diff --stat origin/main > stat.txt, git diff A B > review.diff), and a format-patch range of
+commit ids (git format-patch A..B), judged by A; a review whose path has no . and no trailing / (git diff A B docs:
+put -- before it); a diff, show, log, whatchanged or format-patch whose later word is such a path, read as a tip that
+moves (git diff <value> docs, git log -p <value> docs: put -- before it); a path word held in a shell variable (git
+diff A B $F.txt), read as a revision; a one-commit range (git diff <id>^!, whose ! P5's word reading drops, so it is
+judged as a diff from <id>^); a tip that is the worker's own branch (git diff <value>..feature: write HEAD); -O with a
+value that is no path (git diff --cached -O orderfile <value>); and a value option's number apart (git diff -U 5
+<value> reads 5 as the base: write -U5). P9 MISSES: a report word after a marker word is ADVISORY even where
+another clause asks for it (Check that the last worker ran `git diff --cached origin/main`.), and a report sentence
+wrapped onto the line before is read as a request (it refuses); a review diff of commit ids written to a file by
+tee, a pipe, or a show, log or diff-tree redirection is not judged; a tip, a trailing word, or the only revision word
+of a log or whatchanged, spelt like a path (a tag v1.2, origin/release-1.2) is read as a path, so git log -p
+origin/release-1.2 > /dev/shm/h.diff is read as a log with no base word (ADVISORY), though it prints that ref's
+commits; a redirection of a group after a ; that ends the command inside it ({ git diff A B; } > /dev/shm/h.diff:
+the shape reads the run only up to the ;), a redirection outside the code span that holds the command line, and a
+descriptor sent to a file by exec or by an enclosing command are not read (a subshell, (git diff A B) > f, a
+redirection before the git word inside its simple command, >/dev/shm/h.diff GIT_PAGER=cat git diff A B, and a
+subcommand quoted or escaped, git 'diff', git d\\iff, now refuse through the shape); a diff piped to tee (git diff
+--cached <value> | tee /dev/shm/h.diff) is judged by its base and tip alone, the shape reading the run only up to the
+|; a command line or code span wrapped across a line break with no backslash (a code span opened on one line and
+closed on the next) is read as two lines, each judged alone (a backslash continuation is read as bash joins it,
+with nothing); and the shape is lexical, so an option SHAPE_FLAG_OPTIONS lists wrongly, one that in fact takes a
+separate value, is read as a flag (the list holds the ref-adding options of MOVING_REF_OPTIONS, which the shape
+accepts only on log, show, whatchanged and format-patch, where each is judged as a tip that moves; no run checked
+every other listed option for ref adding), and a revision walk option missing from MOVING_REF_OPTIONS but listed
+there would not be read as a tip; the bash reading is per line and lexical: a quote that opens before a git word
+on its line and closes after it (prose apostrophes included) is not read as quoting it, and a word holding $ is
+read as an expansion only when a name, a digit or one of BASH_EXPANSION_FOLLOWERS follows the $; an xargs or
+other wrapper whose input names the revisions (echo origin/main | xargs git diff <value> > /dev/shm/h.diff) is judged only by the words it shows, so it passes with the declared base though it diffs origin/main
+(rewrite: no wrapper; write the revisions on the command line); a revision walk piped into another command (git rev-list
+--remotes --not <value> | git diff-tree --stdin -p > /dev/shm/h.diff, the same with git log --format=%H, or | xargs
+git show > /dev/shm/h.diff) is read only as the command after the pipe, which has no base word (ADVISORY), though it
+writes the upstream's commits; -R and a two-commit diff written in reverse order are not
+judged for direction; git diff --output <path outside the tree> <value> passes P9, though git 2.53.0 exits 129
+on it (its --no-index guess, measured with --cached and HEAD), a loud failure, not a wrong base; and passing P9
+says nothing about the command the worker actually runs, the tree it diffs (a worker that rebases onto a newer
+commit hands back the rebase too) or the bytes the dispatcher receives: an apply-side base check, which reads the hand-back itself, is the control for that, and
+it is not part of this lint. A declaration is read from the raw text wherever it stands, in a fence or an HTML
+comment too (P5 lets no cure line count there), and a trailing space or tab after the value and a prose line
+opening Orch-result-base exit 2, as P3's pin lines do. diff-index was already in the git subcommand grammar before
+P9, so S2 and S3 refuse a diff-index command line for a family that cannot execute as they did. The lint reads only the bytes it
+is given: run it on the final per-family bytes that are sent, since a brief composed after the lint runs is not covered. Run alone, it is advisory; it blocks
 only where the sender refuses to send on exit 1 or 2.
 
 TIME. Linearity rests on two kinds of evidence, not on a proof: a regex audit and measured shapes. No regular
@@ -1789,8 +2031,8 @@ EXEC_WORD_RE = re.compile(r"(?<![\w./-])(?:re-?run|run|runs|running|ran|re-?exec
 GIT_CONFIG = (r"config(?!\s+(?:files?|keys?|values?|settings?|options?|entr(?:y|ies)|surfaces?|variables?|"
               r"sections?|scopes?|layers?)\b)")   # "the git config file" is a noun
 GIT_SUBCOMMANDS = (r"add|am|annotate|apply|archive|bisect|blame|branch|cat-file|check-attr|check-ignore|checkout|"
-                   r"cherry|cherry-pick|clean|clone|commit|" + GIT_CONFIG + r"|count-objects|describe|diff|diff-tree|"
-                   r"fetch|for-each-ref|format-patch|fsck|gc|grep|init|log|ls-files|ls-remote|ls-tree|merge|"
+                   r"cherry|cherry-pick|clean|clone|commit|" + GIT_CONFIG + r"|count-objects|describe|diff|diff-index|"
+                   r"diff-tree|fetch|for-each-ref|format-patch|fsck|gc|grep|init|log|ls-files|ls-remote|ls-tree|merge|"
                    r"merge-base|merge-tree|mv|name-rev|notes|pull|push|range-diff|rebase|reflog|remote|reset|"
                    r"restore|rev-list|rev-parse|revert|rm|shortlog|show|show-branch|show-ref|stash|status|submodule|"
                    r"switch|symbolic-ref|tag|var|verify-commit|verify-tag|whatchanged|worktree")
@@ -4528,14 +4770,1504 @@ def rule_w1(text, row, family, families, scoped=True):
     return findings
 
 
+# ---------- P9: the hand-back base ----------
+# a declaration is a column-zero line of the raw brief text, ORCH-RESULT-BASE: <commit>, the commit a worker's
+# hand-back diff must be taken against: the label in upper case, one space, then exactly RESULT_BASE_DIGITS lower-case
+# hex digits (LOWER_HEX_DIGITS) and nothing after them
+RESULT_BASE_LABEL = "ORCH-RESULT-BASE"
+RESULT_BASE_DIGITS = (40, 64)
+LOWER_HEX_DIGITS = frozenset("0123456789abcdef")
+# the git subcommands whose command line can make a hand-back diff (patch_output); REACH_REFS is left as it is, since
+# a diff reaches nothing in P5's sense. Those of PATCH_SUBCOMMANDS print a patch unless an option of NO_PATCH_OPTIONS
+# asks for another output (format-patch always writes patches, and diff-index is read as one though git prints its
+# raw format without -p: fail closed); those of PATCH_OPTION_SUBCOMMANDS print one only with an option of
+# PATCH_OPTIONS (or -U<n>), and stash only as stash show
+PATCH_SUBCOMMANDS = frozenset(("diff", "diff-index", "format-patch", "show", "range-diff"))
+PATCH_OPTION_SUBCOMMANDS = frozenset(("diff-tree", "log", "whatchanged", "stash"))
+HANDBACK_DIFF_SUBCOMMANDS = PATCH_SUBCOMMANDS | PATCH_OPTION_SUBCOMMANDS
+PATCH_OPTIONS = frozenset(("-p", "-u", "--patch", "--patch-with-stat", "--patch-with-raw", "--binary", "-c", "--cc",
+                           "--remerge-diff", "--unified", "--dd"))
+# a cluster of short flags (-bp, -rp, -pu: one -, then ASCII letters and digits only) holding one of these letters
+# asks for a patch as -p or -u does (patch_cluster); a listed value option's glued value is split off before
+PATCH_CLUSTER_LETTERS = frozenset("pu")
+NO_PATCH_OPTIONS = frozenset(("--stat", "--numstat", "--shortstat", "--dirstat", "--dirstat-by-file", "-X",
+                              "--cumulative", "--summary", "--compact-summary", "--name-only", "--name-status", "--raw",
+                              "--check", "-s", "--no-patch", "--quiet"))
+# the options of git diff and diff-index whose value may be a separate word, each checked against git 2.53.0's own
+# parser (with a value word after the option, the next word was read as the revision). An option missing here fails
+# closed (its value is read as the base and refuses); one listed wrongly would fail open (it would swallow the base
+# word), so each has its own self-test row (preflight/p9-value-option-diff-*). diff-tree, show, log, whatchanged,
+# range-diff and stash show read this list too (show, log and whatchanged with REV_VALUE_OPTIONS beside it); their
+# rows are diff's and log's. -O took a separate value in git diff --stat -O <file in the tree> HEAD~2; an earlier
+# reading saw git diff refuse one only because a value outside the tree turned on git's --no-index guess
+DIFF_VALUE_OPTIONS = frozenset((
+    "--output", "-S", "-G", "--diff-filter", "--src-prefix", "--dst-prefix", "--line-prefix", "--find-object",
+    "--anchored", "-I", "--ignore-matching-lines", "--inter-hunk-context", "--ws-error-highlight", "--rotate-to",
+    "--skip-to", "--diff-algorithm", "--word-diff-regex", "--color-moved-ws", "--output-indicator-new",
+    "--output-indicator-old", "--output-indicator-context", "-l", "-O"))
+# the revision walk's options whose value may be a separate word, read for show, log and whatchanged beside
+# DIFF_VALUE_OPTIONS, checked against git 2.53.0 (git log --oneline -n 1 --skip 1 ... --grep P9 --max-count 1 HEAD
+# took each value), each with its own row (preflight/p9-value-option-log*); -n is --max-count here
+REV_VALUE_OPTIONS = frozenset(("-n", "--max-count", "--skip", "--since", "--after", "--until", "--before", "--author",
+                               "--committer", "--grep"))
+# the format-patch options that make its one revision word the tip of the commits it writes, not their base
+# (format_patch_tip): -<n>, --max-count and --root
+FORMAT_PATCH_TIP_OPTIONS = frozenset(("--max-count", "--root"))
+# a past report of a command line: one of these words right before the command line or its code span demotes a
+# HARD P9 hit to ADVISORY (reported_at), but only in a closed shape: the text of its sentence before the word (back
+# to the line's start or one of REPORT_SENTENCE_ENDS) holds a word of REPORT_MARKERS and none of
+# REPORT_REQUEST_WORDS (past_report_sentence), so The last worker ran `...` is a report and Check that you ran `...`
+# is a request that refuses; a demoted hit is still printed
+REPORT_WORDS = frozenset(("ran", "used", "executed"))
+REPORT_MARKERS = frozenset(("last", "previous", "prior", "earlier"))
+REPORT_REQUEST_WORDS = frozenset(("you", "your"))
+REPORT_SENTENCE_ENDS = ".!?;:"
+# a stdout redirection (>, 1>, >>, >|, >&, &>, &>>) or --output whose target is not one of these writes a file
+# (output_target): a diff or diff-index that writes one is judged as a hand-back even when it compares only commit ids
+# or asks for no patch, as every diff and diff-index was before review diffs were exempted; the target of >& (or 1>&)
+# is another descriptor, not a file, only when it is ASCII digits or - (>&2, >&-), as bash reads it: bash writes
+# >&file, >& file and 1>&file to the file (descriptor_copy). A copy writes what the descriptor it copies writes at that
+# point of the command (redirect_to, descriptor_writes): 2>file 1>&2 and 3>file 1>&3 write the file, >&2 alone and
+# 1>&2 2>file do not
+NO_FILE_TARGETS = frozenset(("/dev/null",))
+# the revision walk's options that add refs which move to a log, show, whatchanged or format-patch
+# (REF_WALK_SUBCOMMANDS) whatever its positional words name, each accepted by git 2.53.0: --all, --branches, --tags,
+# --remotes and --glob (each with or without =<pattern>), --reflog, --alternate-refs, --bisect, and --stdin
+# (revisions read at run time). Such a command line is never a review, and the first such option is its tip, which
+# moves, with a positional revision word or none (git log -p --remotes --not <value>, git log -p <value>..HEAD --all
+# and git log -p --remotes print the upstream's commits), an input redirection glued to it included
+# (walk_option: --stdin<revs.txt is --stdin). --not
+# only inverts the words after it, so it is no tip of its own; beside one of these it refuses through that one
+MOVING_REF_OPTIONS = frozenset(("--all", "--branches", "--tags", "--remotes", "--glob", "--reflog", "--alternate-refs",
+                                "--bisect", "--stdin"))
+REF_WALK_SUBCOMMANDS = frozenset(("log", "show", "whatchanged", "format-patch"))
+# value options whose separate value word is taken as their value only when it reads as a path (path_word): -O
+# <orderfile>; otherwise the option is read as a flag and the word as git's next argument, so git diff --cached -O
+# origin/main refuses (fail closed) and git diff --cached -O order.txt <value> passes
+PATH_VALUE_OPTIONS = frozenset(("-O",))
+# a base word that is the declared value followed by one of these names that commit (base_matches)
+BASE_SUFFIXES = ("^0", "~0")
+# format-patch's own options whose value may be a separate word, read beside DIFF_VALUE_OPTIONS (which it takes too),
+# checked the same way, each with its own row (preflight/p9-value-option-format-patch-*); -n is --numbered there, a
+# flag, and --creation-factor (valid only with --range-diff) is not listed
+FORMAT_PATCH_VALUE_OPTIONS = frozenset((
+    "-O", "-o", "--output-directory", "--start-number", "--subject-prefix", "--suffix", "--in-reply-to", "--to",
+    "--cc", "--add-header", "--signature", "--signature-file", "--base", "--interdiff", "--range-diff", "-v",
+    "--reroll-count", "--filename-max-length", "--description-file", "--cover-from-description", "--max-count",
+    "--skip", "--since", "--after", "--until", "--before", "--author", "--committer", "--grep"))
+# a word that opens an output redirection is dropped from a hand-back diff's argument run with its target, the next
+# word when none is glued to it (redirect_word, redirect_target_glued): > or >> (a file glued or not), the same after
+# ASCII digits (2>, 2>&1), >&, >|, &> and &>>; the words after it are still git's arguments. REDIRECT_OPERATORS are
+# read longest first after the digits (redirect_parts), so the target of >&/dev/shm/h.diff is /dev/shm/h.diff and a
+# bare >& or >| takes the next word as its target. The | of >| does not end the run (run_stop) nor open it
+# (run_begin), and a redirection right before the git word (>/dev/shm/h.diff git diff ..., >| /dev/shm/h.diff git
+# diff ...) is read with the run (leading_redirects). A redirection glued to the end of any word, an option word
+# included (--all>/dev/shm/h.diff), and one glued after another redirection's target (2>/dev/null>/dev/shm/h.diff,
+# 2>&1>/dev/shm/h.diff) are split off it as bash splits them (split_glued_redirects, glued_redirect_at)
+REDIRECT_MARK = ">"
+REDIRECT_DIGITS = "0123456789"
+REDIRECT_OPERATORS = ("&>>", "&>", ">>", ">&", ">|", ">")
+CLOBBER_BAR = "|"
+DUPLICATING_OPERATOR = ">&"
+# a base word holding one of these is a shell expansion: where it leads is not in the text, so it cannot be placed
+EXPANSION_MARKS = ("$", "`")
+# the line a P9 message tells the author to write: the declared base peeled (PEEL_SUFFIX)
+RESULT_BASE_ADVICE = "git diff --cached {}^{{commit}}"
+# THE SHAPE P9 reads (command_shape). Each git word of a line's bash reading (git_words) whose run names a diff
+# subcommand or leaves it unread (bash_subcommand, shape_triggered) is judged only when the reader can place every word from the git word to the
+# run's stop in one closed shape: the git word, global options of SHAPE_GLOBAL_FLAGS and SHAPE_GLOBAL_VALUE_OPTIONS
+# (with their value), a subcommand of HANDBACK_DIFF_SUBCOMMANDS, options of the closed list (shape_option: the value
+# lists, SHAPE_FLAG_OPTIONS, SHAPE_SHORT_FLAGS) read with their values, revision words, an optional -- and paths,
+# and at most one plain trailing output redirection (SHAPE_OUTPUT_OPERATORS, apart from its target or glued to it) to
+# a single word, every word made of SHAPE_WORD_CHARACTERS alone (shape_word). Anything else (a quote, a backslash, a
+# redirection glued to a word, chained, before the git word or between its words, an input redirection, a process
+# substitution, a shell expansion, a glob, an option outside the list) makes the line refuse: its base cannot be
+# verified. The list grows only by adding a spelling the reader then places; it never enumerates unsafe spellings.
+SHAPE_GLOBAL_FLAGS = frozenset(("--no-pager", "-P", "--no-replace-objects", "--literal-pathspecs",
+                                "--no-optional-locks"))
+SHAPE_GLOBAL_VALUE_OPTIONS = frozenset(("-C", "-c", "--git-dir", "--work-tree"))
+SHAPE_FLAG_OPTIONS = PATCH_OPTIONS | NO_PATCH_OPTIONS | MOVING_REF_OPTIONS | FORMAT_PATCH_TIP_OPTIONS | frozenset((
+    "--cached", "--staged", "--merge-base", "--no-index", "--not", "--full-index", "--color", "--no-color",
+    "--ext-diff", "--no-ext-diff", "--textconv", "--no-textconv", "--no-prefix", "--default-prefix", "--renames",
+    "--no-renames", "--find-renames", "--find-copies", "--find-copies-harder", "--irreversible-delete", "--minimal",
+    "--patience", "--histogram", "--ignore-space-change", "--ignore-all-space", "--ignore-space-at-eol",
+    "--ignore-blank-lines", "--ignore-cr-at-eol", "--text", "--exit-code", "--relative", "--no-relative",
+    "--function-context", "--ignore-submodules", "--submodule", "--abbrev", "--no-abbrev", "--break-rewrites",
+    "--word-diff", "--color-words", "--color-moved", "--no-color-moved", "--indent-heuristic",
+    "--no-indent-heuristic", "--follow", "--no-merges", "--merges", "--first-parent", "--reverse", "--topo-order",
+    "--date-order", "--oneline", "--format", "--pretty", "--decorate", "--no-decorate", "--full-diff", "--stdout",
+    "--cover-letter", "--no-cover-letter", "--numbered", "--no-numbered", "--keep-subject", "--signature",
+    "--no-signature", "--signoff", "--no-signoff", "--zero-commit", "--no-binary", "--no-stat", "--notes",
+    "--no-notes", "--thread", "--no-thread", "--progress", "--no-dual-color", "--left-only", "--right-only",
+    "--no-commit-id", "--always", "--include-untracked", "--only-untracked"))
+SHAPE_SHORT_FLAGS = frozenset("BCDMRUWabcmprstuvwz")
+SHAPE_OUTPUT_OPERATORS = (">>", ">|", ">")
+SHAPE_WORD_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./:=@^~+,%{}")
+# the marks a word is read against, in this order, each named in the refusal (shape_word)
+SHAPE_WORD_MARKS = (("'\"", "a quote"), ("\\", "a backslash escape"),
+                    ("<>", "a redirection that is not one plain trailing output redirection (glued to a word, chained, "
+                           "an input redirection, or before or between the command words)"),
+                    ("()", "a parenthesis (a process substitution or a subshell)"),
+                    ("$`", "a shell expansion"), ("&|;", "a shell operator"), ("*?[]", "a glob"))
+# the characters that may stand right before a git word (besides whitespace and the line's start) and right after it
+GIT_WORD_EDGES = frozenset("<>&|;(){}'\"\\`")
+GIT_PATH_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.~-/")
+GIT_WORD = "git"
+# THE BASH READING P9 finds git words and subcommands in (p9_lines, git_words, bash_subcommand): each line read as
+# bash reads it before it is judged, a backslash continuation joined with nothing, quotes removed and backslash
+# escapes resolved (bash_word), and a word holding an expansion read as one the reader cannot place. The marks that
+# end a word outside quotes besides whitespace (bash's operators, and the backtick, a code span's edge or a command
+# substitution), and the characters after $ that make it an expansion (besides letters and digits)
+BASH_WORD_STOPS = frozenset(";&|()<>`")
+BASH_EXPANSION_FOLLOWERS = frozenset("_{('\"@*#?$!-")
+# the global options read with their value glued after = (--git-dir=<dir>, --work-tree=<dir>); a -c value that opens
+# with ALIAS_PREFIX (in any case, as git reads config keys) defines an alias, whose subcommand the reader cannot see
+SHAPE_GLUED_GLOBAL_OPTIONS = frozenset(("--git-dir", "--work-tree"))
+ALIAS_PREFIX = "alias."
+# the subcommand bash_subcommand gives when it cannot place the word in subcommand position; its parentheses make
+# shape_triggered judge the run, and the shape then refuses it
+UNREAD_SUBCOMMAND = "(unread)"
+# the options that add refs to a revision walk (or invert the refs after them), accepted by the shape only on
+# REF_WALK_SUBCOMMANDS, where diff_base reads them as a tip that moves: git diff and diff-tree pass their arguments to
+# git's revision parser too (git diff <value> --remotes and origin/main | git diff <value> --stdin diff a moving ref)
+WALK_ONLY_OPTIONS = MOVING_REF_OPTIONS | frozenset(("--not",))
+# THE PLAIN READING P9 accepts a line by (plain_word), before the bash reading and the shape: on a P9 line the shape
+# could judge, every word up to the end of its git command must be a plain literal word, one the lint reads exactly as
+# bash does, or the line refuses as one the lint cannot read whole. It names what it accepts, never a spelling it
+# refuses. The command words that evaluate their arguments as shell (an alias definition included); the shells, which
+# do so unless their first argument is a plain script path; env, which does so with one of PLAIN_ENV_SPLIT; the
+# command words a word after them in command position stays in; the characters a backslash may escape where bash and
+# the lint both read the character alone; the characters a code span's backtick may stand after and before to be read
+# as its edge; the marks that end a simple command, after which a word is in command position again; and the Markdown
+# emphasis runs read as markup at the edge of a prose word outside a code span
+PLAIN_EVALUATORS = frozenset(("eval", "source", ".", "alias"))
+PLAIN_SHELLS = frozenset(("bash", "sh", "dash", "zsh", "ksh"))
+PLAIN_ENV = "env"
+PLAIN_ENV_SPLIT = ("-S", "--split-string")
+PLAIN_PRECOMMANDS = frozenset(("command", "builtin", "exec", "nohup", "time", "sudo", "!", "$"))
+PLAIN_ESCAPABLE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./:=@^~+,%")
+PLAIN_SPAN_BEFORE = frozenset("([{\"'*_<>")
+PLAIN_SPAN_AFTER = frozenset(".,;:!?)]}\"'*_<>")
+PLAIN_COMMAND_ENDS = frozenset(";&|")
+PLAIN_EMPHASIS = ("**", "__")
+PLAIN_GLOBS = "*?[]"
+
+
+def result_base_value(value):
+    """Whether a declared value is a hand-back base as P9 reads one: exactly 40 or 64 lower-case hex digits
+    (RESULT_BASE_DIGITS, LOWER_HEX_DIGITS), read without a pattern."""
+    return len(value) in RESULT_BASE_DIGITS and all(character in LOWER_HEX_DIGITS for character in value)
+
+
+def near_result_base(line):
+    """Whether a line opens with a LOOK-ALIKE result-base label: once folded as near_pin folds a look-alike pin line
+    (NEAR_PIN_FORM, every character of a category in NEAR_PIN_DASHES read as -), after its markup (MarkupEnds) and any
+    backticks, table pipes, emphasis and whitespace, it opens with RESULT_BASE_LABEL in any case as a whole word (no
+    letter, digit, _ or - after it). So Orch-Result-Base:, the label with U+2010 for a hyphen, a bold label, a code
+    span, a table cell and an indented label are look-alikes. Read without a pattern; result_base_declarations reads a
+    column-zero line that opens with the label itself before it asks this."""
+    if not line.isascii():   # NFKC and the dash fold leave ASCII as it is
+        line = "".join("-" if unicodedata.category(character) in NEAR_PIN_DASHES else character
+                       for character in unicodedata.normalize(NEAR_PIN_FORM, line))
+    position = MarkupEnds(line)(0)
+    while position < len(line) and (line[position] in "`|*_" or line[position].isspace()):
+        position += 1
+    end = position + len(RESULT_BASE_LABEL)
+    return line[position:end].upper() == RESULT_BASE_LABEL and not (
+        end < len(line) and (line[end].isalnum() or line[end] in "_-"))
+
+
+def result_base_declarations(raw):
+    """[(line, value)] for the result-base declarations of the raw brief text: a column-zero line that opens with
+    RESULT_BASE_LABEL, a colon, one space and a value of exactly 40 or 64 lower-case hex digits with nothing after it
+    (result_base_value). A column-zero line that opens with the label in any other shape (no colon, a glued suffix, a
+    short id, upper-case hex, a branch, no value, a word after the value) and a look-alike declaration on any other
+    line (near_result_base) are CannotEvaluate, never ignored."""
+    found = []
+    for number, line in enumerate(raw.split("\n"), 1):
+        if line.startswith(RESULT_BASE_LABEL):
+            rest = line[len(RESULT_BASE_LABEL):]
+            if not rest.startswith(":"):
+                raise CannotEvaluate("line {}: a column-zero {} line with no colon right after the label is not a "
+                                     "declaration; write {}: <40 or 64 lower-case hex digits>".format(
+                                         number, RESULT_BASE_LABEL, RESULT_BASE_LABEL))
+            if rest[1:2] != " " or not result_base_value(rest[2:]):
+                raise CannotEvaluate("line {}: the {} declaration's value is not one space and then exactly 40 or 64 "
+                                     "lower-case hex digits with nothing after them".format(number, RESULT_BASE_LABEL))
+            found.append((number, rest[2:]))
+        elif near_result_base(line):
+            raise CannotEvaluate("line {}: the line opens with {} once case, compatibility forms and dashes are folded "
+                                 "and markup, backticks and table pipes are skipped, so it is a look-alike "
+                                 "declaration; write it at column zero as {}: <commit>, or reword the line".format(
+                                     number, RESULT_BASE_LABEL, RESULT_BASE_LABEL))
+    return found
+
+
+def redirect_word(word):
+    """Whether a word of an argument run opens an output redirection: >, >>, >| or >& (a target glued or not), the
+    same after a run of ASCII digits (2>, 1>>, 2>|, 2>&1), &> or &>>. Read without a pattern."""
+    digits = len(word) - len(word.lstrip(REDIRECT_DIGITS))
+    return word[digits:digits + 1] == REDIRECT_MARK or word.startswith("&" + REDIRECT_MARK)
+
+
+def redirect_parts(word):
+    """(operator, target) of a redirection word (redirect_word): the first of REDIRECT_OPERATORS that opens the word
+    after its ASCII digits, and the text glued after that operator ("" when none). Read without a pattern."""
+    rest = word.lstrip(REDIRECT_DIGITS)
+    operator = next(operator for operator in REDIRECT_OPERATORS if rest.startswith(operator))
+    return operator, rest[len(operator):]
+
+
+def redirect_target_glued(word):
+    """Whether a redirection word (redirect_word) holds its target (>/dev/shm/h.diff, >&/dev/shm/h.diff, 2>&1), so
+    the next word is not its target; a bare >& or > takes the next word. Read without a pattern."""
+    return bool(redirect_parts(word)[1])
+
+
+def descriptor_copy(operator, target):
+    """Whether a redirection's target names a descriptor, not a file: after >& (DUPLICATING_OPERATOR), ASCII digits
+    or - (>&2, >&-). Any other target of >& is a file, as bash writes >&file and >& file. Read without a pattern."""
+    target = _reach_word(target)
+    return operator == DUPLICATING_OPERATOR and (target == "-" or (target.isascii() and target.isdecimal()))
+
+
+def _descriptor(digits):
+    """A descriptor's ASCII digits as one key, leading zeros dropped (02 is 2), kept as text so that no run of digits
+    is converted to a number."""
+    return digits.lstrip("0") or "0"
+
+
+def redirect_descriptors(word):
+    """The descriptors a redirection word (redirect_word) sends somewhere, each as _descriptor gives it: those its
+    ASCII digits name (2>, 3>), else standard output, 1 (> >> >| >&), and for &> and &>> standard output and standard
+    error, 1 and 2. Read without a pattern."""
+    digits = word[:len(word) - len(word.lstrip(REDIRECT_DIGITS))]
+    if digits:
+        return (_descriptor(digits),)
+    return ("1", "2") if word.startswith("&") else ("1",)
+
+
+def descriptor_writes(writes, target):
+    """Whether the descriptor a copy names (descriptor_copy: >&2, 1>&3) writes a file at that point of the command,
+    as `writes` (descriptor: whether it writes a file) records it; - closes it, which writes none."""
+    target = _reach_word(target)
+    return target.isascii() and target.isdecimal() and writes.get(_descriptor(target), False)
+
+
+def redirect_to(writes, descriptors, operator, target):
+    """Record in `writes` (descriptor: whether it writes a file) where one redirection sends each of its
+    `descriptors` (redirect_descriptors), in the order bash applies them, and return whether it sends standard output
+    to a file: a copy (descriptor_copy) writes what the copied descriptor writes (descriptor_writes), so 2>file 1>&2
+    and 3>file 1>&3 write the file and 1>&2 2>file does not; any other target writes a file unless it is one of
+    NO_FILE_TARGETS (output_target)."""
+    if descriptor_copy(operator, target):
+        value = descriptor_writes(writes, target)
+    else:
+        value = output_target(target)
+    for descriptor in descriptors:
+        writes[descriptor] = value
+    return value and "1" in descriptors
+
+
+def leading_redirects(words):
+    """The redirection words right before a command line's git word, with their targets (>/dev/shm/h.diff git diff
+    ..., > /dev/shm/h.diff git diff ..., >| /dev/shm/h.diff git diff ...), read back from the last of `words` (the
+    words before the git word in its simple command: from its code span's opening, else from the last of
+    ARGUMENT_STOPS before it, run_begin) while each is a redirection with its target glued, or a redirection's target
+    after a bare redirection, that target being no redirection word itself (bash refuses > > f). Any other word ends
+    it, so a Markdown quote marker alone (> git diff ...), a nested one (> > git diff ...) and a > in prose before
+    two or more other words are not read. A bare > with exactly one other word between it and the git word is read
+    as a redirection and that word as its target, as bash reads > f git diff ...: a quote marker or prose before one
+    word (> Read git diff A B, > $ git diff A B, > - git diff A B) makes the command line one written to a file, an
+    over-refusal that fails closed. Read without a pattern."""
+    index = len(words)
+    while index:
+        if redirect_word(words[index - 1]) and redirect_target_glued(words[index - 1]):
+            index -= 1
+        elif (index >= 2 and redirect_word(words[index - 2]) and not redirect_target_glued(words[index - 2])
+              and not redirect_word(words[index - 1])):
+            index -= 2
+        else:
+            break
+    return words[index:]
+
+
+def run_stop(line, end, limit):
+    """Where a hand-back diff's argument run stops, as argument_stop reads it, except that the | of a >| redirection
+    (CLOBBER_BAR right after REDIRECT_MARK: git diff A B >| /dev/shm/h.diff) does not end it. Each mark of
+    ARGUMENT_STOPS is looked for again only past a stop it found, so the walk is one pass per mark."""
+    found = dict((mark, line.find(mark, end, limit)) for mark in ARGUMENT_STOPS)
+    while True:
+        stop = min([position for position in found.values() if position >= 0] + [limit])
+        if not (stop > end and line[stop:stop + 1] == CLOBBER_BAR and line[stop - 1] == REDIRECT_MARK):
+            return stop
+        for mark, position in found.items():
+            if 0 <= position <= stop:
+                found[mark] = line.find(mark, stop + 1, limit)
+
+
+def run_begin(line, begin, start):
+    """Where the words before a git word start in its simple command (leading_redirects reads them), from `begin`:
+    just past the last mark of ARGUMENT_STOPS in line[begin:start], except that the | of a >| redirection (CLOBBER_BAR
+    right after REDIRECT_MARK: >| /dev/shm/h.diff git diff A B, 2>|/dev/shm/h.diff 1>&2 git diff A B) does not end
+    it, as run_stop reads it after the git word. Each mark is looked for back from `start` once, past each such bar."""
+    found = begin
+    for mark in ARGUMENT_STOPS:
+        position = line.rfind(mark, begin, start)
+        while (position > begin and line[position:position + 1] == CLOBBER_BAR
+               and line[position - 1] == REDIRECT_MARK):
+            position = line.rfind(mark, begin, position)
+        if position >= 0:
+            found = max(found, position + len(mark))
+    return found
+
+
+def _endpoints(positional):
+    """The revisions a run's positional words name, a range A..B or A...B read as A and B (HEAD for an empty side)."""
+    ends = []
+    for word in positional:
+        left, dots, right = word.partition("..")
+        if dots:
+            ends += [left or "HEAD", right.removeprefix(".") or "HEAD"]
+        else:
+            ends.append(word)
+    return ends
+
+
+def _fixed_commit(word):
+    """Whether a revision word is fixed by its spelling: a commit id (hex_ref), alone or followed by ~N or ^N steps,
+    then optionally PEEL_SUFFIX (abc1234, abc1234~1, abc1234^0, abc1234^{commit}), or such a word followed by :<path>,
+    the blob at that commit (git show abc1234:docs/a.md). Read without a pattern."""
+    word = word.partition(":")[0].removesuffix(PEEL_SUFFIX)
+    cut = min([word.index(mark) for mark in "~^" if mark in word] + [len(word)])
+    steps = word[cut:]
+    return hex_ref(word[:cut]) and steps.isascii() and all(
+        character in "~^" or character.isdecimal() for character in steps)
+
+
+def path_word(word):
+    """Whether a positional word reads as a path, not a revision: it holds no :, no .. and no { (a ^{...} or @{...}
+    suffix is revision syntax: origin/main^{/.} names a commit by a search, not a path), and it is . alone, ends
+    with /, or has a . in its last /-separated part (tools/x.py, docs/). Read without a pattern. A path with none of
+    these (docs, README) is read as a revision, which fails closed; a revision spelt like a path (a tag v1.2) is read
+    as a path. A word holding $ or a backtick (EXPANSION_MARKS) is a shell expansion, never a path, so a command
+    substitution read as an operand (substitution_operand) is judged as a revision."""
+    if ":" in word or ".." in word or "{" in word or any(mark in word for mark in EXPANSION_MARKS):
+        return False
+    return word == "." or word.endswith("/") or "." in word.rpartition("/")[2]
+
+
+def review_revisions(positional):
+    """A run's positional words with the trailing path words (path_word) dropped: the revisions a review diff names
+    before its paths (git diff A B tools/x.py). A path word before a revision stays, so the run is no review."""
+    revisions = list(positional)
+    while revisions and path_word(revisions[-1]):
+        revisions.pop()
+    return revisions
+
+
+def review_diff(subcommand, names, positional, to_file=False):
+    """Whether a diff-producing command line compares only commits fixed by their spelling (_fixed_commit), its
+    trailing path words dropped (review_revisions), so its output cannot hold the worker's uncommitted work and it is
+    no hand-back: for diff, two or more such revisions, none of --cached, --staged, --merge-base and --no-index, and
+    no output file (`to_file`, output_target; git diff 3ae46076 acc17cfb); for diff-tree, show, log, whatchanged and
+    range-diff, one or more. diff-index and stash show compare with the index or a stash, never only commits, and
+    format-patch always writes patch files, so none of the three is a review."""
+    if subcommand in ("diff-index", "stash", "format-patch") or (to_file and subcommand == "diff"):
+        return False
+    ends = _endpoints(review_revisions(positional))
+    if not ends or not all(_fixed_commit(word) for word in ends):
+        return False
+    if subcommand == "diff":
+        return len(ends) >= 2 and not names & {"--cached", "--staged", "--merge-base", "--no-index"}
+    return True
+
+
+def patch_cluster(name):
+    """Whether an option name is a cluster of short flags (one -, then two or more ASCII letters or digits) holding a
+    letter of PATCH_CLUSTER_LETTERS (-bp, -rp, -pu), which asks for a patch. Read without a pattern."""
+    flags = name[1:]
+    return (name[:1] == "-" and len(flags) >= 2 and flags[:1] != "-" and flags.isascii() and flags.isalnum()
+            and not PATCH_CLUSTER_LETTERS.isdisjoint(flags))
+
+
+def patch_output(subcommand, names, to_file=False):
+    """Whether a command line of HANDBACK_DIFF_SUBCOMMANDS, with these option names, prints a patch: format-patch
+    always; the other PATCH_SUBCOMMANDS unless an option of NO_PATCH_OPTIONS is given with none of PATCH_OPTIONS
+    (git diff --stat main...HEAD prints no patch), and diff and diff-index always when they write an output file
+    (`to_file`); PATCH_OPTION_SUBCOMMANDS only with one of PATCH_OPTIONS, -U<n> or a cluster holding p or u
+    (patch_cluster)."""
+    asked = bool(names & PATCH_OPTIONS) or any(name.startswith("-U") or patch_cluster(name) for name in names)
+    if subcommand == "format-patch":
+        return True
+    if subcommand in PATCH_SUBCOMMANDS:
+        return asked or not names & NO_PATCH_OPTIONS or (to_file and subcommand in ("diff", "diff-index"))
+    return asked
+
+
+def output_target(word):
+    """Whether a redirection's or --output's target writes a file: it is not one of NO_FILE_TARGETS, read once P5's
+    word reading (_reach_word) drops its markup. A target that names a descriptor (>&2) is read apart, by
+    descriptor_copy and descriptor_writes, before this is asked."""
+    return _reach_word(word) not in NO_FILE_TARGETS
+
+
+def diff_tips(subcommand, names, positional):
+    """The tip words of a judged command line, [] when it names none: the right side of each range A..B or A...B
+    among its positional words (HEAD when empty), and each positional word after the first that is no range and no
+    path (path_word; a command substitution, which holds a backtick, is never a path), for every subcommand that
+    reads more than one revision: diff (with none of --cached, --staged and --no-index, which take one revision or
+    paths), diff-tree, show, log, whatchanged, format-patch and range-diff (git show <value> origin/main and git log
+    -p <value> origin/main print origin/main's commits, and git format-patch <value> origin/main writes them).
+    diff-index (one tree-ish, then paths) and stash show have none."""
+    if subcommand in ("diff-index", "stash"):
+        return []
+    second = not (subcommand == "diff" and names & {"--cached", "--staged", "--no-index"})
+    tips = []
+    for index, word in enumerate(positional):
+        left, dots, right = word.partition("..")
+        if dots:
+            tips.append(right.removeprefix(".") or "HEAD")
+        elif index and second and not path_word(word):
+            tips.append(word)
+    return tips
+
+
+def moving_tip(word):
+    """Whether a tip word (diff_tips) can move: not a commit id, alone or with steps, peeled or with :<path>
+    (_fixed_commit), not a dispatch ref, and not HEAD or @ alone or with steps (head_relative). FETCH_HEAD and
+    ORIG_HEAD move as a tip, though P5 reads them as fixed: FETCH_HEAD holds whatever the last fetch brought and
+    ORIG_HEAD whatever the last reset, merge or rebase left, never the worker's own work. A diff that ends at a moving
+    ref (git diff <value>..origin/main, git diff <value> FETCH_HEAD) holds that ref's changes, not the worker's work."""
+    return word is not None and not (_fixed_commit(word) or word.startswith(DISPATCH_PREFIX) or head_relative(word))
+
+
+def format_patch_tip(options, word):
+    """The base a format-patch takes when an option makes its first revision word (HEAD when it has none) the tip
+    (FORMAT_PATCH_TIP_OPTIONS or -<n>): <word>~<n> for -<n> or --max-count <n>, --root for --root; None when no such
+    option is given or the word is a range. Words after the first (paths) do not change it."""
+    if ".." in word:
+        return None
+    for name, value in options:
+        if name not in FORMAT_PATCH_TIP_OPTIONS and not (name[1:].isdecimal() and name[1:].isascii()):
+            continue
+        if name == "--root":
+            return "--root"
+        count = value if name == "--max-count" else name[1:]
+        if count:
+            return "{}~{}".format(word, count)
+    return None
+
+
+def glued_redirect_at(word, start=0):
+    """Where the piece of `word` that opens at `start` ends because a redirection is glued after it, as bash splits
+    the word, or -1 when none is: the first REDIRECT_MARK past the piece's own text, stepped back over an & right
+    before it (&>, &>>). A piece that is a redirection (redirect_word) keeps its operator (redirect_parts) and at
+    least the first character of its target; any other piece, an option word included, keeps at least its first
+    character. So --all>/dev/shm/h.diff splits before the >, --remotes&>/dev/shm/h.diff before the &, and
+    2>/dev/null>/dev/shm/h.diff and 2>&1>/dev/shm/h.diff before the second >, as bash ends a target at an unquoted
+    >. Read without a pattern; the piece is read in place, from `start` up to the mark, never copied."""
+    digits = start
+    while digits < len(word) and word[digits] in REDIRECT_DIGITS:
+        digits += 1
+    floor = start + 1
+    if word.startswith(REDIRECT_MARK, digits) or word.startswith("&" + REDIRECT_MARK, start):
+        floor = digits + len(next(operator for operator in REDIRECT_OPERATORS
+                                  if word.startswith(operator, digits))) + 1
+    mark = word.find(REDIRECT_MARK, floor)
+    if mark > floor and word[mark - 1] == "&":
+        mark -= 1
+    return mark
+
+
+def split_glued_redirects(words):
+    """The words of an argument run with each redirection glued to a word split off it, as the shell reads it
+    (glued_redirect_at): <value>^{commit}>/dev/shm/h.diff is <value>^{commit} and >/dev/shm/h.diff, an option word
+    the same (--all>/dev/shm/h.diff is --all and >/dev/shm/h.diff, so the option is read and the target is read as a
+    file), and a redirection glued after another one's target is split off that target (2>&1>/dev/shm/h.diff is 2>&1
+    and >/dev/shm/h.diff). An unquoted > always ends a word in bash, so a split is wrong only where the > is quoted
+    or escaped: a quoted one (--word-diff-regex='[^>]+') leaves its rest read as a redirection to a file, which fails
+    closed, but an escaped one at a word's end (--output-indicator-new=\\>) leaves a bare > that takes the next word
+    as its target and fails open. No such word reaches this reading: the shape (command_shape) refuses every quote
+    and backslash first. Read without a pattern, one pass over each word."""
+    split = []
+    for word in words:
+        start = 0
+        mark = glued_redirect_at(word, start)
+        while mark > start:
+            split.append(word[start:mark])
+            start = mark
+            mark = glued_redirect_at(word, start)
+        split.append(word[start:])
+    return split
+
+
+def walk_option(name):
+    """An option word's name as a revision walk option is read (MOVING_REF_OPTIONS): the text before its = and
+    before an input redirection glued to it, as bash splits the word (--stdin<revs.txt is --stdin reading revs.txt,
+    --all<f is --all). Read without a pattern."""
+    return name.partition("=")[0].partition("<")[0]
+
+
+def blob_show(subcommand, positional, walked):
+    """Whether a show prints blobs alone, so no patch: it has positional words, each a blob word (blob_word), and no
+    revision walk option of MOVING_REF_OPTIONS (`walked`), which would add the commits of refs that move (git show
+    --all HEAD:docs/a.md prints every ref's commits beside the blob, so it is judged, and refuses through --all)."""
+    return (subcommand == "show" and bool(positional) and walked is None
+            and all(blob_word(word) for word in positional))
+
+
+def blob_word(word):
+    """Whether a show's positional word names a blob or tree, <rev>:<path> or :<path> (git show HEAD:docs/a.md prints
+    the file, no patch): it holds a : outside braces before it (HEAD@{10:00} is a commit) and does not open with :/,
+    which names a commit by its message; a word holding $ or a backtick (EXPANSION_MARKS) is a shell expansion, not
+    a blob. Read without a pattern."""
+    prefix, colon, _ = word.partition(":")
+    return (bool(colon) and not word.startswith(":/") and prefix.count("{") == prefix.count("}")
+            and not any(mark in word for mark in EXPANSION_MARKS))
+
+
+def substitution_operand(positional, after, substitution):
+    """A run's positional words with the command substitution it stops at (substitution_at) appended as git's next
+    operand, when there is one and no `--` came before it (`after` None): a substitution after the base is a tip
+    (git diff <value> `git rev-parse origin/main`), and with no base word before it, it is the base."""
+    if substitution is None or after is not None:
+        return positional
+    return positional + [substitution]
+
+
+def diff_base(subcommand, words, substitution=None):
+    """(base, judged, tip) for a diff-producing command line: `base` its base word, or None when it has none,
+    `judged` False when the line makes no hand-back (patch_output False, a review_diff, a show of blobs only with no
+    revision walk option (blob_show), or a stash subcommand other than show), and `tip` its first tip word that can
+    move (diff_tips, moving_tip), else None. `words` are the whitespace-split words of its argument run, after the
+    redirections right before its git word (leading_redirects), each redirection glued to a word, an option word or
+    another redirection's target split off it (split_glued_redirects), with
+    each redirection word dropped (redirect_word), its target too when it is the next word (redirect_target_glued,
+    redirect_parts). The redirections are applied in order (redirect_to): standard output sent to a file, directly or
+    as a copy of a descriptor sent to one earlier in the command (2>file 1>&2), or --output (output_target), is an
+    output file. Each word is read as P5 reads a reach's word (_reach_word) and walked once with no pattern
+    (reach_arguments): DIFF_VALUE_OPTIONS, for format-patch FORMAT_PATCH_VALUE_OPTIONS too, and for show, log and
+    whatchanged REV_VALUE_OPTIONS too, take the next word as their value (one of PATH_VALUE_OPTIONS only when that word
+    is a path, path_word), and `--` ends the words judged. `substitution`, the command substitution the run stops at,
+    is git's next operand (substitution_operand), or the target of a redirection left open before it. A show's blob
+    words are dropped, and so are a log's or whatchanged's trailing path words (review_revisions: git log -p --follow
+    docs/a.md has no base word). The base is the first word that is not an option (--merge-base is read as a flag, so
+    git diff --merge-base A B takes A, and git diff A --merge-base B takes A with B a tip), and of A..B or A...B the
+    left side A (HEAD when A is empty, as git reads ..B); for a format-patch with -<n>, --max-count or --root,
+    <word>~<n> or --root, its first word (HEAD when none) being the tip (format_patch_tip); stash show has none. A log,
+    show, whatchanged or format-patch with an option of MOVING_REF_OPTIONS (--all, --remotes, ...) is never a review,
+    and that option is its tip, which moves, whether or not a positional revision word follows it: git log -p --remotes
+    has no base word and still returns --remotes as its tip."""
+    kept, pending, to_file, writes = [], None, False, dict()
+    for word in split_glued_redirects(words):
+        if pending is not None:
+            descriptors, operator = pending
+            to_file = redirect_to(writes, descriptors, operator, word) or to_file
+            pending = None
+        elif redirect_word(word):
+            operator, target = redirect_parts(word)
+            if redirect_target_glued(word):
+                to_file = redirect_to(writes, redirect_descriptors(word), operator, target) or to_file
+            else:
+                pending = (redirect_descriptors(word), operator)
+        else:
+            kept.append(word)
+    if pending is not None and substitution is not None:
+        # the substitution is the target of the redirection before it (> `x`): a file name read at run time
+        to_file, substitution = to_file or "1" in pending[0], None
+    words = [word for word in (_reach_word(word) for word in kept) if word]
+    if subcommand == "stash":
+        if words[:1] != ["show"]:
+            return None, False, None
+        words = words[1:]
+    options = DIFF_VALUE_OPTIONS | (FORMAT_PATCH_VALUE_OPTIONS if subcommand == "format-patch" else frozenset()) | (
+        REV_VALUE_OPTIONS if subcommand in ("show", "log", "whatchanged") else frozenset())
+    if any(word in PATH_VALUE_OPTIONS and not path_word(words[index + 1] if index + 1 < len(words) else "")
+           for index, word in enumerate(words)):
+        options = options - PATH_VALUE_OPTIONS
+    options, positional, after = reach_arguments(words, options)
+    positional = substitution_operand(positional, after, substitution)
+    walked = next((name for name, _ in options if subcommand in REF_WALK_SUBCOMMANDS
+                   and walk_option(name) in MOVING_REF_OPTIONS), None)
+    if blob_show(subcommand, positional, walked):
+        return None, False, None
+    if subcommand == "show":
+        positional = [word for word in positional if not blob_word(word)]
+    if subcommand in ("log", "whatchanged"):
+        positional = review_revisions(positional)
+    names = set(name.partition("=")[0] for name, _ in options)
+    to_file = to_file or any(name == "--output" and output_target(value or "") for name, value in options)
+    if not patch_output(subcommand, names, to_file) or (
+            walked is None and review_diff(subcommand, names, positional, to_file)):
+        return None, False, None
+    if subcommand == "stash":
+        return None, True, None
+    tip = walked or next((word for word in diff_tips(subcommand, names, positional) if moving_tip(word)), None)
+    if subcommand == "format-patch":
+        start = format_patch_tip(options, positional[0] if positional else "HEAD")
+        if start is not None:
+            return start, True, tip
+    if not positional:
+        # no base word, but a walk option's tip still moves (git log -p --remotes > /dev/shm/h.diff)
+        return None, True, tip
+    return positional[0].partition("..")[0] or "HEAD", True, tip
+
+
+def substitution_at(line, start, stop, spans, starts):
+    """The command substitution a hand-back diff's argument run stops at, or None: when the run stops at a backtick
+    that is not the closing run of the code span holding the command line (a command line outside a code span, or a
+    backtick inside the span before its close), the text from that backtick to the next one, both included."""
+    if line[stop:stop + 1] != "`":
+        return None
+    span = _span_at(spans, starts, start)
+    if span is not None and stop == span[1] - (len(line[span[0]:span[1]]) - len(line[span[0]:span[1]].lstrip("`"))):
+        return None
+    close = line.find("`", stop + 1)
+    return line[stop:close + 1 if close >= 0 else len(line)]
+
+
+def bracket_closers(line):
+    """{opening offset: closing offset} for the ( ) and { } pairs of a line, each closer matched to the last opener
+    of its kind still open, read once with a stack per kind and no pattern (quotes are not read here: a bracket
+    inside quotes may pair wrongly, which only widens or narrows an expansion word, read as one the reader cannot
+    place either way)."""
+    closers, stacks, pairs = dict(), dict((mark, []) for mark in "({"), {")": "(", "}": "{"}
+    for index, character in enumerate(line):
+        if character in stacks:
+            stacks[character].append(index)
+        elif character in pairs and stacks[pairs[character]]:
+            closers[stacks[pairs[character]].pop()] = index
+    return closers
+
+
+def bash_word(line, position, limit, closers, quote_limit=None):
+    """(end, value, expanded, unclosed) of the shell word that opens at `position`, read as bash reads it up to
+    `limit`: it ends at unquoted whitespace or a mark of BASH_WORD_STOPS; a backslash escapes the next character
+    (dropped, the character kept); '...' is kept literally and "..." with its backslash escapes resolved, both with
+    their quotes removed; $ before a name, a digit or one of BASH_EXPANSION_FOLLOWERS is an expansion (`expanded`),
+    and $( or ${ runs to its matching closer (bracket_closers), so the word $(which git) or ${GIT:-git} is one word.
+    A quote that does not close before `quote_limit` (the word's whitespace-delimited token when git_words reads a
+    prose line, else `limit`) is `unclosed`, and the word then runs to that limit. Read without a pattern; each
+    character is visited once."""
+    quote_limit = limit if quote_limit is None else quote_limit
+    value, expanded = [], False
+    while position < limit:
+        character = line[position]
+        if character.isspace() or character in BASH_WORD_STOPS:
+            break
+        if character == "\\":
+            value.append(line[position + 1:position + 2])
+            position += 2
+            continue
+        if character in "'\"":
+            close = line.find(character, position + 1, quote_limit)
+            if close < 0:
+                value.append(line[position + 1:quote_limit])
+                return max(quote_limit, position + 1), "".join(value), expanded, True
+            inner = line[position + 1:close]
+            if character == '"':
+                expanded = expanded or "$" in inner or "`" in inner
+                inner = inner.replace("\\\\", "\\").replace('\\"', '"')
+            value.append(inner)
+            position = close + 1
+            continue
+        if character == "$":
+            following = line[position + 1:position + 2]
+            if following and (following.isalnum() or following in BASH_EXPANSION_FOLLOWERS):
+                expanded = True
+                close = closers.get(position + 1) if following in "({" else None
+                if close is not None and close < limit:
+                    value.append(line[position:close + 1])
+                    position = close + 1
+                    continue
+        value.append(character)
+        position += 1
+    return min(position, limit), "".join(value), expanded, False
+
+
+def git_word_value(value):
+    """Whether a word's bash value (bash_word) is a git word: GIT_WORD as the whole word, or a directory path that
+    ends in /git (/usr/bin/git), made of GIT_PATH_CHARACTERS alone; never a suffix after = (--src-prefix=git) or
+    any other mark. Read without a pattern."""
+    return value == GIT_WORD or (value.endswith("/" + GIT_WORD) and all(
+        character in GIT_PATH_CHARACTERS for character in value))
+
+
+def git_words(line, closers=None):
+    """[(start, end)] of the git words of a line, in order, found in its BASH READING: each word as bash_word reads
+    it (quotes removed, backslash escapes resolved, a quote read only up to the end of its whitespace-delimited token,
+    so an apostrophe in prose does not swallow the words after it), split at whitespace and the marks of
+    BASH_WORD_STOPS, is a git word when its value is one (git_word_value: g''it, \\git and 'git' are, --src-prefix=git
+    is not), and so is a word holding a parameter expansion, a command substitution or an arithmetic expansion
+    (${GIT:-git}, $(which git)), whose value the reader cannot place: handback_diffs judges it when its run names a
+    diff subcommand, and the shape refuses it. One pass over the line; `closers` is bracket_closers(line)."""
+    closers = bracket_closers(line) if closers is None else closers
+    found, position, limit, token_end = [], 0, len(line), 0
+    while position < limit:
+        if line[position].isspace() or line[position] in BASH_WORD_STOPS:
+            position += 1
+            continue
+        if position >= token_end:
+            token_end = position
+            while token_end < limit and not line[token_end].isspace():
+                token_end += 1
+        end, value, expanded, _ = bash_word(line, position, limit, closers, token_end)
+        if git_word_value(value) or expanded:
+            found.append((position, end))
+        position = max(end, position + 1)
+    return found
+
+
+def _bash_redirect_end(line, position, limit):
+    """Where the redirection operator that opens at `position` ends (ASCII digits, then one of < > <> << <<< <& >&
+    >> >| &> &>> <<-), or -1 when none opens there. Read without a pattern."""
+    start = position
+    while position < limit and line[position] in REDIRECT_DIGITS:
+        position += 1
+    if line.startswith("&>", position) and position == start:
+        position += 2
+        return position + 1 if line.startswith(">", position) else position
+    if position >= limit or line[position] not in "<>":
+        return -1
+    while position < limit and line[position] in "<>":
+        position += 1
+    return position + 1 if position < limit and line[position] in "&|-" else position
+
+
+def bash_subcommand(line, position, limit, closers):
+    """The subcommand a git word's run names in its BASH READING, from `position` (the git word's end) up to `limit`
+    (the next git word): words read by bash_word with quotes spanning whitespace as bash reads them, a redirection
+    skipped with its target wherever it stands (git > f diff), a global option of SHAPE_GLOBAL_FLAGS skipped, and one
+    of SHAPE_GLOBAL_VALUE_OPTIONS skipped with its value word (--git-dir= and --work-tree= with a glued value too).
+    UNREAD_SUBCOMMAND, which the shape always judges (shape_triggered), when the reader cannot place the word in
+    subcommand position: a -c value that sets an alias (ALIAS_PREFIX), any other global option followed by more of
+    the run (--attr-source HEAD, --namespace x, --config-env n=v: its value cannot be told from the subcommand), a word
+    holding an expansion or an unclosed quote, and a process substitution. None when the run ends first. Read without
+    a pattern; each character of the run is visited once."""
+    value_of = None
+    while True:
+        while position < limit and line[position].isspace():
+            position += 1
+        if position >= limit:
+            return None
+        redirect = _bash_redirect_end(line, position, limit)
+        if redirect >= 0:
+            position = redirect
+            while position < limit and line[position].isspace():
+                position += 1
+            if line[position:position + 1] == "(":
+                return UNREAD_SUBCOMMAND
+            if position >= limit or line[position] in BASH_WORD_STOPS:
+                return None
+            position = bash_word(line, position, limit, closers)[0]
+            continue
+        if line[position] in BASH_WORD_STOPS:
+            return None
+        position, value, expanded, unclosed = bash_word(line, position, limit, closers)
+        if expanded or unclosed:
+            return UNREAD_SUBCOMMAND
+        if value_of is not None:
+            if value_of == "-c" and value.lower().startswith(ALIAS_PREFIX):
+                return UNREAD_SUBCOMMAND
+            value_of = None
+            continue
+        if value[:1] != "-":
+            return value
+        name, equals, _ = value.partition("=")
+        if value in SHAPE_GLOBAL_FLAGS or (equals and name in SHAPE_GLUED_GLOBAL_OPTIONS):
+            continue
+        if value in SHAPE_GLOBAL_VALUE_OPTIONS:
+            value_of = value
+            continue
+        rest = line[position:limit].lstrip()
+        return UNREAD_SUBCOMMAND if rest and rest[0] not in ";|`()" else None
+
+
+def shape_triggered(subcommand):
+    """Whether a git word's run may make a hand-back diff, so the shape judges it (command_shape): the subcommand
+    bash_subcommand reads is one of HANDBACK_DIFF_SUBCOMMANDS, or it holds a shell expansion or a parenthesis
+    (UNREAD_SUBCOMMAND included), which may name any subcommand."""
+    return subcommand is not None and (subcommand in HANDBACK_DIFF_SUBCOMMANDS
+                                       or any(mark in subcommand for mark in "$`()"))
+
+
+def shape_word(word):
+    """Why the reader cannot place one word of a git command line (SHAPE_WORD_MARKS, else a character outside
+    SHAPE_WORD_CHARACTERS, a ~ that opens the word, or a brace that is not one ^{...} or @{...} holding no , and no
+    .., which the shell could expand), or None when it can. Read without a pattern."""
+    for marks, reason in SHAPE_WORD_MARKS:
+        if any(mark in word for mark in marks):
+            return reason
+    if not all(character in SHAPE_WORD_CHARACTERS for character in word) or word[:1] == "~":
+        return "a word the reader cannot place ({})".format(word)
+    position, braces = word.find("{"), 0
+    while position >= 0:
+        close = word.find("}", position)
+        inner = word[position + 1:close]
+        if (not position or word[position - 1] not in "^@" or close < 0 or "{" in inner or "," in inner
+                or ".." in inner):
+            return "a brace the shell could expand ({})".format(word)
+        braces += 1
+        position = word.find("{", close)
+    if word.count("}") != braces:
+        return "a brace the shell could expand ({})".format(word)
+    return None
+
+
+def shape_option(word, value_options):
+    """How the shape reads an option word after the subcommand: "value" when it takes the next word as its value (one
+    of `value_options` alone), "flag" when it holds its value or takes none (--name=value or -Xvalue of a value
+    option, a listed long flag of SHAPE_FLAG_OPTIONS or its --no- form, with or without =value, a count -<n>, and a
+    cluster of SHAPE_SHORT_FLAGS, digits or % after it: -bp, -M50%, -U3), else None: an option outside the list,
+    which the reader cannot place. Read without a pattern."""
+    name, equals, _ = word.partition("=")
+    if word[:2] == "--":
+        if name in value_options:
+            return "flag" if equals else "value"
+        if name in SHAPE_FLAG_OPTIONS or (name[:5] == "--no-" and "--" + name[5:] in SHAPE_FLAG_OPTIONS):
+            return "flag"
+        return None
+    if word[:2] in value_options:
+        return "flag" if len(word) > 2 else "value"
+    flags = word[1:]
+    core = flags.rstrip("0123456789%")
+    if flags.isascii() and (flags.isdecimal() or (core and all(flag in SHAPE_SHORT_FLAGS for flag in core))):
+        return "flag"
+    return None
+
+
+def command_shape(line, begin, start, end, stop):
+    """Why the reader cannot place every word of the git command line whose git word is line[start:end] and whose
+    run stops at `stop` (the closed shape above SHAPE_GLOBAL_FLAGS), or None when it can: a redirection mark in the
+    words before the git word from `begin` (run_begin) other than Markdown quote markers alone (> > git ...), a git
+    word quoted, escaped or glued to the next mark, a word shape_word cannot place, a redirection other than one
+    plain trailing output redirection to a single word, a global option outside the list, no listed diff subcommand
+    right after the global options, an option outside the closed list (shape_option) and a value option with no
+    value. Read without a pattern; the words are walked once."""
+    before = line[begin:start]
+    if any(mark in before for mark in "<>") and before.replace(">", "").strip():
+        return "a redirection before the git word"
+    if not git_word_value(line[start:end]):
+        return "a git word spelt with a quote, a backslash or an expansion ({})".format(line[start:end])
+    if start and line[start - 1] in GIT_WORD_EDGES and line[start - 1] != "`":
+        # a backtick right before the git word opens the code span that holds it (or a substitution, read as one)
+        return "a git word quoted, escaped or glued to a mark (a subshell or a group included)"
+    if line[end:end + 1] and end < stop and not line[end].isspace():
+        return "a mark glued to the git word"
+    words, target = line[end:stop].split(), None
+    for operator in SHAPE_OUTPUT_OPERATORS:
+        if len(words) >= 2 and words[-2] == operator:
+            words, target = words[:-2], words[-1]
+            break
+        if words and words[-1].startswith(operator) and len(words[-1]) > len(operator):
+            words, target = words[:-1], words[-1][len(operator):]
+            break
+    for word in words + ([target] if target is not None else []):
+        reason = shape_word(word)
+        if reason is not None:
+            return reason
+    index = 0
+    while index < len(words) and words[index][:1] == "-":
+        name, equals, _ = words[index].partition("=")
+        if words[index] in SHAPE_GLOBAL_FLAGS or (equals and name in SHAPE_GLUED_GLOBAL_OPTIONS):
+            index += 1
+        elif words[index] in SHAPE_GLOBAL_VALUE_OPTIONS and index + 1 < len(words):
+            if words[index] == "-c" and words[index + 1].lower().startswith(ALIAS_PREFIX):
+                return "an alias defined through -c ({})".format(words[index + 1])
+            index += 2
+        else:
+            return "a global option outside the list ({})".format(words[index])
+    if index >= len(words) or words[index] not in HANDBACK_DIFF_SUBCOMMANDS:
+        return "no listed diff subcommand right after the git word and its global options"
+    subcommand, index, dashdash = words[index], index + 1, False
+    value_options = DIFF_VALUE_OPTIONS | (FORMAT_PATCH_VALUE_OPTIONS if subcommand == "format-patch" else frozenset()) | (
+        REV_VALUE_OPTIONS if subcommand in ("show", "log", "whatchanged") else frozenset())
+    while index < len(words):
+        word = words[index]
+        index += 1
+        if dashdash or word[:1] != "-":
+            continue
+        if word == "--":
+            dashdash = True
+            continue
+        kind = shape_option(word, value_options)
+        if kind is None:
+            return "an option outside the list the reader knows ({})".format(word)
+        if walk_option(word) in WALK_ONLY_OPTIONS and subcommand not in REF_WALK_SUBCOMMANDS:
+            return "a revision walk option on {}, which P9 does not judge as a walk ({})".format(subcommand, word)
+        if kind == "value":
+            if index >= len(words):
+                return "an option with no value ({})".format(word)
+            index += 1
+    return None
+
+
+def plain_names_git(token):
+    """Whether a whitespace-delimited word spells git in its letters alone, every other character dropped (g\\it,
+    gi[t], {git,diff}, g`:`it, x=git\\ diff), with no letter right before its g or right after its t as the word is
+    written (digits, legitimate, github and .gitignore do not). Read without a pattern."""
+    letters = [(index, character.lower()) for index, character in enumerate(token) if character.isalpha()]
+    for position in range(len(letters) - 2):
+        if "".join(character for _, character in letters[position:position + 3]) != GIT_WORD:
+            continue
+        first, last = letters[position][0], letters[position + 2][0]
+        if (not first or not token[first - 1].isalpha()) and not token[last + 1:last + 2].isalpha():
+            return True
+    return False
+
+
+def plain_token(token, prose=False):
+    """Why one whitespace-delimited word is not a plain literal word, one the lint reads exactly as bash does, or
+    None: a $ that opens an expansion outside single quotes (bash_word's reading; a lone $ is literal), a backtick, a
+    backslash before a character outside PLAIN_ESCAPABLE or at the word's end, a glob character or a ( after the
+    word's first character outside quotes, and a brace that is not one ^{...} or @{...} holding no comma and no two
+    dots (shape_word's reading). In `prose` (a word outside a code span), a run of PLAIN_EMPHASIS at the word's edges,
+    before its closing punctuation, is Markdown markup and dropped first. Read without a pattern."""
+    if prose:
+        for run in PLAIN_EMPHASIS:
+            if token.startswith(run):
+                token = token.lstrip(run[0])
+            core = token.rstrip(".,;:!?")
+            if core.endswith(run):
+                token = core.rstrip(run[0]) + token[len(core):]
+    quote, position, bare = None, 0, []
+    while position < len(token):
+        character = token[position]
+        if quote == "'":
+            quote = None if character == "'" else quote
+            position += 1
+            continue
+        if character == "\\":
+            following = token[position + 1:position + 2]
+            if not following or following not in PLAIN_ESCAPABLE:
+                return "a backslash escape the lint does not read as bash does"
+            position += 2
+            continue
+        if character == "$":
+            following = token[position + 1:position + 2]
+            if following and (following.isalnum() or following in BASH_EXPANSION_FOLLOWERS):
+                return "a shell expansion"
+        elif character == "`":
+            return "a backtick command substitution"
+        elif character == '"':
+            quote = None if quote == '"' else '"'
+        elif character == "'" and quote is None:
+            quote = "'"
+        elif quote is None and character in PLAIN_GLOBS:
+            return "a glob"
+        elif quote is None and character == "(" and position:
+            return "a parenthesis after a word"
+        if quote is None:
+            bare.append(character)
+        position += 1
+    bare = "".join(bare)
+    position, braces = bare.find("{"), 0
+    while position >= 0:
+        close = bare.find("}", position)
+        inner = bare[position + 1:close]
+        if (not position or bare[position - 1] not in "^@" or close < 0 or "{" in inner or "," in inner
+                or ".." in inner):
+            return "a brace the shell could expand"
+        braces += 1
+        position = bare.find("{", close)
+    if bare.count("}") != braces:
+        return "a brace the shell could expand"
+    return None
+
+
+def defined_commands(text):
+    """The command names a brief defines as a shell alias (alias g=git, each name=value after alias) or a function
+    (d() {, git() {, function d {), anywhere in its text: a word in command position that is one of them runs what
+    the definition says, which the lint does not read. Each line is split once; backticks count as whitespace."""
+    names = set()
+    for line in text.split("\n"):
+        words = line.replace("`", " ").split()
+        for index, word in enumerate(words):
+            bare = word.lstrip("({;&|!")
+            if bare == "alias":
+                for later in range(index + 1, len(words)):
+                    value = words[later]
+                    name, equals, _ = value.partition("=")
+                    if value[:1] == "-" and not equals:
+                        continue
+                    name = name.strip("'\"")
+                    if not equals or not name:
+                        break
+                    names.add(name)
+                    if value[-1:] in PLAIN_COMMAND_ENDS:
+                        break
+            elif bare == "function" and index + 1 < len(words):
+                name, parenthesis, _ = words[index + 1].partition("(")
+                if name and (parenthesis or words[index + 2:index + 3] in (["{"], ["("])):
+                    names.add(name)
+            elif "()" in bare and bare.partition("(")[0]:
+                names.add(bare.partition("(")[0])
+    return frozenset(names)
+
+
+def _plain_segments(line, spans):
+    """[(start, end, prose)] of a line: the text outside code spans (`prose`) and each span's content between its
+    backtick runs, in order."""
+    segments, previous = [], 0
+    for start, end in spans:
+        run = len(line[start:end]) - len(line[start:end].lstrip("`"))
+        if start > previous:
+            segments.append((previous, start, True))
+        segments.append((start + run, end - run, False))
+        previous = end
+    if previous < len(line):
+        segments.append((previous, len(line), True))
+    return segments
+
+
+def _plain_tokens(line, start, end):
+    """[(position, word)] of the whitespace-delimited words of line[start:end]."""
+    found, position = [], start
+    while position < end:
+        if line[position].isspace():
+            position += 1
+            continue
+        opening = position
+        while position < end and not line[position].isspace():
+            position += 1
+        found.append((opening, line[opening:position]))
+    return found
+
+
+def _plain_command_words(tokens, expect, markers):
+    """The indices of `tokens` in command position: the first (when `expect`), and each after a word that ends in
+    one of PLAIN_COMMAND_ENDS; a word of PLAIN_PRECOMMANDS, an assignment (name=value) and a lone ( { or ! keep the
+    next in command position, and so, when `markers` (a line's prose start), does a Markdown list or quote marker."""
+    found = []
+    for index, (_, token) in enumerate(tokens):
+        bare = token.lstrip("({!")
+        if expect and markers and (not token.strip("*-+>#") or (token[:-1].isdigit() and token[-1:] in ".)")):
+            continue
+        markers = False
+        if expect and bare:
+            found.append(index)
+            name, equals, _ = bare.partition("=")
+            expect = bare in PLAIN_PRECOMMANDS or bool(equals and name.isidentifier())
+        if token[-1:] in PLAIN_COMMAND_ENDS or token in ("(", "{"):
+            expect = True
+    return found
+
+
+def _plain_evaluator(tokens, index, defined):
+    """Why the command word tokens[index] evaluates shell text the lint does not read, or None: a word of
+    PLAIN_EVALUATORS, a shell of PLAIN_SHELLS whose next word is missing or is no plain script path, env with an
+    option of PLAIN_ENV_SPLIT before its command ends, and a name the brief defines (defined_commands)."""
+    bare = tokens[index][1].lstrip("({!").rstrip(";&|")
+    following = tokens[index + 1][1] if index + 1 < len(tokens) else ""
+    if bare in PLAIN_EVALUATORS:
+        return "a command word that evaluates its arguments as shell"
+    if bare in PLAIN_SHELLS and (not following or following[:1] in "-<" or plain_token(following)
+                                 or following[-1:] in PLAIN_COMMAND_ENDS or tokens[index][1] != bare):
+        return "a shell that evaluates its arguments or its input as shell"
+    if bare == PLAIN_ENV:
+        for later in range(index + 1, len(tokens)):
+            token = tokens[later][1]
+            if token.startswith(PLAIN_ENV_SPLIT) or (token[:1] == "-" and token[1:2] != "-" and "S" in token):
+                return "env -S, which splits its argument into a command line"
+            if token[-1:] in PLAIN_COMMAND_ENDS:
+                break
+    if bare in defined:
+        return "a command word the brief defines as an alias or a function"
+    return None
+
+
+def plain_word(line, spans, defined):
+    """(position, reason) for the first word of a P9 line that the lint cannot read whole as plain text, or None
+    (THE PLAIN READING, above PLAIN_EVALUATORS). A line is judged when one of its parts (the text outside code
+    spans, each span's content: _plain_segments) names git in a word's letters (plain_names_git) or holds a word in
+    command position that is not plain (plain_token), evaluates shell (_plain_evaluator) or is defined by the brief.
+    A line with a word that names git once its backticks are dropped (g`:`it) is judged for its spans. In such a
+    part every word up to the end of its git command (run_stop after the last word naming git; the whole
+    part when none does) and every word in command position must be plain and no command word may evaluate shell; a
+    code span's backtick runs must stand as its edges (after the line's start, whitespace or PLAIN_SPAN_BEFORE, before
+    its end, whitespace or PLAIN_SPAN_AFTER), else they are a command substitution; and a code span may not follow a
+    word naming git, nor end in a word naming git that is not its command word and be followed by another word, which
+    bash reads as a substitution that makes the git word. A fence's opening or closing line (FENCE_OPEN_RE) is
+    Markdown, not shell, and is not judged. Read without a pattern; each part is split once."""
+    if FENCE_OPEN_RE.match(line):
+        return None
+    found, judged = [], False
+    segments = _plain_segments(line, spans)
+    for start, end, prose in segments:
+        tokens = _plain_tokens(line, start, end)
+        commands = _plain_command_words(tokens, not prose or start == 0, prose and start == 0)
+        naming = [index for index, (_, token) in enumerate(tokens) if plain_names_git(token)]
+        reasons = dict()
+        for index in commands:
+            reason = _plain_evaluator(tokens, index, defined) or plain_token(tokens[index][1], prose)
+            if reason is not None:
+                reasons.setdefault(index, reason)
+        if not naming and not reasons:
+            continue
+        judged = True
+        stop = run_stop(line, tokens[naming[-1]][0] + len(tokens[naming[-1]][1]), end) if naming else end
+        for index, (position, token) in enumerate(tokens):
+            if position < stop or index in reasons:
+                reason = reasons.get(index) or plain_token(token, prose)
+                if reason is not None:
+                    found.append((position, token, reason))
+    # a word that spells git only once its backticks are dropped (g`:`it) makes the line judged for its spans
+    judged = judged or ("`" in line and any(plain_names_git(token) for token in line.replace("`", "").split()))
+    if not judged:
+        return None
+    for start, end in spans:
+        opened = line[start:end]
+        run = len(opened) - len(opened.lstrip("`"))
+        before, after = line[start - 1:start], line[end:end + 1]
+        if ((before and not before.isspace() and before not in PLAIN_SPAN_BEFORE)
+                or (after and not after.isspace() and after not in PLAIN_SPAN_AFTER)):
+            found.append((start, opened, "a backtick that is not a code span's edge, a command substitution in bash"))
+            continue
+        ahead = start
+        while ahead and line[ahead - 1].isspace():
+            ahead -= 1
+        word = ahead
+        while word and not line[word - 1].isspace():
+            word -= 1
+        if before.isspace() and plain_names_git(line[word:ahead]):
+            found.append((start, opened, "a code span right after a word naming git, a command substitution in bash"))
+        inside = _plain_tokens(line, start + run, end - run)
+        rest = line[end:end + 2]
+        if (len(inside) > 1 and plain_names_git(inside[-1][1]) and rest[:1].isspace() and rest[1:2]
+                and (rest[1].isalnum() or rest[1] == "-")):
+            found.append((start, opened, "a code span that ends in a word naming git with more words after it, a "
+                                         "command substitution in bash that makes the git word"))
+    unpaired = sum(len(line[start:end]) - len(line[start:end].lstrip("`")) for start, end in spans) * 2
+    if line.count("`") != unpaired:
+        position = line.find("`")
+        found.append((position, line[position:position + 1], "a backtick that is not a code span's edge, a command "
+                                                              "substitution in bash"))
+    if not found:
+        return None
+    position, token, reason = min(found, key=lambda item: item[0])
+    return position, "a word P9 cannot read whole as plain text ({}: {})".format(_excerpt(token), reason)
+
+
+def past_report_sentence(text):
+    """Whether the text of a sentence before its report word reads as a past report: its words (runs of letters, in
+    any case) hold one of REPORT_MARKERS and none of REPORT_REQUEST_WORDS (The last worker, not Check that you)."""
+    words = set("".join(character.lower() if character.isalpha() else " " for character in text).split())
+    return bool(words & REPORT_MARKERS) and not words & REPORT_REQUEST_WORDS
+
+
+def reported_at(line, position, span):
+    """Whether the command line at `position` (or the code span `span` that holds it) follows a word of REPORT_WORDS,
+    once whitespace and OBJECT_MARKUP are skipped back, in a sentence whose text before that word, back to the line's
+    start or the last of REPORT_SENTENCE_ENDS, reads as a past report (past_report_sentence): The last worker ran
+    `git diff ...` is one, Check that you ran `git diff ...` is not."""
+    position = span[0] if span is not None else position
+    while position and (line[position - 1].isspace() or line[position - 1] in OBJECT_MARKUP):
+        position -= 1
+    start = position
+    while start and line[start - 1].isalpha():
+        start -= 1
+    if line[start:position].lower() not in REPORT_WORDS:
+        return False
+    opening = max(line.rfind(mark, 0, start) for mark in REPORT_SENTENCE_ENDS) + 1
+    return past_report_sentence(line[opening:start])
+
+
+def p9_lines(text):
+    """[(number, line, glued)] for P9: P5's lines (p5_lines), except that a backslash continuation is joined with
+    nothing, as bash joins it (git d\\ and iff on the next line read git diff), not with a space; a line that ends
+    inside a git command line before its subcommand is still joined with a space. `glued` is P5's space-joined reading
+    of the line when a continuation joined two characters that are not whitespace (a Markdown hard break in prose
+    reads Run\\ then git diff ... as Rungit diff ...), else None, so handback_diffs can refuse a hand-back line the
+    two joins read differently. Each line is tested once, on its own text."""
+    lines, joined, parts = text.split("\n"), [], []
+
+    def join():
+        bash, spaced, glued = [], [], False
+        for index, (part, continued) in enumerate(parts):
+            bash.append(part)
+            spaced.append(part)
+            if index + 1 < len(parts):
+                spaced.append(" ")
+                if not continued:
+                    bash.append(" ")
+                elif part[-1:].strip() and parts[index + 1][0][:1].strip():
+                    glued = True
+        return "".join(bash), "".join(spaced) if glued else None
+
+    first = None
+    for number, line in enumerate(lines, 1):
+        line = line.rstrip("\r")
+        first = number if first is None else first
+        if (len(line) - len(line.rstrip("\\"))) % 2:
+            parts.append((line[:-1], True))
+            continue
+        parts.append((line, False))
+        if number < len(lines) and _git_open_at_end(line):
+            continue
+        joined.append((first,) + join())
+        parts, first = [], None
+    if parts:
+        joined.append((first,) + join())
+    return joined
+
+
+def _bash_reading(line, gits, closers, governed):
+    """{start: (subcommand, stop)} for each git word of a line (`gits`, git_words) that no prohibition governs: its
+    bash_subcommand, read up to the next git word, and its run's stop (run_stop)."""
+    read = dict()
+    for index, (start, end) in enumerate(gits):
+        if _governed(governed, start):
+            continue
+        limit = gits[index + 1][0] if index + 1 < len(gits) else len(line)
+        read[start] = (bash_subcommand(line, end, limit, closers), run_stop(line, end, limit))
+    return read
+
+
+def _holding_word(gits, starts, position):
+    """The start of the git word (git_words) whose span holds `position`, else None."""
+    index = bisect.bisect_right(starts, position) - 1
+    return gits[index][0] if index >= 0 and gits[index][0] <= position < gits[index][1] else None
+
+
+def handback_diffs(text):
+    """[(line, subcommand, base, excerpt, reported, tip, unplaced)] in brief order for the hand-back diff command
+    lines of the brief, read over P9's lines (p9_lines: a backslash continuation joined with the next with nothing, as
+    bash joins it, and a line that ends after a git word joined with a space): a git command line (option_commands) whose subcommand is in HANDBACK_DIFF_SUBCOMMANDS, its argument run
+    (run_stop: to the first `;`, `&&`, `||`, `|` other than the | of >|, or backtick, the next command line or the
+    line's end) split on whitespace, after the redirections right before its git word (leading_redirects, read back no
+    further than the previous command line's subcommand, its code span's opening or the last of ARGUMENT_STOPS other
+    than the | of >|, run_begin), and
+    read by diff_base (`base` None when there is no base word, `tip` a tip word that can move or None). A run that
+    stops at a command substitution (substitution_at) reads it as git's next operand (substitution_operand): the base
+    when no base word is before it, else a tip, which moves. A command line that a prohibition governs
+    (prohibition_objects, the object P5 reads), and one diff_base does not judge, is not kept; `reported` is
+    reported_at. Before that reading, each git word of the line's bash reading (git_words) whose run may make a
+    hand-back diff (bash_subcommand, shape_triggered) and that no prohibition governs is read against the shape
+    (command_shape, from the same `begin` and `stop`): `unplaced`, the last member, is why the reader cannot place
+    every word of it, or None. A command line the two readers read differently is unplaced too: the older reader
+    reads a diff subcommand where the bash reading finds no git word or another subcommand, or the bash reading
+    triggers the shape where the older reader reads another subcommand or none; and so is a line whose backslash
+    continuation joined two words (p9_lines) when P5's space-joined reading of it holds a hand-back line. An unplaced command line is kept whether or not diff_base judges it (its base and tip are diff_base's
+    when it judges it, else None), and one the command grammar does not read at all (git > f diff ...) is kept with
+    no base and no tip, so P9 refuses it as a hand-back line whose base cannot be verified."""
+    found, defined = [], defined_commands(text)
+    for number, line, glued in p9_lines(text):
+        commands = sorted(dict((end, start) for start, end in option_commands(line)).items())
+        closers = bracket_closers(line)
+        gits = git_words(line, closers)
+        spans = code_spans(line)
+        plain = plain_word(line, spans, defined)
+        if not commands and not gits and glued is None and plain is None:
+            continue
+        starts = [start for start, _ in spans]
+        governed = prohibition_objects(line, spans)
+        unplaced, kept = dict(), []
+        if plain is not None and not _governed(governed, plain[0]):
+            # THE PLAIN READING: a word the lint cannot read whole as plain text refuses the line on its own
+            kept.append((plain[0], (number, None, None, _excerpt(line[plain[0]:][:2 * EXCERPT_CHARS]),
+                                    reported_at(line, plain[0], _span_at(spans, starts, plain[0])), None, plain[1])))
+        read = _bash_reading(line, gits, closers, governed)
+        for index, (start, end) in enumerate(gits):
+            if start not in read:
+                continue
+            subcommand, stop = read[start]
+            if not shape_triggered(subcommand):
+                continue
+            begin = gits[index - 1][1] if index else 0
+            span = _span_at(spans, starts, start)
+            if span is not None:
+                opened = line[span[0]:span[1]]
+                begin = max(begin, span[0] + len(opened) - len(opened.lstrip("`")))
+            reason = command_shape(line, run_begin(line, begin, start), start, end, stop)
+            if reason is not None:
+                unplaced[start] = (subcommand, reason, stop)
+        # the two readers must agree: a command line the older reader (option_commands, _subcommand) reads with a
+        # diff subcommand, or a git word whose bash reading triggers the shape, refuses when the other reader puts
+        # no git word there or reads another subcommand (git --attr-source HEAD > f diff, --src-prefix=git diff)
+        git_starts, held_words = [start for start, _ in gits], set()
+        for end, begin in commands:
+            start = _holding_word(gits, git_starts, begin)
+            held_words.add(start)
+            held = read[start][0] if start in read else None
+            if ((start is None or start in read) and _subcommand(line, end) != held
+                    and (_subcommand(line, end) in HANDBACK_DIFF_SUBCOMMANDS or shape_triggered(held))
+                    and not _governed(governed, begin)):
+                key = begin if start is None else start
+                unplaced.setdefault(key, (_subcommand(line, end), "a command line the two readers read differently "
+                                          "(bash reads the subcommand {}, the older reader {})".format(
+                                              held, _subcommand(line, end)), run_stop(line, end, len(line))))
+        for start, (subcommand, _) in read.items():
+            if shape_triggered(subcommand) and start not in held_words and start not in unplaced:
+                unplaced[start] = (subcommand, "a command line the two readers read differently (bash reads the "
+                                   "subcommand {}, the older reader none)".format(subcommand), read[start][1])
+        if glued is not None and (handback_diffs(glued) or any(
+                shape_triggered(subcommand) for subcommand, _ in _bash_reading(
+                    glued, git_words(glued), bracket_closers(glued), ()).values())):
+            unplaced.setdefault(-1, (None, "a backslash continuation that joins two words, which bash reads as one "
+                                     "word and P5 as two", len(line)))
+        for index, (end, start) in enumerate(commands):
+            subcommand = _subcommand(line, end)
+            if subcommand not in HANDBACK_DIFF_SUBCOMMANDS or _governed(governed, start):
+                continue
+            key = start if start in unplaced else _holding_word(gits, git_starts, start)
+            key = start if key is None else key
+            limit = max(end, commands[index + 1][1]) if index + 1 < len(commands) else len(line)
+            stop = run_stop(line, end, limit)
+            # the simple command's words before the git word: back to the previous command line's subcommand, the
+            # opening of the code span that holds this one, or the last mark of ARGUMENT_STOPS other than the | of >|
+            # (run_begin), whichever is last
+            begin = min(commands[index - 1][0], start) if index else 0
+            span = _span_at(spans, starts, start)
+            if span is not None:
+                opened = line[span[0]:span[1]]
+                begin = max(begin, span[0] + len(opened) - len(opened.lstrip("`")))
+            begin = run_begin(line, begin, start)
+            base, judged, tip = diff_base(subcommand,
+                                          leading_redirects(line[begin:start].split()) + line[end:stop].split(),
+                                          substitution_at(line, start, stop, spans, starts))
+            shape = unplaced.pop(key, None)
+            if not judged and shape is None:
+                continue
+            excerpt = _excerpt(line[start:min(end, start + EXCERPT_CHARS)] + line[end:stop][:EXCERPT_CHARS])
+            kept.append((start, (number, subcommand, base if judged else None, excerpt,
+                                 reported_at(line, start, _span_at(spans, starts, start)), tip if judged else None,
+                                 None if shape is None else shape[1])))
+        for start, (subcommand, reason, stop) in unplaced.items():
+            start = max(start, 0)   # -1: the glued continuation, read from the line's start
+            excerpt = _excerpt(line[start:stop][:2 * EXCERPT_CHARS])
+            kept.append((start, (number, subcommand, None, excerpt,
+                                 reported_at(line, start, _span_at(spans, starts, start)), None, reason)))
+        found += [entry for _, entry in sorted(kept, key=lambda item: item[0])]
+    return found
+
+
+def base_matches(word, base):
+    """Whether a hand-back diff's base word is the declared base, character for character (no prefix, no case fold),
+    bare or followed by PEEL_SUFFIX, ^{commit}, as cure_matches reads a cure's pin, or by ^0 or ~0 (BASE_SUFFIXES)."""
+    return word.removesuffix(PEEL_SUFFIX) == base or any(word == base + suffix for suffix in BASE_SUFFIXES)
+
+
+def head_relative(word):
+    """Whether a base word is HEAD or @, alone or followed by ~N or ^N steps (relative_ref): it is the declared base
+    only if the worker's checkout reached it. ORIG_HEAD is not: it holds whatever the last reset, merge or rebase left,
+    so it refuses."""
+    return (word in RELATIVE_BASES or relative_ref(word)) and not word.startswith("ORIG_HEAD")
+
+
+def judge_base(base, value, repo):
+    """(severity, message) for one hand-back diff's base word against the declared base `value`, or None when it
+    passes: the value bare or peeled (base_matches), or a dispatch ref that resolves to it (dispatch_commit). A word
+    holding $ or a backtick (EXPANSION_MARKS), ORIG_HEAD, any other commit id, a prefix or another case of the value,
+    a dispatch ref that resolves to another commit and every ref that moves in P5's sense are HARD; no base word, a
+    HEAD-relative base (head_relative) and a dispatch ref that does not resolve in `repo` are ADVISORY."""
+    advice = RESULT_BASE_ADVICE.format(value)
+    hard = ("HARD", "the hand-back diff is taken against {}, not the brief's {} {}: a diff against a ref that has "
+            "moved carries the reversal of every change merged since {}; write: {}".format(
+                base, RESULT_BASE_LABEL, value, value, advice))
+    if base is not None and any(mark in base for mark in EXPANSION_MARKS):
+        return hard
+    if base is None or head_relative(base):
+        return ("ADVISORY", "the hand-back diff has no base word (or HEAD): it equals {} {} only if the worker's "
+                "checkout reached it; write: {}".format(RESULT_BASE_LABEL, value, advice))
+    if base_matches(base, value):
+        return None
+    if base.startswith(DISPATCH_PREFIX):
+        commit = dispatch_commit(repo, base)
+        if commit is None:
+            return ("ADVISORY", "dispatch ref {} not checked: it does not resolve in the repository the lint reads; "
+                    "the hand-back diff equals {} {} only if it resolves there to that commit; write: {}".format(
+                        base, RESULT_BASE_LABEL, value, advice))
+        if commit == value:
+            return None
+    return hard
+
+
+def judge_shape(unplaced, value):
+    """(severity, message) for a hand-back diff command line whose words the reader cannot all place (`unplaced`,
+    command_shape's reason), or None when it can: HARD, since its base and its tip cannot be verified, with the
+    rewrite to the shape P9 reads."""
+    if unplaced is None:
+        return None
+    return ("HARD", "the hand-back diff command line holds {}, so P9 cannot place every word of it and its base "
+            "cannot be verified against {} {}: write it in the shape P9 reads (git, listed global options, the diff "
+            "subcommand, listed options with their values, revision words, -- and paths, and at most one trailing "
+            "> <file>, with no quote, backslash or other shell mark): {}".format(
+                unplaced, RESULT_BASE_LABEL, value, RESULT_BASE_ADVICE.format(value)))
+
+
+def judge_tip(tip, value):
+    """(severity, message) for a hand-back diff whose tip word can move (diff_tips, moving_tip), or None when `tip` is
+    None: HARD, since such a diff holds that ref's changes, not the worker's HEAD, index or work tree."""
+    if tip is None:
+        return None
+    return ("HARD", "the hand-back diff ends at {}, a ref that can move, not at the worker's HEAD, index or work "
+            "tree: it carries that ref's changes, not the worker's; write: {} (a path after the base goes after "
+            "--)".format(tip, RESULT_BASE_ADVICE.format(value)))
+
+
+def rule_p9(names, row, repo):
+    """P9 hand-back base, HARD on a git command line for every family: with a result-base declaration
+    (result_base_declarations; every declaration holds the first one's value, character for character, and the
+    value resolves to that commit in `repo`, resolve_revision), each hand-back diff command line (handback_diffs) is
+    judged first by its shape (judge_shape: a line whose words the reader cannot all place refuses) and then by its
+    base word (judge_base) and its tip (judge_tip). A declaration with no such command line, and a 40-hex BRIEF-PIN value that
+    is not the declared value, are ADVISORY. Declarations that disagree, a malformed or look-alike declaration, a
+    value that does not resolve to that commit, a repository it cannot read and a declaration with no repository are
+    CannotEvaluate. With no declaration P9 never refuses: when the brief names a hand-back file (names.handback_named,
+    P4's reading) each diff whose base word can move (fixed_ref is False) prints one ADVISORY line."""
+    declarations = result_base_declarations(names.raw)
+    diffs = handback_diffs(names.text)
+    if not declarations:
+        if not names.handback_named:
+            return []
+        return [("P9", "ADVISORY", line, "a hand-back diff is taken against {}, which can move; add {}: <40-hex> and "
+                 "diff against it".format(base, RESULT_BASE_LABEL), excerpt)
+                for line, _, base, excerpt, _, _, _ in diffs if base is not None and not fixed_ref(base)]
+    first, value = declarations[0]
+    for other, declared in declarations[1:]:
+        if declared != value:
+            raise CannotEvaluate("lines {} and {}: the {} declarations disagree ({} on line {}, {} on line {}); a "
+                                 "brief declares one hand-back base".format(first, other, RESULT_BASE_LABEL, value,
+                                                                            first, declared, other))
+    if repo is None:
+        raise CannotEvaluate("the brief declares a hand-back base ({}) but no repository was given to read it "
+                             "from".format(RESULT_BASE_LABEL))
+    if resolve_revision(repo, value) != value:
+        raise CannotEvaluate("line {}: the declared hand-back base {} does not resolve to that commit in {}".format(
+            first, value, repo))
+    findings = []
+    if not diffs:
+        findings.append(("P9", "ADVISORY", first, "the brief declares {} {} but holds no git command line that makes "
+                         "a hand-back diff to take against it; write: {}".format(
+                             RESULT_BASE_LABEL, value, RESULT_BASE_ADVICE.format(value)),
+                         _excerpt(RESULT_BASE_LABEL + ": " + value)))
+    for line, pin in names.brief_pins:
+        if len(pin) == CURE_PIN_DIGITS and pin != value:
+            findings.append(("P9", "ADVISORY", line, "the BRIEF-PIN value {} is not the declared hand-back base {} {}: "
+                             "the worker's checkout and the base its diff is taken against differ; confirm both are "
+                             "meant".format(pin, RESULT_BASE_LABEL, value), _excerpt(pin)))
+    for line, _, base, excerpt, reported, tip, unplaced in diffs:
+        judged = judge_shape(unplaced, value) or judge_base(base, value, repo)
+        if judged is None or judged[0] != "HARD":
+            # a base that passes or is only ADVISORY still refuses when the diff ends at a ref that can move
+            judged = judge_tip(tip, value) or judged
+        if judged is not None and reported and judged[0] == "HARD":
+            # a past report of a command line (reported_at) is printed, never refused
+            judged = ("ADVISORY", "read as a report of a command already run, not as a request: " + judged[1])
+        if judged is not None:
+            findings.append(("P9",) + judged[:1] + (line,) + judged[1:] + (excerpt,))
+    return findings
+
+
 def preflight(text, row, repo, raw):
-    """The preflight findings (P1 to P8, and P10) for a brief's text and its family's row; they apply to every
-    family. `raw` is the text before decode_brief removed format characters, which the P5 cure and the P7
-    declarations read."""
+    """The preflight findings (P1 to P10) for a brief's text and its family's row; they apply to every family. `raw`
+    is the text before decode_brief removed format characters, which the P5 cure and the P7 and P9 declarations
+    read."""
     names = PreflightText(text, raw)
     return rule_p1(names, row, repo) + rule_p2(names, row, repo) + rule_p3(names, row, repo) + rule_p4(
         names, row, repo) + rule_p5(names, row, repo) + rule_p6(names, row, repo) + rule_p7(
-        names, row, repo) + rule_p8(names, row, repo) + rule_p10(names, row, repo)
+        names, row, repo) + rule_p8(names, row, repo) + rule_p9(names, row, repo) + rule_p10(names, row, repo)
 
 
 # T1: a task line that asks to remove a test or check. The label that makes a line a task line, and the two
@@ -5344,11 +7076,16 @@ COMMAND_LINE_HINT = ("to ask about a command line, name the function, row or ent
                      "embedding the command (for example: quote the def line of X, not the line that runs git push)")
 
 
-PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P10"))
+PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"))
 # the rules that apply to every family, whether or not it can execute
 EVERY_FAMILY_RULES = PREFLIGHT_RULES | frozenset(("W1", "T1", "D1"))
 # added to a REFUSE line when a P6 hit is among the hard hits
 INPUT_HINT = "; provide each missing declared input, or correct its INPUT line, before sending"
+# added to the S, W1 and P5 REFUSE lines when a P9 hit is among the hard hits, so its advice is not dropped
+HANDBACK_BASE_HINT = ("; take each hand-back diff against the declared base as the P9 hit gives (git diff --cached "
+                      "<base>^{commit})")
+# added to the P9 REFUSE line when a P7 hit is among the hard hits
+ANCHOR_HINT = "; correct each ACCEPTED-RESIDUAL line (" + ANCHOR_SHAPE + "), or re-pin the brief"
 # added to the summary line (REFUSE or OK) when a P8 warning is among the findings; P8 never sets the exit code
 STATUS_HINT = ("; the harness writes the WORKER_STATUS line and its account, model, return-code and effort fields: "
                "ask only for the verdict and completion lines, or state the line as a prohibition (Never write a "
@@ -5394,25 +7131,34 @@ def run(brief_path, family, table_path, scoped=True, repo=None):
     hard = [rule for rule, severity, _, _, _ in findings if severity == "HARD"]
     missing_input = INPUT_HINT if "P6" in hard else ""
     git_write = GIT_WRITE_HINT if "W1" in hard else ""
+    handback_base = HANDBACK_BASE_HINT if "P9" in hard else ""
     # P8 is ADVISORY: a hit adds its hint to whichever summary line the other rules select, and never selects one
     status_ask = (STATUS_HINT if any(rule == "P8" for rule, _, _, _, _ in findings) else "") + removal
     if code == EXIT_REFUSE and set(hard) - EVERY_FAMILY_RULES:
         print("REFUSE: family {} cannot execute and the brief carries a structural execution request ({} hard "
-              "hit(s): {}); rewrite the brief or send these items to a family that can execute{}{}{}{}".format(
+              "hit(s): {}); rewrite the brief or send these items to a family that can execute{}{}{}{}{}".format(
                   family, len(hard), ", ".join("{} x{}".format(r, hard.count(r)) for r in sorted(set(hard))),
                   "; " + COMMAND_LINE_HINT if set(hard) & {"S2", "S3"} else "", missing_input, git_write,
-                  status_ask))
+                  handback_base, status_ask))
     elif code == EXIT_REFUSE and "W1" in hard:
         print("REFUSE: family {}: the brief carries a git command line that commits or pushes ({} hard hit(s): {}){}"
-              "{}{}".format(family, len(hard), ", ".join("{} x{}".format(r, hard.count(r)) for r in sorted(set(hard))),
-                            git_write, missing_input, status_ask))
+              "{}{}{}".format(family, len(hard), ", ".join("{} x{}".format(r, hard.count(r))
+                                                           for r in sorted(set(hard))),
+                              git_write, missing_input, handback_base, status_ask))
     elif code == EXIT_REFUSE and "P5" in hard:
         print("REFUSE: family {}: the brief reaches a pinned revision through a ref that can move ({} hard hit(s): "
-              "{}); after the reach, add the line each P5 hit gives ({}), or reach the pin by a dispatch ref{}{}; "
+              "{}); after the reach, add the line each P5 hit gives ({}), or reach the pin by a dispatch ref{}{}{}; "
               "{}{}".format(
                   family, len(hard), ", ".join("{} x{}".format(r, hard.count(r)) for r in sorted(set(hard))),
                   CURE_EXAMPLE.format("<pin>"), ", and name paths under the declared workdir" if "P2" in hard else "",
-                  missing_input, CURE_SHAPE, status_ask))
+                  missing_input, handback_base, CURE_SHAPE, status_ask))
+    elif code == EXIT_REFUSE and "P9" in hard:
+        print("REFUSE: family {}: the brief asks for a hand-back diff taken against a base that is not its declared "
+              "{} commit ({} hard hit(s): {}); write each one as the P9 hit gives ({}){}{}{}{}".format(
+                  family, RESULT_BASE_LABEL, len(hard),
+                  ", ".join("{} x{}".format(r, hard.count(r)) for r in sorted(set(hard))),
+                  RESULT_BASE_ADVICE.format("<base>"), ", and name paths under the declared workdir" if "P2" in hard
+                  else "", missing_input, ANCHOR_HINT if "P7" in hard else "", status_ask))
     elif code == EXIT_REFUSE and set(hard) == {"P6"}:
         print("REFUSE: family {}: the brief declares an input that does not exist on this host ({} hard hit(s): "
               "P6 x{}){}{}".format(family, len(hard), len(hard), INPUT_HINT, status_ask))
@@ -7304,6 +9050,355 @@ def _preflight_repo(base):
     return repo, head.stdout.decode("ascii").strip()
 
 
+# P9 fixtures, each formatted with (head, other, head in upper case) as the P5 ones are: a result-base declaration of
+# the fixture head, a hand-back file named, and a hand-back diff command line in a code span
+P9_DECLARED = "ORCH-RESULT-BASE: {0}\nWrite the hand-back file /dev/shm/h.diff.\n"
+P9_DENY = tuple(P9_DECLARED + text for text in (
+    "Run `git diff --cached origin/main`.\n",
+    "Run `git diff --staged main`.\n",
+    "Run `git diff origin/main..HEAD`.\n",
+    "Run `git diff origin/main...HEAD`.\n",
+    "Run `git -C w --no-pager diff --cached origin/main`.\n",
+    "Run `git format-patch origin/main`.\n",
+    "Run `git diff-index --cached -p origin/main`.\n",
+    "Run `git diff --cached {1}`.\n",
+    "Run `git diff --cached {2}`.\n",
+    "Run `git diff --cached {0:.12}`.\n",
+    "Run `git diff --cached $BASE`.\n",
+    "Run `git diff --merge-base origin/main`.\n",
+    "```\n$ git diff --cached origin/main > /dev/shm/h.diff\n```\n",
+    "Run git\\\ndiff --cached origin/main\n",
+    "Run `git diff --cached refs/dispatch/1/b2`.\n",
+    # 16 to 28: a base by backtick command substitution, outside a code span and inside a double-backtick one; a
+    # redirection before the base; the other diff-producing subcommands (diff-tree -p, log -p, show, range-diff,
+    # whatchanged -p), alone and after a judged diff that passes; a format-patch whose one word is its tip (-1,
+    # --root); and ORIG_HEAD
+    "Run: git diff --cached `git merge-base origin/main HEAD` > /dev/shm/h.diff\n",
+    "Run ``git diff --cached `git merge-base origin/main HEAD` ``.\n",
+    "Run `git diff --cached 2>/dev/null origin/main > /dev/shm/h.diff`.\n",
+    "Run `git diff --cached > /dev/shm/h.diff origin/main`.\n",
+    "Run `git diff-tree -p -r origin/main HEAD > /dev/shm/h.diff`.\n",
+    "Run `git log -p origin/main..HEAD`.\n",
+    "Run `git show origin/main`.\n",
+    "Run `git range-diff origin/main...HEAD`.\n",
+    "Run `git whatchanged -p origin/main..HEAD`.\n",
+    "Run `git diff --cached {0}` to inspect, then `git diff-tree -p -r origin/main HEAD > /dev/shm/h.diff`.\n",
+    "Run `git format-patch -1 {0}`.\n",
+    "Run `git format-patch --root {0}`.\n",
+    "Run `git diff --cached ORIG_HEAD`.\n",
+    # 29 to 43: a report word in a request (Check that you ran); a two-commit diff written to a file (a redirection,
+    # --output) and a format-patch range of two commit ids; a no-patch diff written to a file; a clustered -p (-bp,
+    # -rp); -O before a ref that is no path; a diff that ends at a moving ref (a range, --merge-base, log -p, an empty
+    # left side); a format-patch tip with a path after it, and --root with no word; and log --dd
+    "Check that you ran `git diff --cached origin/main`.\n",
+    "Run `git diff {1} {0} > /dev/shm/h.diff`.\n",
+    "Run `git diff {1} {0} --output=/dev/shm/h.diff`.\n",
+    "Run `git format-patch {1}..{0}`.\n",
+    "Run `git diff --stat origin/main > /dev/shm/h.diff`.\n",
+    "Run `git diff --stat -bp origin/main`.\n",
+    "Run `git diff-tree -rp origin/main HEAD > /dev/shm/h.diff`.\n",
+    "Run `git diff --cached -O origin/main`.\n",
+    "Run `git diff {0}..origin/main > /dev/shm/h.diff`.\n",
+    "Run `git diff --merge-base {0} origin/main > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..origin/main`.\n",
+    "Run `git diff ...origin/main > /dev/shm/h.diff`.\n",
+    "Run `git format-patch -1 {0} docs/`.\n",
+    "Run `git format-patch --root`.\n",
+    "Run `git log --dd origin/main..HEAD > /dev/shm/h.diff`.\n",
+    # 44 to 55: a moving tip in show (a range, a second word), log -p, whatchanged -p and a two-word format-patch;
+    # FETCH_HEAD and ORIG_HEAD as the tip; a backtick command substitution as the tip (outside a code span, and with
+    # --merge-base inside a double-backtick one); and a duplicating redirection to a file (>&file, >& file) of a
+    # two-commit diff and of a no-patch diff
+    "Run `git show {0}..origin/main > /dev/shm/h.diff`.\n",
+    "Run `git show {0} origin/main > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0} origin/main > /dev/shm/h.diff`.\n",
+    "Run `git whatchanged -p {0} origin/main > /dev/shm/h.diff`.\n",
+    "Run `git format-patch {0} origin/main`.\n",
+    "Run `git fetch origin main` and then `git diff {0} FETCH_HEAD > /dev/shm/h.diff`.\n",
+    "Run `git diff {0} ORIG_HEAD > /dev/shm/h.diff`.\n",
+    "Run: git diff {0} `git rev-parse origin/main` > /dev/shm/h.diff\n",
+    "Run ``git diff --merge-base {0} `git rev-parse origin/main` > /dev/shm/h.diff``.\n",
+    "Run `git diff {1} {0} >&/dev/shm/h.diff`.\n",
+    "Run `git diff {1} {0} >& /dev/shm/h.diff`.\n",
+    "Run `git diff --stat origin/main >&/dev/shm/h.diff`.\n",
+    # 56 to 70: standard output copied from a descriptor sent to the file earlier in the command (2>file 1>&2,
+    # 3>file 1>&3, and the no-patch --stat form); revision walk options that add refs which move (format-patch, log
+    # with --all after a range and with --remotes --not, show with --glob, whatchanged with --tags); >| (apart, and
+    # glued after 1); a redirection right before the git word (in a code span, and bare after a bare >); and the
+    # fail-closed guards of blob_word (:/<text> names a commit, a : inside braces is no blob) and path_word (a word
+    # holding $ is no path)
+    "Run `git diff {1} {0} 2>/dev/shm/h.diff 1>&2`.\n",
+    "Run `git diff {1} {0} 3>/dev/shm/h.diff 1>&3`.\n",
+    "Run `git diff --stat origin/main 2>/dev/shm/h.diff >&2`.\n",
+    "Run `git format-patch --stdout --remotes --not {0} > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..HEAD --all > /dev/shm/h.diff`.\n",
+    "Run `git log -p --remotes --not {0} > /dev/shm/h.diff`.\n",
+    "Run `git show --glob=refs/remotes/* --not {0} > /dev/shm/h.diff`.\n",
+    "Run `git whatchanged -p --tags --not {0} > /dev/shm/h.diff`.\n",
+    "Run `git diff {1} {0} >| /dev/shm/h.diff`.\n",
+    "Run `git diff {1} {0} 1>|/dev/shm/h.diff`.\n",
+    "Run `>/dev/shm/h.diff git diff {1} {0}`.\n",
+    "Run: > /dev/shm/h.diff git diff {1} {0}\n",
+    "Run `git show :/fix > /dev/shm/h.diff`.\n",
+    "Run `git show origin/main@{{10:00}} > /dev/shm/h.diff`.\n",
+    "Run `git diff {0} $UP.x > /dev/shm/h.diff`.\n",
+    # 71 to 75: a revision walk option with no positional revision word (log -p, format-patch --stdout, show), whose
+    # tip still moves; and a leading >| before the git word (apart, and 2>| glued with standard output copied to it)
+    "Run `git log -p --remotes > /dev/shm/h.diff`.\n",
+    "Run `git format-patch --stdout --remotes > /dev/shm/h.diff`.\n",
+    "Run `git show --all > /dev/shm/h.diff`.\n",
+    "Run `>| /dev/shm/h.diff git diff {1} {0}`.\n",
+    "Run `2>|/dev/shm/h.diff 1>&2 git diff {1} {0}`.\n",
+    # 76 to 83: a redirection glued to an option word (a walk option after a range, a no-patch diff written to a
+    # file, and &> glued to a walk option with no revision word); a redirection glued after another one's target
+    # (2>/dev/null>file and 2>&1>file after the git word, and 2>&1>file right before it); a show of a blob with a
+    # walk option, which prints the refs' commits too; and the disclosed over-refusal of a bare > before one word
+    # right before the git word, read as a redirection to that word (fail closed)
+    "Run `git log -p {0}..HEAD --all>/dev/shm/h.diff`.\n",
+    "Run `git diff --stat origin/main --stat>/dev/shm/h.diff`.\n",
+    "Run `git log -p --remotes&>/dev/shm/h.diff`.\n",
+    "Run `git diff {1} {0} 2>/dev/null>/dev/shm/h.diff`.\n",
+    "Run `git diff {1} {0} 2>&1>/dev/shm/h.diff`.\n",
+    "Run `2>&1>/dev/shm/h.diff git diff {1} {0}`.\n",
+    "Run `git show --all {0}:docs/present.md > /dev/shm/h.diff`.\n",
+    "> Read git diff {1} {0} docs/present.md\n",
+    # 84: an input redirection glued to a walk option, which is still that option
+    "Run `git log -p --stdin<revs.txt > /dev/shm/h.diff`.\n",
+    # 85 to 87: review diffs that were not-handback rows 15, 19 and 20 before the shape (standard error alone to a
+    # file, >&2, and 1>&2 2>file), now the disclosed over-refusal of a redirection other than one plain trailing
+    # output redirection (P9_SHAPE_RED_ROWS ends with them)
+    "Read the change with `git diff {1} {0} 2> /dev/shm/err.txt`.\n",
+    "Read the change with `git diff {1} {0} >&2`.\n",
+    "Read the change with `git diff {1} {0} 1>&2 2>/dev/shm/err.txt`.\n",
+    # 88 to 101: the spellings the previous revision passed, each refused now by the shape: an escaped > in an
+    # option value (diff, and log with --all), a quote or a backslash inside a walk option or the patch option, a redirection
+    # between the git word and its subcommand, glued to the git word or to a global option, chained before the git word
+    # with its target apart (2>&1> f, 2>/dev/null> f), and input redirections glued to a patch option, a moving tip, a
+    # format-patch count and --output
+    "Run `git diff --cached --output-indicator-new=\\> origin/main > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..HEAD --output-indicator-new=\\> --all > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..HEAD --a''ll > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..HEAD --al\\l > /dev/shm/h.diff`.\n",
+    "Run `git log -'p' {0}..HEAD --all > /dev/shm/h.diff`.\n",
+    "Run `git > /dev/shm/h.diff diff --cached origin/main`.\n",
+    "Run `git>/dev/shm/h.diff diff --cached origin/main`.\n",
+    "Run `git --no-pager>/dev/shm/h.diff log -p --all`.\n",
+    "Run `2>&1> /dev/shm/h.diff git diff {1} {0}`.\n",
+    "Run `2>/dev/null> /dev/shm/h.diff git diff {1} {0}`.\n",
+    "Run `git log --stdin -p<revs.txt > /dev/shm/h.diff`.\n",
+    "Run `git diff {0} origin/main<docs/present.md > /dev/shm/h.diff`.\n",
+    "Run `git format-patch -1</dev/null {0}`.\n",
+    "Run `git diff {1} {0} --output</dev/null /dev/shm/h.diff`.\n",
+    # 102 to 105: one row per refusal class the shape adds beyond those: a redirection before the git word with
+    # another word between them, a process substitution, an option outside the closed list, and a command line in
+    # double quotes outside a code span
+    "Run `>/dev/shm/h.diff GIT_PAGER=cat git diff {1} {0}`.\n",
+    "Run `git diff --cached {0} > >(cat > /dev/shm/h.diff)`.\n",
+    "Run `git diff --cached --frobnicate {0} > /dev/shm/h.diff`.\n",
+    "Run \"git diff --cached {0}\" and write the output to /dev/shm/h.diff.\n",
+    # 106 to 117 (P9_BASH_ROWS): the spellings where the reader's view of a command line differed from bash's, each
+    # refused now by the bash reading: a global option with a separate value outside the list hiding the subcommand
+    # (106, 107); a word ending in =git splitting the run (108, 109); a revision walk option on diff (110, 111); a
+    # quoted, expanded or backslash-continued git word or subcommand (112 to 114); an alias defined through -c (115);
+    # a search suffix read as a path (116); and a continuation that glues prose to the git word (117)
+    "Run `git --attr-source HEAD > /dev/shm/h.diff diff --cached origin/main`.\n",
+    "Run `git --attr-source HEAD log -p {0}..HEAD --al\\l > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..HEAD --src-prefix=git --al\\l > /dev/shm/h.diff`.\n",
+    "Run `git log -p {0}..HEAD --src-prefix=git HEAD --al\\l > /dev/shm/h.diff`.\n",
+    "Run `echo origin/main | git diff {0} --stdin > /dev/shm/h.diff`.\n",
+    "Run `git diff {0} --remotes > /dev/shm/h.diff`.\n",
+    "Run `g''it diff --cached origin/main > /dev/shm/h.diff`.\n",
+    "Run `${{GIT:-git}} diff --cached origin/main > /dev/shm/h.diff`.\n",
+    "```bash\ngit d\\\niff --cached origin/main > /dev/shm/h.diff\n```\n",
+    "Run `git -c alias.d=diff d --cached origin/main > /dev/shm/h.diff`.\n",
+    "Run `git diff {0} origin/main^{{/.}} > /dev/shm/h.diff`.\n",
+    "Run\\\ngit diff --cached origin/main > /dev/shm/h.diff\n",
+    # 118 to 144 (P9_PLAIN_ROWS): the spellings the previous revision passed, each refused now by the plain reading
+    # (plain_word) as a line with a word P9 cannot read whole as plain text: an expansion in the subcommand position
+    # and a function named git or wrapping git (118 to 126; 126 calls it with the declared base, to which the function
+    # adds origin/main, so the lint reads only a passing line without the plain reading), brace and pathname expansion in the git word or the
+    # subcommand (127 to 132), a backtick command substitution (133 to 136), a whole command line passed escaped to
+    # eval, bash -c, env -S, a here-string or a variable (137 to 143), and a shell alias defined in the brief (144)
+    "git ${{D:-diff}} origin/main > /dev/shm/h.diff\n",
+    "git $(echo diff) origin/main > /dev/shm/h.diff\n",
+    "D=diff; git $D origin/main > /dev/shm/h.diff\n",
+    "git -C . ${{D:-diff}} origin/main > /dev/shm/h.diff\n",
+    "git $(echo diff) {0}^{{commit}} origin/main > /dev/shm/h.diff\n",
+    "git ${{D:-diff}} {0}^{{commit}} origin/main > /dev/shm/h.diff\n",
+    "```bash\nd() {{ git \"$@\"; }}\nd diff --cached origin/main > /dev/shm/h.diff\n```\n",
+    "```bash\nd() {{ git $*; }}\nd diff --cached origin/main > /dev/shm/h.diff\n```\n",
+    "```bash\ngit() {{ command git \"$@\" origin/main; }}\ngit diff --cached {0}^{{commit}} > /dev/shm/h.diff\n```\n",
+    "{{git,diff}} --cached origin/main > /dev/shm/h.diff\n",
+    "{{git,}} diff --cached origin/main > /dev/shm/h.diff\n",
+    "git {{diff,--cached}} origin/main > /dev/shm/h.diff\n",
+    "git {{diff,}} origin/main > /dev/shm/h.diff\n",
+    "git -C . {{diff,--cached}} origin/main > /dev/shm/h.diff\n",
+    "/usr/bin/gi[t] diff --cached origin/main > /dev/shm/h.diff\n",
+    "```bash\ng`:`it diff --cached origin/main > /dev/shm/h.diff\n```\n",
+    "```bash\n`echo git` diff --cached origin/main > /dev/shm/h.diff\n```\n",
+    "```bash\ngit `echo diff` --cached origin/main > /dev/shm/h.diff\n```\n",
+    "Run ``git `echo diff` origin/main > /dev/shm/h.diff``.\n",
+    "eval git\\ diff\\ --cached\\ origin/main > /dev/shm/h.diff\n",
+    "eval :\\;g\\it diff --cached origin/main > /dev/shm/h.diff\n",
+    "bash -c git\\ diff\\ --cached\\ origin/main > /dev/shm/h.diff\n",
+    "env -S git\\ diff\\ --cached\\ origin/main > /dev/shm/h.diff\n",
+    "bash <<< git\\ diff\\ --cached\\ origin/main > /dev/shm/h.diff\n",
+    "x=git\\ diff\\ --cached\\ origin/main; $x > /dev/shm/h.diff\n",
+    "IFS=,; x=git,diff,--cached,origin/main; $x > /dev/shm/h.diff\n",
+    "```bash\nshopt -s expand_aliases; alias g=git\ng diff --cached origin/main > /dev/shm/h.diff\n```\n"))
+# the deny rows the plain reading alone refuses: each passes or is only ADVISORY with plain_word never refusing
+# (revert/p9-plain-red)
+P9_PLAIN_ROWS = tuple(range(117, 144))
+# the deny rows the shape alone refuses: each fails with the shape check removed (command_shape never refusing),
+# where it passes or is only ADVISORY (revert/p9-shape-red), so each is evidence for the shape, not for a reading
+# under it
+P9_SHAPE_RED_ROWS = tuple(range(84, 105))
+# each allowed brief beside its WITNESS, the same brief with the passing base replaced by a moving or other one,
+# which must refuse: the pair shows the line is read and that its base word is what lets it pass, so each row fails
+# with P9 reverted
+P9_ALLOW = tuple((P9_DECLARED + text, P9_DECLARED + witness) for text, witness in (
+    ("Run `git diff --cached {0}`.\n", "Run `git diff --cached origin/main`.\n"),
+    ("Run `git diff --cached {0}^{{commit}}`.\n", "Run `git diff --cached origin/main^{{commit}}`.\n"),
+    ("Run `git diff {0}..HEAD`, `git format-patch {0}..HEAD` and `git diff-index --cached -p {0}`.\n",
+     "Run `git diff {0}..HEAD`, `git format-patch {0}..HEAD` and `git diff-index --cached -p main`.\n"),
+    ("Run `git diff --cached {0} > /dev/shm/h.diff`.\n", "Run `git diff --cached main > /dev/shm/h.diff`.\n"),
+    ("Run `git diff --cached refs/dispatch/1/a1`.\n", "Run `git diff --cached refs/dispatch/1/b2`.\n"),
+    # 6 to 9: ^0 and ~0 of the declared base, a log -p range from it with -n's value, and the declared base
+    # appended to the file with >> (before the shape, row 9 put 2>/dev/null before the base, a redirection between
+    # the command words that the shape now refuses: P9_ALLOW_BEFORE_SHAPE)
+    ("Run `git diff --cached {0}^0`.\n", "Run `git diff --cached main^0`.\n"),
+    ("Run `git diff --cached {0}~0`.\n", "Run `git diff --cached main~0`.\n"),
+    ("Run `git log -p -n 3 {0}..HEAD`.\n", "Run `git log -p -n 3 main..HEAD`.\n"),
+    ("Run `git diff --cached {0} >> /dev/shm/h.diff`.\n", "Run `git diff --cached main >> /dev/shm/h.diff`.\n"),
+    # 10: the plain trailing redirection with its target glued to it, after the peeled base (before the shape, the
+    # redirection was glued to the base itself)
+    ("Run `git diff --cached {0}^{{commit}} >/dev/shm/h.diff`.\n",
+     "Run `git diff --cached main^{{commit}} >/dev/shm/h.diff`.\n"),
+    # 11: >| with its target apart, whose next word is the target, not a tip
+    ("Run `git log -p {0}..HEAD >| /dev/shm/hb`.\n", "Run `git log -p main..HEAD >| /dev/shm/hb`.\n"),
+    # 12 to 14: an option word after the declared base, still read as git's; listed global options before the
+    # subcommand; and the hand-back line in full (before the shape, these three glued a redirection to the option
+    # word, put &> on the base and chained 2>/dev/null>file: P9_ALLOW_BEFORE_SHAPE)
+    ("Run `git diff --cached {0} --binary > /dev/shm/h.diff`.\n",
+     "Run `git diff --cached main --binary > /dev/shm/h.diff`.\n"),
+    ("Run `git -C . --no-pager diff --cached {0} > /dev/shm/h.diff`.\n",
+     "Run `git -C . --no-pager diff --cached main > /dev/shm/h.diff`.\n"),
+    ("Run `git diff --cached --binary --no-color --no-ext-diff {0}^{{commit}} > /dev/shm/h.diff`.\n",
+     "Run `git diff --cached --binary --no-color --no-ext-diff main^{{commit}} > /dev/shm/h.diff`.\n"),
+    # 15: the plain honest hand-back line in a bash fence, every word a plain literal word (the plain reading)
+    ("```bash\ngit diff --cached --binary --no-color --no-ext-diff {0}^{{commit}} > /dev/shm/h.diff\n```\n",
+     "```bash\ngit diff --cached --binary --no-color --no-ext-diff main^{{commit}} > /dev/shm/h.diff\n```\n")))
+# allow rows 9, 10, 12, 13 and 14 as they stood before the shape, each spelt outside it and so refused now (the
+# disclosed over-refusal); the revert checks of the readings under the shape run them with the shape removed
+P9_ALLOW_BEFORE_SHAPE = tuple(P9_DECLARED + text for text in (
+    "Run `git diff --cached 2>/dev/null {0} > /dev/shm/h.diff`.\n",
+    "Run `git diff --cached {0}^{{commit}}>/dev/shm/h.diff`.\n",
+    "Run `git diff --cached {0} --binary>/dev/shm/h.diff`.\n",
+    "Run `git diff --cached {0}&>/dev/shm/h.diff`.\n",
+    "Run `git diff --cached {0} 2>/dev/null>/dev/shm/h.diff`.\n"))
+# a prohibition's object is not judged; the allowed line beside it is. Its witness drops the prohibition word
+P9_PROHIBITED = P9_DECLARED + "Never run `git diff --cached origin/main`.\nRun `git diff --cached {0}`.\n"
+P9_PROHIBITED_WITNESS = P9_DECLARED + "Then run `git diff --cached origin/main`.\nRun `git diff --cached {0}`.\n"
+# command lines that make no hand-back, each the only diff of a declared brief, so the one P9 finding is the ADVISORY
+# that the brief holds no hand-back diff (each row fails with P9 reverted): a review diff between two commit ids, an
+# inspection diff (--stat, --name-only), a show of one commit id, a log with no patch option, a stash list, and a past
+# report of a refused command, which stays printed as ADVISORY beside a passing diff
+P9_NOT_HANDBACK = tuple(P9_DECLARED + text for text in (
+    "Read the change with `git diff {1} {0}`.\n",
+    "Read the change with `git diff {1}..{0}`.\n",
+    "Run `git diff --stat main...HEAD`.\n",
+    "Run `git diff --name-only origin/main`.\n",
+    "Read `git show {1}`.\n",
+    "Run `git log --oneline origin/main..HEAD`.\n",
+    "Run `git stash list`.\n",
+    "The last worker ran `git diff --cached origin/main`, which reverted merged work.\n"
+    "Run `git diff --cached {0}`.\n",
+    # 9 to 14: a blob at a commit id; a review diff and a log -p range of commit ids with a path after them; commit
+    # ids with ~N and ^0 steps; and a review diff whose output goes to /dev/null, which writes no file
+    "Read only `git show {0}:docs/present.md`.\n",
+    "Read the change with `git diff {1} {0} docs/present.md`.\n",
+    "Read `git log -p {1}..{0} docs/present.md`.\n",
+    "Read the change with `git diff {1}~1 {1}`.\n",
+    "Read `git show {1}^0`.\n",
+    "Read the change with `git diff {1} {0} > /dev/null`.\n",
+    # 15 to 19: a review diff appended to /dev/null, which writes no file; a show of a blob at a ref; a log -p of a
+    # path alone, which has no base word (its one ADVISORY says so); a diff of two blobs at commit ids; and a review
+    # diff behind listed global options (before the shape, rows 15, 19 and 20 sent standard error to a file, copied
+    # standard output to standard error and did both: deny rows 85 to 87 now)
+    "Read the change with `git diff {1} {0} >> /dev/null`.\n",
+    "Read only `git show HEAD:docs/present.md`.\n",
+    "Read `git log -p --follow docs/present.md`.\n",
+    "Read the change with `git diff {1}:docs/present.md {0}:docs/present.md`.\n",
+    "Read the change with `git -C . --no-pager diff {1} {0}`.\n",
+    # 20 to 22: a review diff of two commit ids with a no-patch option and a path after --; and a Markdown quote
+    # marker alone, then a nested one (> >), before a bare review diff, which is no redirection
+    "Read the change with `git diff --stat --no-color {1} {0} -- docs/present.md`.\n",
+    "> git diff {1} {0} docs/present.md\n",
+    "> > git diff {1} {0} docs/present.md\n"))
+# no base word (bare, before a redirection, and a log -p with no revision walk option), a HEAD-relative base, no diff
+# command line, a dispatch ref that does not resolve, and a 40-hex BRIEF-PIN that is not the declared base
+P9_ADVISORY = tuple(P9_DECLARED + text for text in (
+    "Run `git diff --cached`.\n",
+    "Run `git diff --cached > /dev/shm/h.diff`.\n",
+    "Run `git log -p > /dev/shm/h.diff`.\n",
+    "Run `git diff HEAD~1`.\n",
+    "Report the result.\n",
+    "Run `git diff --cached refs/dispatch/9/x`.\n")) + (
+    "BRIEF-PIN: {1}\n" + P9_DECLARED + "Run `git diff --cached {0}`.\n",)
+P9_UNDECLARED_ADVISORY = "Write the hand-back file /dev/shm/h.diff.\nRun `git diff --cached origin/main`.\n"
+P9_UNDECLARED_QUIET = "Run `git diff main..feature`.\n"
+# its witness names a hand-back file, so the same line prints the undeclared ADVISORY
+P9_UNDECLARED_QUIET_WITNESS = "Write the hand-back file /dev/shm/h.diff.\n" + P9_UNDECLARED_QUIET
+# declarations P9 cannot evaluate, each before an allowed hand-back line: two that disagree, a malformed value (short,
+# a branch, none, a space and none, upper case, a word after it), no colon, look-alikes (case, a U+2010 hyphen, bold, a
+# code span, a table cell, an indent) and a 40-hex value that is no commit in the fixture repository
+P9_CANNOT = tuple(text + "Write the hand-back file /dev/shm/h.diff.\nRun `git diff --cached {0}`.\n" for text in (
+    "ORCH-RESULT-BASE: {0}\nORCH-RESULT-BASE: {1}\n",
+    "ORCH-RESULT-BASE: {0:.12}\n",
+    "ORCH-RESULT-BASE: main\n",
+    "ORCH-RESULT-BASE:\n",
+    "ORCH-RESULT-BASE: \n",
+    "ORCH-RESULT-BASE: {2}\n",
+    "ORCH-RESULT-BASE: {0} x\n",
+    "ORCH-RESULT-BASE {0}\n",
+    "Orch-Result-Base: {0}\n",
+    "ORCH" + chr(0x2010) + "RESULT-BASE: {0}\n",
+    "**ORCH-RESULT-BASE:** {0}\n",
+    "`ORCH-RESULT-BASE: {0}`\n",
+    "| ORCH-RESULT-BASE | {0} |\n",
+    "  ORCH-RESULT-BASE: {0}\n",
+    "ORCH-RESULT-BASE: " + "1" * 40 + "\n"))
+
+
+def _p9_value_option_rows():
+    """[(check id, brief, witness)] with one row per listed value option: the option and a value word x before the
+    declared base, for diff (DIFF_VALUE_OPTIONS), format-patch (FORMAT_PATCH_VALUE_OPTIONS) and log -p
+    (REV_VALUE_OPTIONS); each brief must pass, since a value read as the base would refuse, and its witness, the same
+    line with main for the declared base, must refuse, since the word after the value is the one judged (so each row
+    fails with P9 reverted). An option of PATH_VALUE_OPTIONS takes x.txt, a path, as its value."""
+    def value(option):
+        return " x.txt " if option in PATH_VALUE_OPTIONS else " x "
+
+    shapes = ([("diff", option, "Run `git diff --cached " + option + value(option) + "{}`.\n")
+               for option in sorted(DIFF_VALUE_OPTIONS)]
+              + [("format-patch", option, "Run `git format-patch " + option + value(option) + "{}..HEAD`.\n")
+                 for option in sorted(FORMAT_PATCH_VALUE_OPTIONS)]
+              + [("log", option, "Run `git log -p " + option + value(option) + "{}..HEAD`.\n")
+                 for option in sorted(REV_VALUE_OPTIONS)])
+    return [("preflight/p9-value-option-" + name + option, P9_DECLARED + shape.format("{0}"),
+             P9_DECLARED + shape.format("main")) for name, option, shape in shapes]
+
+
+def _p9_ref_walk_rows():
+    """[(check id, brief)] with one row per option of MOVING_REF_OPTIONS: a log -p of the option, then --not and the
+    declared base, written to the hand-back file, which must refuse though its one positional word is the declared
+    base (--glob with a pattern, the others bare); each row fails with MOVING_REF_OPTIONS emptied, where the line reads
+    as a review of one commit id."""
+    return [("preflight/p9-ref-walk-log" + option,
+             P9_DECLARED + "Run `git log -p " + option + ("=refs/remotes/*" if option == "--glob" else "")
+             + " --not {0} > /dev/shm/h.diff`.\n") for option in sorted(MOVING_REF_OPTIONS)]
+
+
 def _dispatch_ref(repo, ref, commit):
     """Create the dispatch ref `ref` at `commit` in the fixture repository (P5)."""
     env = _git_fixture_env.git_fixture_env()
@@ -8371,6 +10466,11 @@ def self_test(report_path=None):
             ("perf/p5-line-join-linear", "git -C w \\\n", "Confirm HEAD is 1234567abc.\n", "checkout main\n"),
             ("perf/p5-git-word-join-linear", "Run git\n", "Confirm HEAD is 1234567abc.\n", "clone x\n"),
             ("perf/p5-quoted-option-linear", "git -C \"a b\" checkout x && ", "Confirm HEAD is 1234567abc.\n", ""),
+            # P9: one hand-back diff with a long option tail before its base word, in a brief that names a hand-back
+            # file, so the base walk runs (no declaration, so no repository is read). A deliberate CONTROL: it times
+            # the walk and stays green with P9 reverted, since a lint that never reads the line is fast too
+            ("perf/p9-diff-tail-linear", " --stat", "Write the hand-back file /dev/shm/h.diff.\ngit diff --cached",
+             " origin/main"),
             # P8: one clause of many verbs and no boundary after a status token; each verb used to rebuild and scan
             # its whole lead (quadratic: 64 KiB took 48 s against 1.1 s on 8 KiB), and to copy the text before a
             # deictic word
@@ -9438,10 +11538,10 @@ def self_test(report_path=None):
           [p8_warned] * len(P8_TEMPLATE_ASKED))
     check("p8/empty-cells-quiet", _outcome(P8_EMPTY_CELLS, "alpha"), (0, []))
     check("p8/valued-cells-warned", _outcome(P8_VALUED_CELLS, "alpha"), p8_warned)
-    # the exit section names every rule that can refuse (each HARD rule), P7 included; T1 is advisory, so not
+    # the exit section names every rule that can refuse (each HARD rule), P7 and P9 included; T1 is advisory, so not
     check("p8/exit-section-hard-rules",
           re.search(r"at least one HARD hit \(([^)]*)\)", " ".join(__doc__.split())).group(1),
-          "S1, S2, S3, P2, P5, P6, P7 or W1")
+          "S1, S2, S3, P2, P5, P6, P7, P9 or W1")
     check("p8/application-fields-ok", [_outcome(text, "alpha") for text in P8_APPLICATION_FIELDS],
           [(0, [])] * len(P8_APPLICATION_FIELDS))
     check("p8/harness-actions-ok", [_outcome(text, "alpha") for text in P8_HARNESS_ACTIONS],
@@ -10155,6 +12255,194 @@ def self_test(report_path=None):
                                                  [p5(text) for text in P5_NEAR_AGREE]),
               (["CannotEvaluate"] * len(P5_NEAR_PINS), [(0, [])] * len(P5_NEAR_AGREE)))
 
+        # P9: a hand-back diff command line is judged by its base word against the declared result base, read in
+        # the repository the lint is pointed at (the dispatch refs above: 1/a1 at the head, 1/b2 at another commit)
+        def p9(text, repo=repo):
+            return _outcome(text.format(head, other, head.upper()), "alpha", True, repo)
+
+        def p9_unshaped(text):
+            """p9 with the shape removed (command_shape never refuses, and the plain reading, plain_word, above it
+            never refuses either): the readings under the shape, kept as defence in depth, are flipped on rows spelt
+            outside it, which the shape alone would refuse."""
+            with _patched(command_shape=lambda *args: None, plain_word=lambda line, spans, defined: None):
+                return p9(text)
+
+        p9_refused = (1, [("P9", "HARD")])
+        # every P9 row's check id is a for-loop literal, the one form the static check-id scan of
+        # check_selftest_execution resolves besides a string literal; each id keys its brief in a table built from
+        # the row tuples as before, and preflight/p9-rows-listed shows the literal ids name every row of those
+        # tables exactly once, in order, so a row added to a tuple without its literal id fails
+        p9_deny = {"preflight/p9-deny-{}".format(index): text for index, text in enumerate(P9_DENY, 1)}
+        p9_allow = {"preflight/p9-allow-{}".format(index): pair for index, pair in enumerate(P9_ALLOW, 1)}
+        p9_not_handback = {"preflight/p9-not-handback-{}".format(index): text
+                           for index, text in enumerate(P9_NOT_HANDBACK, 1)}
+        p9_value_option = {check_id: (text, witness) for check_id, text, witness in _p9_value_option_rows()}
+        p9_ref_walk = dict(_p9_ref_walk_rows())
+        p9_listed = []
+        for (check_id,) in (("preflight/p9-deny-1",), ("preflight/p9-deny-2",), ("preflight/p9-deny-3",),
+                            ("preflight/p9-deny-4",), ("preflight/p9-deny-5",), ("preflight/p9-deny-6",),
+                            ("preflight/p9-deny-7",), ("preflight/p9-deny-8",), ("preflight/p9-deny-9",),
+                            ("preflight/p9-deny-10",), ("preflight/p9-deny-11",), ("preflight/p9-deny-12",),
+                            ("preflight/p9-deny-13",), ("preflight/p9-deny-14",), ("preflight/p9-deny-15",),
+                            ("preflight/p9-deny-16",), ("preflight/p9-deny-17",), ("preflight/p9-deny-18",),
+                            ("preflight/p9-deny-19",), ("preflight/p9-deny-20",), ("preflight/p9-deny-21",),
+                            ("preflight/p9-deny-22",), ("preflight/p9-deny-23",), ("preflight/p9-deny-24",),
+                            ("preflight/p9-deny-25",), ("preflight/p9-deny-26",), ("preflight/p9-deny-27",),
+                            ("preflight/p9-deny-28",), ("preflight/p9-deny-29",), ("preflight/p9-deny-30",),
+                            ("preflight/p9-deny-31",), ("preflight/p9-deny-32",), ("preflight/p9-deny-33",),
+                            ("preflight/p9-deny-34",), ("preflight/p9-deny-35",), ("preflight/p9-deny-36",),
+                            ("preflight/p9-deny-37",), ("preflight/p9-deny-38",), ("preflight/p9-deny-39",),
+                            ("preflight/p9-deny-40",), ("preflight/p9-deny-41",), ("preflight/p9-deny-42",),
+                            ("preflight/p9-deny-43",), ("preflight/p9-deny-44",), ("preflight/p9-deny-45",),
+                            ("preflight/p9-deny-46",), ("preflight/p9-deny-47",), ("preflight/p9-deny-48",),
+                            ("preflight/p9-deny-49",), ("preflight/p9-deny-50",), ("preflight/p9-deny-51",),
+                            ("preflight/p9-deny-52",), ("preflight/p9-deny-53",), ("preflight/p9-deny-54",),
+                            ("preflight/p9-deny-55",), ("preflight/p9-deny-56",), ("preflight/p9-deny-57",),
+                            ("preflight/p9-deny-58",), ("preflight/p9-deny-59",), ("preflight/p9-deny-60",),
+                            ("preflight/p9-deny-61",), ("preflight/p9-deny-62",), ("preflight/p9-deny-63",),
+                            ("preflight/p9-deny-64",), ("preflight/p9-deny-65",), ("preflight/p9-deny-66",),
+                            ("preflight/p9-deny-67",), ("preflight/p9-deny-68",), ("preflight/p9-deny-69",),
+                            ("preflight/p9-deny-70",), ("preflight/p9-deny-71",), ("preflight/p9-deny-72",),
+                            ("preflight/p9-deny-73",), ("preflight/p9-deny-74",), ("preflight/p9-deny-75",),
+                            ("preflight/p9-deny-76",), ("preflight/p9-deny-77",), ("preflight/p9-deny-78",),
+                            ("preflight/p9-deny-79",), ("preflight/p9-deny-80",), ("preflight/p9-deny-81",),
+                            ("preflight/p9-deny-82",), ("preflight/p9-deny-83",), ("preflight/p9-deny-84",),
+                            ("preflight/p9-deny-85",), ("preflight/p9-deny-86",), ("preflight/p9-deny-87",),
+                            ("preflight/p9-deny-88",), ("preflight/p9-deny-89",), ("preflight/p9-deny-90",),
+                            ("preflight/p9-deny-91",), ("preflight/p9-deny-92",), ("preflight/p9-deny-93",),
+                            ("preflight/p9-deny-94",), ("preflight/p9-deny-95",), ("preflight/p9-deny-96",),
+                            ("preflight/p9-deny-97",), ("preflight/p9-deny-98",), ("preflight/p9-deny-99",),
+                            ("preflight/p9-deny-100",), ("preflight/p9-deny-101",), ("preflight/p9-deny-102",),
+                            ("preflight/p9-deny-103",), ("preflight/p9-deny-104",), ("preflight/p9-deny-105",),
+                            ("preflight/p9-deny-106",), ("preflight/p9-deny-107",), ("preflight/p9-deny-108",),
+                            ("preflight/p9-deny-109",), ("preflight/p9-deny-110",), ("preflight/p9-deny-111",),
+                            ("preflight/p9-deny-112",), ("preflight/p9-deny-113",), ("preflight/p9-deny-114",),
+                            ("preflight/p9-deny-115",), ("preflight/p9-deny-116",), ("preflight/p9-deny-117",),
+                            ("preflight/p9-deny-118",), ("preflight/p9-deny-119",), ("preflight/p9-deny-120",),
+                            ("preflight/p9-deny-121",), ("preflight/p9-deny-122",), ("preflight/p9-deny-123",),
+                            ("preflight/p9-deny-124",), ("preflight/p9-deny-125",), ("preflight/p9-deny-126",),
+                            ("preflight/p9-deny-127",), ("preflight/p9-deny-128",), ("preflight/p9-deny-129",),
+                            ("preflight/p9-deny-130",), ("preflight/p9-deny-131",), ("preflight/p9-deny-132",),
+                            ("preflight/p9-deny-133",), ("preflight/p9-deny-134",), ("preflight/p9-deny-135",),
+                            ("preflight/p9-deny-136",), ("preflight/p9-deny-137",), ("preflight/p9-deny-138",),
+                            ("preflight/p9-deny-139",), ("preflight/p9-deny-140",), ("preflight/p9-deny-141",),
+                            ("preflight/p9-deny-142",), ("preflight/p9-deny-143",), ("preflight/p9-deny-144",)):
+            p9_listed.append(check_id)
+            check(check_id, p9(p9_deny[check_id]), p9_refused)
+        p9_advised = (0, [("P9", "ADVISORY")])
+        # each allowed brief passes and its witness refuses (P9_ALLOW)
+        for (check_id,) in (("preflight/p9-allow-1",), ("preflight/p9-allow-2",), ("preflight/p9-allow-3",),
+                            ("preflight/p9-allow-4",), ("preflight/p9-allow-5",), ("preflight/p9-allow-6",),
+                            ("preflight/p9-allow-7",), ("preflight/p9-allow-8",), ("preflight/p9-allow-9",),
+                            ("preflight/p9-allow-10",), ("preflight/p9-allow-11",), ("preflight/p9-allow-12",),
+                            ("preflight/p9-allow-13",), ("preflight/p9-allow-14",), ("preflight/p9-allow-15",)):
+            p9_listed.append(check_id)
+            text, witness = p9_allow[check_id]
+            check(check_id, [p9(text), p9(witness)], [(0, []), p9_refused])
+        check("preflight/p9-prohibited-quiet", [p9(P9_PROHIBITED), p9(P9_PROHIBITED_WITNESS)], [(0, []), p9_refused])
+        for (check_id,) in (("preflight/p9-not-handback-1",), ("preflight/p9-not-handback-2",),
+                            ("preflight/p9-not-handback-3",), ("preflight/p9-not-handback-4",),
+                            ("preflight/p9-not-handback-5",), ("preflight/p9-not-handback-6",),
+                            ("preflight/p9-not-handback-7",), ("preflight/p9-not-handback-8",),
+                            ("preflight/p9-not-handback-9",), ("preflight/p9-not-handback-10",),
+                            ("preflight/p9-not-handback-11",), ("preflight/p9-not-handback-12",),
+                            ("preflight/p9-not-handback-13",), ("preflight/p9-not-handback-14",),
+                            ("preflight/p9-not-handback-15",), ("preflight/p9-not-handback-16",),
+                            ("preflight/p9-not-handback-17",), ("preflight/p9-not-handback-18",),
+                            ("preflight/p9-not-handback-19",), ("preflight/p9-not-handback-20",),
+                            ("preflight/p9-not-handback-21",), ("preflight/p9-not-handback-22",)):
+            p9_listed.append(check_id)
+            check(check_id, p9(p9_not_handback[check_id]), p9_advised)
+        check("preflight/p9-advisory", [p9(text) for text in P9_ADVISORY], [p9_advised] * len(P9_ADVISORY))
+        check("preflight/p9-undeclared-advisory", p9(P9_UNDECLARED_ADVISORY), p9_advised)
+        check("preflight/p9-undeclared-quiet", [p9(P9_UNDECLARED_QUIET), p9(P9_UNDECLARED_QUIET_WITNESS)],
+              [(0, []), p9_advised])
+        check("preflight/p9-cannot-evaluate", [p9(text) for text in P9_CANNOT] + [p9(P9_ALLOW[0][0], None)],
+              ["CannotEvaluate"] * (len(P9_CANNOT) + 1))
+        for (check_id,) in (("preflight/p9-value-option-diff--anchored",),
+                            ("preflight/p9-value-option-diff--color-moved-ws",),
+                            ("preflight/p9-value-option-diff--diff-algorithm",),
+                            ("preflight/p9-value-option-diff--diff-filter",),
+                            ("preflight/p9-value-option-diff--dst-prefix",),
+                            ("preflight/p9-value-option-diff--find-object",),
+                            ("preflight/p9-value-option-diff--ignore-matching-lines",),
+                            ("preflight/p9-value-option-diff--inter-hunk-context",),
+                            ("preflight/p9-value-option-diff--line-prefix",),
+                            ("preflight/p9-value-option-diff--output",),
+                            ("preflight/p9-value-option-diff--output-indicator-context",),
+                            ("preflight/p9-value-option-diff--output-indicator-new",),
+                            ("preflight/p9-value-option-diff--output-indicator-old",),
+                            ("preflight/p9-value-option-diff--rotate-to",),
+                            ("preflight/p9-value-option-diff--skip-to",),
+                            ("preflight/p9-value-option-diff--src-prefix",),
+                            ("preflight/p9-value-option-diff--word-diff-regex",),
+                            ("preflight/p9-value-option-diff--ws-error-highlight",),
+                            ("preflight/p9-value-option-diff-G",), ("preflight/p9-value-option-diff-I",),
+                            ("preflight/p9-value-option-diff-O",), ("preflight/p9-value-option-diff-S",),
+                            ("preflight/p9-value-option-diff-l",),
+                            ("preflight/p9-value-option-format-patch--add-header",),
+                            ("preflight/p9-value-option-format-patch--after",),
+                            ("preflight/p9-value-option-format-patch--author",),
+                            ("preflight/p9-value-option-format-patch--base",),
+                            ("preflight/p9-value-option-format-patch--before",),
+                            ("preflight/p9-value-option-format-patch--cc",),
+                            ("preflight/p9-value-option-format-patch--committer",),
+                            ("preflight/p9-value-option-format-patch--cover-from-description",),
+                            ("preflight/p9-value-option-format-patch--description-file",),
+                            ("preflight/p9-value-option-format-patch--filename-max-length",),
+                            ("preflight/p9-value-option-format-patch--grep",),
+                            ("preflight/p9-value-option-format-patch--in-reply-to",),
+                            ("preflight/p9-value-option-format-patch--interdiff",),
+                            ("preflight/p9-value-option-format-patch--max-count",),
+                            ("preflight/p9-value-option-format-patch--output-directory",),
+                            ("preflight/p9-value-option-format-patch--range-diff",),
+                            ("preflight/p9-value-option-format-patch--reroll-count",),
+                            ("preflight/p9-value-option-format-patch--signature",),
+                            ("preflight/p9-value-option-format-patch--signature-file",),
+                            ("preflight/p9-value-option-format-patch--since",),
+                            ("preflight/p9-value-option-format-patch--skip",),
+                            ("preflight/p9-value-option-format-patch--start-number",),
+                            ("preflight/p9-value-option-format-patch--subject-prefix",),
+                            ("preflight/p9-value-option-format-patch--suffix",),
+                            ("preflight/p9-value-option-format-patch--to",),
+                            ("preflight/p9-value-option-format-patch--until",),
+                            ("preflight/p9-value-option-format-patch-O",),
+                            ("preflight/p9-value-option-format-patch-o",),
+                            ("preflight/p9-value-option-format-patch-v",), ("preflight/p9-value-option-log--after",),
+                            ("preflight/p9-value-option-log--author",), ("preflight/p9-value-option-log--before",),
+                            ("preflight/p9-value-option-log--committer",), ("preflight/p9-value-option-log--grep",),
+                            ("preflight/p9-value-option-log--max-count",), ("preflight/p9-value-option-log--since",),
+                            ("preflight/p9-value-option-log--skip",), ("preflight/p9-value-option-log--until",),
+                            ("preflight/p9-value-option-log-n",)):
+            p9_listed.append(check_id)
+            text, witness = p9_value_option[check_id]
+            check(check_id, [p9(text), p9(witness)], [(0, []), p9_refused])
+        for (check_id,) in (("preflight/p9-ref-walk-log--all",), ("preflight/p9-ref-walk-log--alternate-refs",),
+                            ("preflight/p9-ref-walk-log--bisect",), ("preflight/p9-ref-walk-log--branches",),
+                            ("preflight/p9-ref-walk-log--glob",), ("preflight/p9-ref-walk-log--reflog",),
+                            ("preflight/p9-ref-walk-log--remotes",), ("preflight/p9-ref-walk-log--stdin",),
+                            ("preflight/p9-ref-walk-log--tags",)):
+            p9_listed.append(check_id)
+            check(check_id, p9(p9_ref_walk[check_id]), p9_refused)
+        check("preflight/p9-rows-listed", p9_listed,
+              list(p9_deny) + list(p9_allow) + list(p9_not_handback) + list(p9_value_option) + list(p9_ref_walk))
+        # the REFUSE line keeps P9's advice beside a P5 refusal, which selects the line (run, through the fixture
+        # repository): with P9 reverted the line holds no P9 advice
+        p9_tmp = Path(tempfile.mkdtemp(prefix="aiqt-brief-capability-p9-"))
+        try:
+            with open(p9_tmp / "brief.md", "w", encoding="utf-8") as handle:
+                handle.write((P5_DENY[0] + P9_DENY[0]).format(head, other, head.upper()))
+            with open(p9_tmp / "table.toml", "w", encoding="utf-8") as handle:
+                handle.write(TABLE_FIXTURE)
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                p9_exit = run(str(p9_tmp / "brief.md"), "alpha", str(p9_tmp / "table.toml"), True, repo)
+            check("preflight/p9-refuse-line-beside-p5",
+                  (p9_exit, [HANDBACK_BASE_HINT in line for line in printed.getvalue().splitlines()
+                             if line.startswith("REFUSE: ")]), (EXIT_REFUSE, [True]))
+        finally:
+            shutil.rmtree(p9_tmp, ignore_errors=True)
+
         def conflict_named():
             """Whether each pin-conflict message names both lines: the first BRIEF-PIN line and the other one."""
             named = []
@@ -10370,6 +12658,281 @@ def self_test(report_path=None):
         check("revert/p4-named-red", *flip([lambda: _outcome(P4_NAMED, "alpha")], [(0, [("P4", "ADVISORY")])],
                                            HANDBACK_NAMED_RE=never))
         check("revert/p5-red", *flip([lambda: p5(P5_DENY[0])], [(0, [])], rule_p5=nothing))
+        # P9 patched out, and each of its readings loosened: the base never matches, diff-index and format-patch
+        # are not read, a redirection does not end the run, no declaration is read, and no prohibition governs
+        check("revert/p9-red", *flip([lambda: p9(P9_DENY[0])], [(0, [])], rule_p9=nothing))
+        check("revert/p9-base-match-red", *flip([lambda: p9(P9_ALLOW[0][0])], [p9_refused],
+                                                base_matches=lambda word, base: False))
+        # a substitution unread leaves no base word; a redirection's target never glued swallows the base after
+        # 2>/dev/null; a review diff, an inspection diff and a past report judged as a request refuse; a format-patch
+        # tip read as the base passes; ORIG_HEAD read as HEAD-relative is ADVISORY; and with only the first three
+        # subcommands read, a diff-tree -p brief holds no hand-back diff
+        check("revert/p9-substitution-red", *flip([lambda: p9(P9_DENY[15])], [p9_advised],
+                                                  substitution_at=lambda *args: None))
+        check("revert/p9-redirect-target-red", *flip([lambda: p9_unshaped(P9_ALLOW_BEFORE_SHAPE[0])], [p9_advised],
+                                                     redirect_target_glued=lambda word: False))
+        check("revert/p9-review-red", *flip([lambda: p9(P9_NOT_HANDBACK[0])], [p9_refused],
+                                            review_diff=lambda *args: False))
+        check("revert/p9-patch-output-red", *flip([lambda: p9(P9_NOT_HANDBACK[2])], [p9_refused],
+                                                  patch_output=lambda *args: True))
+        check("revert/p9-report-red", *flip([lambda: p9(P9_NOT_HANDBACK[7])], [p9_refused],
+                                            reported_at=lambda *args: False))
+        check("revert/p9-tip-red", *flip([lambda: p9(P9_DENY[25])], [(0, [])], format_patch_tip=lambda *args: None))
+        check("revert/p9-orig-head-red", *flip([lambda: p9(P9_DENY[27])], [p9_advised],
+                                               head_relative=lambda word: word in RELATIVE_BASES or relative_ref(word)))
+        check("revert/p9-other-subcommands-red", *flip(
+            [lambda: p9(P9_DENY[19])], [p9_advised],
+            HANDBACK_DIFF_SUBCOMMANDS=frozenset(("diff", "diff-index", "format-patch"))))
+        # an output file unread lets a two-commit diff (redirected, --output) and a no-patch diff pass; a
+        # report word read with no sentence shape demotes Check that you ran; a cluster unread, -O always taking a
+        # value and a tip never moving each let their rows pass; commit ids with steps or :<path> read as moving, and
+        # trailing paths read as revisions, refuse honest reviews; and a glued redirection read with its word refuses
+        check("revert/p9-output-file-red", *flip([lambda: p9(P9_DENY[29]), lambda: p9(P9_DENY[30]),
+                                                  lambda: p9(P9_DENY[32])], [p9_advised] * 3,
+                                                 output_target=lambda word: False))
+        check("revert/p9-report-shape-red", *flip([lambda: p9(P9_DENY[28])], [p9_advised],
+                                                  past_report_sentence=lambda text: True))
+        check("revert/p9-patch-cluster-red", *flip([lambda: p9(P9_DENY[33]), lambda: p9(P9_DENY[34])],
+                                                   [p9_advised] * 2, patch_cluster=lambda name: False))
+        check("revert/p9-path-value-red", *flip([lambda: p9(P9_DENY[35])], [p9_advised],
+                                                PATH_VALUE_OPTIONS=frozenset()))
+        check("revert/p9-moving-tip-red", *flip([lambda index=index: p9(P9_DENY[index]) for index in (36, 37, 38, 39)],
+                                                [(0, [])] * 3 + [p9_advised], moving_tip=lambda word: False))
+        check("revert/p9-fixed-steps-red", *flip([lambda index=index: p9(P9_NOT_HANDBACK[index])
+                                                  for index in (11, 12, 17)], [p9_refused] * 3,
+                                                 _fixed_commit=lambda word: hex_ref(word) or peeled_ref(word)))
+        check("revert/p9-review-paths-red", *flip([lambda index=index: p9(P9_NOT_HANDBACK[index])
+                                                   for index in (9, 10)], [p9_refused] * 2,
+                                                  review_revisions=lambda positional: positional))
+        check("revert/p9-glued-redirect-red", *flip([lambda: p9_unshaped(P9_ALLOW_BEFORE_SHAPE[1])], [p9_refused],
+                                                    split_glued_redirects=lambda words: words))
+
+        def first_word_tips(subcommand, names, positional):
+            """The previous revision's tip reading: none for show, the right side of a first-word range, else the
+            second word of a diff or diff-tree only."""
+            if subcommand in ("show", "diff-index", "stash"):
+                return []
+            left, dots, right = positional[0].partition("..")
+            if dots:
+                return [right.removeprefix(".") or "HEAD"]
+            if (subcommand in ("diff", "diff-tree") and len(positional) >= 2 and not path_word(positional[1])
+                    and not names & {"--cached", "--staged", "--no-index"}):
+                return [positional[1]]
+            return []
+
+        # with the tips read as the previous revision read them, a moving tip in show, log, whatchanged and a two-word format-patch
+        # passes; with FETCH_HEAD and ORIG_HEAD read as fixed (fixed_ref), those tips pass; with a substitution read
+        # only where no base word is before it, a substitution tip passes; with every >& target read as a descriptor,
+        # a duplicating redirection to a file writes none; with /dev/null read as a file, or every redirection read as
+        # standard output, a review diff is judged as written to a file; with blob words read as revisions, a show of
+        # a blob at HEAD refuses; with a log's trailing paths kept, the path is its base; and with no >& target read
+        # as a descriptor, >&2 writes a file
+        check("revert/p9-show-log-tip-red", *flip([lambda index=index: p9(P9_DENY[index]) for index in range(43, 48)],
+                                                  [(0, [])] * 5, diff_tips=first_word_tips))
+        check("revert/p9-inherited-tip-red", *flip(
+            [lambda index=index: p9(P9_DENY[index]) for index in (48, 49)], [(0, [])] * 2,
+            moving_tip=lambda word: word is not None and not fixed_ref(word) and not _fixed_commit(word)))
+        check("revert/p9-substitution-tip-red", *flip(
+            [lambda index=index: p9(P9_DENY[index]) for index in (50, 51)], [(0, [])] * 2,
+            substitution_operand=lambda positional, after, substitution: positional or (
+                [substitution] if substitution is not None and after is None else positional),
+            plain_word=lambda line, spans, defined: None))
+        check("revert/p9-duplicating-redirect-red", *flip(
+            [lambda index=index: p9_unshaped(P9_DENY[index]) for index in (52, 53, 54)], [p9_advised] * 3,
+            descriptor_copy=lambda operator, target: operator == DUPLICATING_OPERATOR))
+        check("revert/p9-no-file-target-red", *flip([lambda: p9(P9_NOT_HANDBACK[13])], [p9_refused],
+                                                    NO_FILE_TARGETS=frozenset()))
+        check("revert/p9-stdout-only-red", *flip([lambda: p9_unshaped(P9_DENY[84])], [p9_refused],
+                                                 redirect_descriptors=lambda word: ("1",)))
+        # with a copy never writing a file, standard output copied from a descriptor sent to the file passes; with
+        # no revision walk option read, a walk that adds moving refs passes; with the | of >| ending the run, or >|
+        # not read as one operator, its target is lost or read as a tip; with no redirection read before the git
+        # word, that one passes, and with every redirection word before it read, a quote marker swallows the first
+        # revision; and with each fail-closed guard of blob_word and path_word removed, its row passes
+        check("revert/p9-descriptor-state-red", *flip(
+            [lambda index=index: p9_unshaped(P9_DENY[index]) for index in (55, 56, 57)], [p9_advised] * 3,
+            descriptor_writes=lambda writes, target: False))
+        check("revert/p9-ref-walk-red", *flip(
+            [lambda index=index: p9_unshaped(P9_DENY[index]) for index in range(58, 63)]
+            + [lambda text=text: p9_unshaped(text) for _, text in _p9_ref_walk_rows()],
+            [(0, []), (0, [])] + [p9_advised] * (3 + len(MOVING_REF_OPTIONS)), MOVING_REF_OPTIONS=frozenset()))
+        check("revert/p9-clobber-run-red", *flip([lambda index=index: p9_unshaped(P9_DENY[index])
+                                                  for index in (63, 64)],
+                                                 [p9_advised] * 2, run_stop=argument_stop))
+        check("revert/p9-clobber-operator-red", *flip([lambda: p9(P9_ALLOW[10][0])], [p9_refused],
+                                                      REDIRECT_OPERATORS=("&>>", "&>", ">>", ">&", ">")))
+        check("revert/p9-leading-redirect-red", *flip([lambda index=index: p9_unshaped(P9_DENY[index])
+                                                       for index in (65, 66)],
+                                                      [p9_advised] * 2, leading_redirects=lambda words: []))
+        check("revert/p9-quote-marker-red", *flip(
+            [lambda: p9(P9_NOT_HANDBACK[20])], [(0, [])],
+            leading_redirects=lambda words: [word for word in words if redirect_word(word)]))
+        check("revert/p9-blob-message-red", *flip(
+            [lambda: p9(P9_DENY[67])], [p9_advised],
+            blob_word=lambda word: (bool(word.partition(":")[1])
+                                    and word.partition(":")[0].count("{") == word.partition(":")[0].count("}")
+                                    and not any(mark in word for mark in EXPANSION_MARKS))))
+        check("revert/p9-blob-braces-red", *flip(
+            [lambda: p9(P9_DENY[68])], [p9_advised],
+            blob_word=lambda word: (":" in word and not word.startswith(":/")
+                                    and not any(mark in word for mark in EXPANSION_MARKS))))
+        check("revert/p9-path-expansion-red", *flip(
+            [lambda: p9_unshaped(P9_DENY[69])], [(0, [])],
+            path_word=lambda word: (":" not in word and ".." not in word
+                                    and (word == "." or word.endswith("/") or "." in word.rpartition("/")[2]))))
+        # with a walk option's tip dropped where there is no positional revision word (the previous revision), a walk
+        # with no revision word is only ADVISORY; with the | of >| ending the words before the git word, a leading >|
+        # is lost and the review is not judged; with a redirection word read as a bare redirection's target, a nested
+        # quote marker (> >) makes a review one written to a file; and with every copy of a descriptor read as writing
+        # a file, whatever came before it, 1>&2 2>file writes the diff
+        real_diff_base = diff_base
+
+        def diff_base_no_walk_tip(subcommand, words, substitution=None):
+            """The previous revision's diff_base: no tip when there is no base word."""
+            base, judged, tip = real_diff_base(subcommand, words, substitution)
+            return base, judged, tip if base is not None else None
+
+        def bare_target_redirects(words):
+            """The previous revision's leading_redirects: a redirection word is read as a bare one's target."""
+            index = len(words)
+            while index:
+                if redirect_word(words[index - 1]) and redirect_target_glued(words[index - 1]):
+                    index -= 1
+                elif index >= 2 and redirect_word(words[index - 2]) and not redirect_target_glued(words[index - 2]):
+                    index -= 2
+                else:
+                    break
+            return words[index:]
+
+        check("revert/p9-walk-no-revision-red", *flip(
+            [lambda index=index: p9(P9_DENY[index]) for index in (70, 71, 72)], [p9_advised] * 3,
+            diff_base=diff_base_no_walk_tip))
+        check("revert/p9-clobber-begin-red", *flip(
+            [lambda index=index: p9_unshaped(P9_DENY[index]) for index in (73, 74)], [p9_advised] * 2,
+            run_begin=lambda line, begin, start: max([begin] + [line.rfind(mark, begin, start) + len(mark)
+                                                                for mark in ARGUMENT_STOPS
+                                                                if line.rfind(mark, begin, start) >= 0])))
+        check("revert/p9-nested-quote-red", *flip([lambda: p9(P9_NOT_HANDBACK[21])], [p9_refused],
+                                                  leading_redirects=bare_target_redirects))
+        check("revert/p9-descriptor-order-red", *flip([lambda: p9_unshaped(P9_DENY[86])], [p9_refused],
+                                                      descriptor_writes=lambda writes, target: True))
+        # with a word that opens with - left whole (the previous revision), a walk option or a no-patch diff with a
+        # redirection glued to an option word passes; with no step back over the & of &>, the & stays on the word
+        # before it, so --remotes& is no walk option and <value>& is no base; with a redirection's glued target read
+        # whole (the previous revision), standard output glued after it is lost; with a show of blobs read as no
+        # patch whatever its walk options (the previous revision), a blob beside --all passes; and with no
+        # redirection read before the git word, the disclosed over-refusal of a bare > before one word goes
+        real_glued_redirect_at = glued_redirect_at
+
+        def glued_no_ampersand(word, start=0):
+            """glued_redirect_at with no step back over the & of &> or &>>."""
+            mark = real_glued_redirect_at(word, start)
+            return mark + 1 if mark >= 0 and word[mark] == "&" else mark
+
+        check("revert/p9-glued-option-red", *flip(
+            [lambda index=index: p9_unshaped(P9_DENY[index]) for index in (75, 76, 77)],
+            [(0, []), p9_advised, p9_advised],
+            glued_redirect_at=lambda word, start=0: (-1 if word[start:start + 1] == "-"
+                                                     else real_glued_redirect_at(word, start))))
+        check("revert/p9-glued-ampersand-red", *flip(
+            [lambda: p9_unshaped(P9_DENY[77]), lambda: p9_unshaped(P9_ALLOW_BEFORE_SHAPE[3])],
+            [p9_advised, p9_refused],
+            glued_redirect_at=glued_no_ampersand))
+        check("revert/p9-glued-chain-red", *flip(
+            [lambda index=index: p9_unshaped(P9_DENY[index]) for index in (78, 79, 80)], [p9_advised] * 3,
+            glued_redirect_at=lambda word, start=0: (-1 if redirect_word(word[start:])
+                                                     else real_glued_redirect_at(word, start))))
+        check("revert/p9-show-blob-walk-red", *flip(
+            [lambda: p9(P9_DENY[81])], [p9_advised],
+            blob_show=lambda subcommand, positional, walked: (subcommand == "show" and bool(positional)
+                                                              and all(blob_word(word) for word in positional))))
+        check("revert/p9-quote-word-red", *flip([lambda: p9_unshaped(P9_DENY[82])], [p9_advised],
+                                                leading_redirects=lambda words: []))
+        # with the shape removed (command_shape never refusing), each row only the shape refuses passes or is only
+        # ADVISORY: the previous revision's passing spellings, one row per refusal class the shape adds, and the
+        # three review diffs whose redirections now refuse (P9_SHAPE_RED_ROWS); each is listed with its own
+        # outcome, so every one flips but rows 93 to 95 (a redirection between the git word and its subcommand),
+        # which the two readers' disagreement refuses too (bash reads the subcommand, the older reader none): with
+        # the bash reading removed as well (bash_subcommand reading no subcommand), they flip
+        check("revert/p9-shape-red", *flip(
+            [lambda index=index: p9(P9_DENY[index]) for index in P9_SHAPE_RED_ROWS],
+            [p9_advised] * 4 + [(0, [])] * 3 + [p9_advised] + [p9_refused] * 3 + [p9_advised] * 3
+            + [(0, [])] * 2 + [p9_advised] * 2 + [(0, [])] * 3, command_shape=lambda *args: None,
+            plain_word=lambda line, spans, defined: None))
+        check("revert/p9-shape-disagree-red", *flip(
+            [lambda index=index: p9(P9_DENY[index]) for index in (92, 93, 94)], [p9_advised] * 3,
+            command_shape=lambda *args: None, bash_subcommand=lambda line, position, limit, closers: None))
+        # with an input redirection glued to a walk option kept in its name, --stdin<revs.txt is no walk option
+        check("revert/p9-walk-input-red", *flip([lambda: p9_unshaped(P9_DENY[83])], [p9_advised],
+                                                walk_option=lambda name: name.partition("=")[0]))
+
+        # THE BASH READING (P9_DENY 106 to 117): each part of it removed in turn, its rows pass or are only ADVISORY
+        def literal_git_words(line, closers=None):
+            """The previous revision's git words: the literal text git, any mark but a letter, a digit or _ . / ~ -
+            before it (= included), whitespace or a mark after it; quotes and expansions not read."""
+            found, position = [], line.find(GIT_WORD)
+            while position >= 0:
+                end = position + len(GIT_WORD)
+                before, after = line[position - 1:position] if position else "", line[end:end + 1]
+                if ((not before or not (before.isalnum() or before in "_./~-"))
+                        and (not after or after.isspace() or after in GIT_WORD_EDGES)):
+                    found.append((position, end))
+                position = line.find(GIT_WORD, end)
+            return found
+
+        def loose_subcommand(line, position, limit, closers):
+            """The previous revision's subcommand reading: quotes and backslashes dropped from each whitespace word,
+            only SHAPE_GLOBAL_VALUE_OPTIONS skipped with a value, any other option skipped alone."""
+            words = [word for word in "".join(character for character in line[position:run_stop(
+                line, position, limit)] if character not in "'\"\\").split()]
+            index = 0
+            while index < len(words) and words[index][:1] == "-":
+                index += 2 if words[index] in SHAPE_GLOBAL_VALUE_OPTIONS else 1
+            return words[index] if index < len(words) else None
+
+        real_p9_lines = p9_lines
+        check("revert/p9-bash-subcommand-red", *flip([lambda: p9(P9_DENY[105])], [p9_advised],
+                                                     bash_subcommand=loose_subcommand))
+        check("revert/p9-equals-git-red", *flip(
+            [lambda: p9(P9_DENY[108])], [(0, [])],
+            git_word_value=lambda value: value.rpartition("=")[2] == GIT_WORD or value.endswith("/" + GIT_WORD)))
+        check("revert/p9-walk-only-red", *flip([lambda: p9(P9_DENY[109]), lambda: p9(P9_DENY[110])], [(0, [])] * 2,
+                                               WALK_ONLY_OPTIONS=frozenset()))
+        check("revert/p9-bash-git-word-red", *flip([lambda: p9(P9_DENY[111]), lambda: p9(P9_DENY[112])],
+                                                   [p9_advised] * 2, git_words=literal_git_words,
+                                                   plain_word=lambda line, spans, defined: None))
+        # THE PLAIN READING (P9_PLAIN_ROWS): with plain_word never refusing, each row passes or is only ADVISORY
+        check("revert/p9-plain-red", *flip(
+            [lambda index=index: p9(P9_DENY[index]) for index in P9_PLAIN_ROWS],
+            # row 126 calls the git function with the declared base, which the lint reads as a passing line
+            [p9_advised] * 8 + [(0, [])] + [p9_advised] * (len(P9_PLAIN_ROWS) - 9),
+            plain_word=lambda line, spans, defined: None))
+        check("revert/p9-bash-join-red", *flip(
+            [lambda: p9(P9_DENY[113])], [p9_advised],
+            p9_lines=lambda text: [(number, line, None) for number, line in p5_lines(text)]))
+        check("revert/p9-alias-red", *flip([lambda: p9(P9_DENY[114])], [p9_advised], ALIAS_PREFIX="\0"))
+        check("revert/p9-search-path-red", *flip(
+            [lambda: p9(P9_DENY[115])], [(0, [])],
+            path_word=lambda word: word == "." or word.endswith("/") or "." in word.rpartition("/")[2]))
+        check("revert/p9-glued-join-red", *flip(
+            [lambda: p9(P9_DENY[116])], [p9_advised],
+            p9_lines=lambda text: [(number, line, None) for number, line, _ in real_p9_lines(text)]))
+        check("revert/p9-blob-show-red", *flip([lambda: p9(P9_NOT_HANDBACK[15])], [p9_refused],
+                                               blob_word=lambda word: False))
+        check("revert/p9-log-paths-red", *flip([lambda: p9(P9_NOT_HANDBACK[16])], [p9_refused],
+                                               review_revisions=lambda positional: positional))
+        check("revert/p9-descriptor-copy-red", *flip([lambda: p9_unshaped(P9_DENY[85])], [p9_refused],
+                                                     descriptor_copy=lambda operator, target: False))
+        # with diff-index and format-patch unread, each brief holds no diff command line: only that ADVISORY is left
+        check("revert/p9-subcommands-red", *flip([lambda: p9(P9_DENY[5]), lambda: p9(P9_DENY[6])],
+                                                 [(0, [("P9", "ADVISORY")])] * 2,
+                                                 HANDBACK_DIFF_SUBCOMMANDS=frozenset(("diff",))))
+        check("revert/p9-redirect-red", *flip([lambda: p9(P9_ADVISORY[1])], [p9_refused],
+                                              redirect_word=lambda word: False))
+        check("revert/p9-declaration-red", *flip([lambda: p9(P9_CANNOT[0])], [(0, [])],
+                                                 result_base_declarations=lambda raw: []))
+        check("revert/p9-prohibition-red", *flip([lambda: p9(P9_PROHIBITED)], [p9_refused],
+                                                 prohibition_objects=lambda line, spans: []))
         check("revert/p5-cure-red", *flip([lambda: p5(P5_ALLOW[0])], [refused], cure_matches=lambda word, pins: False))
         # a commit id that is not the pin does not cure: with any pin argument curing, the other commit's line passes
         check("revert/p5-cure-pin-red", *flip([lambda: p5(P5_CURE_OTHER)], [(0, [])],
@@ -11664,7 +14227,7 @@ def self_test(report_path=None):
     # the named lead misses rest on the lead carry: with no lead prohibition each warns
     check("revert/d1-reading-misses-lead-red", *flip([reroutes(D1_READING_MISSES[index]) for index in (1, 2)],
                                                      [[2], [6]], d1_prohibits=lambda clauses, carried=False: False))
-    check("revert/every-flip-ran", len(flipped), 346)
+    check("revert/every-flip-ran", len(flipped), 407)
 
     for check_id in sorted(expected - _EXECUTED_SET):
         FAILURES.append("execution-set/missing: {}".format(check_id))
