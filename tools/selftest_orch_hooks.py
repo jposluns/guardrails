@@ -13277,14 +13277,24 @@ _CITECHK_COST_OVER = 16 * 1024 * 1024  # the length the shapes are timed at over
 # with a note and no row, or fails closed past the dispatcher's budget) takes more CPU time than the guard
 # and fails it. The second held back is the margin; the guard is stricter still, since the start and the
 # compilation count against it and not against the budget, and it must stay under that budget
-# (citeledger/check-cost-runaway-guard fails a guard at or over it). Clean runs at the bound read 0.76 to
-# 3.4 CPU seconds here with busy loops sharing their cores, but on a shared host a single run has read 1.4
-# to 3.9 times its usual time, and once 6.0 for a shape that usually reads 1.5 to 2.0: CPU time is what
-# the process used, yet stray work on the host still lifts it, for reasons not established, and only ever
-# adds to it. So the guard judges the least CPU time of up to _CITECHK_COST_GUARD_RUNS runs of the same
-# command (_citecheck_cost_least): a further run is made only while every run so far is over the guard,
-# so a clean run lifted once passes on the next, while a hook too slow for its budget is over the guard on
-# every run and fails. The timed process runs with its wall-clock budgets lifted (_CITECHK_COST_LAUNCH),
+# (citeledger/check-cost-runaway-guard fails a guard at or over it). Clean runs at the bound have read 0.76
+# to 3.58 CPU seconds with busy loops sharing their cores, and single runs in a suite run have read 4.789
+# and 6.009; on a shared host a single run has read 1.4 to 4.8 times its usual time (a 16 MiB run read
+# 4.438 against a usual 0.92 to 1.10, 4.0 to 4.8 times), and once 6.0 for a shape that usually reads 1.5
+# to 2.0. CPU time is what the process used, yet stray work on the host still lifts it, for reasons not
+# established; this check assumes, without having established it, that such work only adds to it. So the
+# guard judges the least CPU time of up to _CITECHK_COST_GUARD_RUNS runs of the same command
+# (_citecheck_cost_least): a further run is made only while every run so far is over the guard, and it
+# counts only where its exit code, note and rows are the first run's (a run that decides otherwise fails
+# the call), so a clean run lifted once passes on a later one, while a hook too slow for its budget is over
+# the guard on every run and fails. Each further run waits first for as long as the run before it took
+# (_citecheck_cost_pause), so a lift must last through the runs and the pauses between them to fail clean
+# code: a run that needs another is over the guard's 5 CPU seconds, so (one process at a time) it took at
+# least about 5 wall seconds and so does the pause after it, where a lift has been seen to span two
+# back-to-back runs ([6.776, 7.741, 3.566]). A run and the pause after it stay within
+# _CITECHK_COST_LIMIT, so a call still ends within _CITECHK_COST_GUARD_RUNS times that limit, as before.
+# The pause cannot help against load that lasts through every run and pause: sustained load can still fail
+# clean code here. The timed process runs with its wall-clock budgets lifted (_CITECHK_COST_LAUNCH),
 # so a run over the guard still ends with its rows and this guard alone fails it
 # (citeledger/check-cost-runaway-guard, on a hook made slow at the bound but linear). Growth, not this
 # guard, catches code that turns superlinear (_citecheck_cost_growth).
@@ -13299,11 +13309,12 @@ _CITECHK_COST_LIMIT = 60
 # per character of the hook's own work from an eighth of a length to that length must grow by under 3/2.
 # Linear code reads about 1 (under 1 where a fixed cost per call is shared over more characters), but not
 # every shape alike: the shapes' legs here read 0.87 to 1.23 with busy loops sharing their cores, while
-# the semicolons leg at the bound read 1.03 to 1.33, as high with no loop of ours on its core as with one
-# (and up to 1.34 has been reported). So linear code keeps as little as about 0.16 of headroom under this
-# limit: the semicolons reading could rise by only about 12 percent before it failed. The least of five
-# rounds, over two independent tries, takes out passing load, but how far heavier, sustained load lifts
-# the reading has not been measured. Code whose time at the large input is a linear part L and a
+# the semicolons leg at the bound has read 1.03 to 1.448, as high with no loop of ours on its core as with
+# one (1.448 and 1.361 pinned to one CPU with no loop of ours, while the suite ran). So linear code keeps as
+# little as about 0.05 of headroom under this limit: the semicolons reading could rise by only about 3.6
+# percent before it failed, and a false failure needs both tries of _ratio_growth to read over it. The
+# least of five rounds, over two independent tries, takes out passing load, but how far heavier, sustained
+# load lifts the reading has not been measured. Code whose time at the large input is a linear part L and a
 # quadratic part Q reads (L + Q) / (L + Q / 8), so a quadratic term on a linear base fails once Q is over
 # 8/13 of L at the large input (about 62 percent more time than linear code there), and quadratic code
 # alone reads 8. Judged from an eighth of the command bound to the bound, that large input is the longest
@@ -13394,17 +13405,50 @@ def _citecheck_cost_run(root, command, session, launch=_CITECHK_COST_LAUNCH, ext
     return code, note, found, cpu, wall
 
 
-def _citecheck_cost_least(root, command, session, launch=_CITECHK_COST_LAUNCH, extra=()):
-    """_citecheck_cost_run on command, run again (each time in a session of its own) while every run so far
-    took more CPU time than the runaway guard (_CITECHK_COST_RUNAWAY), up to _CITECHK_COST_GUARD_RUNS runs:
-    (exit code, note and rows of the first run, the least CPU seconds of the runs, wall seconds of the first
-    run, the CPU seconds of each run). Stray work on the host only adds CPU time, so the least is the run
-    nearest the hook's own cost, and it is under the guard exactly where some run is."""
-    code, note, rows, cpu, wall = _citecheck_cost_run(root, command, session, launch, extra)
-    cpus = [cpu]
-    while min(cpus) > _CITECHK_COST_RUNAWAY and len(cpus) < _CITECHK_COST_GUARD_RUNS:
-        cpus.append(_citecheck_cost_run(root, command, "{}-{}".format(session, len(cpus)), launch, extra)[3])
-    return code, note, rows, min(cpus), wall, cpus
+def _citecheck_cost_outcome(code, note, rows, session):
+    """What a timed run decided, comparable between runs of one command in different sessions: its exit
+    code, its note with the key the hook derives from session (the first 16 hex digits of its sha256,
+    aiqt_hooks._cite_sha256, which the note names where the session has no ledger rows) masked, and its
+    rows."""
+    key = aiqt_hooks._cite_sha256(session.encode("utf-8", "replace"))[:16]
+    return code, note.replace(key, "<session key>"), rows
+
+
+def _citecheck_cost_pause(wall):
+    """The wall seconds to wait before running a command again after a run of it that took wall seconds:
+    as long as that run took, so the next run starts at least one run's length after it ended, but never
+    so long that the run and the pause after it together pass _CITECHK_COST_LIMIT (none after a run that
+    reached the limit)."""
+    return max(0.0, min(wall, _CITECHK_COST_LIMIT - wall))
+
+
+def _citecheck_cost_least(root, command, session, launch=_CITECHK_COST_LAUNCH, extra=(),
+                          run=_citecheck_cost_run, sleep=time.sleep):
+    """run (_citecheck_cost_run unless given) on command, run again (each time in a session of its own,
+    after sleep for _citecheck_cost_pause of the run just made) while every run so far took more CPU time
+    than the runaway guard (_CITECHK_COST_RUNAWAY), up to _CITECHK_COST_GUARD_RUNS runs: (exit code, note
+    and rows of the first run, the least CPU seconds of the runs, wall seconds of the first run, the CPU
+    seconds of each run made). A further run counts only where what it decided (_citecheck_cost_outcome:
+    its exit code, note and rows) is what the first run decided; where it differs, no further run is made
+    and the exit code returned names the difference in place of the first run's, so the caller's check
+    fails, and the CPU seconds returned are the least of the runs before it, all over the guard. This
+    assumes that stray work on the host only adds CPU time to a run (assumed, not established), so the
+    least is the run nearest the hook's own cost, and it is under the guard exactly where some run is."""
+    code, note, rows, cpu, wall = run(root, command, session, launch, extra)
+    first, cpus, counted, last = _citecheck_cost_outcome(code, note, rows, session), [cpu], [cpu], wall
+    while min(counted) > _CITECHK_COST_RUNAWAY and len(cpus) < _CITECHK_COST_GUARD_RUNS:
+        sleep(_citecheck_cost_pause(last))
+        again = "{}-{}".format(session, len(cpus))
+        again_code, again_note, again_rows, again_cpu, last = run(root, command, again, launch, extra)
+        cpus.append(again_cpu)
+        decided = _citecheck_cost_outcome(again_code, again_note, again_rows, again)
+        if decided != first:
+            return ("run {} of {} decided otherwise than the first: exit code {!r}, rows {!r}, note {}".format(
+                len(cpus), _CITECHK_COST_GUARD_RUNS, again_code, again_rows,
+                "the same" if decided[1] == first[1] else "different"),
+                note, rows, min(counted), wall, cpus)
+        counted.append(again_cpu)
+    return code, note, rows, min(counted), wall, cpus
 
 
 def _citecheck_cost_growth(root, small, large):
@@ -13481,6 +13525,72 @@ def _citecheck_cost_guard_cases(tmp):
           (code, rows, cpu > aiqt_hooks._CITECHK_BUDGET, cpu <= _CITECHK_COST_RUNAWAY,
            _CITECHK_COST_RUNAWAY < aiqt_hooks._CITECHK_BUDGET),
           (0, _CITECHK_COST_ROWS[outcome], True, False, True))
+
+
+def _citecheck_cost_least_cases():
+    """_citecheck_cost_least over stubbed runs and a stubbed clock and sleep, nothing really run or waited
+    for. Each stubbed run returns the exit code, note, rows, CPU and wall seconds given (a note naming its
+    own session's key, as the hook's does) and moves the clock on by its wall seconds; each sleep moves it
+    on by the seconds asked.
+    citeledger/check-cost-least-rerun-outcome: a run over the guard followed by a quick run that decides
+    the same (its own session's key aside) passes on the quick run's CPU time; a quick further run that
+    exits 1 with no rows or no note, that times out, that keeps the exit code and rows but changes the note,
+    or a third run whose rows differ, fails the call (the exit code names the difference, the CPU time is
+    the least of the runs before it, over the guard) and no run follows it.
+    citeledger/check-cost-least-pause: no further run and no pause after a run under the guard; before each
+    further run, a pause as long as the run before it took (each run starting that long after the last
+    ended), cut so that a run and its pause stay within _CITECHK_COST_LIMIT, and none after a run that
+    reached it."""
+    rows = [("warn", "lexed", [("tools/a.py:1", "unread")])]
+
+    def note(session):
+        return "head (session key {}) tail".format(aiqt_hooks._cite_sha256(session.encode("utf-8"))[:16])
+
+    def least(results):
+        clock, starts, pauses = [0.0], [], []
+
+        def run(_root, _command, session, _launch, _extra):
+            code, text, found, cpu, wall = results[len(starts)]
+            starts.append(clock[0])
+            clock[0] += wall
+            return code, note(session) if text is None else text, found, cpu, wall
+
+        def sleep(seconds):
+            pauses.append(seconds)
+            clock[0] += seconds
+        got = _citecheck_cost_least(None, "", "cost-least", run=run, sleep=sleep)
+        return got, starts, pauses, clock[0]
+    over, quick = (0, None, rows, 7.0, 7.25), (0, None, rows, 2.0, 2.25)
+    outcomes = []
+    for case, results in (("same-quick", (over, quick)),
+                          ("exit-1-no-rows", (over, (1, None, [], 0.1, 0.25))),
+                          ("no-note", (over, (0, "", rows, 0.1, 0.25))),
+                          ("timeout", (over, ("timeout", "", [], 0.1, 60.5))),
+                          ("note-differs", (over, (0, "other", rows, 0.1, 0.25))),
+                          ("third-rows-differ", (over, (0, None, rows, 6.5, 6.75), (0, None, [], 0.1, 0.25)))):
+        (code, _note, _rows, cpu, _wall, cpus), starts, _pauses, _end = least(results)
+        outcomes.append((case, code if code in (0, "timeout") else str(code).split(":")[0], cpu, len(cpus)))
+    check("citeledger/check-cost-least-rerun-outcome", outcomes,
+          [("same-quick", 0, 2.0, 2),
+           ("exit-1-no-rows", "run 2 of 3 decided otherwise than the first", 7.0, 2),
+           ("no-note", "run 2 of 3 decided otherwise than the first", 7.0, 2),
+           ("timeout", "run 2 of 3 decided otherwise than the first", 7.0, 2),
+           ("note-differs", "run 2 of 3 decided otherwise than the first", 7.0, 2),
+           ("third-rows-differ", "run 3 of 3 decided otherwise than the first", 6.5, 3)])
+    scheduled = []
+    for case, results in (("under-guard", ((0, None, rows, 2.0, 2.25),)),
+                          ("over-then-clean", (over, quick)),
+                          ("over-every-run", (over, over, over)),
+                          ("long-runs", ((0, None, rows, 49.0, 50.0), (0, None, rows, 39.0, 40.0), quick)),
+                          ("at-the-limit", ((0, None, rows, 59.0, 61.0), quick))):
+        (code, _note, _rows, cpu, _wall, cpus), starts, pauses, end = least(results)
+        scheduled.append((case, code, starts, pauses, end <= _CITECHK_COST_GUARD_RUNS * _CITECHK_COST_LIMIT))
+    check("citeledger/check-cost-least-pause", scheduled,
+          [("under-guard", 0, [0.0], [], True),
+           ("over-then-clean", 0, [0.0, 14.5], [7.25], True),
+           ("over-every-run", 0, [0.0, 14.5, 29.0], [7.25, 7.25], True),
+           ("long-runs", 0, [0.0, 60.0, 120.0], [10.0, 20.0], True),
+           ("at-the-limit", 0, [0.0, 61.0], [0.0], True)])
 
 
 def _citecheck_cost_cases(tmp):
@@ -13713,6 +13823,7 @@ def _citecheck_cost_cases(tmp):
     want[("look-alikes", "at-bound-quadratic")] = "not linear"
     check("citeledger/check-cost-shapes", timed, want)
     _citecheck_cost_guard_cases(tmp)
+    _citecheck_cost_least_cases()
     # The linear patterns against the plain ones they replace, on strings drawn from the characters they turn
     # on (a fixed seed, so every run draws the same strings).
     plain_url = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+|<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>")
