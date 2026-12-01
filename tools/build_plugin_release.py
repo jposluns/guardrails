@@ -79,7 +79,11 @@ Lifecycle. The release files are a frozen record, written at the cut and never r
   (both read statically: tomllib, and ast without importing the gate) (exit 1); the hosted marketplace on
   disk must name archive sources of its release with the recorded digests, equal to the archive bytes
   (exit 1); an entry named skills at the root of any plugin other than the skill plugin (skill_dir_problems,
-  T15), which --out refuses, is a finding (exit 1). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
+  T15), which --out refuses, is a finding (exit 1); the versioned skill archive name must be one name across
+  its producers and RELEASING.md (skill_name_problems, S0): gen_skill.versioned_zip_basename, skill_archive_name
+  and the N form of RELEASING.md step 2's four-file sha256sum command must agree at PACKAGING_FIRST_VERSION and
+  at a release VERSION, and the bump checklist must not spell a pre-1.1.1 placeholder name (exit 1; an
+  unreadable RELEASING.md is exit 2). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
   and alias block, and byte-compares each (drift, exit 1), and compares the hosted marketplace with the
   repository marketplace outside the sources (exit 1). Between cuts the repository marketplace may move on,
   so that comparison is not made in the development state. Once the release record carries this release's
@@ -156,6 +160,7 @@ OWNERSHIP_PARTS = (".aiqt", "core", "ownership.toml")
 PORTABILITY_PARTS = ("tools", "check_portability.py")
 CHANGELOG_PARTS = ("changelog.toml",)
 VERSION_PARTS = ("VERSION",)
+RELEASING_PARTS = ("RELEASING.md",)
 MANIFEST_MEMBER = ".claude-plugin/plugin.json"
 CYCLE_MEMBER = "marketplace.json"
 # The one plugin whose archive may carry a skills/ member (T15): the skill plugin carries the chat skill, and the
@@ -197,6 +202,49 @@ def skill_archive_name(version):
 
 # The skill's latest alias (the 1.1.1 freeze writes its 302 line; no bytes of its own, never in SHA256SUMS).
 SKILL_LATEST_NAME = "aiqt-latest.zip"
+
+# The documented skill archive name: RELEASING.md step 2's four-file sha256sum command names it first, in its N
+# form (N the release version), before the instruction file and the two plugin archives.
+_DOC_SKILL_ARCHIVE_RE = re.compile(
+    r"sha256sum\s+site/downloads/(\S+)\s+site/downloads/aiqt-instructions\.md\s+site/downloads/aiqt-plugin-N\.zip")
+# The bump checklist's placeholder spellings of the pre-1.1.1 skill zip name; the checklist runs with each cut from
+# 1.1.1 on, so it must spell the name the producers write.
+_DOC_OLD_SKILL_PLACEHOLDER_RE = re.compile(r"aiqt-skill-<(?:skill version|old|new)>\.zip")
+
+
+def skill_name_problems(root, versions):
+    """S0: the versioned skill archive name the producers spell must be the one RELEASING.md documents. For each
+    version in `versions` (each at or above PACKAGING_FIRST_VERSION), gen_skill.versioned_zip_basename (which
+    names the zip gen_skill.py writes), skill_archive_name (SHA256SUMS, the skill alias line and, through it,
+    check_artifact_checksums) and the N form of RELEASING.md step 2's four-file sha256sum command must give one
+    name. A RELEASING.md without that command, or one whose bump checklist still spells a pre-1.1.1 placeholder
+    name (aiqt-skill-<skill version>.zip, aiqt-skill-<old>.zip or aiqt-skill-<new>.zip), is a finding too. An
+    unreadable or non-UTF-8 RELEASING.md is a BuildError (exit 2)."""
+    import gen_skill  # noqa: PLC0415  lazy, as in the self-test: gen_skill is the producer judged here
+    raw = _read_bytes(root, RELEASING_PARTS, "the release protocol")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise BuildError("RELEASING.md is not UTF-8")
+    findings = []
+    m = _DOC_SKILL_ARCHIVE_RE.search(text)
+    template = m.group(1).strip("`") if m is not None else None
+    if template is None or template.count("N") != 1:
+        findings.append("S0 RELEASING.md step 2 gives no four-file sha256sum command naming the skill archive as "
+                        "site/downloads/<name with N>, so the documented skill archive name cannot be compared")
+        template = None
+    for old in sorted(set(_DOC_OLD_SKILL_PLACEHOLDER_RE.findall(text))):
+        findings.append("S0 RELEASING.md spells the pre-1.1.1 skill zip name {} where the checklist that runs with "
+                        "each cut needs the producers' name ({})".format(old, skill_archive_name("<V>")))
+    for v in versions:
+        names = {"gen_skill.versioned_zip_basename": gen_skill.versioned_zip_basename(v),
+                 "skill_archive_name": skill_archive_name(v)}
+        if template is not None:
+            names["RELEASING.md step 2"] = template.replace("N", v)
+        if len(set(names.values())) != 1:
+            findings.append("S0 the skill archive name for {} disagrees: {}".format(
+                v, ", ".join("{} gives {}".format(k, n) for k, n in sorted(names.items()))))
+    return findings
 
 
 def archive_rel(plugin, version):
@@ -936,6 +984,8 @@ def run_check(root):
         on_disk = archives_on_disk(root)
         findings += lifecycle_problems(on_disk, recorded, version, plugins)
         findings += skill_dir_problems(root, mp)
+        findings += skill_name_problems(root, sorted({PACKAGING_FIRST_VERSION} | ({version} if version else set()),
+                                                     key=version_tuple))
         own, allow = binary_lists(root)
         findings += list_problems({"site/downloads/" + n for n in on_disk | set(recorded)}, own, allow)
         record = None
@@ -1068,6 +1118,12 @@ def _fx_lists(names):
     return own, allow
 
 
+# The fixture release protocol: step 2's four-file command in the shape RELEASING.md gives it (S0).
+_FX_RELEASING = ("2. Compute. From the 1.1.1 pack\n   release on, compute over four files: `sha256sum site/downloads/aiqt-N.zip\n"
+                 "   site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip\n"
+                 "   site/downloads/aiqt-hooks-plugin-N.zip`.\n")
+
+
 def _fx_tree(base, tree_version="1.1.1\n", plugin_version=_FX_V, deps=("aiqt",), records=(), listed=()):
     files = {
         "VERSION": tree_version,
@@ -1087,6 +1143,7 @@ def _fx_tree(base, tree_version="1.1.1\n", plugin_version=_FX_V, deps=("aiqt",),
                 "plugin/aiqt/skills/", "plugin/aiqt-hooks/hooks/")]}),
         "changelog.toml": _fx_changelog(list(records) or [("1.0.5", None)]),
         "site/_redirects": "/rule1 /rules/#rule1 301\n",
+        "RELEASING.md": _FX_RELEASING,
     }
     own, allow = _fx_lists(listed)
     files[".aiqt/core/ownership.toml"] = own
@@ -1152,7 +1209,8 @@ def self_test_main(_mkdtemp=None):
     print("SELF-TEST PASS: T1 determinism, T2 byte layout, T3 root layout, T4 members, T5 identity, "
           "T6 dependency, T7 sources, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle, "
           "T12 environment, T13 lists, T14 skill archive and alias, T15 skill placement (no skills/ in the hooks "
-          "archive or, under --check, the hooks plugin root), N3 hosted version alignment, and the threshold constant all hold")
+          "archive or, under --check, the hooks plugin root), S0 one skill archive name across gen_skill, this tool "
+          "and RELEASING.md, N3 hosted version alignment, and the threshold constant all hold")
     return 0
 
 
@@ -1546,6 +1604,32 @@ def _self_test_cases(tmp, expect, gen_skill):
     expect("T14", r is not None and skill_line in (r / "site/_redirects").read_text(encoding="utf-8").split("\n")
            and _quiet(run_check, r) == 0,
            "the skill latest 302 line must survive the alias block render and pass --check")
+
+    # S0 skill archive name: gen_skill.versioned_zip_basename, skill_archive_name and RELEASING.md step 2 give one
+    # name. Each break below is one finding and fails --check (exit 1); an absent RELEASING.md is exit 2.
+    r = _fx_tree(tmp / "s0", tree_version="1.1.1-dev\n")
+    got = skill_name_problems(r, [PACKAGING_FIRST_VERSION, "1.2.0"])
+    expect("S0", got == [] and _quiet(run_check, r) == 0,
+           "the producers and RELEASING.md must agree on aiqt-<V>.zip (got {})".format(got))
+    for label, doc in (("the old name in step 2", _FX_RELEASING.replace("aiqt-N.zip", "aiqt-skill-N.zip")),
+                       ("no step 2 command", "2. Compute.\n"),
+                       ("an old checklist placeholder", _FX_RELEASING + "git add site/downloads/aiqt-skill-<new>.zip\n")):
+        (r / "RELEASING.md").write_text(doc, encoding="utf-8")
+        got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
+        expect("S0", len(got) == 1 and _quiet(run_check, r) == 1,
+               "{} must be one S0 finding and fail --check (got {})".format(label, got))
+    (r / "RELEASING.md").write_text(_FX_RELEASING, encoding="utf-8")
+    saved_basename = gen_skill.versioned_zip_basename
+    try:
+        gen_skill.versioned_zip_basename = "aiqt-skill-{}.zip".format
+        got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
+        rc = _quiet(run_check, r)
+    finally:
+        gen_skill.versioned_zip_basename = saved_basename
+    expect("S0", len(got) == 1 and "gen_skill.versioned_zip_basename gives aiqt-skill-1.1.1.zip" in got[0] and rc == 1,
+           "a producer writing the old name must be one S0 finding and fail --check (got {}, {})".format(got, rc))
+    (r / "RELEASING.md").unlink()
+    expect("S0", _quiet(run_check, r) == 2, "an absent RELEASING.md must fail closed (exit 2)")
 
     # T12 environment.
     saved = os.environ.get("AIQT_SITE_HOST")

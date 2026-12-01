@@ -52,19 +52,19 @@ html = '''<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <cod
 [[body]]
 component = "code"
 id = "plugin-install"
-# The plugin install commands (the fleet plugin distribution standard, section 5): add the marketplace once, by
-# the hosted catalog or by the repository, then install one of the two plugins. No version is typed here; the
-# hosted catalog (site/marketplace.json) is rendered by tools/build_plugin_release.py at each release cut.
-text = """# Add the marketplace: the hosted catalog
-/plugin marketplace add https://aiqt.ai/marketplace.json
-# or the GitHub repository
+# The plugin install commands (the fleet plugin distribution standard, section 5): add the marketplace once,
+# then install one of the two plugins. No version is typed here. The hosted catalog (site/marketplace.json) and
+# site/downloads/SHA256SUMS are rendered by tools/build_plugin_release.py at a release cut, so before the first
+# cut that ships the plugins this page names neither: gen_draft_site.py refuses a page that names a site path
+# the site tree lacks. The cut adds the hosted route here once those files are in the tree (RELEASING.md step 3).
+text = """# Add the marketplace from the GitHub repository
 /plugin marketplace add jposluns/guardrails
 
 # The skill only
 /plugin install aiqt@aiqt
 # The skill and the hooks
 /plugin install aiqt-hooks@aiqt"""
-note = "The hosted catalog and the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip, each listed in /downloads/SHA256SUMS) are published with each release, starting with the first release that ships the plugins."
+note = "A hosted catalog on aiqt.ai, with the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip) and their checksum list, is published with the first release that ships the plugins. This page gives its address once that release is out."
 
 [[body]]
 component = "section"

@@ -844,10 +844,10 @@ def run(root, lister=_list_tracked):
 
 
 # --- self-test --------------------------------------------------------------------------------------
-# The finding-1..5 regressions are pure in-memory cases (value-span identity masking, the whole-document
-# cross-line identity catch, the malformed-attribution fail-closed, case-folded and operator-scoped
-# matching, pathname scanning, and, through an INJECTED lister/reader, the enumeration, symlink/type
-# classification, and unreadable-binary/git-enumeration fail-closed paths). They ALWAYS run: no
+# The in-memory regressions are pure cases (the C1 attribution mask's value-span identity masking, the
+# whole-document cross-line identity catch, the malformed-attribution fail-closed, case-folded and
+# operator-scoped matching, pathname scanning, and, through an INJECTED lister/reader, the enumeration,
+# symlink/type classification, and unreadable-binary/git-enumeration fail-closed paths). They ALWAYS run: no
 # writable tempdir, no chmod, no symlink support, no wall clock, no randomness. A real-surface end-to-end
 # layer runs additionally where a writable tempdir exists; every case it cannot run (no tempdir, no
 # symlink support, no git) is a NAMED NOT RUN failure (nonzero exit), never a skip beside a PASS.
@@ -2765,7 +2765,7 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     if find_operational_terms("wholly portable prose", term_grams, maxn):
         failures.append("find_operational_terms found a term in clean prose")
 
-    # Finding 1: VALUE-SPAN masked identity. In the manifest, only the [plugin] author-name/author-email
+    # C1 attribution mask: VALUE-SPAN masked identity. In the manifest, only the [plugin] author-name/author-email
     # VALUE spans are masked; the SAME identity in a description field on another line survives and fails.
     manifest_text = (
         '[plugin]\nname = "aiqt-hooks"\n'
@@ -2774,11 +2774,11 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     mf = scan_text(IDENTITY_MANIFEST, manifest_text, ident_forms, ident_maxn, term_grams, maxn)
     mf_c1 = [f for f in mf if "portability C1" in f]
     if any(":3:" in f or ":4:" in f for f in mf_c1):
-        failures.append("finding 1: identity flagged in its own [plugin] attribution value (should mask)")
+        failures.append("C1 attribution mask: identity flagged in its own [plugin] attribution value (should mask)")
     if not any(":5:" in f for f in mf_c1):
-        failures.append("finding 1: identity in a non-attribution manifest field was not flagged")
+        failures.append("C1 attribution mask: identity in a non-attribution manifest field was not flagged")
 
-    # Finding 1 (plugin.json): only the TOP-LEVEL author object's name/email value spans are masked; a
+    # C1 attribution mask (plugin.json): only the TOP-LEVEL author object's name/email value spans are masked; a
     # description carrying the identity fails, and the top-level package "name" is not the identity.
     pj_text = (
         '{{\n  "name": "aiqt-hooks",\n  "author": {{\n'
@@ -3691,8 +3691,8 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
         for f in failures:
             print("  - " + f)
         return 1
-    core = ("the finding-1..5 regressions ran in memory and hold (value-span identity masking, the "
-            "whole-document cross-line catch, nested-author non-exemption, malformed-attribution "
+    core = ("the in-memory regressions ran and hold (the C1 attribution mask's value-span identity masking, "
+            "the whole-document cross-line catch, nested-author non-exemption, malformed-attribution "
             "fail-closed, case-folded and operator-scoped matching, pathname scanning, and the injected "
             "lister/reader enumeration, symlink/gitlink/type, git-enumeration and unreadable-binary "
             "fail-closed paths, plus the exemption marker)")

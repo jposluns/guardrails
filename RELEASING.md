@@ -99,7 +99,7 @@ within the windows above.
    there and the `python-version` pin of every host-patch job (`opf-host-patch`,
    `git-fixture-env-core-host-patch` and the 43 config shard jobs
    `git-fixture-env-config-<lane>-shard-K-host-patch`) in `.github/workflows/quality.yml` together. After the freeze the
-   release artifacts (the version-numbered `site/downloads/aiqt-skill-<skill version>.zip`, which the site
+   release artifacts (the version-numbered `site/downloads/aiqt-<skill version>.zip`, which the site
    links to, and `site/downloads/aiqt-instructions.md`) and their generating inputs (the corpus and
    `tools/gen_skill.py`) do not change; `site/downloads/aiqt-skill.zip` is a stable "latest" alias kept
    byte-identical to the version-numbered copy (both are written from the same bytes, and `gen_skill
@@ -116,9 +116,10 @@ within the windows above.
    do not change after the freeze, and a released archive is never rewritten (the tool refuses bytes that
    differ from a recorded digest, exit 2). The
    release-metadata edits prescribed below (the recorded digests, the evidence fields, the attestation
-   row with its regenerated branch-integrity artifacts, the tag key, and the hosted marketplace,
-   `SHA256SUMS` and latest-alias block that `build_plugin_release.py` renders from the recorded digests)
-   are the only changes permitted after this point. For the genesis (first recorded) release, the freeze pull request also carries the
+   row with its regenerated branch-integrity artifacts, the tag key, the hosted marketplace,
+   `SHA256SUMS` and latest-alias block that `build_plugin_release.py` renders from the recorded digests,
+   and, at the first packaging release, the install page's hosted-catalog route that step 3 adds once
+   those files exist) are the only changes permitted after this point. For the genesis (first recorded) release, the freeze pull request also carries the
    `demonstration` file that the step 5b first-pin evidence references: the gate resolves that reference
    in the candidate tree, so the file must be committed before the freeze. Its content is not defined
    here; it remains open under the first-release-evidence item.
@@ -203,7 +204,9 @@ within the windows above.
    (exit 2), not read as an adopter tree. Only the latest skill version is served: exactly
    one version-numbered zip sits under `site/downloads/`, and `gen_skill.py --check` reports a stale or
    missing one as latest-only drift. The concrete version-numbered
-   filename `aiqt-skill-<skill version>.zip` is spelled as a literal in four places, kept consistent by a
+   filename `aiqt-<skill version>.zip` (the fleet standard's name of step 2, which
+   `gen_skill.versioned_zip_basename` gives every skill version from 1.1.1 on; the zips published before,
+   up to `aiqt-skill-1.0.6.zip`, keep their old name) is spelled as a literal in four places, kept consistent by a
    fail-closed version-match assertion in `gen_skill.build_outputs` plus `gen_skill.py`'s latest-only
    refusal and `--check` (each names a stale version-numbered zip; the generator never deletes it), not by
    true single-sourcing (`versioned_zip_basename` is only the shared
@@ -236,10 +239,12 @@ within the windows above.
    (`LICENSE`, `skill-source.md`, the hooks manifest, `docs/evidence.md`, `VERSION`) break the link by copying the
    file and moving the copy over it; never `git rm` an input.
    Then run `python3 tools/gen_skill.py`. The generator never deletes a file: this first run refuses
-   (exit 2) and names the stale prior-version `aiqt-skill-<old>.zip`. Remove it yourself with
-   `git rm site/downloads/aiqt-skill-<old>.zip`, then rerun `python3 tools/gen_skill.py`, which repacks
+   (exit 2) and names the stale prior-version zip, `aiqt-<old>.zip` (at the 1.1.1 cut it is
+   `aiqt-skill-1.0.6.zip`, the last zip published under the old name). Remove it yourself with
+   `git rm site/downloads/aiqt-<old>.zip` (at the 1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.6.zip`),
+   then rerun `python3 tools/gen_skill.py`, which repacks
    both zips (a surviving stale zip stays a `--check` latest-only drift), and stage the new zip with
-   `git add site/downloads/aiqt-skill-<new>.zip`. Note that from the 1.1.1 pack
+   `git add site/downloads/aiqt-<new>.zip`. Note that from the 1.1.1 pack
    release on, the skill version equals the pack version (see the top of this checklist), so this bump
    happens with each release cut. A bump that misses spot a leaves
    the assertion firing (fail-closed exit 2); a bump that misses spot b, c, or d is caught by the relevant
@@ -247,10 +252,10 @@ within the windows above.
    repoint the install pages' downloads at the new versioned filename, in four places that spell the
    skill version as literals (not derived from it): the download link in `site/draft-src/install.toml`;
    in `site/draft-src/install-details.toml`, the Skill `download` entry's `href`
-   (`/downloads/aiqt-skill-<skill version>.zip`), its `filename` (`aiqt-skill-<skill version>.zip`) and
+   (`/downloads/aiqt-<skill version>.zip`), its `filename` (`aiqt-<skill version>.zip`) and
    the version prose in its `html`, which from the 1.1.1 pack release on is the ruled sentence "The Skill
    is version <pack version>, matching AIQT pack release <pack version>." with both numbers equal to
-   `VERSION`; and the `/downloads/aiqt-skill-<skill version>.zip` entry of `KEPT_LIVE_PATHS` in
+   `VERSION`; and the `/downloads/aiqt-<skill version>.zip` entry of `KEPT_LIVE_PATHS` in
    `tools/gen_draft_site.py`. Search `site/draft-src/` for the old skill version and update any other prose
    that names it: from the 1.1.1 pack release on, the teams and future pages name no separate chat Skill
    version. On a release `VERSION` at or above 1.1.1, `gen_draft_site.py` refuses (exit 2, "the
@@ -269,8 +274,8 @@ within the windows above.
    refused when `gen_changelog.py` has not run since the fold. Finally, set the `Version X.Y.Z` line in the two
    hand-written condensations (`site/downloads/aiqt-instructions-8k.md`, `-5k.md`) and
    re-bless them with `python3 tools/check_sized_instructions.py --update`. Before the generator sweep,
-   confirm that both index changes are in place: `git rm site/downloads/aiqt-skill-<old>.zip` and
-   `git add site/downloads/aiqt-skill-<new>.zip`. Otherwise `gen_manifest.py` refuses the untracked binary
+   confirm that both index changes are in place: `git rm site/downloads/aiqt-<old>.zip` (at the 1.1.1 cut,
+   `aiqt-skill-1.0.6.zip`) and `git add site/downloads/aiqt-<new>.zip`. Otherwise `gen_manifest.py` refuses the untracked binary
    (exit 2, "is not a tracked in-scope path; fail-closed"). Stage the cut records the same way
    (`git add .aiqt/release-cut.toml .aiqt/core/ownership.toml`, plus `.aiqt/pending-fixes.toml` when the
    cut keeps one): `gen_manifest.py` reads the tracked set from the git index, so it refuses an unstaged
@@ -331,9 +336,9 @@ within the windows above.
    homes = 1
    worklog = 1
    ```
-2. Compute. From the repository root on the frozen tree, run
-   `sha256sum site/downloads/aiqt-skill-<skill version>.zip site/downloads/aiqt-instructions.md` (the one
-   version-numbered zip present under `site/downloads/`). These two files are the release artifacts (the
+2. Compute. From the repository root on the frozen tree of a pack release before 1.1.1, run
+   `sha256sum site/downloads/aiqt-skill-<pre-1.1.1 skill version>.zip site/downloads/aiqt-instructions.md`
+   (the one version-numbered zip present under `site/downloads/`). These two files are the release artifacts (the
    packaged skill and its instructions), matching the set named in
    the evidence page and the `changelog.toml` reserved-key example. The mapping exports under
    `site/downloads/` (`mappings.csv`, `mappings.json`) are reference data regenerated from the corpus and
@@ -345,9 +350,13 @@ within the windows above.
    release on, compute over four files: `sha256sum site/downloads/aiqt-N.zip
    site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip
    site/downloads/aiqt-hooks-plugin-N.zip`. The skill archive carries the fleet standard's name,
-   `aiqt-<version>.zip`, from that release on (the 1.1.1 freeze renames it in `tools/gen_skill.py` and adds
-   its `/downloads/aiqt-latest.zip` 302 line to `site/_redirects`); the checksum gate refuses the older
-   `aiqt-skill-N.zip` spelling there. The hosted marketplace, `SHA256SUMS` and the latest aliases are not
+   `aiqt-<version>.zip`, from that release on: `gen_skill.versioned_zip_basename` gives every skill version
+   from 1.1.1 on that name, so the 1.1.1 freeze's skill bump (spot b) spells `aiqt-1.1.1.zip`, and the freeze
+   adds its `/downloads/aiqt-latest.zip` 302 line to `site/_redirects`. The checksum gate refuses the older
+   `aiqt-skill-N.zip` spelling there, and `python3 -I -B tools/build_plugin_release.py --check` fails (exit 1,
+   check S0) when `gen_skill.versioned_zip_basename`, `build_plugin_release.skill_archive_name` and the
+   `aiqt-N.zip` of the command above name different files, or when the bump checklist in step 1 spells a
+   pre-1.1.1 placeholder name. The hosted marketplace, `SHA256SUMS` and the latest aliases are not
    recorded: they are rendered from these digests.
 3. Record. Add a `[release.artifacts]` sub-table to the latest `[[release]]` in `changelog.toml`,
    listing every release artifact from step 2 with its `sha256:<64 lowercase hex>` digest. This arms the
@@ -393,6 +402,17 @@ within the windows above.
    site/_redirects .aiqt/core/ownership.toml`, rerun `python3 tools/gen_manifest.py` (the new tracked
    files change the manifest), and require exit 0 from `python3 tools/gen_manifest.py --check`,
    `python3 -I -B tools/check_byte_canon.py` and `python3 -I -B tools/check_portability.py`.
+
+   The install page names the hosted catalog only once `site/marketplace.json` is in the tree:
+   `python3 tools/gen_draft_site.py` refuses (exit 2, "names ... but site/ holds no file at that path") a
+   page that names a site path the site tree lacks, by its `https://aiqt.ai` address or as a root-relative
+   path of two or more segments in its text, so before the first packaging release the page gives only the
+   GitHub repository route. At that release only (1.1.1), after the second run above has written
+   `site/marketplace.json` and `site/downloads/SHA256SUMS`, add the hosted route to the `plugin-install`
+   block of `site/draft-src/install.toml` (`/plugin marketplace add https://aiqt.ai/marketplace.json`,
+   before the repository route) and reword its note to name the published catalog, then run
+   `python3 tools/gen_draft_site.py` (exit 0) and regenerate the manifest last as above. Later releases keep
+   the route and change nothing there.
 4. Evidence. Fill the "Built from" and "Checksum" fields on the evidence page with the release tag and
    the per-artifact digests, each digest reproduced verbatim. This reproduction is a manual step: the
    gate confirms only that each recorded digest string appears somewhere on the page (a best-effort

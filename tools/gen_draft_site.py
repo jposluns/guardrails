@@ -5,8 +5,11 @@ placeholder page each keeps (noindex, linking the root).
   gen_draft_site.py              write every registered page
   gen_draft_site.py --check      exit 1 if any target differs from a fresh build or a page folder holds an
                                  unlisted page or a leftover temporary page file (TEMP_NAME_RE),
-                                 2 if one cannot be read or a root-relative link resolves
-                                 to nothing the site serves (both checks also run on a normal run); it
+                                 2 if one cannot be read, a root-relative link resolves
+                                 to nothing the site serves, or a page names a site path
+                                 (its own https origin, or a root-relative path of 2 or more
+                                 segments in its text) that the site tree lacks
+                                 (named_path_findings); these checks also run on a normal run; it
                                  also compares the reference CLI status lines (STATUS_LINES)
   gen_draft_site.py --self-test  assert the shell, the components, the refusals and the base-path rules
 
@@ -2243,6 +2246,78 @@ def unresolved_links(outputs, sites=SITES, tree=ROOT):
     return found
 
 
+class _NamedText(HTMLParser):
+    """The text a page shows (code and prose alike, character references decoded) and the href values of
+    its anchors, so a path the page names in words is read as well as one it links."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text = []
+        self.hrefs = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.hrefs.extend(value for name, value in attrs if name == "href" and isinstance(value, str))
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+# A root-relative path named in a page's text: at least 2 segments ("/downloads/SHA256SUMS"), so a 1-segment
+# slash command such as "/plugin" is not read as a path, and not inside a word, a number or another URL.
+_NAMED_ROOT_PATH = re.compile(r"(?<![\w/.:@~%-])(/[A-Za-z0-9._~%-]+(?:/[A-Za-z0-9._~%-]*)+)")
+# The trailing sentence punctuation a named path or URL never ends with.
+_NAMED_TRAIL = ".,;:!?"
+
+
+def _site_path_present(site, path, pages, redirects, tree):
+    """True when the root-relative `path` (no #fragment or ?query) is a page the site generates, the source
+    of a rule in its live root's _redirects file, or a file in its live root tree: the path as-is, plus
+    ".html", or its folder's index.html."""
+    if path in pages or path in redirects:
+        return True
+    rel = path.strip("/")
+    if rel and any(unquote(segment) in ("", ".", "..") for segment in rel.split("/")):
+        return False
+    live = Path(tree) / site["live"]
+    candidates = [live / rel / "index.html"] if rel else [live / "index.html"]
+    if rel and not path.endswith("/"):
+        candidates += [live / rel, live / (rel + ".html")]
+    return any(candidate.is_file() for candidate in candidates)
+
+
+def named_path_findings(outputs, sites=SITES, tree=ROOT):
+    """Every site path a built page names that the site tree lacks, so a page never points a reader at a file
+    the published site does not serve. A path is named by the site's own https origin (_origin) in the page's
+    text or in an anchor's href, or as a root-relative path of 2 or more segments in its text (a root-relative
+    href is unresolved_links' to judge). It must resolve as _site_path_present says, in the site's live root
+    under `tree`; the #fragment and ?query are set aside. A path a release renders later (the hosted
+    marketplace) is therefore named only once that file is in the tree."""
+    found = []
+    for site in sites:
+        prefix = site["root"] + "/"
+        rels = sorted(target[len(prefix):] for target in outputs if target.startswith(prefix))
+        pages = {_page_url(site, rel) for rel in rels}
+        redirects = _redirect_sources(Path(tree) / site["live"] / "_redirects")
+        origin = _origin(site)
+        own = re.compile(re.escape(origin) + r"(/[^\s\"'<>()]*)?(?![\w.-])")
+        for rel in rels:
+            parser = _NamedText()
+            parser.feed(outputs[prefix + rel])
+            parser.close()
+            text = "\n".join(parser.text)  # each text run on its own line: no path runs on into the next
+            named = [m.group(1) or "/" for m in own.finditer(text)]
+            named += [m.group(1) or "/" for href in parser.hrefs for m in [own.fullmatch(href.strip(_URL_SPACE))]
+                      if m is not None]
+            named += [m.group(1) for m in _NAMED_ROOT_PATH.finditer(text)]
+            for value in named:
+                path = value.rstrip(_NAMED_TRAIL).partition("#")[0].split("?", 1)[0] or "/"
+                if not _site_path_present(site, path, pages, redirects, tree):
+                    found.append("{}{}: names {} but {}/ holds no file at that path".format(
+                        prefix, rel, value.rstrip(_NAMED_TRAIL), site["live"]))
+    return sorted(set(found))
+
+
 # The name run() gives a page's temporary file beside its target: "." + the target's name + "." + the
 # writing process id + ".tmp", or, when a file is already at that name, the same with "." + n inserted
 # before ".tmp" (_temp_names). One left in a page folder (a run killed between its write and its replace)
@@ -2313,7 +2388,7 @@ def run(root, check, outputs=None):
         print("error: refused: {}".format(exc), file=sys.stderr)
         return 2
     try:
-        unresolved = unresolved_links(outputs)
+        unresolved = unresolved_links(outputs) + named_path_findings(outputs)
     except (OSError, ValueError) as exc:
         print("error: cannot read a redirects file ({}); fail-closed".format(exc), file=sys.stderr)
         return 2
@@ -4774,6 +4849,36 @@ def _self_test():
         expect(name, len(got) == want, got)
     got = unresolved_links(with_link(outputs, staged_home, '<a href=" /development">x</a>'), staged_)
     expect("links/staged-whitespace-named", len(got) == 1 and "leading or trailing whitespace" in got[0], got)
+
+    # Named site paths (named_path_findings): a page may name, in its text or an anchor, only a site path the
+    # site tree holds, so the install page never points at a release file (the hosted marketplace,
+    # SHA256SUMS) before the cut renders it. The declared pages pass on this tree; each case adds 1 name.
+    expect("named/live-clean", named_path_findings(live_outputs) == [], named_path_findings(live_outputs))
+    live_home = "site/index.html"
+    for name, markup, want in (
+            ("named/own-origin-absent-in-code-flagged", "<pre>/plugin marketplace add https://aiqt.ai/absent.json"
+             "</pre>", 1),
+            ("named/own-origin-absent-in-prose-flagged", "<p>See https://aiqt.ai/downloads/absent.zip.</p>", 1),
+            ("named/own-origin-absent-anchor-flagged", '<a href="https://aiqt.ai/absent/">x</a>', 1),
+            ("named/root-relative-absent-in-prose-flagged", "<p>each listed in /downloads/ABSENTSUMS</p>", 1),
+            ("named/own-origin-file-passes", "<p>Read https://aiqt.ai/llms.txt.</p>", 0),
+            ("named/own-origin-page-with-fragment-passes", "<p>https://aiqt.ai/install/#plugin</p>", 0),
+            ("named/own-origin-redirect-source-passes", "<p>https://aiqt.ai/rule1</p>", 0),
+            ("named/root-relative-file-passes", "<p><code>/downloads/aiqt-instructions.md</code>.</p>", 0),
+            ("named/slash-command-not-a-path", "<pre>/plugin install aiqt@aiqt\n/reload-plugins</pre>", 0),
+            ("named/other-origin-not-judged", "<p>https://opfiles.ai/absent.json and https://example.com/a/b</p>",
+             0),
+            ("named/lookalike-host-not-judged", "<p>https://aiqt.ai.example/absent.json</p>", 0)):
+        got = named_path_findings(with_link(live_outputs, live_home, markup))
+        expect(name, len(got) == want, got)
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-named-") as named_tree:
+        os.makedirs(Path(named_tree) / "site")
+        one = {live_home: "<main><pre>/plugin marketplace add https://aiqt.ai/marketplace.json</pre></main>"}
+        got = named_path_findings(one, (SITES[0],), named_tree)
+        expect("named/catalog-before-cut-flagged", len(got) == 1 and "/marketplace.json" in got[0], got)
+        Path(named_tree, "site", "marketplace.json").write_text("{}\n", encoding="utf-8")
+        got = named_path_findings(one, (SITES[0],), named_tree)
+        expect("named/catalog-after-cut-passes", got == [], got)
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-bare-") as bare:
         for site_ in SITES:
             os.makedirs(Path(bare) / site_["live"])
@@ -5828,7 +5933,8 @@ def _self_test():
           "sentence required with both numbers equal to VERSION, the retired phrase and a separate team or "
           "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
           "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
-          "the rail lists sections, the link rules, kept live paths, the mappings bodies, promotion "
+          "the rail lists sections, the link rules, named site paths held to the site tree, kept live paths, "
+          "the mappings bodies, promotion "
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
           "a symbolically linked parent directory there refused, each layer of the read driven on its "

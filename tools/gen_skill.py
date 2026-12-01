@@ -37,7 +37,8 @@ entry and at most SKILL_ZIP_MAX_FILES files.
 
 Latest only, allow-listed: only the current skill version is served, and the top
 level of site/downloads admits ONLY declared outputs: this generator's (aiqt-instructions.md,
-aiqt-skill.zip, the current aiqt-skill-<version>.zip), the generated aiqt/ directory, and the top-level
+aiqt-skill.zip, the current version-numbered zip: aiqt-<version>.zip from the 1.1.1 pack release on,
+aiqt-skill-<version>.zip before it, see versioned_zip_basename), the generated aiqt/ directory, and the top-level
 outputs of the two sibling owners, read from each owner's own table (gen_mappings.GENSRC_OUTPUTS:
 mappings.csv and mappings.json; check_sized_instructions.SIZED: the two sized condensations). Any OTHER
 entry, whatever its name, case or type (a stale versioned zip, a backup, a case or separator variant, a
@@ -676,19 +677,34 @@ def render_skill(data):
     return "\n\n".join(blocks) + "\n"
 
 
+# The version-numbered skill zip's name prefix. From PACK_ALIGN_FIRST_VERSION on the zip carries the fleet
+# standard's <project>-<version>.zip name, aiqt-<version>.zip: the name RELEASING.md step 2 requires and
+# build_plugin_release.skill_archive_name spells (its --check fails when the three disagree). A skill version
+# below it keeps the name its zip was published under, aiqt-skill-<version>.zip.
+_STANDARD_ZIP_PREFIX = "aiqt-"
+_LEGACY_ZIP_PREFIX = "aiqt-skill-"
+
+
 def versioned_zip_basename(version):
-    """The version-numbered download filename for a skill version, e.g. 'aiqt-skill-1.0.6.zip'. This is the
-    shared SHAPE helper: it spells the filename PATTERN in one place, so the build-time match assertion and any other caller derive the name the same way. It is NOT the
+    """The version-numbered download filename for a skill version: 'aiqt-<version>.zip' from
+    PACK_ALIGN_FIRST_VERSION on (e.g. 'aiqt-1.1.1.zip'), and the published 'aiqt-skill-<version>.zip' for a
+    plain version below it (e.g. 'aiqt-skill-1.0.6.zip'); a version that is not plain MAJOR.MINOR.PATCH gets the
+    standard name. This is the shared SHAPE helper: it spells the filename PATTERN in one place, so the
+    build-time match assertion and any other caller derive the name the same way. It is NOT the
     single source of the concrete versioned name: that name is spelled as a literal in several spots (the
     four in RELEASING.md's bump checklist: the skill-source.md meta version, the ZIP_VERSIONED_PARTS literal
     and its GENSRC_OUTPUTS target, check_portability.BINARY_ALLOW, and ownership.toml [checkout].binary).
     Those literals are kept consistent by the fail-closed version-match assertion in build_outputs plus the
     bump checklist, not by true single-sourcing."""
-    return "aiqt-skill-{}.zip".format(version)
+    parsed = _semver_tuple(version)
+    if parsed is not None and parsed < _semver_tuple(PACK_ALIGN_FIRST_VERSION):
+        return "{}{}.zip".format(_LEGACY_ZIP_PREFIX, version)
+    return "{}{}.zip".format(_STANDARD_ZIP_PREFIX, version)
 
 
-# A versioned skill zip is exactly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip' (strict, case-sensitive).
-_VERSIONED_ZIP = re.compile(r"^aiqt-skill-[0-9]+\.[0-9]+\.[0-9]+\.zip$")
+# A versioned skill zip is exactly 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' or the earlier
+# 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip' (strict, case-sensitive), so a stale zip of either name is named as one.
+_VERSIONED_ZIP = re.compile(r"^aiqt-(?:skill-)?[0-9]+\.[0-9]+\.[0-9]+\.zip$")
 
 
 def _sibling_downloads_outputs():
@@ -712,9 +728,10 @@ def _sibling_downloads_outputs():
 
 
 def is_versioned_zip(filename):
-    """True for a version-numbered skill zip basename, strictly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip'.
-    The stable alias aiqt-skill.zip has no version segment, so it does not match. A backup, a 'v' prefix, a
-    case variant or a suffix (aiqt-skill-backup.zip, AIQT-skill-1.0.5.zip, aiqt-skill-1.0.5.ZIP) does not
+    """True for a version-numbered skill zip basename, strictly 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' or the
+    earlier 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip'. A plugin archive (aiqt-plugin-<V>.zip) has no version
+    right after 'aiqt-', so it does not match. The stable alias aiqt-skill.zip has no version segment, so it
+    does not match. A backup, a 'v' prefix, a case variant or a suffix (aiqt-skill-backup.zip, AIQT-skill-1.0.5.zip, aiqt-skill-1.0.5.ZIP) does not
     match either; latest_only_problems refuses those as unrecognised skill entries."""
     return _VERSIONED_ZIP.fullmatch(filename) is not None
 
@@ -1003,11 +1020,13 @@ def _write_output(root_fd, root, path, content):
 
 
 def zip_versioned_version():
-    """The version substring embedded in the ZIP_VERSIONED_PARTS basename ('aiqt-skill-<v>.zip'). Lets the
+    """The version substring embedded in the ZIP_VERSIONED_PARTS basename ('aiqt-<v>.zip', or the earlier
+    'aiqt-skill-<v>.zip'). Lets the
     self-test and conformance fixtures pin their skill meta version to the shipped literal, so the
     version-match assertion in build_outputs passes for a well-formed fixture and fires only on a mismatch."""
     base = ZIP_VERSIONED_PARTS[-1]
-    return base[len("aiqt-skill-"):-len(".zip")]
+    prefix = _LEGACY_ZIP_PREFIX if base.startswith(_LEGACY_ZIP_PREFIX) else _STANDARD_ZIP_PREFIX
+    return base[len(prefix):-len(".zip")]
 
 
 def render_zip(data, license_text):
@@ -1078,10 +1097,11 @@ def render_provenance(data):
         "- Source corpus hash: {}".format(data["corpus_hash"]),
         "- Included rules (by corpus id): {}".format(", ".join(data["included_ids"])),
         "",
-        "The published aiqt-skill.zip and its version-numbered copy aiqt-skill-{}.zip are "
+        "The published aiqt-skill.zip and its version-numbered copy {} are "
         "byte-identical, packed deterministically by the same generator: each carries this same SKILL.md "
         "(byte-identical to the text recorded here) and the canonical LICENSE (Apache License 2.0), so a "
-        "recipient of the download alone also receives the licence terms.".format(m["version"]),
+        "recipient of the download alone also receives the licence terms.".format(
+            versioned_zip_basename(m["version"])),
     ]
     return "\n".join(lines) + "\n"
 
@@ -3695,9 +3715,37 @@ def self_test_main():
         if ZIP_PARTS != _CONTRACT_DOWNLOADS + (_CONTRACT_LATEST,):
             failures.append("the stable download is {!r}, expected {!r}".format(
                 "/".join(ZIP_PARTS), "/".join(_CONTRACT_DOWNLOADS + (_CONTRACT_LATEST,))))
-        if ZIP_VERSIONED_PARTS != _CONTRACT_DOWNLOADS + ("aiqt-skill-{}.zip".format(zip_versioned_version()),):
-            failures.append("the version-numbered download is {!r}, expected site/downloads/"
-                            "aiqt-skill-<version>.zip".format("/".join(ZIP_VERSIONED_PARTS)))
+        # The contract name, spelled here independently of versioned_zip_basename: aiqt-<version>.zip from
+        # 1.1.1 on (RELEASING.md step 2), the published aiqt-skill-<version>.zip below it.
+        contract_v = zip_versioned_version()
+        contract_name = ("aiqt-skill-{}.zip" if _semver_tuple(contract_v) is not None
+                         and _semver_tuple(contract_v) < (1, 1, 1) else "aiqt-{}.zip").format(contract_v)
+        if ZIP_VERSIONED_PARTS != _CONTRACT_DOWNLOADS + (contract_name,):
+            failures.append("the version-numbered download is {!r}, expected site/downloads/{} (aiqt-<version>.zip "
+                            "from 1.1.1 on, aiqt-skill-<version>.zip below it)".format(
+                                "/".join(ZIP_VERSIONED_PARTS), contract_name))
+        # The name rule itself, on both sides of the first aligned release, and the stale-zip pattern for both
+        # names: a skill zip from 1.1.1 on carries the name RELEASING.md step 2 requires, never the old one.
+        for version, want in (("1.0.6", "aiqt-skill-1.0.6.zip"), ("1.1.0", "aiqt-skill-1.1.0.zip"),
+                              ("1.1.1", "aiqt-1.1.1.zip"), ("1.2.0", "aiqt-1.2.0.zip"), ("2.0.0", "aiqt-2.0.0.zip")):
+            if versioned_zip_basename(version) != want:
+                failures.append("versioned_zip_basename({!r}) is {!r}, expected {!r}".format(
+                    version, versioned_zip_basename(version), want))
+        for name, want in (("aiqt-1.1.1.zip", True), ("aiqt-skill-1.0.6.zip", True), ("aiqt-plugin-1.1.1.zip", False),
+                           ("aiqt-hooks-plugin-1.1.1.zip", False), ("aiqt-latest.zip", False),
+                           ("aiqt-instructions.md", False)):
+            if is_versioned_zip(name) != want:
+                failures.append("is_versioned_zip({!r}) expected {}".format(name, want))
+        saved_parts = ZIP_VERSIONED_PARTS
+        try:
+            for parts, want in ((_CONTRACT_DOWNLOADS + ("aiqt-1.1.1.zip",), "1.1.1"),
+                                (_CONTRACT_DOWNLOADS + ("aiqt-skill-1.0.6.zip",), "1.0.6")):
+                globals()["ZIP_VERSIONED_PARTS"] = parts
+                if zip_versioned_version() != want:
+                    failures.append("zip_versioned_version() for {} is {!r}, expected {!r}".format(
+                        parts[-1], zip_versioned_version(), want))
+        finally:
+            globals()["ZIP_VERSIONED_PARTS"] = saved_parts
         dlc = tmp / "download-contract"
         dlc.mkdir()
         _write_fixture(dlc, good_src)
