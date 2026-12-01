@@ -4132,6 +4132,7 @@ expected-check-ids = [
   "dynamic/compile-failure-finding",
   "dynamic/boundary-continues-at-floor",
   "dynamic/boundary-refuses-below-floor",
+  "dynamic/boundary-oversized-prefix-continues-at-floor",
   "guard/hook-form-passes",
   "guard/hook-cli-form-finding",
   "guard/hook-unsorted-modes-finding",

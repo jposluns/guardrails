@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "55d5d4b3e14dbac047071c9d004155edd3d7c054d7c01c712aad97f3dfe685ca"
+tree-sha256 = "bd37d5d44eb4b15b23ed80d539c45b40c5ba4a05e757519f32d335f125387e3e"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4447,8 +4447,8 @@ sha256 = "d7b30e35d782824bdc48ea15aa90d3f1bd65bfdeb09c4e17d28817a97c30ef83"
 
 [[sources]]
 path = "tools/check_python_floor.py"
-bytes = 289510
-sha256 = "69ab0b017ece695545448a12ea475e1704b1f757c52c7819b39c3215c00770f5"
+bytes = 291216
+sha256 = "cc80a0b48f83a0a972f6c43db1f4a4a024c72a965be9d35ea66745e2c1a1f920"
 
 [[sources]]
 path = "tools/check_python_host_pin.py"
@@ -4832,8 +4832,8 @@ sha256 = "ca4b013641ae06846e0151cedbab2ee6d52d01eb8e33a55cf30ca5f414817087"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 370978
-sha256 = "7c007eefdc4dd8e9db49b865049f0fd9adeb4bc38e679b5eff5ce253b879cc3d"
+bytes = 371036
+sha256 = "cbff9c9ab4e4ec39071a26270eb56ce59068de5bd68184dc2fc3d03eb8cf0276"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
