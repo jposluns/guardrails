@@ -20536,6 +20536,22 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
     finally:
         hooks._orch_merge_decided_steps = saved
     check("decided/undeclared-byte-identical", (got[0], got[2]), (skipped[0], skipped[2]))
+    # A record.decided_steps key that is present with a value _orch_path refuses (null, a number, an empty
+    # string) never reads as declaring nothing: with an empty enumeration the stop is held on the one
+    # record:decided_steps row, whose detail names the value's kind. Each allowed the stop with the present
+    # key read as undeclared (null beside the sentinel, every non-string, or the detail made (None, None)).
+    for cid, value, kind in (("decided/value-null-held", None, "null"),
+                             ("decided/value-number-held", 7, "a number"),
+                             ("decided/value-empty-string-held", "", "an empty string")):
+        f = fixture(cid.split("/")[1])
+        f.reg["record"]["decided_steps"] = value
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        verdict, reason = stop(f)
+        ctx = hooks._orch_build_ctx(f.reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)[0]
+        check(cid, (verdict, "record:decided_steps" in reason, ctx["cannot_evaluate"]),
+              ("block2", True, [("record:decided_steps", "cannot-evaluate",
+                                 "the registry declares record.decided_steps with an unusable value "
+                                 "({})".format(kind))]))
     # The resume audit probes the record and parses it.
     f = fixture("resume-missing")
     found = hooks._orch_resume_probes(f.reg, str(f.root))
