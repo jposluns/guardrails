@@ -20553,10 +20553,12 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
                                  "the registry declares record.decided_steps with an unusable value "
                                  "({})".format(kind))]))
     # A record block that is present but not a table (an empty list, a list holding a decided_steps table,
-    # a string, a number) is a registry the guard cannot read, never one that declares nothing: with an
-    # empty enumeration the Stop, TeammateIdle, yield-tool and attended-ask guards are each held on the one
-    # record:decided_steps row, whose detail is the resume audit's record-block finding word for word. Each
-    # allowed all four with the block read as an empty table. An absent record block still declares nothing.
+    # a string, a number, null, a boolean) is a registry the guard cannot read, never one that declares
+    # nothing: with an empty enumeration the Stop, TeammateIdle, yield-tool and attended-ask guards are each
+    # held on the one record:decided_steps row, whose detail is the resume audit's record-block finding word
+    # for word. Each allowed all four with the block read as an empty table. An absent record block still
+    # declares nothing. A record.decided_steps value that is a list, an object or a boolean holds all four
+    # the same way, on the unusable-value detail; each allowed all four with the value read as undeclared.
 
     def stop_family(f):
         # (verdict, reason) of each stop-family guard, then the stop context's cannot-evaluate rows
@@ -20579,25 +20581,38 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
                  "record:decided_steps. An unconfirmable blocker cannot license a stop (ignorance refuses the "
                  "wind-down). Fix the source; the operator-owned escape sentinel is the release for a genuine "
                  "block.")
+
+    def family_held(detail):
+        # what stop_family gives when the one record:decided_steps row carries detail
+        return (("block2", stop_held), ("block2", stop_held),
+                ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
+                         "record:decided_steps. Missing evidence never licenses a new idle or wake. Fix the "
+                         "source, or release through the operator-owned escape sentinel."),
+                ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
+                         "record:decided_steps. Missing evidence never licenses parking the run on a blocking "
+                         "question. Fix the source, or release through the operator-owned escape sentinel, "
+                         "then re-issue the question."),
+                [("record:decided_steps", "cannot-evaluate", detail)])
     for cid, block, kind in (("decided/record-block-empty-list-held", [], "a list"),
                              ("decided/record-block-list-of-table-held", [{"decided_steps": "x"}], "a list"),
                              ("decided/record-block-string-held", "x", "a string"),
-                             ("decided/record-block-number-held", 7, "a number")):
+                             ("decided/record-block-number-held", 7, "a number"),
+                             ("decided/record-block-null-held", None, "null"),
+                             ("decided/record-block-boolean-held", True, "a boolean")):
         f = fixture(cid.split("/")[1])
         f.reg["record"] = block
         (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
         check(cid, stop_family(f),
-              (("block2", stop_held), ("block2", stop_held),
-               ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
-                        "record:decided_steps. Missing evidence never licenses a new idle or wake. Fix the "
-                        "source, or release through the operator-owned escape sentinel."),
-               ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
-                        "record:decided_steps. Missing evidence never licenses parking the run on a blocking "
-                        "question. Fix the source, or release through the operator-owned escape sentinel, "
-                        "then re-issue the question."),
-               [("record:decided_steps", "cannot-evaluate",
-                 "the registry declares the record block as {}, not a table, so no record surface can be "
-                 "probed: cannot-evaluate".format(kind))]))
+              family_held("the registry declares the record block as {}, not a table, so no record surface "
+                          "can be probed: cannot-evaluate".format(kind)))
+    for cid, value, kind in (("decided/value-list-held", ["x"], "a list"),
+                             ("decided/value-object-held", {"path": "x"}, "an object"),
+                             ("decided/value-boolean-held", True, "a boolean")):
+        f = fixture(cid.split("/")[1])
+        f.reg["record"]["decided_steps"] = value
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        check(cid, stop_family(f),
+              family_held("the registry declares record.decided_steps with an unusable value ({})".format(kind)))
     f = fixture("record-block-absent")
     del f.reg["record"]
     (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")

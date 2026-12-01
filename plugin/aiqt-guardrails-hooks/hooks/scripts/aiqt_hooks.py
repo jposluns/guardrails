@@ -27454,7 +27454,8 @@ def _orch_merge_decided_steps(reg, root, payload):
     """Merge the decided steps into a status-ok enumeration BEFORE classification and the C.3 checkpoint
     union: (payload, held rows, step ids), the step ids being every id the record lists, so a deny can tell
     a decided step from an enumerated item. An undeclared record returns the payload unchanged, no rows and
-    no ids, so a registry without record.decided_steps decides exactly as before. A record the reader refuses adds one
+    no ids, so a registry without record.decided_steps decides exactly as before, unless its record block is
+    present and not a table, which the reader refuses. A record the reader refuses adds one
     cannot-evaluate row, record:decided_steps. The record decides every id it lists: a step the enumeration
     does not list is appended, and one it does list is replaced by the record's item (open unless the record
     marks it done, with a blocker only from the record's own hold), so the checkpoint sees the record's

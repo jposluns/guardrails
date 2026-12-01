@@ -303,7 +303,8 @@ example an absent key, 0 or less, more than 600, a string, null, or a JSON `true
 would otherwise read as 1 and 0). An enumerator stopped at its timeout is an enumerator error.
 
 `record.decided_steps` names the maintainer's record of the ordered steps of each recorded decision. It
-is optional; a registry without it decides exactly as before. Each line is `open: <step> <title>` or
+is optional; a registry without it decides exactly as before, unless its `record` block is present and
+not a table, which is a cannot-evaluate (below). Each line is `open: <step> <title>` or
 `done: <step> <title>`, where `<step>` is a decision id (as a pending-decisions row id, for example
 `D-12`), a dot and a step number from 1 to 9999 (`D-12.3`), and an `open:` line may end with
 `hold: <decision id>`. Every line break Python's `str.splitlines` knows ends a line (LF, CR, CRLF, VT, FF,
@@ -333,10 +334,13 @@ and the open. A step held as a cannot-evaluate by a disagreeing item or a refuse
 record's own item with its hold removed, so an undone step stays actionable and the attended-ask deny for
 actionable work, which the ask cap never relieves, stands; that deny leaves decided steps out of its
 record-as-blocked exit. A step dispatched to a live task is not held as waiting, since the record carries
-no tracked-task blocker. A record that cannot be read, is not a regular file, is larger than 65536 bytes or
-is not UTF-8, or that has a line outside this grammar, a repeated step id or a hold on a `done:` line, is a
-cannot-evaluate (`record:decided_steps`). The resume audit probes and parses the same record, and the
-resume barrier does not exempt it, because the record is the maintainer's, not the session's.
+no tracked-task blocker. A `record` block that is present and not a table (a list, a string, a number, a
+boolean or null), a `record.decided_steps` value that is not a non-empty string (an empty string, null, a
+number, a boolean, a list or an object), and a record that cannot be read, is not a regular file, is larger
+than 65536 bytes or is not UTF-8, or that has a line outside this grammar, a repeated step id or a hold on a
+`done:` line, are each a cannot-evaluate (`record:decided_steps`). The resume audit probes and parses the
+same record, and the resume barrier does not exempt it, because the record is the maintainer's, not the
+session's.
 
 `state_dir` defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/aiqt-guardrails/orch/<repo-key>/`
 (repo-key is a digest of the root path). The machine-written state there is `dispatch-ledger.jsonl`,
