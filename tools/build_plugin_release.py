@@ -82,7 +82,8 @@ Lifecycle. The release files are a frozen record, written at the cut and never r
   T15), which --out refuses, is a finding (exit 1); the versioned skill archive name must be one name across
   its producers and RELEASING.md (skill_name_problems, S0): gen_skill.versioned_zip_basename, skill_archive_name
   and the N form of RELEASING.md step 2's four-file sha256sum command must agree at PACKAGING_FIRST_VERSION and
-  at a release VERSION, and the bump checklist must not spell a pre-1.1.1 placeholder name (exit 1; an
+  at a release VERSION, RELEASING.md must not spell a pre-1.1.1 placeholder name, and its checklist section
+  must name no aiqt-skill-<x>.zip but a concrete published one (x below PACKAGING_FIRST_VERSION) (exit 1; an
   unreadable RELEASING.md is exit 2). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
   and alias block, and byte-compares each (drift, exit 1), and compares the hosted marketplace with the
   repository marketplace outside the sources (exit 1). Between cuts the repository marketplace may move on,
@@ -210,6 +211,14 @@ _DOC_SKILL_ARCHIVE_RE = re.compile(
 # The bump checklist's placeholder spellings of the pre-1.1.1 skill zip name; the checklist runs with each cut from
 # 1.1.1 on, so it must spell the name the producers write.
 _DOC_OLD_SKILL_PLACEHOLDER_RE = re.compile(r"aiqt-skill-<(?:skill version|old|new)>\.zip")
+# The checklists that run with each cut: from the version bump checklist up to the next checklist that is not about
+# the skill or plugin archives. Inside it every skill zip written with the pre-1.1.1 prefix is judged: only a
+# concrete published name (a plain version below PACKAGING_FIRST_VERSION, such as the zip the 1.1.1 cut removes)
+# may stay; any other version, a placeholder (<V>, <old>, N) or any other spelling is a finding. The name part
+# stops at a backtick or a line end, so a name broken across a line is not read (stated in skill_name_problems).
+_DOC_CHECKLIST_START = "Version bump checklist."
+_DOC_CHECKLIST_END = "OPF declaration checklist"
+_DOC_LEGACY_SKILL_NAME_RE = re.compile(r"aiqt-skill-([^`\n]{0,60}?)\.zip")
 
 
 def skill_name_problems(root, versions):
@@ -217,9 +226,14 @@ def skill_name_problems(root, versions):
     version in `versions` (each at or above PACKAGING_FIRST_VERSION), gen_skill.versioned_zip_basename (which
     names the zip gen_skill.py writes), skill_archive_name (SHA256SUMS, the skill alias line and, through it,
     check_artifact_checksums) and the N form of RELEASING.md step 2's four-file sha256sum command must give one
-    name. A RELEASING.md without that command, or one whose bump checklist still spells a pre-1.1.1 placeholder
-    name (aiqt-skill-<skill version>.zip, aiqt-skill-<old>.zip or aiqt-skill-<new>.zip), is a finding too. An
-    unreadable or non-UTF-8 RELEASING.md is a BuildError (exit 2)."""
+    name. A RELEASING.md without that command is a finding too, and so is one that spells a pre-1.1.1 placeholder
+    name anywhere (aiqt-skill-<skill version>.zip, aiqt-skill-<old>.zip or aiqt-skill-<new>.zip), one without the
+    checklist section (_DOC_CHECKLIST_START up to _DOC_CHECKLIST_END), and one whose checklist section names any
+    aiqt-skill-<x>.zip other than a concrete published name (x a plain version below PACKAGING_FIRST_VERSION).
+    Residue, not judged: a name broken across a line or split by a backtick, a case variant of the prefix
+    (AIQT-skill-), a name outside the checklist section other than the three placeholders, and a concrete version
+    below the threshold that was never published. An unreadable or non-UTF-8 RELEASING.md is a BuildError
+    (exit 2)."""
     import gen_skill  # noqa: PLC0415  lazy, as in the self-test: gen_skill is the producer judged here
     raw = _read_bytes(root, RELEASING_PARTS, "the release protocol")
     try:
@@ -233,7 +247,19 @@ def skill_name_problems(root, versions):
         findings.append("S0 RELEASING.md step 2 gives no four-file sha256sum command naming the skill archive as "
                         "site/downloads/<name with N>, so the documented skill archive name cannot be compared")
         template = None
-    for old in sorted(set(_DOC_OLD_SKILL_PLACEHOLDER_RE.findall(text))):
+    old_names = set(_DOC_OLD_SKILL_PLACEHOLDER_RE.findall(text))
+    start = text.find(_DOC_CHECKLIST_START)
+    end = text.find(_DOC_CHECKLIST_END, start + 1) if start != -1 else -1
+    if start == -1 or end == -1:
+        findings.append("S0 RELEASING.md has no checklist section from {!r} to {!r}, so the skill zip names the cut "
+                        "uses cannot be judged".format(_DOC_CHECKLIST_START, _DOC_CHECKLIST_END))
+    else:
+        first = version_tuple(PACKAGING_FIRST_VERSION)
+        for m in _DOC_LEGACY_SKILL_NAME_RE.finditer(text, start, end):
+            published = version_tuple(m.group(1))
+            if published is None or published >= first:
+                old_names.add(m.group(0))
+    for old in sorted(old_names):
         findings.append("S0 RELEASING.md spells the pre-1.1.1 skill zip name {} where the checklist that runs with "
                         "each cut needs the producers' name ({})".format(old, skill_archive_name("<V>")))
     for v in versions:
@@ -297,7 +323,12 @@ def release_state(root):
 
 
 def load_repo_marketplace(root):
-    raw = _read_bytes(root, REPO_MARKETPLACE_PARTS, "the repository marketplace")
+    return parse_repo_marketplace(_read_bytes(root, REPO_MARKETPLACE_PARTS, "the repository marketplace"))
+
+
+def parse_repo_marketplace(raw):
+    """The repository marketplace from its bytes (load_repo_marketplace reads them from the tree); raises
+    BuildError on anything it does not accept."""
     try:
         mp = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
@@ -721,6 +752,14 @@ def load_releases(root):
         data = load_toml(root.joinpath(*CHANGELOG_PARTS))
     except (OSError, ValueError) as exc:
         raise BuildError("cannot read changelog.toml: {}".format(exc))
+    return parse_releases(data)
+
+
+def parse_releases(data):
+    """[(version, artifacts table or None)] for every [[release]] of a parsed changelog.toml (load_releases
+    reads and parses it from the tree); raises BuildError on a malformed record."""
+    if not isinstance(data, dict):
+        raise BuildError("changelog.toml is not a table")
     releases = data.get("release")
     if not isinstance(releases, list):
         raise BuildError("changelog.toml has no [[release]] array")
@@ -761,6 +800,30 @@ def record_digests(releases, version, plugins):
             return None
         out[p] = hit[1]
     return out
+
+
+def release_downloads(releases, mp):
+    """The top-level site/downloads basenames this tool writes for the releases changelog.toml records, by the
+    rules run_write and run_check use: the archive of every plugin the repository marketplace lists, at the
+    newest [[release]] version when that is at or above PACKAGING_FIRST_VERSION (the release the cut folds in;
+    run_write writes these once VERSION is that plain version, before their digests are recorded); every
+    archive an armed release records (recorded_archives: earlier releases' archives stay published, and
+    lifecycle_problems requires each on disk); and SHA256SUMS once a release records archive digests
+    (derived_files renders it from that record). Empty while no release at or above the threshold is recorded
+    (the development state before the first packaging cut, when run_write writes nothing). tools/gen_skill.py
+    admits exactly these names beside its own outputs, so its site/downloads allow-list cannot drift from
+    this tool."""
+    names = set()
+    versions = [version_tuple(v) for v, _arts in releases]
+    newest = max((vt for vt in versions if vt is not None), default=None)
+    if newest is not None and newest >= version_tuple(PACKAGING_FIRST_VERSION):
+        version = ".".join(str(n) for n in newest)
+        names.update(archive_name(p, version) for p, _r in plugin_roots(mp))
+    recorded = recorded_archives(releases)
+    names.update(recorded)
+    if recorded:
+        names.add(SUMS_PARTS[-1])
+    return names
 
 
 def binary_lists(root):
@@ -1118,8 +1181,12 @@ def _fx_lists(names):
     return own, allow
 
 
-# The fixture release protocol: step 2's four-file command in the shape RELEASING.md gives it (S0).
-_FX_RELEASING = ("2. Compute. From the 1.1.1 pack\n   release on, compute over four files: `sha256sum site/downloads/aiqt-N.zip\n"
+# The fixture release protocol: the checklist section naming the last zip published under the old name, and step
+# 2's four-file command, in the shape RELEASING.md gives them (S0).
+_FX_RELEASING = ("   Version bump checklist. Remove the stale zip with `git rm site/downloads/aiqt-<old>.zip` (at the\n"
+                 "   1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.6.zip`), then stage `aiqt-<new>.zip`.\n"
+                 "   OPF declaration checklist.\n"
+                 "2. Compute. From the 1.1.1 pack\n   release on, compute over four files: `sha256sum site/downloads/aiqt-N.zip\n"
                  "   site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip\n"
                  "   site/downloads/aiqt-hooks-plugin-N.zip`.\n")
 
@@ -1210,7 +1277,8 @@ def self_test_main(_mkdtemp=None):
           "T6 dependency, T7 sources, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle, "
           "T12 environment, T13 lists, T14 skill archive and alias, T15 skill placement (no skills/ in the hooks "
           "archive or, under --check, the hooks plugin root), S0 one skill archive name across gen_skill, this tool "
-          "and RELEASING.md, N3 hosted version alignment, and the threshold constant all hold")
+          "and RELEASING.md, N3 hosted version alignment, T16 the site/downloads names it writes, and the threshold "
+          "constant all hold")
     return 0
 
 
@@ -1612,8 +1680,15 @@ def _self_test_cases(tmp, expect, gen_skill):
     expect("S0", got == [] and _quiet(run_check, r) == 0,
            "the producers and RELEASING.md must agree on aiqt-<V>.zip (got {})".format(got))
     for label, doc in (("the old name in step 2", _FX_RELEASING.replace("aiqt-N.zip", "aiqt-skill-N.zip")),
-                       ("no step 2 command", "2. Compute.\n"),
-                       ("an old checklist placeholder", _FX_RELEASING + "git add site/downloads/aiqt-skill-<new>.zip\n")):
+                       ("no step 2 command", _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n"),
+                       ("an old checklist placeholder", _FX_RELEASING + "git add site/downloads/aiqt-skill-<new>.zip\n"),
+                       ("a <V> placeholder in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-<new>.zip`", "stage `aiqt-skill-<V>.zip`")),
+                       ("an N placeholder in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-<new>.zip`", "stage `aiqt-skill-N.zip`")),
+                       ("a release version in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-<new>.zip`", "stage `aiqt-skill-1.1.1.zip`")),
+                       ("no checklist section", _FX_RELEASING.replace("Version bump checklist.", "Bump."))):
         (r / "RELEASING.md").write_text(doc, encoding="utf-8")
         got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
         expect("S0", len(got) == 1 and _quiet(run_check, r) == 1,
@@ -1630,6 +1705,50 @@ def _self_test_cases(tmp, expect, gen_skill):
            "a producer writing the old name must be one S0 finding and fail --check (got {}, {})".format(got, rc))
     (r / "RELEASING.md").unlink()
     expect("S0", _quiet(run_check, r) == 2, "an absent RELEASING.md must fail closed (exit 2)")
+
+    # T16 the site/downloads names this tool writes: release_downloads (the set tools/gen_skill.py admits beside
+    # its own outputs) equals what run_write leaves in site/downloads at each point of the cut: none in the
+    # development state, the two archives after the freeze run, SHA256SUMS too after the derived run, and the
+    # next cut's archives beside the earlier release's. A rule that drops SHA256SUMS, the retained archives or
+    # the current release's archives makes a row red.
+    def downloads_listed(tree):
+        d = tree / "site/downloads"
+        return set(os.listdir(d)) if d.is_dir() else set()
+
+    def downloads_admitted(tree):
+        return release_downloads(load_releases(tree), load_repo_marketplace(tree))
+
+    r = _fx_tree(tmp / "t16-dev", tree_version="1.1.1-dev\n")
+    expect("T16", _quiet(run_write, r) == 0 and downloads_listed(r) == downloads_admitted(r) == set(),
+           "the development state before the first cut must write and admit nothing (admits {})".format(
+               sorted(downloads_admitted(r))))
+    r = _fx_tree(tmp / "t16-cut", listed=names, records=[("1.0.5", None), (v, None)])
+    wrote = _quiet(run_write, r)
+    expect("T16", wrote == 0 and downloads_listed(r) == downloads_admitted(r) == set(names),
+           "the freeze run must write exactly the admitted names (wrote {}, admits {})".format(
+               sorted(downloads_listed(r)), sorted(downloads_admitted(r))))
+    r = _released_tree_from(r, names)
+    expect("T16", r is not None and downloads_listed(r) == downloads_admitted(r) == set(names) | {SUMS_PARTS[-1]},
+           "the derived run must write exactly the admitted names, SHA256SUMS included (wrote {}, admits {})".format(
+               sorted(downloads_listed(r)) if r else None, sorted(downloads_admitted(r)) if r else None))
+    if r is not None:
+        later = "1.1.2"
+        later_names = [archive_name(p, later) for p in ("aiqt", "aiqt-hooks")]
+        digests = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in names}
+        (r / "VERSION").write_text(later + "\n")
+        (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (v, digests), (later, None)]),
+                                          encoding="utf-8")
+        (r / ".claude-plugin/marketplace.json").write_text(_fx_marketplace(later))
+        (r / "plugin/aiqt/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt", later))
+        (r / "plugin/aiqt-hooks/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt-hooks", later, ["aiqt"]))
+        own, allow = _fx_lists(names + later_names)
+        (r / ".aiqt/core/ownership.toml").write_text(own)
+        (r / "tools/check_portability.py").write_text(allow)
+        wrote = _quiet(run_write, r)
+        want = set(names) | set(later_names) | {SUMS_PARTS[-1]}
+        expect("T16", wrote == 0 and downloads_listed(r) == downloads_admitted(r) == want,
+               "the next cut's freeze run must keep the earlier archives and add its own, all admitted (wrote {}, "
+               "admits {})".format(sorted(downloads_listed(r)), sorted(downloads_admitted(r))))
 
     # T12 environment.
     saved = os.environ.get("AIQT_SITE_HOST")

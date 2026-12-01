@@ -2247,25 +2247,31 @@ def unresolved_links(outputs, sites=SITES, tree=ROOT):
 
 
 class _NamedText(HTMLParser):
-    """The text a page shows (code and prose alike, character references decoded) and the href values of
-    its anchors, so a path the page names in words is read as well as one it links."""
+    """The text a page shows (code and prose alike, character references decoded) and every attribute value of
+    every element ((tag, attribute, value): an anchor's or a link's href, a title, a meta content), so a path
+    the page names in words is read as well as one it links or carries in an attribute."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.text = []
-        self.hrefs = []
+        self.attrs = []
 
     def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            self.hrefs.extend(value for name, value in attrs if name == "href" and isinstance(value, str))
+        self.attrs.extend((tag, name, value) for name, value in attrs if isinstance(value, str))
 
     def handle_data(self, data):
         self.text.append(data)
 
 
-# A root-relative path named in a page's text: at least 2 segments ("/downloads/SHA256SUMS"), so a 1-segment
-# slash command such as "/plugin" is not read as a path, and not inside a word, a number or another URL.
-_NAMED_ROOT_PATH = re.compile(r"(?<![\w/.:@~%-])(/[A-Za-z0-9._~%-]+(?:/[A-Za-z0-9._~%-]*)+)")
+# A root-relative path named in a page's text: 2 or more segments ("/downloads/SHA256SUMS"), or 1 segment that
+# ends in a file extension ("/marketplace.json"), so a slash command such as "/plugin" or "/reload-plugins" is
+# not read as a path. It is read only at the start of a text run or after whitespace or an opening bracket or
+# quote, so a path that continues other text is not read: "<project>/.claude/skills" (after ">"),
+# "#!/usr/bin/env" (after "!"), "{root}/tools/check.py" (after "}"), a word, a number or another URL.
+_NAMED_ROOT_PATH = re.compile(
+    r"(?<![^\s(\[\"'" + chr(0x201C) + chr(0x2018) + r"])"
+    r"(/[A-Za-z0-9._~%-]+(?:/[A-Za-z0-9._~%-]*)+|/[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*\.[A-Za-z][A-Za-z0-9]*)"
+    r"(?!\.?[A-Za-z0-9_~%/-])")
 # The trailing sentence punctuation a named path or URL never ends with.
 _NAMED_TRAIL = ".,;:!?"
 
@@ -2286,35 +2292,53 @@ def _site_path_present(site, path, pages, redirects, tree):
     return any(candidate.is_file() for candidate in candidates)
 
 
+def _own_address(site):
+    """The pattern of the site's own address in any of the forms a reader would follow: its https origin
+    (_origin), also with http, with a www. host, with no scheme ("aiqt.ai/marketplace.json") and with the
+    scheme and host in any letter case; group 1 is the path (None for the bare host). It is not read inside
+    another host name or an email address (after a word character, ".", "@" or "-"), nor when the host runs on
+    ("aiqt.ai.example"). Over-read, stated: another host's URL whose path holds the host name after a "/"
+    ("example.com/aiqt.ai/x") is read as the site's address."""
+    host = re.escape(_origin(site).split("://", 1)[1])
+    return re.compile(r"(?<![\w.@-])(?i:(?:https?://)?(?:www\.)?" + host + r")(/[^\s\"'<>()]*)?(?![\w.-])")
+
+
 def named_path_findings(outputs, sites=SITES, tree=ROOT):
     """Every site path a built page names that the site tree lacks, so a page never points a reader at a file
-    the published site does not serve. A path is named by the site's own https origin (_origin) in the page's
-    text or in an anchor's href, or as a root-relative path of 2 or more segments in its text (a root-relative
-    href is unresolved_links' to judge). It must resolve as _site_path_present says, in the site's live root
-    under `tree`; the #fragment and ?query are set aside. A path a release renders later (the hosted
-    marketplace) is therefore named only once that file is in the tree."""
+    the published site does not serve. A path is named by the site's own address (_own_address: its origin with
+    https or http, with or without www. or a scheme, in any case) in the page's text or in any attribute value
+    of any element (an anchor's or a link's href, a title), or as a root-relative path in its text
+    (_NAMED_ROOT_PATH: 2 or more segments, or 1 segment with a file extension; a root-relative href is
+    unresolved_links' to judge). It must resolve as _site_path_present says, in the site's live root under
+    `tree`; the #fragment and ?query are set aside. A path a release renders later (the hosted marketplace) is
+    therefore named only once that file is in the tree. Each finding says what was read as a site path and
+    where, so text that is not a site path can be told apart and reworded. Residue, not read: a root-relative
+    path in an attribute other than as the site's address (unresolved_links reads root-relative href and src
+    values only), a root-relative path that continues other text (after ">", "}", "!", "=" or a word), a
+    1-segment root-relative path with no file extension, and a path split by markup across text runs."""
     found = []
     for site in sites:
         prefix = site["root"] + "/"
         rels = sorted(target[len(prefix):] for target in outputs if target.startswith(prefix))
         pages = {_page_url(site, rel) for rel in rels}
         redirects = _redirect_sources(Path(tree) / site["live"] / "_redirects")
-        origin = _origin(site)
-        own = re.compile(re.escape(origin) + r"(/[^\s\"'<>()]*)?(?![\w.-])")
+        own = _own_address(site)
+        address = "the {} site address".format(_origin(site).split("://", 1)[1])
         for rel in rels:
             parser = _NamedText()
             parser.feed(outputs[prefix + rel])
             parser.close()
             text = "\n".join(parser.text)  # each text run on its own line: no path runs on into the next
-            named = [m.group(1) or "/" for m in own.finditer(text)]
-            named += [m.group(1) or "/" for href in parser.hrefs for m in [own.fullmatch(href.strip(_URL_SPACE))]
-                      if m is not None]
-            named += [m.group(1) for m in _NAMED_ROOT_PATH.finditer(text)]
-            for value in named:
+            named = [(m.group(1) or "/", address + " in the page text") for m in own.finditer(text)]
+            named += [(m.group(1) or "/", "{} in the {} attribute of <{}>".format(address, attr, tag))
+                      for tag, attr, value in parser.attrs for m in own.finditer(value)]
+            named += [(m.group(1), "a root-relative site path in the page text")
+                      for m in _NAMED_ROOT_PATH.finditer(text)]
+            for value, how in named:
                 path = value.rstrip(_NAMED_TRAIL).partition("#")[0].split("?", 1)[0] or "/"
                 if not _site_path_present(site, path, pages, redirects, tree):
-                    found.append("{}{}: names {} but {}/ holds no file at that path".format(
-                        prefix, rel, value.rstrip(_NAMED_TRAIL), site["live"]))
+                    found.append("{}{}: names {} (read as {}) but {}/ holds no file at that path".format(
+                        prefix, rel, value.rstrip(_NAMED_TRAIL), how, site["live"]))
     return sorted(set(found))
 
 
@@ -4868,9 +4892,36 @@ def _self_test():
             ("named/slash-command-not-a-path", "<pre>/plugin install aiqt@aiqt\n/reload-plugins</pre>", 0),
             ("named/other-origin-not-judged", "<p>https://opfiles.ai/absent.json and https://example.com/a/b</p>",
              0),
-            ("named/lookalike-host-not-judged", "<p>https://aiqt.ai.example/absent.json</p>", 0)):
+            ("named/lookalike-host-not-judged", "<p>https://aiqt.ai.example/absent.json</p>", 0),
+            ("named/subdomain-not-judged", "<p>https://sub.aiqt.ai/absent.json</p>", 0),
+            ("named/email-address-not-judged", "<p>Write to security@aiqt.ai.</p>", 0),
+            # Text that continues into a slash is not a site path: none of these is read.
+            ("named/after-angle-bracket-not-a-path", "<p>&lt;project&gt;/.claude/skills/aiqt</p>", 0),
+            ("named/shebang-not-a-path", "<pre>#!/usr/bin/env python3</pre>", 0),
+            ("named/after-brace-not-a-path", "<p>{root}/tools/check.py</p>", 0),
+            # Every form of the site's own address a reader would follow is read.
+            ("named/own-host-no-scheme-flagged", "<p>aiqt.ai/absent.json</p>", 1),
+            ("named/own-origin-http-flagged", "<p>http://aiqt.ai/absent.json</p>", 1),
+            ("named/own-origin-www-flagged", "<p>https://www.aiqt.ai/absent.json</p>", 1),
+            ("named/own-origin-upper-case-flagged", "<p>HTTPS://AIQT.AI/absent.json</p>", 1),
+            ("named/root-relative-one-segment-file-flagged", "<p>Add /absent.json first.</p>", 1),
+            ("named/root-relative-one-segment-file-passes", "<p>Read /llms.txt.</p>", 0),
+            ("named/own-origin-in-title-flagged", '<a href="/install/" title="https://aiqt.ai/absent.json">x</a>',
+             1),
+            ("named/own-origin-in-link-href-flagged", '<link rel="alternate" href="https://aiqt.ai/absent.json">',
+             1)):
         got = named_path_findings(with_link(live_outputs, live_home, markup))
         expect(name, len(got) == want, got)
+    # Each finding names what was read as a site path and how, not only the site tree.
+    for name, markup, how in (
+            ("named/message-root-relative", "<p>{root} /tools/absent.py</p>",
+             "names /tools/absent.py (read as a root-relative site path in the page text) but site/ holds"),
+            ("named/message-own-address", "<p>https://aiqt.ai/absent.json</p>",
+             "names /absent.json (read as the aiqt.ai site address in the page text) but site/ holds"),
+            ("named/message-attribute", '<a href="/install/" title="https://aiqt.ai/absent.json">x</a>',
+             "names /absent.json (read as the aiqt.ai site address in the title attribute of <a>) but site/")):
+        got = named_path_findings(with_link(live_outputs, live_home, markup))
+        expect(name, len(got) == 1 and how in got[0], got)
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-named-") as named_tree:
         os.makedirs(Path(named_tree) / "site")
         one = {live_home: "<main><pre>/plugin marketplace add https://aiqt.ai/marketplace.json</pre></main>"}
@@ -5933,7 +5984,9 @@ def _self_test():
           "sentence required with both numbers equal to VERSION, the retired phrase and a separate team or "
           "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
           "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
-          "the rail lists sections, the link rules, named site paths held to the site tree, kept live paths, "
+          "the rail lists sections, the link rules, named site paths held to the site tree (every own-address "
+          "form, attribute values and 1-segment files read, text running into a slash not read, each finding "
+          "naming what it read as a path), kept live paths, "
           "the mappings bodies, promotion "
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "

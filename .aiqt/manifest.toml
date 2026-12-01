@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "b352e096ea5282deca9b56b36a3dd2c7bc57f471690bf178379c4bb29a769967"
+tree-sha256 = "5a52d10d33c43b36bf7f1e26f567467f7a6dab33776f9730b79f92ae497577f5"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -162,8 +162,8 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 
 [[sources]]
 path = ".aiqt/core/renderers.toml"
-bytes = 3494
-sha256 = "a0316afb3390a79eec086ec172c37f117008fff820927e368480b7adfdbabc47"
+bytes = 3527
+sha256 = "91048d0f4d2c56b0a8dae89ff0c7ae3b0fe8b2aacee4bd6c7217a797e1f9a178"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -2497,8 +2497,8 @@ sha256 = "a14f28451a076ae1fa92d8b0ef1039520d7241f3fc891283c803ed8d1ae633e2"
 
 [[sources]]
 path = "RELEASING.md"
-bytes = 45274
-sha256 = "c35eb9b6828a8c2a41dae47058ddd5438f28c5fbd36825e6412d2959608ec2e1"
+bytes = 45534
+sha256 = "4f243db2526e7bb60be356d4c9d40c44c79843a69f16f6b53caae7ab02aa4870"
 
 [[sources]]
 path = "ROADMAP.md"
@@ -4272,8 +4272,8 @@ sha256 = "41a7916102ba0aa6956259b46da5441f6d623038fe70e3b3aef601725a716804"
 
 [[sources]]
 path = "tools/build_plugin_release.py"
-bytes = 89148
-sha256 = "11eb392912c4fa60e336a5dc6964c412bfb03e9ba8b4df00eeab4e00e85f8a80"
+bytes = 97457
+sha256 = "82dbcd376e8e144a49ab8e51cc15e4197933785fde664d2c8c5ad019c920479c"
 
 [[sources]]
 path = "tools/check_applies.py"
@@ -4672,8 +4672,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 388331
-sha256 = "e42030d73743e12ba95e4625307645059ef50bc657dcbbfe94babb551c8bcbba"
+bytes = 392942
+sha256 = "94c3bef2546890a7608c46fce04f03dac270318d7d7259489ddadc6ba5a83a21"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
@@ -4747,8 +4747,8 @@ sha256 = "da46591c5eb6070ac9cf404c3a0680b8266b003a27ebfe625f5013575e569101"
 
 [[sources]]
 path = "tools/gen_skill.py"
-bytes = 246876
-sha256 = "2e6db07c1596f7c2ab7a24fd0f5d2d56ed03cd5bb4ede491ff7e93088b0c1322"
+bytes = 255270
+sha256 = "c77aa09037ee10ade8f21db96b99aedfcbebcfd9cc321f2974b56b992f48837c"
 
 [[sources]]
 path = "tools/gen_worker_pack.py"

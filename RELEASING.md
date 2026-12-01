@@ -355,9 +355,10 @@ within the windows above.
    adds its `/downloads/aiqt-latest.zip` 302 line to `site/_redirects`. The checksum gate refuses the older
    `aiqt-skill-N.zip` spelling there, and `python3 -I -B tools/build_plugin_release.py --check` fails (exit 1,
    check S0) when `gen_skill.versioned_zip_basename`, `build_plugin_release.skill_archive_name` and the
-   `aiqt-N.zip` of the command above name different files, or when the bump checklist in step 1 spells a
-   pre-1.1.1 placeholder name. The hosted marketplace, `SHA256SUMS` and the latest aliases are not
-   recorded: they are rendered from these digests.
+   `aiqt-N.zip` of the command above name different files, or when the checklists in step 1 (from the
+   version bump checklist up to the OPF declaration checklist) name any `aiqt-skill-` zip other than a
+   published pre-1.1.1 one such as `aiqt-skill-1.0.6.zip`. The hosted marketplace, `SHA256SUMS` and the
+   latest aliases are not recorded: they are rendered from these digests.
 3. Record. Add a `[release.artifacts]` sub-table to the latest `[[release]]` in `changelog.toml`,
    listing every release artifact from step 2 with its `sha256:<64 lowercase hex>` digest. This arms the
    artifact-checksum gate, which hashes the latest recorded release's artifacts and fails if any recorded
@@ -404,11 +405,12 @@ within the windows above.
    `python3 -I -B tools/check_byte_canon.py` and `python3 -I -B tools/check_portability.py`.
 
    The install page names the hosted catalog only once `site/marketplace.json` is in the tree:
-   `python3 tools/gen_draft_site.py` refuses (exit 2, "names ... but site/ holds no file at that path") a
-   page that names a site path the site tree lacks, by its `https://aiqt.ai` address or as a root-relative
-   path of two or more segments in its text, so before the first packaging release the page gives only the
-   GitHub repository route. At that release only (1.1.1), after the second run above has written
-   `site/marketplace.json` and `site/downloads/SHA256SUMS`, add the hosted route to the `plugin-install`
+   `python3 tools/gen_draft_site.py` refuses (exit 2, "names ... (read as ...) but site/ holds no file at
+   that path") a page that names a site path the site tree lacks, by its `aiqt.ai` address in any form (with
+   or without `https://`, `http://` or `www.`, in its text or in an attribute) or as a root-relative path in
+   its text (two or more segments, or one with a file extension), so before the first packaging release
+   the page gives only the GitHub repository route. At that release only (1.1.1), after the second run
+   above has written `site/marketplace.json` and `site/downloads/SHA256SUMS`, add the hosted route to the `plugin-install`
    block of `site/draft-src/install.toml` (`/plugin marketplace add https://aiqt.ai/marketplace.json`,
    before the repository route) and reword its note to name the published catalog, then run
    `python3 tools/gen_draft_site.py` (exit 0) and regenerate the manifest last as above. Later releases keep

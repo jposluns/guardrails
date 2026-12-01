@@ -40,7 +40,10 @@ level of site/downloads admits ONLY declared outputs: this generator's (aiqt-ins
 aiqt-skill.zip, the current version-numbered zip: aiqt-<version>.zip from the 1.1.1 pack release on,
 aiqt-skill-<version>.zip before it, see versioned_zip_basename), the generated aiqt/ directory, and the top-level
 outputs of the two sibling owners, read from each owner's own table (gen_mappings.GENSRC_OUTPUTS:
-mappings.csv and mappings.json; check_sized_instructions.SIZED: the two sized condensations). Any OTHER
+mappings.csv and mappings.json; check_sized_instructions.SIZED: the two sized condensations), and the files
+the plugin release builder writes for the releases changelog.toml records, by the builder's own rule
+(build_plugin_release.release_downloads: the plugin archives and SHA256SUMS; consulted only for an entry no
+other rule admits, reading changelog.toml and .claude-plugin/marketplace.json). Any OTHER
 entry, whatever its name, case or type (a stale versioned zip, a backup, a case or separator variant, a
 symlink, directory or special file), fails closed, naming the entry for the maintainer to remove (git rm
 if tracked, rm if untracked: an interrupted run's leftover temporary file is untracked). A normal run exits 2
@@ -57,7 +60,9 @@ hostile commit can plant (a symlink at any component, a hard link, a FIFO or dev
 an unknown entry), and fails closed on it: such an entry is refused or named, never read through, written
 through or deleted. That holds for every output and for every other input this generator reads: LICENSE,
 skill-source.md, the hooks manifest, the evidence page and the pack VERSION (read only for the skill/pack
-version alignment rule, and only in the authoring tree; see resolve_pack_version) are each read through the descriptor-anchored
+version alignment rule, and only in the authoring tree; see resolve_pack_version), and changelog.toml and the
+repository marketplace (read only to judge a site/downloads entry no other rule admits; see
+_release_builder_downloads) are each read through the descriptor-anchored
 reader (O_NOFOLLOW on every component, O_NONBLOCK, fstat a regular file with exactly one link), so a hard link at a
 declared output or at one of those four inputs is refused, never read and accepted (so a hard-link-copied
 checkout, made with cp -al, is refused; an input's refusal says to break the link by copying the file and
@@ -727,6 +732,44 @@ def _sibling_downloads_outputs():
     return names
 
 
+def _release_builder_downloads(root_fd, root):
+    """(basenames, None) of the top-level site/downloads entries the plugin release builder writes for the
+    releases changelog.toml records (build_plugin_release.release_downloads: the plugin archives of the newest
+    packaging release and of every release that records them, and SHA256SUMS once a release records them), or
+    (empty set, reason) when that rule cannot be evaluated here: the builder module is absent (a tree that does
+    not carry it), or changelog.toml or the repository marketplace is absent, unreadable or malformed. Both
+    inputs, at the paths the builder names (CHANGELOG_PARTS, REPO_MARKETPLACE_PARTS), are read through the
+    descriptor-anchored _read_output like every other input (a symlink, hard link or special file at either is
+    refused, OSError, exit 2; one over 4 MiB is ValueError, exit 2). Called only for an entry no other rule
+    admits, so a tree without such an entry never reads these inputs; on an unevaluable rule the entry stays
+    refused and the reason is named with it. Imported lazily, like _sibling_downloads_outputs."""
+    try:
+        import build_plugin_release  # noqa: PLC0415  lazy by design, see docstring
+    except ImportError as exc:
+        return set(), "the plugin release builder cannot be imported ({})".format(exc)
+    raw = {}
+    for what, parts in (("release record", build_plugin_release.CHANGELOG_PARTS),
+                        ("repository marketplace", build_plugin_release.REPO_MARKETPLACE_PARTS)):
+        data = _read_output(root_fd, root, root.joinpath(*parts), True, single_link=True, is_input=True,
+                            max_bytes=4 * 1024 * 1024)
+        if data is None:
+            return set(), "the {} {} is absent".format(what, "/".join(parts))
+        raw[what] = data
+    try:
+        # A ValueError covers invalid UTF-8 and a TOMLDecodeError; tomllib raises RecursionError on deep nesting
+        # and MemoryError on a many-part key, so each is named here too, never passed on as a traceback.
+        record = tomllib.loads(raw["release record"].decode("utf-8"))
+    except (ValueError, RecursionError, MemoryError) as exc:
+        return set(), "the release record cannot be parsed ({}: {})".format(type(exc).__name__, exc)
+    try:
+        names = build_plugin_release.release_downloads(
+            build_plugin_release.parse_releases(record),
+            build_plugin_release.parse_repo_marketplace(raw["repository marketplace"]))
+    except build_plugin_release.BuildError as exc:
+        return set(), "the release builder's outputs cannot be read ({})".format(exc)
+    return set(names), None
+
+
 def is_versioned_zip(filename):
     """True for a version-numbered skill zip basename, strictly 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' or the
     earlier 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip'. A plugin archive (aiqt-plugin-<V>.zip) has no version
@@ -765,12 +808,15 @@ def _remove_hint(rel_posix):
     return "remove it with git rm {0} if tracked, or rm {0} if untracked".format(rel_posix)
 
 
-def latest_only_problems(root_fd, current_versioned, require_current):
+def latest_only_problems(root_fd, current_versioned, require_current, root=None):
     """Latest-only plus ALLOW-LIST scan of the top level of site/downloads, opened from
     the run's root descriptor by _open_dir_fd and judged by lstat relative to it, never following a link. The
     only entries permitted are this generator's declared outputs (the instructions file, the alias
     aiqt-skill.zip, and current_versioned), each a regular file, the sibling owners' declared top-level
-    outputs (_sibling_downloads_outputs, read from their own tables), and the reserved aiqt/ directory, which
+    outputs (_sibling_downloads_outputs, read from their own tables), the files the plugin release builder
+    writes for the releases changelog.toml records (_release_builder_downloads, by the builder's own rule;
+    read only when an entry no other rule admits is present, and only with root given), each a regular file,
+    and the reserved aiqt/ directory, which
     must be a real directory by lstat (anything else at that name raises OSError: fail-closed exit 2 in both
     modes, since every generated read and write runs under it). Every OTHER entry, whatever its name, type or
     case, is a problem, never skipped and never deleted: a stale versioned zip, an undeclared name (a backup,
@@ -787,6 +833,7 @@ def latest_only_problems(root_fd, current_versioned, require_current):
             reserved_name = RESERVED_PARTS[-1]
             allowed = {INSTRUCTIONS_PARTS[-1], alias, current_versioned}
             allowed.update(_sibling_downloads_outputs())
+            release_names, release_note = None, None
             for fn in sorted(os.listdir(dfd)):
                 rel = "{}/{}".format(dl_rel, fn)
                 try:
@@ -809,9 +856,20 @@ def latest_only_problems(root_fd, current_versioned, require_current):
                     problems.append("{} is a stale versioned zip; only {} is served ({})".format(
                         fn, current_versioned, _remove_hint(rel)))
                 else:
-                    problems.append("{} is not an allowed entry; only the declared outputs ({}) and the "
+                    if release_names is None:
+                        if root is None:
+                            release_names, release_note = set(), "the release builder's outputs were not read"
+                        else:
+                            release_names, release_note = _release_builder_downloads(root_fd, root)
+                    if fn in release_names:
+                        continue
+                    release_text = ", ".join(sorted(release_names)) or "none: {}".format(
+                        release_note or "no release at or above {} is recorded".format(PACK_ALIGN_FIRST_VERSION))
+                    problems.append("{} is not an allowed entry; only the declared outputs ({}), the plugin release "
+                                    "builder's outputs for the releases changelog.toml records ({}) and the "
                                     "generated {}/ directory may sit here ({})".format(
-                                        fn, ", ".join(sorted(allowed)), reserved_name, _remove_hint(rel)))
+                                        fn, ", ".join(sorted(allowed)), release_text, reserved_name,
+                                        _remove_hint(rel)))
                 if fn == current_versioned:
                     current_present = True  # present but refused above: named there, not as missing
         finally:
@@ -1378,7 +1436,7 @@ def run_gen(root, check):
         # remove (git rm if tracked, rm if untracked). On --check that (or a missing current copy) is drift
         # (exit 1); a normal run fails closed (exit 2) before touching any output. An extra entry is not an
         # output, so the byte comparison below never sees it: this scan is the only detection for it.
-        problems = latest_only_problems(root_fd, ZIP_VERSIONED_PARTS[-1], check and bool(binary))
+        problems = latest_only_problems(root_fd, ZIP_VERSIONED_PARTS[-1], check and bool(binary), root)
         if problems:
             msg = ("latest-only: expected exactly one versioned skill zip under site/downloads, {} (the "
                    "declared skill version), beside {} and the other declared outputs: {}".format(
@@ -2563,6 +2621,57 @@ def self_test_main():
                 if code != 0:
                     failures.append("VERSION 1.1.1 with skill 1.1.1 expected exit 0 ({}), got {}\n{}".format(
                         "--check" if chk else "generate", code, out))
+            # 7a1. The plugin release cut's files in site/downloads. At the 1.1.1 cut the release builder writes
+            #      the two plugin archives (its freeze run, once changelog.toml records release 1.1.1) and
+            #      SHA256SUMS (its run after the archive digests are recorded) beside this generator's outputs,
+            #      and the generator sweep that follows must pass. The names are spelled here as RELEASING.md gives
+            #      them, never derived, so a rule that drifts from the builder turns a row red: the sweep passes
+            #      (both modes exit 0) with exactly the files the builder has written at each point, and fails
+            #      (--check exit 1, a normal run exit 2, the entry named) with a stray: a file the builder does
+            #      not write at that point, an archive of an unrecorded release or of an unlisted plugin, and any
+            #      archive while no packaging release is recorded or the record cannot be read.
+            cut_dl = equal.joinpath(*ZIP_PARTS[:-1])
+            cut_archives = ("aiqt-plugin-1.1.1.zip", "aiqt-hooks-plugin-1.1.1.zip")
+            cut_sums = "SHA256SUMS"
+            cut_market = equal / ".claude-plugin" / "marketplace.json"
+            cut_market.parent.mkdir(parents=True, exist_ok=True)
+            cut_market.write_text(json.dumps({"name": "fx", "owner": {"name": "o"}, "plugins": [
+                {"name": "aiqt", "source": "./plugin/aiqt"},
+                {"name": "aiqt-hooks", "source": "./plugin/aiqt-hooks"}]}, indent=2) + "\n", encoding="utf-8")
+
+            def cut_record(versions, recorded=()):
+                text = "".join('[[release]]\nversion = "{}"\n\n'.format(ver) for ver in versions)
+                if recorded:
+                    text += "[release.artifacts]\n" + "".join(
+                        '"site/downloads/{}" = "sha256:{}"\n'.format(name, "0" * 64) for name in recorded)
+                (equal / "changelog.toml").write_text(text, encoding="utf-8")
+
+            def cut_leg(label, present, stray=None):
+                for name in present + ((stray,) if stray else ()):
+                    (cut_dl / name).write_bytes(b"release builder output\n")
+                for chk, want in ((True, 1 if stray else 0), (False, 2 if stray else 0)):
+                    code, out = capture(equal, chk)
+                    if code != want or (stray and (stray not in out or "not an allowed entry" not in out)):
+                        failures.append("the cut's site/downloads ({}{}) expected {} exit {}{}, got {}\n{}".format(
+                            label, ", stray " + stray if stray else "", "--check" if chk else "generate", want,
+                            " naming the stray" if stray else "", code, out))
+                for name in present + ((stray,) if stray else ()):
+                    (cut_dl / name).unlink()
+
+            cut_record(("1.0.5", "1.1.1"))
+            cut_leg("the freeze run's archives", cut_archives)
+            cut_leg("the freeze run's archives before the record", cut_archives, cut_sums)
+            cut_record(("1.0.5", "1.1.1"), ("aiqt-1.1.1.zip", "aiqt-instructions.md") + cut_archives)
+            cut_leg("the archives and SHA256SUMS after the record", cut_archives + (cut_sums,))
+            cut_leg("the recorded cut", cut_archives + (cut_sums,), "aiqt-plugin-1.1.0.zip")
+            cut_leg("the recorded cut", cut_archives + (cut_sums,), "aiqt-extra-plugin-1.1.1.zip")
+            cut_leg("the recorded cut", cut_archives + (cut_sums,), "SHA256SUMS.txt")
+            cut_record(("1.0.5",))
+            cut_leg("no packaging release recorded", (), cut_archives[0])
+            (equal / "changelog.toml").unlink()
+            cut_leg("no release record", (), cut_archives[0])
+            cut_market.unlink()
+            cut_market.parent.rmdir()
             above = pack_fixture("above", _SKILL_SRC.replace("__ZIPVER__", "1.1.1"))
             (above / "VERSION").write_bytes(b"1.2.0\n")
             code, out = capture(above, False)
@@ -3901,7 +4010,10 @@ def self_test_main():
           "a drifted SKILL.md is caught (exit 1); nothing is ever deleted: an orphan reserved entry and a "
           "stale versioned zip plus fourteen other undeclared top-level entries (the allow-list) are kept "
           "and named for removal, git rm if tracked or rm if untracked (normal run exit 2 writing nothing, "
-          "--check exit 1); the scan refuses by "
+          "--check exit 1); the plugin release cut's files (the two plugin archives once release 1.1.1 is "
+          "recorded, SHA256SUMS too once their digests are) pass the allow-list by the release builder's rule, "
+          "while a stray beside them, SHA256SUMS before the record and an archive with no packaging release or "
+          "no readable record are named; the scan refuses by "
           "lstat a directory, a symlink and a symlinked current zip and names a missing current zip; a "
           "symlinked output, reserved directory or PARENT directory is refused with the outside file "
           "unchanged (exit 2); a parent swapped at the write boundary (the raced swap) and a hard-linked "
