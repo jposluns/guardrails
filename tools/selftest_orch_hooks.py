@@ -13430,58 +13430,49 @@ def _citecheck_cost_cases(tmp):
 
 
 class _QuadraticPattern:
-    """A compiled-pattern stand-in whose search and match are the real ones under _quadratic_mutant (tally
-    passed on to both)."""
+    """A compiled-pattern stand-in whose search and match are the real ones under _quadratic_mutant."""
 
-    def __init__(self, pattern, tally=None):
-        self.search = _quadratic_mutant(pattern.search, tally)
-        self.match = _quadratic_mutant(pattern.match, tally)
+    def __init__(self, pattern):
+        self.search, self.match = _quadratic_mutant(pattern.search), _quadratic_mutant(pattern.match)
 
 
-def _quadratic_mutant(call, tally=None):
+def _quadratic_mutant(call):
     """call with quadratic work added: each call runs call over its text the text's length over the first
     text's length this mutant read times (rounded to the nearest whole number, at least once), so a call
-    linear in its length becomes quadratic, 1, 4 and 16 times the linear call's time at 1, 2 and 4 times
-    that length, whatever the host's speed; the value returned is call's own. The rows read their smallest
-    input first, so that is the first length; a shorter text read later runs once. Rounding down instead
-    ran the call once, not twice, at the doubled length and three times, not four, at the fourfold one
-    wherever every input carries the same fixed head (each longer text is then a little under twice or four
-    times the first), so the mutant grew by 12, not 16, over the fourfold length. When tally (a one-item
-    list) is given, each run of call adds its text's length to tally[0]: the characters the code under test
-    read (_MutantWorkClock)."""
+    linear in its length becomes quadratic, about 1, 4 and 16 times the linear call's time at 1, 2 and 4
+    times that length, whatever the host's speed; the value returned is call's own. The rows read their
+    smallest input first, so that is the first length; a shorter text read later runs once. Rounding down
+    instead ran the call once, not twice, at the doubled length and three times, not four, at the fourfold
+    one wherever every input carries the same fixed head (each longer text is then a little under twice or
+    four times the first), so the mutant grew by about 12, not 16, over the fourfold length."""
     first = []
 
     def _mutant(text, *args):
         first[:] = first or [max(1, len(text))]
-        runs = max(1, (2 * len(text) + first[0]) // (2 * first[0]))
-        for _repeat in range(runs):
-            if tally is not None:
-                tally[0] += len(text)
-            value = call(text, *args)
-        return value
+        for _repeat in range(max(1, (2 * len(text) + first[0]) // (2 * first[0])) - 1):
+            call(text, *args)
+        return call(text, *args)
     return _mutant
 
 
-# The characters per clock second of _MutantWorkClock: a smallest input of 256 Ki characters reads over the
-# growth floor (_GROWTH_FLOOR) in one call, and a 16 Ki one in 16.
-_MUTANT_WORK_RATE = 10 ** 7
+# The most times citeledger/linear-rows-fail-on-quadratic measures one mutant's growth (_growth_tries).
+_MUTANT_TRIES = 3
 
 
-class _MutantWorkClock:
-    """A stand-in for the time module whose process_time reads the characters the code under test has read
-    under _quadratic_mutant (tally[0], in units of _MUTANT_WORK_RATE a second, exact rationals); every other
-    attribute is the real module's. citeledger/linear-rows-fail-on-quadratic times its mutants on it, so the
-    growth rule (_linear_growth, _growth_decision) judges the work the mutant does, which neither load on
-    the host nor a fixed cost per call can lift or hide."""
-
-    def __init__(self, real, tally):
-        self._real, self._tally = real, tally
-
-    def process_time(self):
-        return Fraction(self._tally[0], _MUTANT_WORK_RATE)
-
-    def __getattr__(self, name):
-        return getattr(self._real, name)
+def _growth_tries(growth, tries=_MUTANT_TRIES):
+    """growth (_linear_growth) measured again while it reads other than "not linear", up to tries times in
+    all, each a fresh measurement on CPU time over the same call and the same inputs: the first "not
+    linear" verdict, else the last try's. A quadratic mutant then reads "linear" only when every try does,
+    while a call that costs no more on a longer input reads "linear" on every try. The inputs are the same
+    objects on every try, so a call that memoises by its input is as blind on a later try as on the
+    first."""
+    def _tried(call, texts, *args, **kwargs):
+        for _try in range(tries):
+            verdict = growth(call, texts, *args, **kwargs)
+            if str(verdict).startswith("not linear"):
+                break
+        return verdict
+    return _tried
 
 
 def _citechk_linear_regression_cases(hook_url):
@@ -13491,38 +13482,43 @@ def _citechk_linear_regression_cases(hook_url):
     _citechk_neutral_body_got, _citechk_pattern_growth), and the helpers run here again: with
     _quadratic_mutant over the code under test of cd-raw-scan-linear, cd-sound-raw-linear,
     cd-allowlist-raw-linear, cd-neutral-body-linear and check-linear-patterns, every growth verdict is not
-    "linear" while the results read as the rows want. The mutants are timed on _MutantWorkClock, the
-    characters the code under test read, not on CPU time: on CPU time the mutant's growth sat a factor of
-    at most 2 over the bound, so load that lifted the smaller sizes against the largest on a busy host could
-    read a quadratic mutant as linear, and a fixed cost per call would hide part of its added work; the
-    count of characters read is exact, so the verdicts are the same on every host, and without the mutation
-    (each call run once) the same count reads "linear" and the row fails. And with the historical regression of
-    cd-raw-scan-linear put back (\\s* after each mark, a search of 256 Ki newlines that would run for over an
-    hour) and the hang backstop at one second, its results read "wall timeout" and its growth is not timed.
-    Every attribute and the backstop are restored in a finally. citeledger/linear-rows-wall-timeout-wording
-    pins the two names over a stubbed backstop that ends every call, nothing run: a result check the
-    backstop ended reads "wall timeout", and its growth names the wall-clock backstop, neither a hang."""
-    global _HANG_BACKSTOP, _hang_backstopped, time
-    real_backstop, real_time = _HANG_BACKSTOP, time
+    "linear" while the results read as the rows want. The mutants are timed on CPU time, as the rows are, so
+    a row that has gone blind (its timed call costing no more on a longer input, as a call that memoises,
+    returns early or caps its input does) reads "linear" under the mutant as well and fails this check.
+    The mutant's growth sits only a factor of about 2 over the bound (16 against about 8 over the fourfold
+    length), so load that lifts the smaller sizes against the largest on a busy host can read one
+    measurement of a quadratic mutant as linear. While the mutants are installed, each growth that reads
+    other than "not linear" is therefore measured again over the same call and inputs, up to _MUTANT_TRIES
+    times in all, and the first "not linear" verdict counts (_growth_tries). That makes a false "linear"
+    from load rarer, not impossible: tries under steady load are not independent, and a block still
+    running after _HANG_BACKSTOP wall seconds reads "wall timeout", not "not linear", so a slow enough
+    host can still fail the check. Without the mutation every try reads "linear" and the row fails. And
+    with the historical regression of cd-raw-scan-linear put back (\\s* after each mark, a search of 256 Ki
+    newlines that would run for over an hour) and the hang backstop at one second, its results read "wall
+    timeout" and its growth is not timed. Every attribute, the growth rule and the backstop are restored in
+    a finally.
+    citeledger/linear-rows-wall-timeout-wording pins the two names over a stubbed backstop that ends every
+    call, nothing run: a result check the backstop ended reads "wall timeout", and its growth names the
+    wall-clock backstop, neither a hang."""
+    global _HANG_BACKSTOP, _hang_backstopped, _linear_growth
+    real_backstop, real_growth = _HANG_BACKSTOP, _linear_growth
     names = ("_CITECHK_RAW_DIR", "_citechk_raw_dir", "_CITECHK_RAW_PLAIN")
     saved = {name: getattr(aiqt_hooks, name) for name in names}
     body = getattr(aiqt_hooks, "_citechk_neutral_body", lambda word: "absent")
-    tally = [0]
     try:
-        time = _MutantWorkClock(real_time, tally)
-        aiqt_hooks._CITECHK_RAW_DIR = _QuadraticPattern(saved["_CITECHK_RAW_DIR"], tally)
+        _linear_growth = _growth_tries(real_growth)
+        aiqt_hooks._CITECHK_RAW_DIR = _QuadraticPattern(saved["_CITECHK_RAW_DIR"])
         raw_dir = _citechk_raw_dir_got()
         aiqt_hooks._CITECHK_RAW_DIR = saved["_CITECHK_RAW_DIR"]
-        aiqt_hooks._citechk_raw_dir = _quadratic_mutant(saved["_citechk_raw_dir"], tally)
+        aiqt_hooks._citechk_raw_dir = _quadratic_mutant(saved["_citechk_raw_dir"])
         raw_word = _citechk_raw_word_got()
         aiqt_hooks._citechk_raw_dir = saved["_citechk_raw_dir"]
-        aiqt_hooks._CITECHK_RAW_PLAIN = _QuadraticPattern(saved["_CITECHK_RAW_PLAIN"], tally)
+        aiqt_hooks._CITECHK_RAW_PLAIN = _QuadraticPattern(saved["_CITECHK_RAW_PLAIN"])
         raw_plain = _citechk_raw_plain_got()
         aiqt_hooks._CITECHK_RAW_PLAIN = saved["_CITECHK_RAW_PLAIN"]
-        neutral = _citechk_neutral_body_got(_quadratic_mutant(body, tally))
-        flagged = _citechk_pattern_growth(_quadratic_mutant(hook_url, tally),
-                                          _quadratic_mutant(aiqt_hooks._citechk_kind, tally))
-        time = real_time
+        neutral = _citechk_neutral_body_got(_quadratic_mutant(body))
+        flagged = _citechk_pattern_growth(_quadratic_mutant(hook_url), _quadratic_mutant(aiqt_hooks._citechk_kind))
+        _linear_growth = real_growth
         source = saved["_CITECHK_RAW_DIR"].pattern
         lead = "(?:^|[;&|(){}\\n`])[ \\t]*"
         _HANG_BACKSTOP = 1.0
@@ -13530,7 +13526,7 @@ def _citechk_linear_regression_cases(hook_url):
         regressed = source.startswith(lead) and aiqt_hooks._CITECHK_RAW_DIR.pattern != source
         hung = _citechk_raw_dir_got()
     finally:
-        _HANG_BACKSTOP, time = real_backstop, real_time
+        _HANG_BACKSTOP, _linear_growth = real_backstop, real_growth
         for name, value in saved.items():
             setattr(aiqt_hooks, name, value)
 
