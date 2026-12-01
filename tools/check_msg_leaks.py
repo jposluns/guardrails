@@ -1218,11 +1218,22 @@ def self_test():
     # the table is recorded again; a git that cannot be started is cannot-evaluate (exit 2, a plain message).
     from _git_fixture_env import git_fixture_env
 
-    def run_git(args, message, env, cwd, git="git"):
-        """git with args on message: the completed process, or the OSError when git cannot be started."""
+    # Each git launch below writes its whole argv literally, subcommand included, so the repository's
+    # maintenance-pin scan (tools/selftest_git_fixture_env.py) reads which git command it runs.
+    def git_version(env, cwd, git="git"):
+        """git --version: the completed process, or the OSError when git cannot be started."""
         try:
-            return subprocess.run([git, *args], input=message, capture_output=True, encoding="utf-8", env=env,
+            return subprocess.run([git, "--version"], input="", capture_output=True, encoding="utf-8", env=env,
                                   cwd=cwd)
+        except OSError as exc:
+            return exc
+
+    def git_parse_trailers(message, env, cwd):
+        """git interpret-trailers --parse on message: the completed process, or the OSError when git cannot be
+        started."""
+        try:
+            return subprocess.run(["git", "interpret-trailers", "--parse"], input=message, capture_output=True,
+                                  encoding="utf-8", env=env, cwd=cwd)
         except OSError as exc:
             return exc
     folded_forms = (  # (message, git reads a trailer naming an AI, the predicate refuses it)
@@ -1240,16 +1251,16 @@ def self_test():
     with tempfile.TemporaryDirectory() as scratch:
         git_env = git_fixture_env(GIT_CEILING_DIRECTORIES=str(Path(scratch).resolve().parent),
                                   GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1")
-        missing = run_git(["--version"], "", git_env, scratch, git=str(Path(scratch) / "no-such-git"))
+        missing = git_version(git_env, scratch, git=str(Path(scratch) / "no-such-git"))
         _expect(isinstance(missing, OSError), "a git that cannot be started must read as cannot-evaluate")
-        version = run_git(["--version"], "", git_env, scratch)
+        version = git_version(git_env, scratch)
         if isinstance(version, OSError):
             sys.stderr.write("error: the self-test compares git interpret-trailers --parse with a recorded table "
                              "and cannot start git ({}); nothing was concluded (cannot evaluate).\n"
                              .format(type(version).__name__))
             return 2
         for message, git_reads, refused_here in folded_forms:
-            proc = run_git(["interpret-trailers", "--parse"], message, git_env, scratch)
+            proc = git_parse_trailers(message, git_env, scratch)
             if isinstance(proc, OSError):
                 sys.stderr.write("error: git could not be started again ({}); nothing was concluded (cannot "
                                  "evaluate).\n".format(type(proc).__name__))
