@@ -470,19 +470,28 @@ forbids; read over the whole brief, line by line, before scope is applied):
                        read", "Do not simply read", "Do not actually read"), "Do **not** read" (PROHIBITION_RE
                        needs plain whitespace inside do not), a list or a verb run joined by and/or ("Never read
                        /x/a.md and/or /w/in.md.", "Never read and/or edit /w/in.md."), paths joined by / or ;
-                       ("Never read /x/a.md; /w/in.md."), a path after a filler later in the list ("Never read
+                       ("Never read /x/a.md; /w/in.md."), the last path of a list that an and or or after a
+                       comma ends when the list before it is one path or holds an and or or ("Never read /x/a.md
+                       and /x/b.md, and /w/in.md.", "Never open /x/a.md, or /w/in.md.", "Never read /a/x, /b/x
+                       and /c/x, and /w/in.md."), a path after a filler later in the list ("Never read
                        /x or anything under /w."), a third-person prohibition ("The worker never reads
                        /w/in.md."), a read verb in a code span ("Never `cat` /w/in.md.") or a command in a code
                        span ("Never run `cat /w/in.md`."), a possessive object ("/w/in.md's header"), a
-                       prohibition quoted in a code span, a double-quoted span or a fence that the brief means
-                       as an order, a bare / ("Never read / directly."), and a path covered only through a
+                       Markdown link whose text is not a path or is another path than its target ("Never read
+                       [the input](/w/in.md).", "Never read [/x/a.md](/w/in.md).": the text is read, never the
+                       target), a prohibition quoted in a code span, a double-quoted span or a fence that the
+                       brief means as an order, a bare / ("Never read / directly."), and a path covered only through a
                        symbolic link. FALSE WARNINGS: a read prohibition with a condition after its object
                        warns ("Do not read /w/in.md until the tests pass."), and so do a prohibition quoted in
                        single quotes, in an indented code block ("    Never read /w/in.md."), in a blockquote
                        ("> Never read /w/in.md.") or in an HTML comment ("<!-- Never read /w/in.md. -->"), a
                        home path read as the absolute path left once its ~ is dropped ("Never read
                        ~/notes/in.md." with "INPUT: /notes/in.md"), a new clause after a list linked by bare
-                       commas ("Never read /x/a.md, /x/b.md, and /w/in.md is the data."), a read verb that
+                       commas ("Never read /x/a.md, /x/b.md, and /w/in.md is the data."), a list read on past a
+                       sentence stop or a semicolon into a sentence or clause that opens with And or Or ("Do not
+                       open /x/a.md. And /w/in.md is the data.", "Do not open /x/a.md; and /w/in.md is the
+                       data."), a comma splice whose next clause opens with a path ("Never read /x/a.md,
+                       /w/in.md is your input."), a read verb that
                        need not stop a read of a file by its path, on a directory that holds an input or on the
                        input itself ("Do not list /w; it is huge.", "Do not list /w/in.md in the report.", and
                        cd, enter, browse and touch the same way: "Do not touch /w." warns by design, though
@@ -2510,7 +2519,10 @@ def placed_paths(line):
 # any number of P10_ADVERBS, then one or more verbs (linked by P10_LINKS between words, or by / inside one word such
 # as read/edit) of which at least one is in P10_READ_VERBS, then any number of P10_FILLERS, then one or more paths
 # linked by P10_LINKS between words (_p10_path; never by /), where an and or or (P10_CLAUSE_LINKS) after a comma
-# opens a new clause and ends the list unless every link before it was a bare comma (/a, /b, and /c)
+# opens a new clause and ends the list unless every link before it was a bare comma (/a, /b, and /c), so the last
+# path is missed when the list before that link is one path or holds an and or or (/a and /b, and /c; /a, or /c);
+# a sentence stop or a semicolon after a path does not end the list, so an And or Or after one reads on (/a. And /c
+# is the data), and so does a comma splice whose next clause opens with a path (/a, /c is the input): both warn
 P10_READ_VERBS = frozenset(("read", "reread", "re-read", "open", "touch", "access", "load", "view", "inspect", "consult",
                             "cat", "list", "browse", "scan", "examine", "look", "enter", "cd", "import", "parse", "grep",
                             "search", "study", "review"))
@@ -2526,7 +2538,8 @@ P10_FILLERS = frozenset(("a", "at", "in", "into", "inside", "within", "under", "
 # a path object opens, once P10_OPEN_MARKUP is skipped, with /; after an opening quote or backtick (P10_QUOTES) it runs
 # to the one that closes it on the line, else to the next space or comma with P10_CLOSE_MARKUP (and a sentence stop)
 # dropped from its end and each Markdown backslash escape (P10_ESCAPE_RE) read as its character; after an opening [
-# (P10_LINK_TEXT) an unquoted path ends at the first ] in it, so a Markdown link [/w/x](/w/x) gives its text /w/x; a
+# (P10_LINK_TEXT) an unquoted path ends at the first ] in it, so a Markdown link [/w/x](/w/x) gives its text /w/x and
+# never its target, which is missed when the text is not a path ([the input](/w/x)) or is another path ([/a](/w/x)); a
 # path of fewer than P10_MIN_PARTS components (a bare /, more often a separator than the root) is no object. A ~ is
 # markup, so a home path ~/x is read as /x
 P10_OPEN_MARKUP = "*_~<[(\"'`"
@@ -2625,7 +2638,12 @@ def prohibited_reads(line):
     """[(start, path)] for the paths one line forbids reading, `start` the offset of the token that holds each:
     for each PROHIBITION_RE match outside a quoted span (quoted_spans), the path objects (_p10_path) after its
     closing markup, any number of adverbs, a run of verbs holding a read verb and any fillers (see P10_READ_VERBS),
-    linked by P10_LINKS up to an and or or after a comma that opens a new clause (P10_CLAUSE_LINKS)."""
+    linked by P10_LINKS up to an and or or after a comma that opens a new clause (P10_CLAUSE_LINKS). Misses: the
+    last path after that link when the list before it is one path or holds an and or or ("Never open /x/a.md, or
+    /w/in.md."), and the target of a Markdown link whose text is not a path or is another path ("Never read [the
+    input](/w/in.md)."). False warnings: a sentence stop or a semicolon after a path does not end the list, so an
+    And or Or after one reads on ("Do not open /x/a.md. And /w/in.md is the data."), and so does a comma splice
+    whose next clause opens with a path ("Never read /x/a.md, /w/in.md is your input.")."""
     found, spans, span = [], quoted_spans(line), 0
     for negation in PROHIBITION_RE.finditer(line):
         while span < len(spans) and spans[span][1] <= negation.start():
