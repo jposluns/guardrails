@@ -6,8 +6,8 @@ Packaging change 3. It packs each plugin root the repository marketplace (.claud
 lists into one zip, and renders the hosted marketplace a url marketplace source points at. The fleet plugin
 distribution standard of 2026-11-15 sets the names and places:
 
-  site/downloads/<plugin>-plugin-<V>.zip  https://aiqt.ai/downloads/<plugin>-plugin-<V>.zip
-  site/marketplace.json                   https://aiqt.ai/marketplace.json
+  site/downloads/<plugin>-plugin-<V>.zip  served at SITE_ORIGIN + /downloads/<plugin>-plugin-<V>.zip
+  site/marketplace.json                   served at SITE_ORIGIN + /marketplace.json (the site root)
   site/downloads/SHA256SUMS               the versioned zips' digests, sha256sum format (no alias, no
                                           unversioned file)
   site/_redirects (one generated block)   /downloads/<plugin>-plugin-latest.zip answering 302 (never 301)

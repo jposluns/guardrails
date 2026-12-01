@@ -65,7 +65,7 @@ artifact below. Below the threshold the checks above behave as before.
      changed bytes are exit 1. The standard keeps every versioned plugin zip a catalog has named published;
      the skill zip keeps the latest-only rule of RELEASING.md, so R2 does not cover older skill zips.
   L1 site/marketplace.json names, for each plugin archive the release records, exactly one archive source
-     whose url is https://aiqt.ai/downloads/<archive> and whose sha256 equals the recorded digest; a mismatch
+     whose url is SITE_ORIGIN + /downloads/<archive> and whose sha256 equals the recorded digest; a mismatch
      or a missing or extra entry is exit 1; an absent or unparseable file is exit 2.
   S1 site/downloads/SHA256SUMS lists exactly the versioned files, in sha256sum format sorted by name: the
      target release's skill zip and plugin archives and every earlier armed release's retained plugin

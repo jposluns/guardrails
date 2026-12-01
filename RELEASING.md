@@ -411,8 +411,10 @@ within the windows above.
    its text (two or more segments, or one with a file extension), so before the first packaging release
    the page gives only the GitHub repository route. At that release only (1.1.1), after the second run
    above has written `site/marketplace.json` and `site/downloads/SHA256SUMS`, add the hosted route to the `plugin-install`
-   block of `site/draft-src/install.toml` (`/plugin marketplace add https://aiqt.ai/marketplace.json`,
-   before the repository route) and reword its note to name the published catalog, then run
+   block of `site/draft-src/install.toml`, before the repository route: the command `/plugin marketplace add`,
+   one space, then the published catalog's address, which is `https://`, the host `aiqt.ai` and the path
+   `/marketplace.json` written with nothing between them (the file `site/marketplace.json`, which the site
+   serves at its root). Reword the block's note to name the published catalog, then run
    `python3 tools/gen_draft_site.py` (exit 0) and regenerate the manifest last as above. Later releases keep
    the route and change nothing there.
 4. Evidence. Fill the "Built from" and "Checksum" fields on the evidence page with the release tag and

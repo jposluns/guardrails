@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "5a52d10d33c43b36bf7f1e26f567467f7a6dab33776f9730b79f92ae497577f5"
+tree-sha256 = "2acc486c4fc3b5a3eb0438293b49999f5ec038a930ef902e6342705f11a6323f"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -163,7 +163,7 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 [[sources]]
 path = ".aiqt/core/renderers.toml"
 bytes = 3527
-sha256 = "91048d0f4d2c56b0a8dae89ff0c7ae3b0fe8b2aacee4bd6c7217a797e1f9a178"
+sha256 = "e1eee45a6448fb6f1710a911189b5e26f212391d1271ec38241d33ea2af9b5c6"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -2497,8 +2497,8 @@ sha256 = "a14f28451a076ae1fa92d8b0ef1039520d7241f3fc891283c803ed8d1ae633e2"
 
 [[sources]]
 path = "RELEASING.md"
-bytes = 45534
-sha256 = "4f243db2526e7bb60be356d4c9d40c44c79843a69f16f6b53caae7ab02aa4870"
+bytes = 45750
+sha256 = "6b780742b7c6391c78845828d9056ae8c2e012bff56561392d7481432a21814d"
 
 [[sources]]
 path = "ROADMAP.md"
@@ -4272,8 +4272,8 @@ sha256 = "41a7916102ba0aa6956259b46da5441f6d623038fe70e3b3aef601725a716804"
 
 [[sources]]
 path = "tools/build_plugin_release.py"
-bytes = 97457
-sha256 = "82dbcd376e8e144a49ab8e51cc15e4197933785fde664d2c8c5ad019c920479c"
+bytes = 97491
+sha256 = "9a170cb53fc94e5f0bc1b143cc66f64708392637d7b50f089b76633a5a0ce408"
 
 [[sources]]
 path = "tools/check_applies.py"
@@ -4282,8 +4282,8 @@ sha256 = "2938f2c7fd0aba7e5a56468771e03f1e75ae5af159f0e01bb5b1aa29607add4d"
 
 [[sources]]
 path = "tools/check_artifact_checksums.py"
-bytes = 54565
-sha256 = "d33a79629ad5d4695454781155edd73fa4c7adcbaad74ed7fd71fe366ab083a6"
+bytes = 54564
+sha256 = "3e62e5a5ccf89a3bd2d27b61a4c3722846419a862e6adb903d518abaf1795848"
 
 [[sources]]
 path = "tools/check_baseline_pin.py"
