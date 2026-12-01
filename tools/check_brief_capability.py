@@ -15,13 +15,14 @@ INPUT: line that does not exist on the host the lint runs on (P6), or a git comm
 or push when the family's row says git-write = "no" (W1). The signal is structural, not certain: the lint fails
 closed, so some text a human would pass refuses (see RESIDUALS). Every rule that infers a request from free prose (R1, R5, R6, R7) is ADVISORY:
 its hits are printed so a human sees them, and it never refuses; so is P8, a warning on a request that the
-worker write the harness's status line, and so is T1, a WARN on a task line that asks to remove a test or check,
+worker write the harness's status line, so is P10, a warning on a path the brief forbids reading that it also
+declares as an input or names as a gate's input, and so is T1, a WARN on a task line that asks to remove a test or check,
 carried in the summary line, and so is D1, a WARN on a sentence that seems to tell the worker to achieve a refused or
 denied step another way, carried in the same line. For a family that can execute (`yes` or
 `read-only-sandbox`) no execution rule applies; the PREFLIGHT rules and GIT WRITE (W1) below apply to every family.
 
-PREFLIGHT (the input paths, pins and residuals a brief names, and the attestation lines it asks for; read over the
-whole brief, line by line, before scope is applied):
+PREFLIGHT (the input paths, pins and residuals a brief names, the attestation lines it asks for, and the paths it
+forbids; read over the whole brief, line by line, before scope is applied):
 
   P1 relative input    ADVISORY. The brief names a workdir (the word workdir, work dir or working directory)
                        and an input by a relative path: a token with a slash whose last component has a file
@@ -410,6 +411,100 @@ whole brief, line by line, before scope is applied):
                        heading in other words ("## Example"), and an ask split from its line by more than one
                        sentence. P8 reads only this structural part of the rule that the verdict and
                        completion lines are the only status lines a worker writes.
+  P10 forbidden input  ADVISORY, a WARNING for every family that never refuses: a hit prints its ADVISORY line
+                       and the exit code is whatever the other rules set. (P9 is reserved by another change.)
+                       It flags a brief that forbids reading a path and also asks for it, so the worker must
+                       break one instruction to obey the other. A FORBIDDEN path is the OWN OBJECT of a
+                       prohibition that forbids reading (prohibited_reads): a PROHIBITION_RE word (never, do not,
+                       don't, must not, not to, as a whole word, in any case; each such word on a line is read
+                       on its own) outside a code span or a double-quoted span on its line and outside a fence,
+                       then closing markup, any number of adverbs (ever, directly, even), then one or more verbs,
+                       linked by a comma, or, and or nor between words or by / inside one word (read/edit), of
+                       which at least one is a read verb (P10_READ_VERBS: read, open, touch, access, view,
+                       inspect, look and the like; write, modify, edit, delete, run, use and copy are other
+                       acts, P10_OTHER_VERBS), then any filler words (P10_FILLERS: the, any, anything, file,
+                       files, in, under, at, from and the like), then one or more absolute paths linked by a
+                       comma, or, and or nor between words (never by /, a semicolon or and/or), where an and or
+                       or after a comma opens a new clause and ends the list unless every link before it was a
+                       bare comma ("Never read /x/a.md, /x/b.md, and /w/in.md." reads all three paths; "Do not
+                       open /x/a.md, and /w/in.md is the data." reads only /x/a.md). A path object opens, once
+                       opening markup (* _ ~ < [ ( or a quote or backtick) is skipped, with /, and runs to the
+                       quote or backtick that closes an opening one on its line, else to the next space or
+                       comma, and after an opening [ to the first ] before that (so the Markdown link
+                       "[/w/in.md](/w/in.md)" gives /w/in.md), with each Markdown backslash escape read as its
+                       character; closing markup and punctuation are dropped from its end, and a bare / is no
+                       object. A ~ is opening markup, so a home path "~/notes/in.md" is read with its ~ dropped,
+                       as /notes/in.md. It is matched against each path the
+                       brief DECLARES on an INPUT: line, read by the shared parser P6 uses
+                       (tools/_input_declarations.py), and each path a line names after a tool (NAMED_TOOL_RE:
+                       a .py or .sh path, or a --check or --self-test flag) when both the tool and the path's
+                       first slash stand before that line's first prohibition (a gate or check the brief
+                       orders, with its input named on its line; a path that shares one code span or quoted
+                       span with the tool before it, or is glued to --check=, stands after the tool). A
+                       forbidden path covers a declared one when the two are the same path or the forbidden one
+                       is a directory that holds the declared one, read lexically as P2 reads a workdir (`//`,
+                       `.` and `..` folded, no link followed; /w/repo covers /w/repo/x and not /w/repository).
+                       One finding per pair of lines, on the prohibition's line; the message names both lines
+                       and both paths. So "INPUT: /w/in.md" with "Never read /w/in.md.", "Never read
+                       **/w/in.md**.", "Never read or edit /w/in.md." or "Do not touch /w." elsewhere warns, and
+                       "Run tools/c.py /w/in.md." or "Run `tools/c.py /w/in.md`." with "Never read /w/in.md."
+                       warns; a prohibition of another act ("Never write to /w/in.md.", "Do not modify /w."), a
+                       prohibition whose own object is not the path ("Do not forget to read /w/in.md.", "Never
+                       skip /w/in.md.", "Do not read anything except /w/in.md.", "Never write outside /w.",
+                       "Never guess; read /w/in.md."), a prohibition quoted in a code span, a double-quoted span
+                       or a fence, a prohibition of an unrelated path, a prohibition with no INPUT line and no
+                       named gate input, an INPUT line with no prohibition, and a path before the prohibition on
+                       its line are quiet. RESIDUALS (no warning): a gate or check whose read set is not named in
+                       the brief (the lint does not know what a gate reads: "Run the manifest check." with
+                       "Never read /w/MANIFEST."), a gate input named on another line than the tool or after a
+                       prohibition on the tool's line, a tool named without a .py or .sh path, a forbidden file
+                       inside a declared directory ("INPUT: /w" with "Never read /w/secret": the brief may mean
+                       read the rest), a relative or variable ($) path, a home path against the path it expands
+                       to (an INPUT line naming the home directory's in.md as an absolute path, with "Never read ~/in.md."), a path in an http:// or https://
+                       word, a path the forbidding words name on another line ("Do not read the file below:"
+                       then a path), a prohibition in other words (avoid, stay out of, forbidden, off limits) or
+                       with no verb from P10_READ_VERBS ("Do not use /w.", "Never rely on /w."), an object after
+                       a word that is not a filler ("Never read the notes in /w/in.md."), a word between the
+                       prohibition word and the verbs that is not a listed adverb ("Do not try to read",
+                       "Do not even attempt to read", "Never, ever read", "Do not, under any circumstances,
+                       read", "Do not simply read", "Do not actually read"), "Do **not** read" (PROHIBITION_RE
+                       needs plain whitespace inside do not), a list or a verb run joined by and/or ("Never read
+                       /x/a.md and/or /w/in.md.", "Never read and/or edit /w/in.md."), paths joined by / or ;
+                       ("Never read /x/a.md; /w/in.md."), every path after an and or or that follows a comma and
+                       ends the list, which it does when the list before that link is one path or holds a link
+                       other than a bare comma, that is an and, an or or a nor, alone or after a comma ("Never
+                       read /x/a.md and /x/b.md, and /w/in.md.", "Never open /x/a.md, or /w/in.md.", "Never open
+                       /x/a.md, or /x/c.md, /w/in.md.", "Never read /x/a.md nor /x/b.md, and /w/in.md.", "Never
+                       read /a/x, /b/x and /c/x, and /w/in.md."), a path after a filler later in the list ("Never read
+                       /x or anything under /w."), a third-person prohibition ("The worker never reads
+                       /w/in.md."), a read verb in a code span ("Never `cat` /w/in.md.") or a command in a code
+                       span ("Never run `cat /w/in.md`."), a possessive object ("/w/in.md's header"), a
+                       Markdown link whose text is not a path or is another path than its target ("Never read
+                       [the input](/w/in.md).", "Never read [/x/a.md](/w/in.md).": the text is read, never the
+                       target), a prohibition quoted in a code span, a double-quoted span or a fence that the
+                       brief means as an order, a bare / ("Never read / directly."), and a path covered only through a
+                       symbolic link. FALSE WARNINGS: a read prohibition with a condition after its object
+                       warns ("Do not read /w/in.md until the tests pass."), and so do a prohibition quoted in
+                       single quotes, in an indented code block ("    Never read /w/in.md."), in a blockquote
+                       ("> Never read /w/in.md.") or in an HTML comment ("<!-- Never read /w/in.md. -->"), a
+                       home path read as the absolute path left once its ~ is dropped ("Never read
+                       ~/notes/in.md." with "INPUT: /notes/in.md"), a new clause after a list linked by bare
+                       commas ("Never read /x/a.md, /x/b.md, and /w/in.md is the data."), a list read on past a
+                       sentence stop or other closing punctuation after a path (P10_CLOSE_MARKUP: a semicolon, a
+                       colon, !, ? or a closing parenthesis, among others) into a sentence or clause that opens
+                       with And or Or followed directly by a path ("Do not open /x/a.md. And /w/in.md is the
+                       data.", "Do not open /x/a.md; and /w/in.md is the data.", "Do not open /x/a.md: and
+                       /w/in.md is the data.", "Do not open /x/a.md) and /w/in.md is the data."; with no path
+                       right after the And it is quiet: "Do not open /x/a.md. And the data is /w/in.md."), a
+                       comma splice whose next clause opens with a path ("Never read /x/a.md,
+                       /w/in.md is your input."), a read verb that
+                       need not stop a read of a file by its path, on a directory that holds an input or on the
+                       input itself ("Do not list /w; it is huge.", "Do not list /w/in.md in the report.", and
+                       cd, enter, browse and touch the same way: "Do not touch /w." warns by design, though
+                       touch often means modify), and a tool line that names a path it writes rather than
+                       reads. COST: each forbidden path is compared with each declared path, so the work grows
+                       with the product of the two counts, faster than linear for a large brief of many INPUT
+                       lines and one long forbidden list.
 
 What the preflight cannot know: whether the worker's uid can read a path (permissions, ACLs, a mount, a
 sandbox); that is the dispatcher's check, made where the worker runs, and the hard readability check belongs
@@ -865,7 +960,9 @@ Outcomes, printed one finding per line (HARD, INFO, or ADVISORY) and then one su
                            can write (W1).
                            A P8 warning never sets the exit code: it adds its hint (ask only for the verdict and
                            completion lines and state the harness-owned attestation line as a prohibition) to the
-                           OK or REFUSE line the other rules select, after that line's own advice. A T1 WARN never
+                           OK or REFUSE line the other rules select, after that line's own advice. A P10 warning
+                           never sets it either: its ADVISORY line is printed and counted with the other advisory
+                           lines. A T1 WARN never
                            sets the exit code either: each adds "; WARN T1 <brief>:<line>: <message>: <excerpt>" to
                            that same line, after the P8 hint. A D1 WARN never sets it either: each adds "; WARN D1
                            <brief>:<line>: <message>: <excerpt>" to that same line, after the T1 text.
@@ -2196,7 +2293,7 @@ NEAR_PIN_FORM = "NFKC"
 NEAR_PIN_DASHES = frozenset(("Pd",))
 NEAR_PIN_RE = re.compile(r"[`|*_\s]*+(?:REVIEWED\s++HEAD|BRIEF-PIN)[`|*_\s]*+[:=]?+[`|*_\s(]*+"
                          r"([0-9a-f]{64}|[0-9a-f]{7,40})(?![\w-])", re.I)
-# P6: INPUT declarations, their shapes and their look-alikes are read by the shared parser
+# P6 (and P10): INPUT declarations, their shapes and their look-alikes are read by the shared parser
 # (tools/_input_declarations.py, bound above as read_inputs), the same reading check_verifier_delivery's
 # C1 uses, so the two cannot disagree; a stat error in MISSING_ERRNOS is a missing input, any other is
 # cannot evaluate
@@ -2408,6 +2505,199 @@ def path_words(line):
     return found
 
 
+def placed_paths(line):
+    """[(position, path)] for the placed paths of one line, read as path_words reads them, `position` being the
+    offset of the judged slash each opens with rather than its word's start, so a path that shares one code span
+    or quoted span with a tool before it, or is glued to --check=, stands after the tool (P10's gate inputs)."""
+    found = []
+    for start, word in line_words(line):
+        if WEB_URL_RE.match(word):
+            continue
+        slashes = judged_slashes(word)
+        if len(slashes) <= MAX_WORD_PATHS:
+            found.extend((start + slash, path) for slash in slashes for path in path_ends(word[slash:]))
+    return found
+
+
+# ---------- P10's reading of a prohibition's own object (prohibited_reads) ----------
+# a prohibition forbids reading a path only when that path is its own object: a PROHIBITION_RE word outside a code
+# span or a double-quoted span on its line (quoted_spans) and outside a fence (fenced_lines), then closing markup,
+# any number of P10_ADVERBS, then one or more verbs (linked by P10_LINKS between words, or by / inside one word such
+# as read/edit) of which at least one is in P10_READ_VERBS, then any number of P10_FILLERS, then one or more paths
+# linked by P10_LINKS between words (_p10_path; never by /), where an and or or (P10_CLAUSE_LINKS) after a comma
+# opens a new clause and ends the list unless every link before it was a bare comma (/a, /b, and /c), so every
+# path after that link is missed when the list before it is one path or holds a link other than a bare comma, an
+# and, an or or a nor alone or after a comma (/a and /b, and /c; /a, or /c; /a, or /d, /c; /a nor /b, and /c); a
+# sentence stop or other closing punctuation after a path (P10_CLOSE_MARKUP: ; : ! ? or a closing parenthesis,
+# among others) does not end the list, so an And or Or followed directly by a path reads on (/a. And /c is the data;
+# /a: and /c is the data), and so does a comma splice whose next clause opens with a path (/a, /c is the input):
+# both warn
+P10_READ_VERBS = frozenset(("read", "reread", "re-read", "open", "touch", "access", "load", "view", "inspect", "consult",
+                            "cat", "list", "browse", "scan", "examine", "look", "enter", "cd", "import", "parse", "grep",
+                            "search", "study", "review"))
+# the other acts a prohibition may name beside a read verb ("Never read or edit /w"); alone they forbid no read
+P10_OTHER_VERBS = frozenset(("write", "modify", "edit", "change", "delete", "remove", "overwrite", "alter", "move",
+                             "rename", "create", "commit", "push", "stage", "run", "execute", "update", "replace", "use",
+                             "copy"))
+P10_ADVERBS = frozenset(("ever", "directly", "even"))
+P10_LINKS = frozenset((",", "or", "and", "nor"))
+P10_CLAUSE_LINKS = frozenset(("and", "or"))
+P10_FILLERS = frozenset(("a", "at", "in", "into", "inside", "within", "under", "from", "of", "on", "to", "the", "any",
+                         "anything", "file", "files", "directory", "folder", "path", "tree", "contents", "content"))
+# a path object opens, once P10_OPEN_MARKUP is skipped, with /; after an opening quote or backtick (P10_QUOTES) it runs
+# to the one that closes it on the line, else to the next space or comma with P10_CLOSE_MARKUP (and a sentence stop)
+# dropped from its end and each Markdown backslash escape (P10_ESCAPE_RE) read as its character; after an opening [
+# (P10_LINK_TEXT) an unquoted path ends at the first ] in it, so a Markdown link [/w/x](/w/x) gives its text /w/x and
+# never its target, which is missed when the text is not a path ([the input](/w/x)) or is another path ([/a](/w/x)); a
+# path of fewer than P10_MIN_PARTS components (a bare /, more often a separator than the root) is no object. A ~ is
+# markup, so a home path ~/x is read as /x
+P10_OPEN_MARKUP = "*_~<[(\"'`"
+P10_QUOTES = "\"'`"
+P10_LINK_TEXT = "["
+P10_CLOSE_MARKUP = "*_~>])\"'`,;:!?"
+P10_MIN_PARTS = 1
+P10_TOKEN_RE = re.compile(r",|[^\s,]++")
+P10_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+
+def quoted_spans(line):
+    """[(start, end)] for each backticked or double-quoted span that closes on its line, read left to right; a
+    backtick or quote with no closer on the line opens no span."""
+    spans, index = [], 0
+    while index < len(line):
+        close = line.find(line[index], index + 1) if line[index] in "\"`" else -1
+        if close > index:
+            spans.append((index, close + 1))
+            index = close + 1
+        else:
+            index += 1
+    return spans
+
+
+def fenced_lines(text):
+    """The numbers of the lines that open, hold or close a fence, read as parse_blocks reads one (FENCE_OPEN_RE,
+    closed by _fence_closes)."""
+    fenced, opening = set(), None
+    for number, line in enumerate(text.split("\n"), 1):
+        line = line.rstrip("\r")
+        if opening is not None:
+            fenced.add(number)
+            if _fence_closes(line, opening):
+                opening = None
+            continue
+        opened = FENCE_OPEN_RE.match(line)
+        if opened and not (opened.group(2)[0] == "`" and "`" in opened.group(3)):
+            fenced.add(number)
+            opening = opened.group(2)
+    return fenced
+
+
+def _p10_bare(token):
+    """A token with its emphasis markup dropped, in lower case."""
+    return token.strip("*_").lower()
+
+
+def _p10_verbs(word):
+    """The verbs a bare word names (read, or read/write), else []."""
+    parts = word.split("/")
+    return parts if all(part in P10_READ_VERBS or part in P10_OTHER_VERBS for part in parts) else []
+
+
+def _p10_path_end(path):
+    """A path object with the closing markup and punctuation after it dropped (P10_CLOSE_MARKUP, and a sentence
+    stop but never the dots of `/.` or `..`)."""
+    end = len(path)
+    while end and (path[end - 1] in P10_CLOSE_MARKUP
+                   or (path[end - 1] == "." and not path.endswith(("/.", ".."), 0, end))):
+        end -= 1
+    return path[:end]
+
+
+def _p10_path(line, start):
+    """(path, end) for the path object a token opening at `start` holds, else None: once P10_OPEN_MARKUP is skipped
+    (a ~ too, so ~/x is read as /x) it opens with /; after an opening quote or backtick it runs to the one that
+    closes it on the line, else to the next space or comma, and after an opening [ (P10_LINK_TEXT) to the first ]
+    before that (a Markdown link's text), with each backslash escape read as its character; closing markup and
+    punctuation are dropped (_p10_path_end), and a path of fewer than P10_MIN_PARTS components is none. `end` is
+    the offset after the object."""
+    lead = start
+    while lead < len(line) and line[lead] in P10_OPEN_MARKUP:
+        lead += 1
+    if lead >= len(line) or line[lead] != "/":
+        return None
+    quotes = [character for character in line[start:lead] if character in P10_QUOTES]
+    close = line.find(quotes[-1], lead) if quotes else -1
+    if close > lead:
+        path, end = line[lead:close], close + 1
+    else:
+        end = lead
+        while end < len(line) and not line[end].isspace() and line[end] != ",":
+            end += 1
+        path = line[lead:end]
+        if any(character in P10_LINK_TEXT for character in line[start:lead]) and "]" in path:
+            path = path[:path.index("]")]   # [/w/x](/w/x): the link's text, not the text and its target
+        path = P10_ESCAPE_RE.sub(lambda escape: escape.group(1), path)
+    path = _p10_path_end(path)
+    if len([part for part in normalise(path).split("/") if part]) < P10_MIN_PARTS:
+        return None
+    return path, end
+
+
+def prohibited_reads(line):
+    """[(start, path)] for the paths one line forbids reading, `start` the offset of the token that holds each:
+    for each PROHIBITION_RE match outside a quoted span (quoted_spans), the path objects (_p10_path) after its
+    closing markup, any number of adverbs, a run of verbs holding a read verb and any fillers (see P10_READ_VERBS),
+    linked by P10_LINKS up to an and or or after a comma that opens a new clause (P10_CLAUSE_LINKS). Misses
+    include, among others (the module docstring's RESIDUALS lists more): every path after that link when the list
+    before it is one path or holds a link other than a bare comma, an and, an or or a nor alone or after a comma
+    ("Never open /x/a.md, or /x/c.md, /w/in.md.", "Never read /x/a.md nor /x/b.md, and /w/in.md."), and the target
+    of a Markdown link whose text is not a path or is another path ("Never read [the input](/w/in.md)."). False
+    warnings include, among others (its FALSE WARNINGS lists more): a sentence stop or other closing punctuation
+    after a path (P10_CLOSE_MARKUP: ; : ! ? or a closing parenthesis, among others) does not end the list, so an
+    And or Or followed directly by a path reads on ("Do not open /x/a.md: and /w/in.md is the data."), and so does
+    a comma splice whose next clause opens with a path ("Never read /x/a.md, /w/in.md is your input.")."""
+    found, spans, span = [], quoted_spans(line), 0
+    for negation in PROHIBITION_RE.finditer(line):
+        while span < len(spans) and spans[span][1] <= negation.start():
+            span += 1
+        if span < len(spans) and spans[span][0] <= negation.start():
+            continue
+        # the tokens are read lazily and each loop stops at its first misfit, so a line costs linear time
+        tokens = P10_TOKEN_RE.finditer(line, negation.end())
+        token, verbs, read = next(tokens, None), 0, False
+        while token is not None:
+            word = _p10_bare(token.group(0))
+            named = _p10_verbs(word) if word else []
+            if named:
+                verbs += 1
+                read = read or any(verb in P10_READ_VERBS for verb in named)
+            elif word and not (word in P10_ADVERBS and not verbs) and not (verbs and word in P10_LINKS):
+                break
+            token = next(tokens, None)
+        if not read:
+            continue
+        while token is not None and _p10_bare(token.group(0)) in P10_FILLERS:
+            token = next(tokens, None)
+        commas = None   # whether every link so far was a bare comma (None before the first link)
+        while token is not None:
+            held = _p10_path(line, token.start())
+            if held is None:
+                break
+            found.append((token.start(), held[0]))
+            while token is not None and token.start() < held[1]:
+                token = next(tokens, None)
+            links = []
+            while token is not None and _p10_bare(token.group(0)) in P10_LINKS:
+                links.append(_p10_bare(token.group(0)))
+                token = next(tokens, None)
+            # an and or or after a comma opens a new clause ("Do not open /x, and /w is the data."), except after a
+            # list linked by bare commas alone ("Never read /x, /y, and /w.")
+            if not links or (links[0] == "," and P10_CLAUSE_LINKS.intersection(links[1:]) and not commas):
+                break
+            commas = links == [","] and commas is not False
+    return found
+
+
 def near_pin(line):
     """The commit id of a LOOK-ALIKE pin line, else None: the line folded to NEAR_PIN_FORM (NFKC: a fullwidth letter
     or a no-break space is read as its ASCII form), every character of a category in NEAR_PIN_DASHES (a Unicode hyphen
@@ -2438,7 +2728,9 @@ class PreflightText:
     top-level or list-item paragraph line of the parsed CommonMark document whose rendered, folded text
     begins with INPUT: declares one path, code declares nothing, and a rendered paragraph line, heading
     or table cell opening with the folded token INPUT or INPUTS and a colon (or a cell that is exactly
-    the token) is bad; and whether a
+    the token) is bad; the paths a line outside a fence forbids reading, each the own object of a prohibition
+    (forbidden, see prohibited_reads) and the placed paths a line names after a tool before any prohibition
+    (gate_inputs, see placed_paths), both for P10; and whether a
     hand-back file is named (the words hand-back file or path and an absolute path on one line). `raw` is the
     brief's text before decode_brief removes format characters, which the P5 cure reads (cure_lines); None stands
     for `text` itself."""
@@ -2453,8 +2745,11 @@ class PreflightText:
         self.reviewed_heads = []   # [(line, pin)] for the pin lines labelled REVIEWED HEAD
         self.near_pins = []   # [(line, commit id)] for the look-alike pin lines (near_pin)
         self.unclear = []   # [(line, reason)] for a declaration whose workdir cannot be read
-        # the INPUT declarations P6 checks and the malformed or look-alike INPUT lines, each [(line, ...)],
-        # read from the raw text by the shared parser so P6 and C1 cannot disagree; a raw text that
+        # [(line, path)] for the paths a line outside a fence forbids reading (prohibited_reads), and for the placed
+        # paths a line names after a tool (NAMED_TOOL_RE) before any prohibition (placed_paths), both for P10
+        self.forbidden, self.gate_inputs = [], []
+        # the INPUT declarations P6 checks (and P10 compares) and the malformed or look-alike INPUT lines, each
+        # [(line, ...)], read from the raw text by the shared parser so P6 and C1 cannot disagree; a raw text that
         # parser cannot read is CannotEvaluate, never an empty reading
         try:
             self.inputs, self.bad_inputs = read_inputs(self.raw)
@@ -2462,6 +2757,7 @@ class PreflightText:
             raise CannotEvaluate("brief: {}".format(exc))
         self.handback_named = False
         bare = None   # the line of a bare Workdir (or Workdir:, Workdir is) whose path is on the next line
+        fenced = fenced_lines(text)   # a prohibition in a fence is an example, not an order (P10)
         for number, line in enumerate(text.split("\n"), 1):
             line = line.rstrip("\r")
             quoted = [match for match in QUOTED_ABS_PATH_RE.finditer(line) if any(
@@ -2473,6 +2769,12 @@ class PreflightText:
             for start, path, placed in words:
                 if not negation or start < negation.end():
                     (self.absolute if placed else self.unplaced).append((number, path))
+            if number not in fenced:
+                self.forbidden.extend((number, path) for _, path in prohibited_reads(line))
+            tool = NAMED_TOOL_RE.search(line)
+            if tool and (not negation or tool.start() < negation.start()):
+                self.gate_inputs.extend((number, path) for position, path in placed_paths(line) if (
+                    tool.end() <= position and (not negation or position < negation.start())))
             for match in REL_PATH_RE.finditer(line):
                 path = _path_token(match.group(0))
                 if inside(match.start()):
@@ -4096,6 +4398,41 @@ def rule_p8(names, row, repo):
     return findings
 
 
+# ---------- P10: a brief that forbids reading a path it declares as an input or names as a gate's input ----------
+# (P9 is reserved for another change; the id is not reused here)
+
+P10_MESSAGE = ("possible conflicting instructions: line {} forbids {}, which covers {}, {} on line {}; the worker must "
+               "break one instruction to obey the other, so drop or narrow the prohibition, or drop the input")
+
+
+def forbids_path(forbidden, path):
+    """Whether a forbidden absolute path covers `path`: the same path or a directory that holds it, read lexically
+    as P2 reads a workdir (under_workdir: `//`, `.` and `..` folded, no link followed; /w/repo covers /w/repo/x,
+    /w/repository is not covered by /w/repo). A forbidden file inside a declared directory does not cover it."""
+    return under_workdir(path, [forbidden])
+
+
+def rule_p10(names, row, repo):
+    """P10 ADVISORY (a warning that never refuses), for every family: a path the brief forbids reading (the own
+    object of a prohibition with a read verb, outside a quoted span and a fence: prohibited_reads, names.forbidden)
+    covers (forbids_path) a path the brief declares on an INPUT: line (read by the shared parser, names.inputs) or
+    names after a tool on a line before any prohibition there (names.gate_inputs: a gate or check the brief orders,
+    with its input). One finding per pair of lines, on the prohibition's line; the message names both lines and
+    both paths. Advisory because the prohibition is read lexically from free prose."""
+    lines = names.text.split("\n")
+    declared = [(line, path, "the input declared") for line, path in _first_seen(names.inputs)] + [
+        (line, path, "the path a named gate or check reads") for line, path in _first_seen(names.gate_inputs)]
+    findings, seen = [], set()
+    for forbidden_line, forbidden in names.forbidden:
+        for line, path, what in declared:
+            if (forbidden_line, line, what) in seen or not forbids_path(forbidden, path):
+                continue
+            seen.add((forbidden_line, line, what))
+            findings.append(("P10", "ADVISORY", forbidden_line, P10_MESSAGE.format(
+                forbidden_line, forbidden, path, what, line), _excerpt(lines[forbidden_line - 1].strip())))
+    return findings
+
+
 # ---------- W1: a git command line that writes, for a family whose row says it cannot ----------
 
 # the subcommands the git-write row governs, matched where GIT_SUBCOMMAND_RE matches a git subcommand
@@ -4192,12 +4529,13 @@ def rule_w1(text, row, family, families, scoped=True):
 
 
 def preflight(text, row, repo, raw):
-    """The preflight findings (P1 to P8) for a brief's text and its family's row; they apply to every family. `raw`
-    is the text before decode_brief removed format characters, which the P5 cure and the P7 declarations read."""
+    """The preflight findings (P1 to P8, and P10) for a brief's text and its family's row; they apply to every
+    family. `raw` is the text before decode_brief removed format characters, which the P5 cure and the P7
+    declarations read."""
     names = PreflightText(text, raw)
     return rule_p1(names, row, repo) + rule_p2(names, row, repo) + rule_p3(names, row, repo) + rule_p4(
         names, row, repo) + rule_p5(names, row, repo) + rule_p6(names, row, repo) + rule_p7(
-        names, row, repo) + rule_p8(names, row, repo)
+        names, row, repo) + rule_p8(names, row, repo) + rule_p10(names, row, repo)
 
 
 # T1: a task line that asks to remove a test or check. The label that makes a line a task line, and the two
@@ -5006,7 +5344,7 @@ COMMAND_LINE_HINT = ("to ask about a command line, name the function, row or ent
                      "embedding the command (for example: quote the def line of X, not the line that runs git push)")
 
 
-PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"))
+PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P10"))
 # the rules that apply to every family, whether or not it can execute
 EVERY_FAMILY_RULES = PREFLIGHT_RULES | frozenset(("W1", "T1", "D1"))
 # added to a REFUSE line when a P6 hit is among the hard hits
@@ -10504,6 +10842,135 @@ def self_test(report_path=None):
         check("revert/p6-red", *flip([missing], [0], rule_p6=nothing))
         check("revert/p6-probe-red", *flip([missing], [0], input_state=lambda path: (None, None)))
         check("revert/p6-eacces-red", *flip([unreadable_code], [1], MISSING_ERRNOS=MISSING_ERRNOS | {errno.EACCES}))
+        # ---------- P10: a forbidden path the brief also declares on an INPUT line or names as a gate input ----------
+        p10_warned, p10_quiet = (0, [("P10", "ADVISORY")]), (0, [])   # P10 warns and never sets the exit code
+        p10_same = lambda: p6("INPUT: {T}/in.md\n\nNever read {T}/in.md.\n")  # noqa: E731
+        p10_parent = lambda: p6("INPUT: {T}/in.md\n\nDo not touch {T} at all.\n")  # noqa: E731
+        p10_gate = lambda: p6("Run tools/check_x.py {T}/data.md.\n\nNever read {T}/data.md.\n")  # noqa: E731
+        p10_gate_parent = lambda: p6("Run tools/check_x.py --input={T}/data.md.\n\nDo not touch {T}.\n")  # noqa: E731
+        p10_families = [lambda family=family: p6("INPUT: {T}/in.md\n\nNever read {T}/in.md.\n", family)
+                        for family in ("alpha", "beta", "gamma")]
+        check("p10/input-forbidden-warned", [p10_same(), p10_parent()], [p10_warned] * 2)
+        check("p10/gate-input-forbidden-warned", [p10_gate(), p10_gate_parent()], [p10_warned] * 2)
+        # quiet: an unrelated path, a sibling that shares a prefix, a prohibition with no INPUT line, an INPUT line with
+        # no prohibition, a forbidden file inside a declared directory, a path before the prohibition on its line, a
+        # tool named after a prohibition, and a gate whose read set the brief does not name
+        p10_quiet_briefs = ("INPUT: {T}/in.md\n\nNever read {T}/other.md.\n",
+                            "INPUT: {T}/in.md\n\nNever read {T}/in.\n",
+                            "Never read {T}/in.md.\n",
+                            "INPUT: {T}/in.md\n\nRead {T}/in.md.\n",
+                            "INPUT: {T}\n\nNever read {T}/in.md.\n",
+                            "INPUT: {T}/in.md\n\nRead {T}/in.md and never anything else.\n",
+                            "Never run tools/check_x.py {T}/data.md.\n\nNever read {T}/data.md.\n",
+                            "Run tools/check_x.py.\n\nNever read {T}/data.md.\n")
+        check("p10/unrelated-and-one-sided-quiet", [p6(text) for text in p10_quiet_briefs],
+              [p10_quiet] * len(p10_quiet_briefs))
+        check("p10/every-family", [outcome() for outcome in p10_families], [p10_warned] * 3)
+        # the finding stands on the prohibition's line and its message names both lines and both paths
+        p10_found = rule_p10(PreflightText("INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(inputs)), None, None)
+        check("p10/message-names-both-lines",
+              [(rule, severity, line, "line 3 forbids {},".format(inputs) in message,
+                "covers {}/in.md, the input declared on line 1;".format(inputs) in message) for rule, severity, line,
+               message, _ in p10_found], [("P10", "ADVISORY", 3, True, True)])
+        # each warning row fails with the rule removed, with the containment read as exact match only (the parent rows),
+        # and with the shared prohibition reading patched out
+        p10_warning_rows = [p10_same, p10_parent, p10_gate, p10_gate_parent] + p10_families
+        check("revert/p10-red", *flip(p10_warning_rows, [p10_quiet] * len(p10_warning_rows), rule_p10=nothing))
+        check("revert/p10-containment-red", *flip(
+            [p10_parent, p10_gate_parent], [p10_quiet] * 2,
+            forbids_path=lambda forbidden, path: normalise(forbidden) == normalise(path)))
+        check("revert/p10-prohibition-red", *flip([p10_same, p10_gate], [p10_quiet] * 2, PROHIBITION_RE=never))
+        # a prohibition forbids only its own object, and only reading it: another act, another object, a verb that
+        # is not a read and a later path on the line are quiet; with the earlier reading put back (every placed path
+        # after the line's first prohibition) each of them warns
+        p10_honest_briefs = ("INPUT: {T}/in.md\n\nNever write to {T}/in.md; it is read-only.\n",
+                             "INPUT: {T}/in.md\n\nDo not modify any file under {T}.\n",
+                             "INPUT: {T}/in.md\n\nNever write outside {T}.\n",
+                             "INPUT: {T}/in.md\n\nDo not forget to read {T}/in.md.\n",
+                             "INPUT: {T}/in.md\n\nNever skip {T}/in.md.\n",
+                             "INPUT: {T}/in.md\n\nDo not read anything except {T}/in.md.\n",
+                             "INPUT: {T}/in.md\n\nNever guess; read {T}/in.md.\n",
+                             "INPUT: {T}/in.md\n\nDo not use {T} as scratch.\n",
+                             "Run tools/check_x.py --repo {T}.\n\nDo not modify {T}.\n",
+                             "Run tools/check_x.py {T}/data.md.\n\nNever write outside {T}.\n")
+        p10_honest = [lambda text=text: p6(text) for text in p10_honest_briefs]
+
+        def p10_every_path(line):
+            negation = PROHIBITION_RE.search(line)
+            return [(start, path) for start, path, placed in path_words(line)
+                    if placed and negation and start >= negation.end()]
+        check("p10/honest-prohibition-quiet", [outcome() for outcome in p10_honest], [p10_quiet] * len(p10_honest))
+        check("revert/p10-object-red", *flip(p10_honest, [p10_warned] * len(p10_honest), prohibited_reads=p10_every_path))
+        check("revert/p10-read-verb-red", *flip(p10_honest[:2] + p10_honest[8:9], [p10_warned] * 3,
+                                                P10_READ_VERBS=P10_READ_VERBS | P10_OTHER_VERBS))
+        check("revert/p10-filler-red", *flip(p10_honest[5:6], [p10_warned], P10_FILLERS=P10_FILLERS | {"except"}))
+        # a read prohibition still warns with a run of verbs, an adverb, fillers, a second object, emphasis around
+        # its word, and as the second prohibition on its line
+        p10_read_briefs = ("INPUT: {T}/in.md\n\nNever read or edit {T}/in.md.\n",
+                           "INPUT: {T}/in.md\n\nDo not ever look at anything under {T}.\n",
+                           "INPUT: {T}/in.md\n\nNever read {T}/other.md or {T}/in.md.\n",
+                           "INPUT: {T}/in.md\n\n**Never** read {T}/in.md.\n",
+                           "INPUT: {T}/in.md\n\nNever guess; never open {T}/in.md.\n")
+        check("p10/read-prohibition-warned", [p6(text) for text in p10_read_briefs], [p10_warned] * 5)
+        # a path object in Markdown markup or quotes is read; with the opening markup no longer skipped
+        # each is quiet, and with the closing markup no longer dropped the unquoted ones outside [ ] are (an
+        # opening [ ends the path at its ] whatever the closing markup)
+        p10_markup_briefs = ("INPUT: {T}/in.md\n\nNever read **{T}/in.md**.\n",
+                             "INPUT: {T}/in.md\n\nDo not touch *{T}*.\n",
+                             "INPUT: {T}/in.md\n\nDo not touch _{T}_.\n",
+                             "INPUT: {T}/in.md\n\nNever read ~~{T}/in.md~~.\n",
+                             "INPUT: {T}/in.md\n\nNever read <{T}/in.md>.\n",
+                             "INPUT: {T}/in.md\n\nNever read [{T}/in.md].\n",
+                             "INPUT: {T}/in.md\n\nNever read **`{T}/in.md`**.\n",
+                             "INPUT: \"{T}/dir with space/in.md\"\n\nNever read '{T}/dir with space/in.md'.\n")
+        p10_markup = [lambda text=text: p6(text) for text in p10_markup_briefs]
+        check("p10/markup-object-warned", [outcome() for outcome in p10_markup], [p10_warned] * len(p10_markup))
+        check("revert/p10-open-markup-red", *flip(p10_markup, [p10_quiet] * len(p10_markup), P10_OPEN_MARKUP=""))
+        check("revert/p10-close-markup-red", *flip(p10_markup[:5], [p10_quiet] * 5, P10_CLOSE_MARKUP=""))
+        # a Markdown backslash escape in the path object is read as its character, as the INPUT side reads it
+        p10_escaped = lambda: len(rule_p10(PreflightText(  # noqa: E731
+            "INPUT: /w/in_x.md\n\nNever read /w/in\\_x.md.\n"), None, None))
+        check("p10/escaped-object-warned", p10_escaped(), 1)
+        check("revert/p10-escape-red", *flip([p10_escaped], [0], P10_ESCAPE_RE=never))
+        # a prohibition quoted in a code span, a double-quoted span or a fence is not read
+        # (an example, not an order); with the span or the fence no longer read each warns
+        p10_quoted = [lambda: p6("INPUT: {T}/in.md\n\nA bad brief says `Never read {T}/in.md.` here.\n"),
+                      lambda: p6("INPUT: {T}/in.md\n\nA bad brief says \"Never read {T}/in.md.\" here.\n")]
+        p10_fenced = lambda: p6("INPUT: {T}/in.md\n\n```\nNever read {T}/in.md.\n```\n")  # noqa: E731
+        check("p10/quoted-prohibition-quiet", [outcome() for outcome in p10_quoted + [p10_fenced]], [p10_quiet] * 3)
+        check("revert/p10-quoted-red", *flip(p10_quoted, [p10_warned] * 2, quoted_spans=nothing))
+        check("revert/p10-fence-red", *flip([p10_fenced], [p10_warned], fenced_lines=lambda text: frozenset()))
+        # a gate input that shares one code span or quoted span with its tool, or is glued to --check=, stands after
+        # the tool; read from its word's start (the earlier reading) each is quiet
+        p10_gate_spans = [lambda: p6("Run `tools/check_x.py {T}/data.md`.\n\nNever read {T}/data.md.\n"),
+                          lambda: p6("Run \"tools/check_x.py {T}/data.md\".\n\nNever read {T}/data.md.\n"),
+                          lambda: p6("Run the gate with --check={T}/data.md.\n\nNever read {T}/data.md.\n")]
+        check("p10/gate-input-span-warned", [outcome() for outcome in p10_gate_spans], [p10_warned] * 3)
+        check("revert/p10-gate-span-red", *flip(p10_gate_spans, [p10_quiet] * 3, placed_paths=lambda line: [
+            (start, path) for start, path, placed in path_words(line) if placed]))
+        # a bare / is no object (more often a separator than the root)
+        p10_root = lambda: p6("INPUT: {T}/in.md\n\nNever read / directly.\n")  # noqa: E731
+        check("p10/bare-root-quiet", p10_root(), p10_quiet)
+        check("revert/p10-root-red", *flip([p10_root], [p10_warned], P10_MIN_PARTS=0))
+        # a Markdown link's text is the path object ([/w/in.md](/w/in.md) warned before markup was read); with an
+        # opening [ no longer ending the path at its ] each is read whole and is quiet
+        p10_links = [lambda: p6("INPUT: {T}/in.md\n\nNever read [{T}/in.md]({T}/in.md).\n"),
+                     lambda: p6("INPUT: {T}/in.md\n\nNever read [{T}/a.md]({T}/a.md) or [{T}/in.md]({T}/in.md).\n")]
+        check("p10/link-text-object-warned", [outcome() for outcome in p10_links], [p10_warned] * 2)
+        check("revert/p10-link-text-red", *flip(p10_links, [p10_quiet] * 2, P10_LINK_TEXT=""))
+        # an and or or after a comma opens a new clause and ends the path list; with it read as a link again each
+        # of these warns
+        p10_clauses = [lambda: p6("INPUT: {T}/in.md\n\nDo not open {T}/a.md, and {T}/in.md is the gate's data.\n"),
+                       lambda: p6("INPUT: {T}/in.md\n\nNever read {T}/a.md and {T}/b.md, and {T}/in.md is the input.\n"),
+                       lambda: p6("INPUT: {T}/in.md\n\nNever read {T}/a.md, or {T}/in.md is stale.\n")]
+        check("p10/clause-after-comma-quiet", [outcome() for outcome in p10_clauses], [p10_quiet] * 3)
+        check("revert/p10-clause-red", *flip(p10_clauses, [p10_warned] * 3, P10_CLAUSE_LINKS=frozenset()))
+        # a list linked by bare commas keeps its last path after a comma and an and or or, and nor after a comma
+        # carries the list
+        p10_comma_lists = ("INPUT: {T}/in.md\n\nNever read {T}/a.md, {T}/b.md, and {T}/in.md.\n",
+                           "INPUT: {T}/in.md\n\nNever read {T}/a.md, {T}/b.md, or {T}/in.md.\n",
+                           "INPUT: {T}/in.md\n\nNever read {T}/a.md, nor {T}/in.md.\n")
+        check("p10/comma-list-warned", [p6(text) for text in p10_comma_lists], [p10_warned] * 3)
         check("revert/p6-near-input-red", *parser_flip([lambda: p6_code("Input: {T}/in.md\n")], [0],
                                                        NEAR_INPUT_RE=never))
         check("revert/p6-shape-red", *parser_flip([lambda: p6_code("INPUT: {T}/*.md\n")], [1],
@@ -11197,7 +11664,7 @@ def self_test(report_path=None):
     # the named lead misses rest on the lead carry: with no lead prohibition each warns
     check("revert/d1-reading-misses-lead-red", *flip([reroutes(D1_READING_MISSES[index]) for index in (1, 2)],
                                                      [[2], [6]], d1_prohibits=lambda clauses, carried=False: False))
-    check("revert/every-flip-ran", len(flipped), 331)
+    check("revert/every-flip-ran", len(flipped), 346)
 
     for check_id in sorted(expected - _EXECUTED_SET):
         FAILURES.append("execution-set/missing: {}".format(check_id))
@@ -11271,7 +11738,13 @@ def self_test(report_path=None):
           "line, a fence introduction or a sentence pointing at the next, failing toward a warning at its length "
           "caps, and is quiet on prohibitions, application fields, the token as a modifier, descriptions of what "
           "the harness prints, analysis of quoted status output, code fences and the verdict and completion "
-          "lines (P8), and "
+          "lines (P8), warns, for every family and never refusing, on a path that is the own object of a read "
+          "prohibition, in markup or not, a Markdown link's text too, in a list that an and or or after a comma "
+          "ends unless bare commas alone linked it, and is, or is a directory holding, a path declared on an INPUT line or "
+          "named after a tool on a line before any prohibition, in a code span, quotes or glued to --check= too, "
+          "naming both lines, and is quiet on a prohibition of another act or whose object is not the path, a "
+          "quoted or fenced prohibition, a bare /, an unrelated path, a sibling sharing a prefix, a forbidden file "
+          "inside a declared directory and either side alone (P10), and "
           "each preflight rule and guard patched out flips its fixture; D1 warns, for every family and never "
           "refusing, once per sentence that pairs an eligible refused, denied, blocked or rejected with an action "
           "clause marked as another way, across wrapped lines and semicolons but never across a sentence stop, "
