@@ -2203,6 +2203,7 @@ expected-check-ids = [
   "citeledger/check-command-bound-spellings",
   "citeledger/check-command-bound-no-cwd",
   "citeledger/check-cost-shapes",
+  "citeledger/check-cost-runaway-guard",
   "citeledger/check-linear-patterns",
   "citeledger/linear-rows-fail-on-quadratic",
   "citeledger/linear-rows-end-on-regression",
