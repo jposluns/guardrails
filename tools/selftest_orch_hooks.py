@@ -13438,18 +13438,41 @@ class _QuadraticPattern:
 
 def _quadratic_mutant(call):
     """call with quadratic work added: each call runs call over its text the text's length over the first
-    text's length this mutant read times (rounded down, at least once), so a call linear in its length
-    becomes quadratic, about 1, 4 and 16 times the linear call's time at 1, 2 and 4 times that length,
-    whatever the host's speed; the value returned is call's own. The rows read their smallest input first,
-    so that is the first length; a shorter text read later runs once."""
+    text's length this mutant read times (rounded to the nearest whole number, at least once), so a call
+    linear in its length becomes quadratic, about 1, 4 and 16 times the linear call's time at 1, 2 and 4
+    times that length, whatever the host's speed; the value returned is call's own. The rows read their
+    smallest input first, so that is the first length; a shorter text read later runs once. Rounding down
+    instead ran the call once, not twice, at the doubled length and three times, not four, at the fourfold
+    one wherever every input carries the same fixed head (each longer text is then a little under twice or
+    four times the first), so the mutant grew by about 12, not 16, over the fourfold length."""
     first = []
 
     def _mutant(text, *args):
         first[:] = first or [max(1, len(text))]
-        for _repeat in range(len(text) // first[0] - 1):
+        for _repeat in range(max(1, (2 * len(text) + first[0]) // (2 * first[0])) - 1):
             call(text, *args)
         return call(text, *args)
     return _mutant
+
+
+# The most times citeledger/linear-rows-fail-on-quadratic measures one mutant's growth (_growth_tries).
+_MUTANT_TRIES = 3
+
+
+def _growth_tries(growth, tries=_MUTANT_TRIES):
+    """growth (_linear_growth) measured again while it reads other than "not linear", up to tries times in
+    all, each a fresh measurement on CPU time over the same call and the same inputs: the first "not
+    linear" verdict, else the last try's. A quadratic mutant then reads "linear" only when every try does,
+    while a call that costs no more on a longer input reads "linear" on every try. The inputs are the same
+    objects on every try, so a call that memoises by its input is as blind on a later try as on the
+    first."""
+    def _tried(call, texts, *args, **kwargs):
+        for _try in range(tries):
+            verdict = growth(call, texts, *args, **kwargs)
+            if str(verdict).startswith("not linear"):
+                break
+        return verdict
+    return _tried
 
 
 def _citechk_linear_regression_cases(hook_url):
@@ -13459,18 +13482,31 @@ def _citechk_linear_regression_cases(hook_url):
     _citechk_neutral_body_got, _citechk_pattern_growth), and the helpers run here again: with
     _quadratic_mutant over the code under test of cd-raw-scan-linear, cd-sound-raw-linear,
     cd-allowlist-raw-linear, cd-neutral-body-linear and check-linear-patterns, every growth verdict is not
-    "linear" while the results read as the rows want; and with the historical regression of
-    cd-raw-scan-linear put back (\\s* after each mark, a search of 256 Ki newlines that would run for over an
-    hour) and the hang backstop at one second, its results read "wall timeout" and its growth is not timed.
-    Every attribute and the backstop are restored in a finally. citeledger/linear-rows-wall-timeout-wording
-    pins the two names over a stubbed backstop that ends every call, nothing run: a result check the
-    backstop ended reads "wall timeout", and its growth names the wall-clock backstop, neither a hang."""
-    global _HANG_BACKSTOP, _hang_backstopped
-    real_backstop = _HANG_BACKSTOP
+    "linear" while the results read as the rows want. The mutants are timed on CPU time, as the rows are, so
+    a row that has gone blind (its timed call costing no more on a longer input, as a call that memoises,
+    returns early or caps its input does) reads "linear" under the mutant as well and fails this check.
+    The mutant's growth sits only a factor of about 2 over the bound (16 against about 8 over the fourfold
+    length), so load that lifts the smaller sizes against the largest on a busy host can read one
+    measurement of a quadratic mutant as linear. While the mutants are installed, each growth that reads
+    other than "not linear" is therefore measured again over the same call and inputs, up to _MUTANT_TRIES
+    times in all, and the first "not linear" verdict counts (_growth_tries). That makes a false "linear"
+    from load rarer, not impossible: tries under steady load are not independent, and a block still
+    running after _HANG_BACKSTOP wall seconds reads "wall timeout", not "not linear", so a slow enough
+    host can still fail the check. Without the mutation every try reads "linear" and the row fails. And
+    with the historical regression of cd-raw-scan-linear put back (\\s* after each mark, a search of 256 Ki
+    newlines that would run for over an hour) and the hang backstop at one second, its results read "wall
+    timeout" and its growth is not timed. Every attribute, the growth rule and the backstop are restored in
+    a finally.
+    citeledger/linear-rows-wall-timeout-wording pins the two names over a stubbed backstop that ends every
+    call, nothing run: a result check the backstop ended reads "wall timeout", and its growth names the
+    wall-clock backstop, neither a hang."""
+    global _HANG_BACKSTOP, _hang_backstopped, _linear_growth
+    real_backstop, real_growth = _HANG_BACKSTOP, _linear_growth
     names = ("_CITECHK_RAW_DIR", "_citechk_raw_dir", "_CITECHK_RAW_PLAIN")
     saved = {name: getattr(aiqt_hooks, name) for name in names}
     body = getattr(aiqt_hooks, "_citechk_neutral_body", lambda word: "absent")
     try:
+        _linear_growth = _growth_tries(real_growth)
         aiqt_hooks._CITECHK_RAW_DIR = _QuadraticPattern(saved["_CITECHK_RAW_DIR"])
         raw_dir = _citechk_raw_dir_got()
         aiqt_hooks._CITECHK_RAW_DIR = saved["_CITECHK_RAW_DIR"]
@@ -13482,6 +13518,7 @@ def _citechk_linear_regression_cases(hook_url):
         aiqt_hooks._CITECHK_RAW_PLAIN = saved["_CITECHK_RAW_PLAIN"]
         neutral = _citechk_neutral_body_got(_quadratic_mutant(body))
         flagged = _citechk_pattern_growth(_quadratic_mutant(hook_url), _quadratic_mutant(aiqt_hooks._citechk_kind))
+        _linear_growth = real_growth
         source = saved["_CITECHK_RAW_DIR"].pattern
         lead = "(?:^|[;&|(){}\\n`])[ \\t]*"
         _HANG_BACKSTOP = 1.0
@@ -13489,7 +13526,7 @@ def _citechk_linear_regression_cases(hook_url):
         regressed = source.startswith(lead) and aiqt_hooks._CITECHK_RAW_DIR.pattern != source
         hung = _citechk_raw_dir_got()
     finally:
-        _HANG_BACKSTOP = real_backstop
+        _HANG_BACKSTOP, _linear_growth = real_backstop, real_growth
         for name, value in saved.items():
             setattr(aiqt_hooks, name, value)
 
