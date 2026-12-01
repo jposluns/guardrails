@@ -42386,9 +42386,9 @@ def _orch_resume_probes(reg, root):
     cannot be judged; the findings register's content is parsed by _orch_merge_pending_findings, which
     makes a longer register a finding there; pending_decisions is only required to be readable here, so a
     longer regular file is no finding from this probe. decided_steps is probed the same way and also parsed
-    by _orch_decided_steps, the reader the stop family uses, so a file longer than the bound, bytes that are
-    not UTF-8, a line outside its grammar, a repeated step id or a hold on a done step is a finding: the
-    probe fails closed exactly where the stop path holds."""
+    by _orch_decided_steps_bytes, the byte reader the stop family uses, so a file longer than the bound,
+    bytes that are not UTF-8, a line outside its grammar, a repeated step id or a hold on a done step is a
+    finding: the probe fails closed exactly where the stop path holds."""
     findings = []
     rec, block_finding = _orch_record_block(reg)
     if block_finding is not None:
