@@ -269,7 +269,8 @@ directory below, and a declaration there arms slice confinement.
   "version": 1,
   "enumerator": {"argv": ["python3", "tools/aei_backlog_md.py", "--backlog", "BACKLOG.md", "--aei"],
                  "timeout": 60},
-  "record": {"findings": "path", "pending_decisions": "path", "handoff": "path"},
+  "record": {"findings": "path", "pending_decisions": "path", "handoff": "path",
+             "decided_steps": "path"},
   "truth": {"changelog": "changelog.toml", "merged_pr_history": true},
   "mode": {"path": "path"},
   "lease": {"path": "path", "max_age_hours": 24, "holder_is_session_id": true,
@@ -300,6 +301,46 @@ directory below, and a declaration there arms slice confinement.
 greater than 0 and at most 600. Any other value runs the enumerator under the default of 60 seconds, for
 example an absent key, 0 or less, more than 600, a string, null, or a JSON `true` or `false` (which Python
 would otherwise read as 1 and 0). An enumerator stopped at its timeout is an enumerator error.
+
+`record.decided_steps` names the maintainer's record of the ordered steps of each recorded decision. It
+is optional; a registry without it decides exactly as before, unless its `record` block is present and
+not a table, which is a cannot-evaluate (below). Each line is `open: <step> <title>` or
+`done: <step> <title>`, where `<step>` is a decision id (as a pending-decisions row id, for example
+`D-12`), a dot and a step number from 1 to 9999 (`D-12.3`), and an `open:` line may end with
+`hold: <decision id>`. Every line break Python's `str.splitlines` knows ends a line (LF, CR, CRLF, VT, FF,
+the file, group and record separators, NEL, U+2028 and U+2029), and any other C0 or C1 control character
+except a tab puts the line outside the grammar, as does an `open:`, `done:` or `hold:` word (in any letter
+case) inside a title. Blank lines and lines starting with `#` are skipped. The Stop, TeammateIdle and
+yield-tool bindings merge the record into the enumeration before classification and the anti-shrinkage
+checkpoint, and so does the attended-ask binding where the registry declares an enumerator (with none, the
+attended judgement is out of scope and the record is not read there): every `open:` step is an open,
+granted item and every `done:` step its closed receipt, so an undone step is actionable work and a step
+that leaves the record with no `done:` mark is held. The record decides an id the enumeration also lists:
+an enumerated item that says anything else (another state, an ungranted item, or any blocker but the
+step's own hold) is a cannot-evaluate on that id, never a blocked, waiting, proposed or closed item. A step
+is held only by its `hold:` reference, and only when the decided-steps record lists no step of that
+decision itself, the pending-decisions record passes the escape sentinel's acceptance test with the
+repository root, not the state directory, as its anchor (the same code: a path with no `..` component,
+resolved under the root, so an absolute path outside it is refused, reached without following any
+symlinked path component, the final name included, then a regular file with one hard link, owned by a uid
+other than the guard's effective uid, and not group- or other-writable), and, its text read from the
+descriptor that test stat'ed and split on LF with look-alike hyphens read as `-`, that record has exactly
+one row for that id, written exactly `<decision id>: open granted: maintainer` with nothing after it. Any
+other hold is a cannot-evaluate on the step, and no other text on the line holds it. A row in a
+pending-decisions record the assistant's uid owns or can write is the assistant's own text, so it never
+holds a step; the test proves only that the record is not the guard's uid's, never who wrote the row, and,
+as for the sentinel, the component walk is a best-effort lstat walk, so a narrow window remains between it
+and the open. A step held as a cannot-evaluate by a disagreeing item or a refused hold is also classified as the
+record's own item with its hold removed, so an undone step stays actionable and the attended-ask deny for
+actionable work, which the ask cap never relieves, stands; that deny leaves decided steps out of its
+record-as-blocked exit. A step dispatched to a live task is not held as waiting, since the record carries
+no tracked-task blocker. A `record` block that is present and not a table (a list, a string, a number, a
+boolean or null), a `record.decided_steps` value that is not a non-empty string (an empty string, null, a
+number, a boolean, a list or an object), and a record that cannot be read, is not a regular file, is larger
+than 65536 bytes or is not UTF-8, or that has a line outside this grammar, a repeated step id or a hold on a
+`done:` line, are each a cannot-evaluate (`record:decided_steps`). The resume audit probes and parses the
+same record, and the resume barrier does not exempt it, because the record is the maintainer's, not the
+session's.
 
 `state_dir` defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/aiqt-guardrails/orch/<repo-key>/`
 (repo-key is a digest of the root path). The machine-written state there is `dispatch-ledger.jsonl`,

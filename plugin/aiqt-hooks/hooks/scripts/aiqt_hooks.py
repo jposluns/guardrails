@@ -25837,6 +25837,30 @@ _ORCH_QUIET_CLAIM_RE = re.compile(r"(\d+(?:\.\d+)?)\s*min(?:ute)?s?\b")  # minut
 # never a bare lowercase word or a session-id substring, so a common word present in the pending
 # surface cannot forge a human-decision block. Mirrors the record-drift typed-ref discipline.
 _ORCH_DECISION_ID_RE = re.compile(r"^[A-Z][A-Z0-9]*-[A-Z0-9][A-Za-z0-9-]*$")
+# One line of the declared decided-steps record (record.decided_steps): "open:" or "done:", a step id (a
+# decision id as above, a dot and a step number from 1 to 9999), a nonempty title, and, on an open line only,
+# an optional trailing "hold: <decision id>" naming the pending-decisions row that holds the step. A hold is
+# only that typed reference, and it counts only when _orch_decided_hold_detail finds the named row open and
+# maintainer-granted in an operator-owned pending-decisions record; no other text on the line (a reason, a
+# status word) holds a step.
+_ORCH_DECIDED_STEP_RE = re.compile(
+    r"^(open|done):[ \t]+([A-Z][A-Z0-9]*-[A-Z0-9][A-Za-z0-9-]*\.[1-9][0-9]{0,3})[ \t]+(\S.*?)"
+    r"(?:[ \t]+hold:[ \t]+([A-Z][A-Z0-9]*-[A-Z0-9][A-Za-z0-9-]*))?[ \t]*$")
+# An open:, done: or hold: word left in a title (any letter case) is a malformed line, so a title cannot
+# carry a second step or a hold that a reader of the record would take for one.
+_ORCH_DECIDED_MARK_WORD_RE = re.compile(r"(?:^|[ \t])(?:open|done|hold):", re.IGNORECASE)
+# A C0 or C1 control character other than a tab, left on a decided-steps line after it is split on every line
+# break str.splitlines knows, puts the line outside the grammar (fail closed rather than read past it).
+_ORCH_DECIDED_CTRL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+# The one pending-decisions row shape that lets a decided-steps hold count: exactly "<decision id>: open
+# granted: maintainer", with nothing after it but blanks. {0} is the escaped decision id.
+_ORCH_DECIDED_HOLD_ROW = r"^[ \t]*{0}:[ \t]+open[ \t]+granted:[ \t]+maintainer[ \t]*$"
+_ORCH_PENDING_ROW_ID = r"^[ \t]*(?:\|[ \t]*{0}[ \t]*\||{0}[ \t]*:)"  # the row-id position classify_backlog reads
+# Look-alike hyphens (U+2010 to U+2015, the minus sign, the small and the fullwidth hyphen-minus) read as an
+# ASCII hyphen when the rows for a held decision id are counted, so a row written with one still counts as a
+# row for that id and makes the hold ambiguous, never a row that silently fails to count.
+_ORCH_HYPHEN_FOLD = {cp: "-" for cp in (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212, 0xFE58,
+                                        0xFE63, 0xFF0D)}
 _ORCH_CLOCK_SKEW = 300  # seconds of tolerance for a proof timestamp slightly ahead of the guard clock
 _ORCH_ATTEST_APPROVED = frozenset(("accepted", "landed"))  # FIX 3: a ref counts only from an approved row
 
@@ -26957,6 +26981,48 @@ def _orch_escape_stat(path):
         os.close(fd)
 
 
+_ORCH_ESCAPE_PATH_DETAIL = {
+    "parent": "escape sentinel path contains '..' (rejected)",
+    "outside": "escape sentinel path is outside the operator-trusted anchor (rejected)",
+    "component": "escape sentinel has a symlinked path component (rejected)",
+    "symlink": "escape sentinel is a symlink (not followed; ignored)",
+}
+
+
+def _orch_anchored_path(anchor, raw):
+    """The path legs of the escape sentinel's acceptance test, shared by the sentinel (anchor: the state
+    dir) and the pending-decisions record a decided-steps hold reads (anchor: the repository root), so the
+    two cannot drift: (norm, None) for raw normalized, under anchor and reached from it through no
+    symlinked component, else (None, leg) naming the first leg it fails. "parent": raw has a '..'
+    component. "outside": raw is not under anchor (anchor is already a realpath). "component": a
+    component from anchor down to, not including, the final name is a symlink (a best-effort lstat walk,
+    not an openat under the anchor, so a narrow window remains between it and the caller's O_NOFOLLOW
+    open). "missing": such a component cannot be lstat'ed or holds a NUL character. "symlink": the final
+    name is a symlink, classified here by lstat so it surfaces as its own leg (an O_NOFOLLOW open would
+    report it only as unopenable). A final name lstat cannot reach is left to the caller's open."""
+    if os.pardir in raw.split(os.sep):
+        return (None, "parent")
+    norm = os.path.normpath(raw)
+    if not (norm == anchor or norm.startswith(anchor.rstrip(os.sep) + os.sep)):
+        return (None, "outside")
+    rel = os.path.relpath(norm, anchor)
+    parts = [] if rel in ("", os.curdir) else rel.split(os.sep)
+    cur = anchor
+    for comp in parts[:-1]:
+        cur = os.path.join(cur, comp)
+        try:
+            if stat.S_ISLNK(os.lstat(cur).st_mode):
+                return (None, "component")
+        except (OSError, ValueError):
+            return (None, "missing")
+    try:
+        if stat.S_ISLNK(os.lstat(norm).st_mode):
+            return (None, "symlink")
+    except (OSError, ValueError):
+        pass  # absent on disk, or a NUL character in the name: the caller's open is authoritative
+    return (norm, None)
+
+
 def _orch_escape_active(reg, root):
     """C.1: the escape sentinel opens the clean-ALLOW channel only when it is demonstrably an
     operator-created artefact in a trusted place, NOT the assistant's own: a REGULAR file with a single
@@ -26988,33 +27054,10 @@ def _orch_escape_active(reg, root):
         raw = declared if os.path.isabs(declared) else os.path.join(anchor, declared)
     else:
         raw = os.path.join(anchor, _ORCH_ESCAPE_NAME)
-    if os.pardir in raw.split(os.sep):
-        return (False, "escape sentinel path contains '..' (rejected)")
-    norm = os.path.normpath(raw)
-    if not (norm == anchor or norm.startswith(anchor.rstrip(os.sep) + os.sep)):
-        return (False, "escape sentinel path is outside the operator-trusted anchor (rejected)")
-    # refuse to follow a symlinked component from the anchor down to (not including) the final name
-    rel = os.path.relpath(norm, anchor)
-    parts = [] if rel in ("", os.curdir) else rel.split(os.sep)
-    cur = anchor
-    for comp in parts[:-1]:
-        cur = os.path.join(cur, comp)
-        try:
-            if stat.S_ISLNK(os.lstat(cur).st_mode):
-                return (False, "escape sentinel has a symlinked path component (rejected)")
-        except OSError:
-            return (False, None)  # a missing intermediate directory is simply no sentinel
-        except ValueError:
-            return (False, None)  # a component holding a NUL character names no sentinel
-    # a symlink AT the final name is a spoof: classify via lstat so it surfaces a detail (the seam's
-    # O_NOFOLLOW open would otherwise report it only as an unopenable None)
-    try:
-        if stat.S_ISLNK(os.lstat(norm).st_mode):
-            return (False, "escape sentinel is a symlink (not followed; ignored)")
-    except OSError:
-        pass  # absent on disk here: the seam is authoritative (and may be injected under test)
-    except ValueError:
-        pass  # a name holding a NUL character: the seam reads it as unopenable (None)
+    norm, leg = _orch_anchored_path(anchor, raw)
+    if leg is not None:
+        # a missing intermediate directory, or a component holding a NUL character, is simply no sentinel
+        return (False, _ORCH_ESCAPE_PATH_DETAIL.get(leg))
     st = _orch_escape_stat(norm)
     if st is None:
         return (False, None)
@@ -27207,6 +27250,249 @@ def _orch_pending_haystack(reg, root):
     if detail is not None or len(data) > _ORCH_BARRIER_MAX_BYTES:
         return None
     return _orch_record_surface_text(data)
+
+
+def _orch_decided_steps_parse(text):
+    """Parse the decided-steps record (pure): (items, None) or (None, detail). The text is split on every
+    line break str.splitlines knows (LF, CR, CRLF, VT, FF, the file, group and record separators, NEL, and
+    the Unicode line and paragraph separators), so no such character can carry an open step inside the
+    title of a done line. Blank lines and lines whose first non-blank character is '#' are skipped; every
+    other line must match _ORCH_DECIDED_STEP_RE and hold no other C0 or C1 control character than a tab. A
+    line outside that grammar (an open:, done: or hold: word left in a title included), a step id given
+    twice, or a hold on a done line is a detail, and the whole record is then held, never read in part. Each step becomes an
+    AEI-shaped item, granted: an open line is an open item whose blocker is None, or a human-decision blocker
+    on the decision id its hold names; a done line is a closed item, the receipt that lets the id leave the
+    anti-shrinkage checkpoint. A detail names a line number and the step id only, never the line."""
+    items, seen = [], set()
+    for number, line in enumerate(text.splitlines(), 1):
+        body = line.strip(" \t")
+        if not body or body.startswith("#"):
+            continue
+        m = None if _ORCH_DECIDED_CTRL_RE.search(body) else _ORCH_DECIDED_STEP_RE.match(body)
+        if m is None or _ORCH_DECIDED_MARK_WORD_RE.search(m.group(3)):
+            return (None, "decided-steps line {} is outside the record's grammar".format(number))
+        mark, step, title, hold = m.groups()
+        if step in seen:
+            return (None, "decided-steps line {} repeats step id {}".format(
+                number, _orch_clip(step, _ORCH_NAMED_ID_MAX)))
+        seen.add(step)
+        if hold is not None and mark == "done":
+            return (None, "decided-steps line {} puts a hold on a done step".format(number))
+        items.append({"id": step, "title": title, "state": "open" if mark == "open" else "closed",
+                      "granted": True,
+                      "blocker": {"kind": "human-decision", "ref": hold} if hold is not None else None})
+    return (items, None)
+
+
+def _orch_decided_steps(reg, root):
+    """The declared decided-steps record (record.decided_steps): (None, None) when the registry declares
+    none, (items, None) for a record read in full and parsed, else (None, detail). A key present with a value
+    _orch_path refuses, a surface _orch_record_surface_read cannot read (a missing file, a FIFO, a device, a
+    directory), a file longer than _ORCH_BARRIER_MAX_BYTES (a truncated record could drop a step), bytes that
+    are not UTF-8, and any line the parser refuses are each a detail, which the caller holds as
+    cannot-evaluate. The record block is read by _orch_record_block, the resume audit's reader: a block
+    that is present and not a table (a list, a string, a number, a boolean or null) is a detail, that
+    reader's finding word for word, because a registry the guard cannot read never reads as nothing to
+    check; an absent block, and a table without the decided_steps key, declare nothing. The key is read
+    once, with a sentinel default that tells an absent key from a present one whatever its value (None
+    included)."""
+    undeclared = object()
+    rec, block_finding = _orch_record_block(reg)
+    if block_finding is not None:
+        return (None, block_finding)
+    value = rec.get("decided_steps", undeclared)
+    if value is undeclared:
+        return (None, None)
+    path = _orch_path(root, value)
+    if not path:
+        return (None, "the registry declares record.decided_steps with an unusable value ({})".format(
+            _orch_record_value_kind(value)))
+    data, detail = _orch_record_surface_read(path)
+    if detail is not None:
+        return (None, "declared decided-steps record unreadable ({})".format(
+            _orch_clip(detail, _ORCH_NAMED_REASON_MAX)))
+    return _orch_decided_steps_bytes(data)
+
+
+def _orch_decided_steps_bytes(data):
+    """Judge the bytes _orch_record_surface_read gave for the decided-steps record, shared by the stop
+    family and the resume audit: more than _ORCH_BARRIER_MAX_BYTES (a truncated record could drop a step)
+    or bytes that are not UTF-8 are a detail; otherwise the text goes to _orch_decided_steps_parse, which
+    splits it on every line break, a CR and a CRLF included."""
+    if len(data) > _ORCH_BARRIER_MAX_BYTES:
+        return (None, "decided-steps record larger than the {}-byte bound".format(_ORCH_BARRIER_MAX_BYTES))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return (None, "decided-steps record is not UTF-8")
+    return _orch_decided_steps_parse(text)
+
+
+def _orch_decided_agrees(step, it):
+    """Whether an enumerated item says exactly what the decided-steps record says of the same id: a done
+    step is closed there; an open step is open and granted there, with no blocker when the record has no
+    hold and with a human-decision blocker on the same decision id when it has one. Titles are not judged."""
+    if step["state"] == "closed":
+        return it["state"] == "closed"
+    if it["state"] != "open" or it["granted"] is not True:
+        return False
+    blocker = it.get("blocker")
+    if step["blocker"] is None:
+        return not blocker
+    return (isinstance(blocker, dict) and blocker.get("kind") == "human-decision"
+            and blocker.get("ref") == step["blocker"]["ref"])
+
+
+_ORCH_PENDING_PATH_DETAIL = {
+    "parent": "has a '..' path component",
+    "outside": "is outside the repository root",
+    "component": "has a symlinked path component",
+    "missing": "has a path component that cannot be reached",
+    "symlink": "is a symlink",
+}
+
+
+def _orch_pending_owner_stat(fd):
+    """The stat seam of the decided-steps hold's ownership test: os.fstat of the descriptor the
+    pending-decisions record was opened on with O_NOFOLLOW (the descriptor its text is then read from), or
+    None when that open failed (fd None) or the fstat fails. Its own helper so the self-test can stand in a
+    stat owned by another uid on a single-uid host without also standing it in for the escape sentinel."""
+    if fd is None:
+        return None
+    try:
+        return os.fstat(fd)
+    except OSError:
+        return None
+
+
+def _orch_pending_owned_text(reg, root):
+    """(text, owner) for the declared pending-decisions record a decided-steps hold reads: owner is why the
+    record is not operator-owned, or None when it is; text is its text, None when owner is not None or when
+    the read fails or the file is longer than _ORCH_BARRIER_MAX_BYTES. The test is the escape sentinel's
+    acceptance test (_orch_escape_active) with the realpath of the repository root as its anchor: the path
+    legs of _orch_anchored_path (no '..' component, under the root, no symlinked path component, the final
+    name not a symlink), then an O_NOFOLLOW open and, on the fstat of that descriptor, a regular file with a
+    single hard link, owned by a uid other than this guard's effective uid, and not group- or other-writable.
+    The text is read from that same descriptor, so the row judged is the row of the inode the stat judged. A
+    row the assistant can write is a self-attestation, so a hold never counts from a record that fails this.
+    Uid inequality proves not-self, never operator identity, and the component walk is best effort (a narrow
+    window remains between it and the open, as for the sentinel)."""
+    rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
+    value = rec.get("pending_decisions")
+    if not _orch_path(root, value):
+        return (None, "is undeclared")
+    try:
+        anchor = os.path.realpath(root)
+    except (OSError, ValueError):
+        return (None, "cannot be placed under the repository root")
+    norm, leg = _orch_anchored_path(anchor, value if os.path.isabs(value) else os.path.join(anchor, value))
+    if leg is not None:
+        return (None, _ORCH_PENDING_PATH_DETAIL[leg])
+    try:
+        fd = os.open(norm, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_CLOEXEC", 0))
+    except (OSError, ValueError):
+        fd = None
+    data = None
+    try:
+        st = _orch_pending_owner_stat(fd)
+        if st is None:
+            return (None, "cannot be opened")
+        if not stat.S_ISREG(st.st_mode):
+            return (None, "is not a regular file")
+        if st.st_nlink != 1:
+            return (None, "has more than one hard link")
+        if st.st_uid == os.geteuid():
+            return (None, "is owned by the guard's own effective uid, so the assistant can write it")
+        if st.st_mode & 0o022:
+            return (None, "is group- or other-writable")
+        if fd is not None:
+            data = _orch_read_bounded(fd)
+    except OSError:
+        data = None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)  # once: after a failed close the descriptor number may already be reused
+            except OSError:
+                data = None
+    if data is None or len(data) > _ORCH_BARRIER_MAX_BYTES:
+        return (None, None)
+    return (_orch_record_surface_text(data), None)
+
+
+def _orch_decided_hold_detail(hold, decided, haystack, owner=None):
+    """Why a decided-steps hold on decision id hold does not count, or None when it does. It counts only
+    when the record lists no step of that decision itself (a decision whose steps are recorded is decided,
+    not pending), the pending-decisions record is operator-owned (owner, the _orch_pending_owned_text
+    reason, is None), and its text (haystack, read from the descriptor the ownership test judged; None when
+    it cannot be read in full) has exactly one line holding the id at the row-id position classify_backlog
+    reads, that line being exactly "<id>: open granted: maintainer". The text is split on LF alone, as
+    classify_backlog's row match reads it (the text has already had a CR and a CRLF read as LF), and
+    look-alike hyphens are folded to ASCII before the rows are counted, so a row written with one makes the
+    hold ambiguous rather than unseen."""
+    if hold in decided:
+        return "its hold names decision {}, whose own steps the decided-steps record lists; held".format(
+            _orch_clip(hold, _ORCH_NAMED_ID_MAX))
+    if owner is not None:
+        return "its hold cannot count: the pending-decisions record {}; held".format(owner)
+    if haystack is None:
+        return "its hold cannot be checked: the pending-decisions record cannot be read in full; held"
+    ref = re.escape(hold)
+    rows = [ln for ln in haystack.split("\n")
+            if re.match(_ORCH_PENDING_ROW_ID.format(ref), ln.translate(_ORCH_HYPHEN_FOLD))]
+    if len(rows) != 1:
+        return "its hold names {}, which {} pending-decisions row holds; held".format(
+            _orch_clip(hold, _ORCH_NAMED_ID_MAX), "no" if not rows else "more than one")
+    if not re.match(_ORCH_DECIDED_HOLD_ROW.format(ref), rows[0]):
+        return ("its hold names {}, whose pending-decisions row is not open and maintainer-granted; "
+                "held".format(_orch_clip(hold, _ORCH_NAMED_ID_MAX)))
+    return None
+
+
+def _orch_merge_decided_steps(reg, root, payload):
+    """Merge the decided steps into a status-ok enumeration BEFORE classification and the C.3 checkpoint
+    union: (payload, held rows, step ids), the step ids being every id the record lists, so a deny can tell
+    a decided step from an enumerated item. An undeclared record returns the payload unchanged, no rows and
+    no ids, so a registry without record.decided_steps decides exactly as before, unless its record block is
+    present and not a table, which the reader refuses. A record the reader refuses adds one
+    cannot-evaluate row, record:decided_steps. The record decides every id it lists: a step the enumeration
+    does not list is appended, and one it does list is replaced by the record's item (open unless the record
+    marks it done, with a blocker only from the record's own hold), so the checkpoint sees the record's
+    state. An enumerated item that disagrees with the record in any way (_orch_decided_agrees) is held as a
+    cannot-evaluate row on that id, never classified blocked, waiting, proposed or closed; so is an open step
+    whose hold _orch_decided_hold_detail refuses. The caller classifies each held id as the record's own item
+    with its hold removed (an open step is then actionable), keeping the cannot-evaluate row as well."""
+    steps, detail = _orch_decided_steps(reg, root)
+    if detail is not None:
+        return (payload, [("record:decided_steps", "cannot-evaluate", detail)], frozenset())
+    if not steps:
+        return (payload, [], frozenset())
+    by_id = {step["id"]: step for step in steps}
+    step_ids = frozenset(by_id)
+    merged, held = [], []
+    for it in payload:
+        step = by_id.pop(it["id"], None)
+        if step is None:
+            merged.append(it)
+            continue
+        merged.append(step)
+        if not _orch_decided_agrees(step, it):
+            held.append((step["id"], "cannot-evaluate",
+                         "the enumeration lists it {} but the decided-steps record {}; held".format(
+                             "closed" if it["state"] == "closed" else "with another state or blocker",
+                             "marks it done" if step["state"] == "closed" else "holds it open")))
+    merged.extend(by_id.values())
+    conflicted = {row[0] for row in held}
+    decided = {step["id"].rsplit(".", 1)[0] for step in steps}
+    holds = [step for step in steps if step["state"] == "open" and step["blocker"] is not None
+             and step["id"] not in conflicted]
+    haystack, owner = _orch_pending_owned_text(reg, root) if holds else (None, None)
+    for step in holds:
+        why = _orch_decided_hold_detail(step["blocker"]["ref"], decided, haystack, owner)
+        if why is not None:
+            held.append((step["id"], "cannot-evaluate", why))
+    return (merged, held, step_ids)
 
 
 def _orch_attestation_refs(reg, root, staleness):
@@ -27497,13 +27783,28 @@ def decide_yield(ctx):
             held_note = (" Additionally, a proof source for {} open item(s) is unreadable "
                          "(cannot-evaluate): {}; fix the source, or release through the "
                          "operator-owned escape sentinel.".format(len(held), named_held))
+        # a decided step is left out of the record-as-blocked exit: the session's own blocker and row never
+        # hold it, so the deny names the exits it does have instead
+        steps = [i for i, _t, _w in ctx["actionable"] if i in ctx.get("decided", ())]
+        record_exit = "RECORD each as blocked"
+        decided_note = ""
+        if steps:
+            record_exit = "RECORD each item that is not a decided step as blocked"
+            named_steps = ", ".join(_orch_clip(i, _ORCH_NAMED_ID_MAX) for i in steps[:_ORCH_MAX_NAMED])
+            if len(steps) > _ORCH_MAX_NAMED:
+                named_steps += "; and {} more".format(len(steps) - _ORCH_MAX_NAMED)
+            decided_note = (" A decided step ({}) is not released by a blocker or a row the session "
+                            "records: it leaves this deny when the decided-steps record marks it done, or "
+                            "when the maintainer holds it with an open granted row in an operator-owned "
+                            "pending-decisions record.".format(named_steps))
         return ("DENY",
                 "AIQT rule cntdef: {} granted open item(s) are actionable while this attended session "
                 "raises a blocking question that would idle them: {}. Two ways forward: DISPATCH the "
-                "actionable items (each then waits on a live tracked task), or RECORD each as blocked "
+                "actionable items (each then waits on a live tracked task), or {} "
                 "by this decision (a human-decision blocker on the item plus a matching row in the "
                 "pending-decisions record); then re-issue the question. A fired timer or an existing "
-                "cron is neither.{}".format(len(ctx["actionable"]), listing, held_note), disposition)
+                "cron is neither.{}{}".format(len(ctx["actionable"]), listing, record_exit, decided_note,
+                                             held_note), disposition)
     return ("DENY",
             "AIQT rules setcmp/cntdef: {} granted open item(s) are actionable: {}. Two legal exits: "
             "do one of them, or record a proven blocker on each (a live tracked-task ref, a matching "
@@ -27731,11 +28032,22 @@ def _orch_build_ctx(reg, root, kind, data, wake_text=None, record_checkpoint=Tru
         schedule_denials = tstate["schedule_denials"] if tstate["schedule_denials"] is not None else 0
     status, payload = _orch_enumerate(reg, root)
     record_warn = []
+    step_ids = frozenset()
     if status == "ok":
+        # the decided steps join the enumeration BEFORE classification and the checkpoint union, so an
+        # undone step is classified like any enumerated item and a step that vanishes is held by C.3; a
+        # step held there (a disagreeing enumeration or a refused hold) is classified as the record's own
+        # item with its hold removed, so an open one stays actionable (the attended-ask deny that is never
+        # cap-relieved) and its cannot-evaluate row is kept as well
+        payload, step_rows, step_ids = _orch_merge_decided_steps(reg, root, payload)
+        step_held = {row[0] for row in step_rows}
         live_ids, ledger_readable, _detail = _orch_live_ledger_ids(root, task_hours)
-        classes = classify_backlog(payload, live_ids, ledger_readable,
+        classes = classify_backlog([dict(it, blocker=None) if it["id"] in step_held else it
+                                    for it in payload], live_ids,
+                                   ledger_readable,
                                    _orch_pending_haystack(reg, root), staleness,
                                    attestations=_orch_attestation_refs(reg, root, staleness))
+        classes["cannot_evaluate"].extend(step_rows)
         # C.3: an id recorded open/proposed at the checkpoint that vanished from this enumeration
         # with no closed receipt is held (cannot-evaluate); the injected ids enter the class-tagged
         # basis below, so under D12 a shrink is a CHANGED basis, never premature cap relief.
@@ -27772,7 +28084,7 @@ def _orch_build_ctx(reg, root, kind, data, wake_text=None, record_checkpoint=Tru
            "blocked": classes["blocked"], "cannot_evaluate": classes["cannot_evaluate"],
            "proposed": classes["proposed"],
            "wake_named": wake_named, "schedule_denials": schedule_denials,
-           "basis_unchanged": basis_unchanged}
+           "basis_unchanged": basis_unchanged, "decided": step_ids}
     return ctx, (ts if isinstance(ts, dict) else None), basis
 
 
@@ -42020,17 +42332,12 @@ def _orch_record_surface_read(path):
                      | getattr(os, "O_CLOEXEC", 0))
     except (OSError, ValueError) as exc:  # ValueError: a path with a NUL character
         return (None, str(exc))
-    chunks, total, detail = [], 0, None
+    data, detail = b"", None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             detail = "not a regular file"
         else:
-            while total <= _ORCH_BARRIER_MAX_BYTES:
-                chunk = os.read(fd, _ORCH_BARRIER_MAX_BYTES + 1 - total)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
+            data = _orch_read_bounded(fd)
     except OSError as exc:
         detail = str(exc)
     finally:
@@ -42040,7 +42347,22 @@ def _orch_record_surface_read(path):
             detail = detail or str(exc)
     if detail is not None:
         return (None, detail)
-    return (b"".join(chunks), None)
+    return (data, None)
+
+
+def _orch_read_bounded(fd):
+    """Read an open record descriptor up to its end but never past the bound: at most
+    _ORCH_BARRIER_MAX_BYTES + 1 bytes in all, so a caller tells a file longer than the bound by
+    len(data) > _ORCH_BARRIER_MAX_BYTES. Shared by _orch_record_surface_read and the decided-steps hold's
+    pending-decisions read; an OSError propagates to the caller, which owns the descriptor."""
+    chunks, total = [], 0
+    while total <= _ORCH_BARRIER_MAX_BYTES:
+        chunk = os.read(fd, _ORCH_BARRIER_MAX_BYTES + 1 - total)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
 
 
 def _orch_record_surface_text(data):
@@ -42063,12 +42385,15 @@ def _orch_resume_probes(reg, root):
     longer than the bound is a finding, since its Branch and Gate lines are parsed and a truncated handoff
     cannot be judged; the findings register's content is parsed by _orch_merge_pending_findings, which
     makes a longer register a finding there; pending_decisions is only required to be readable here, so a
-    longer regular file is no finding from this probe."""
+    longer regular file is no finding from this probe. decided_steps is probed the same way and also parsed
+    by _orch_decided_steps_bytes, the byte reader the stop family uses, so a file longer than the bound,
+    bytes that are not UTF-8, a line outside its grammar, a repeated step id or a hold on a done step is a
+    finding: the probe fails closed exactly where the stop path holds."""
     findings = []
     rec, block_finding = _orch_record_block(reg)
     if block_finding is not None:
         findings.append(block_finding)
-    for key in ("handoff", "findings", "pending_decisions"):
+    for key in ("handoff", "findings", "pending_decisions", "decided_steps"):
         if key in rec and _orch_path(root, rec[key]) is None:
             findings.append(_orch_record_unusable(key, rec[key]))
     handoff_path = _orch_path(root, rec.get("handoff"))
@@ -42100,13 +42425,18 @@ def _orch_resume_probes(reg, root):
             if not sha or not sha.startswith(m.group(1)):
                 findings.append("handoff gate marker cites commit {} but HEAD is {}".format(
                     m.group(1), sha[:12] or "unreadable"))
-    for key in ("findings", "pending_decisions"):
+    for key in ("findings", "pending_decisions", "decided_steps"):
         path = _orch_path(root, rec.get(key))
         if path:
-            _data, detail = _orch_record_surface_read(path)
+            data, detail = _orch_record_surface_read(path)
             if detail is not None:
                 findings.append("declared record surface {} unreadable ({}): cannot-evaluate"
                                 .format(key, detail))
+            elif key == "decided_steps":
+                _steps, refused = _orch_decided_steps_bytes(data)
+                if refused is not None:
+                    findings.append("declared record surface decided_steps refused ({}): cannot-evaluate"
+                                    .format(refused))
     lease = reg.get("lease") if isinstance(reg.get("lease"), dict) else None
     if lease:
         path = _orch_path(root, lease.get("path"))
@@ -42929,6 +43259,8 @@ def orch_resume_barrier(data):
     if isinstance(file_path, str) and file_path:
         allow_prefixes = [sd]
         rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
+        # record.decided_steps is deliberately not on this allowlist: it is the maintainer's record of
+        # decided work, so a write to it while the barrier is armed surfaces like any other mutation
         for key in ("findings", "pending_decisions", "handoff"):
             p = _orch_path(root, rec.get(key))
             if p:

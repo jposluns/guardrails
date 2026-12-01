@@ -287,12 +287,35 @@
 #                        PACK fell from 140034 at fd3b9c61 to 140028 (rule files 123405) at its tip, and was
 #                        still 140028 at 1ea8aa43. ddf445e8 added the recorded 120 units, to PACK 140148 (rule
 #                        files 123525), and no entry recorded the 6 units until this one.
+#                        Raised 140154 -> 140476 on 2026-11-30 to set the ratchet equal to the measured PACK,
+#                        when continue-by-default gained its sentence that every step of a recorded
+#                        maintainer decision not recorded done is an open item of the authoritative backlog
+#                        set, held only as any other open item is held, never by a reason the assistant
+#                        writes (cntdef.12), and session-resume-from-handoff gained its sentence that resume
+#                        re-reads those steps and takes each one not recorded done as open work (sesres.3):
+#                        measured PACK 140148 at the base 3ae46076 -> 140476 (+328 units); rule files 123525
+#                        -> 123853; managed block 360 and file headers 16263 unchanged. PACK stood 6 units
+#                        under the ratchet at that base. The maintainer's recorded decision of 2026-10-31
+#                        raises the ratchet by exactly the measured delta, which would give 140154 + 328 =
+#                        140482, 6 units above PACK; this entry instead raises it by 322 units to the
+#                        measured PACK, 140154 + 322 = 140476, the tighter figure, so PACK equals the
+#                        ratchet, as the 2026-11-18 held entry (merge train 20261118b) also left it. That
+#                        departure from the 2026-10-31 wording is recorded here for the maintainer to
+#                        confirm. Both figures lie within the maintainer's authorization of 2026-11-08 for
+#                        raises up to 148000. The 2026-11-29 draft of this entry measured 140474 (+326) for
+#                        an earlier wording of cntdef.12.
+#                        Raised 141532 -> 141860 on 2026-11-30 under the maintainer's authorization of 2026-11-08
+#                        for raises up to 148000, when the change of the entry above (cntdef.12 and sesres.3)
+#                        was refreshed onto main d64043d5, which carries the 2026-11-29 entry above it:
+#                        measured PACK 141532 at main d64043d5 -> 141860 on the merged tree (+328 units); rule
+#                        files 124909 -> 125237; managed block 360 and file headers 16263 unchanged. The
+#                        ratchet is set to the measured PACK.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 141532
+ratchet = 141860
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"
