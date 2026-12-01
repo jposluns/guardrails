@@ -13276,31 +13276,38 @@ _CITECHK_COST_OVER = 16 * 1024 * 1024  # the length the shapes are timed at over
 # time, so a run that could not finish inside it even with a core to itself (which the shipped hook ends
 # with a note and no row, or fails closed past the dispatcher's budget) takes more CPU time than the guard
 # and fails it. The second held back is the margin; the guard is stricter still, since the start and the
-# compilation count against it and not against the budget. Clean runs at the bound measured 0.8 to 2.8
-# CPU seconds here on a lightly loaded host and up to 3.54 with several self-test runs loading it, and up
-# to about 4.1 was reported inside the whole suite on a busier host, so linear code has kept about 0.9
-# seconds or more under the guard. CPU time is what the process used, not how long it waited for a core,
-# so a loaded host lifts it far less than elapsed time (here by about a fifth). The timed process runs
-# with its wall-clock budgets lifted (_CITECHK_COST_LAUNCH), so a run over the guard still ends with its
-# rows and this guard alone fails it (citeledger/check-cost-runaway-guard, on a hook made slow at the
-# bound but linear). Growth, not this guard, catches code that turns superlinear (_citecheck_cost_growth).
+# compilation count against it and not against the budget, and it must stay under that budget
+# (citeledger/check-cost-runaway-guard fails a guard at or over it). Clean runs at the bound read 0.76 to
+# 3.4 CPU seconds here with busy loops sharing their cores, but on a shared host a single run has read 1.4
+# to 3.9 times its usual time, and once 6.0 for a shape that usually reads 1.5 to 2.0: CPU time is what
+# the process used, yet stray work on the host still lifts it, for reasons not established, and only ever
+# adds to it. So the guard judges the least CPU time of up to _CITECHK_COST_GUARD_RUNS runs of the same
+# command (_citecheck_cost_least): a further run is made only while every run so far is over the guard,
+# so a clean run lifted once passes on the next, while a hook too slow for its budget is over the guard on
+# every run and fails. The timed process runs with its wall-clock budgets lifted (_CITECHK_COST_LAUNCH),
+# so a run over the guard still ends with its rows and this guard alone fails it
+# (citeledger/check-cost-runaway-guard, on a hook made slow at the bound but linear). Growth, not this
+# guard, catches code that turns superlinear (_citecheck_cost_growth).
 _CITECHK_COST_RUNAWAY = aiqt_hooks._CITECHK_BUDGET - 1
+# The most runs of one command the runaway guard takes the least CPU time of (_citecheck_cost_least).
+_CITECHK_COST_GUARD_RUNS = 3
 # The wall seconds a timed hook process is given before it is stopped: a hang backstop, set far over the
 # platform's 10 second hook timeout (tools/gen_hooks.py, TIMEOUT) so that a loaded host stretching a run
 # of linear code does not reach it; elapsed time decides nothing else here.
 _CITECHK_COST_LIMIT = 60
 # The bound of the cost rows' growth (_citecheck_cost_growth, _ratio_decision with limit): the CPU time
 # per character of the hook's own work from an eighth of a length to that length must grow by under 3/2.
-# Linear code reads about 1 (under 1 where a fixed cost per call is shared over more characters): the
-# shapes' legs here measured 0.93 to 1.12 on a lightly loaded host and up to 1.23 with several self-test
-# runs loading it, so linear code kept about 0.38 of headroom under this limit on the quiet host and about
-# 0.27 on the busy one (under a fifth of the limit: there the reading could rise by about a fifth before
-# it failed). The least of five rounds, over two independent tries, takes out passing load, but how far
-# heavier, sustained load lifts the reading has not been measured. Code whose time at the large input is
-# a linear part L and a quadratic part Q reads (L + Q) / (L + Q / 8), so a quadratic term on a linear
-# base fails once Q is over 8/13 of L at the large input (about 62 percent more time than linear code
-# there), and quadratic code alone reads 8. Judged from an eighth of the command bound to the bound, that
-# large input is the longest command the check lexes.
+# Linear code reads about 1 (under 1 where a fixed cost per call is shared over more characters), but not
+# every shape alike: the shapes' legs here read 0.87 to 1.23 with busy loops sharing their cores, while
+# the semicolons leg at the bound read 1.03 to 1.33, as high with no loop of ours on its core as with one
+# (and up to 1.34 has been reported). So linear code keeps as little as about 0.16 of headroom under this
+# limit: the semicolons reading could rise by only about 12 percent before it failed. The least of five
+# rounds, over two independent tries, takes out passing load, but how far heavier, sustained load lifts
+# the reading has not been measured. Code whose time at the large input is a linear part L and a
+# quadratic part Q reads (L + Q) / (L + Q / 8), so a quadratic term on a linear base fails once Q is over
+# 8/13 of L at the large input (about 62 percent more time than linear code there), and quadratic code
+# alone reads 8. Judged from an eighth of the command bound to the bound, that large input is the longest
+# command the check lexes.
 _CITECHK_COST_GROWTH = Fraction(3, 2)
 # The wall seconds the timed hook process is given in place of its own budgets (_CITECHK_BUDGET, and the
 # dispatcher's PRETOOL_BUDGET_SECONDS), far over _CITECHK_COST_LIMIT so that the process limit is reached
@@ -13387,6 +13394,19 @@ def _citecheck_cost_run(root, command, session, launch=_CITECHK_COST_LAUNCH, ext
     return code, note, found, cpu, wall
 
 
+def _citecheck_cost_least(root, command, session, launch=_CITECHK_COST_LAUNCH, extra=()):
+    """_citecheck_cost_run on command, run again (each time in a session of its own) while every run so far
+    took more CPU time than the runaway guard (_CITECHK_COST_RUNAWAY), up to _CITECHK_COST_GUARD_RUNS runs:
+    (exit code, note and rows of the first run, the least CPU seconds of the runs, wall seconds of the first
+    run, the CPU seconds of each run). Stray work on the host only adds CPU time, so the least is the run
+    nearest the hook's own cost, and it is under the guard exactly where some run is."""
+    code, note, rows, cpu, wall = _citecheck_cost_run(root, command, session, launch, extra)
+    cpus = [cpu]
+    while min(cpus) > _CITECHK_COST_RUNAWAY and len(cpus) < _CITECHK_COST_GUARD_RUNS:
+        cpus.append(_citecheck_cost_run(root, command, "{}-{}".format(session, len(cpus)), launch, extra)[3])
+    return code, note, rows, min(cpus), wall, cpus
+
+
 def _citecheck_cost_growth(root, small, large):
     """The growth verdict (_ratio_growth, bound _CITECHK_COST_GROWTH) of the part of a citation_read_check
     call whose time grows with the command's length, from the command small to the command large (eight
@@ -13439,25 +13459,28 @@ def _citecheck_cost_guard_cases(tmp):
     where that hook stays linear and its rows are what the shape wants, the case growth cannot catch: the
     look-alikes shape at exactly the bound's length, through the hook run as its own process
     (_citecheck_cost_run) with the lexing first spending _CITECHK_BUDGET CPU seconds spread evenly over the
-    bound's characters (_CITECHK_COST_SLOW_LAUNCH, a constant cost per character, so linear). Its exit code
-    and rows must be the shape's, its CPU time must be over the hook's budget (so the shipped hook would
-    not end it with its rows) and the guard must fail it; a guard at twice the budget passes it, and so
-    fails citeledger/check-cost-runaway-guard."""
+    bound's characters (_CITECHK_COST_SLOW_LAUNCH, a constant cost per character, so linear), judged as
+    the cost rows judge it (_citecheck_cost_least, the least CPU time of its runs). Its exit code and rows
+    must be the shape's, its least CPU time must be over the hook's budget (so the shipped hook would not
+    end it with its rows), the guard must fail it, and the guard must lie under that budget; a guard at or
+    over the budget, or at twice it, fails citeledger/check-cost-runaway-guard."""
     repo = _CiteRepo(tmp / "citecheck-cost-guard", {"tools/a.py": b"a1\na2\n", "msg.txt": b"see tools/a.py:1\n"})
     bound = aiqt_hooks._CITECHK_COMMAND_MAX
     name, unit_head, unit, tail, outcome = next(shape for shape in _CITECHK_COST_SHAPES
                                                 if shape[0] == "look-alikes")
     rate = aiqt_hooks._CITECHK_BUDGET / bound
-    code, _note, rows, cpu, wall = _citecheck_cost_run(
+    code, _note, rows, cpu, wall, cpus = _citecheck_cost_least(
         repo.root, _citecheck_cost_command(unit_head, unit, tail, bound), "cost-runaway-guard",
         _CITECHK_COST_SLOW_LAUNCH, (repr(rate),))
     print("citation-check cost: " + json.dumps({"shape": name + ", slowed", "side": "at-bound", "chars": bound,
                                                "decision": [row[0] for row in rows],
                                                "parse": [row[1] for row in rows], "cpu": round(cpu, 3),
-                                               "wall": round(wall, 3)}, sort_keys=True), flush=True)
+                                               "cpus": [round(x, 3) for x in cpus], "wall": round(wall, 3)},
+                                              sort_keys=True), flush=True)
     check("citeledger/check-cost-runaway-guard",
-          (code, rows, cpu > aiqt_hooks._CITECHK_BUDGET, cpu <= _CITECHK_COST_RUNAWAY),
-          (0, _CITECHK_COST_ROWS[outcome], True, False))
+          (code, rows, cpu > aiqt_hooks._CITECHK_BUDGET, cpu <= _CITECHK_COST_RUNAWAY,
+           _CITECHK_COST_RUNAWAY < aiqt_hooks._CITECHK_BUDGET),
+          (0, _CITECHK_COST_ROWS[outcome], True, False, True))
 
 
 def _citecheck_cost_cases(tmp):
@@ -13488,7 +13511,8 @@ def _citecheck_cost_cases(tmp):
     stretches both: each timed process runs with the hook's wall-clock budgets lifted
     (_citecheck_cost_run), so its rows and note are what the hook decides however busy the host, and a run
     is held only to the runaway guard (_CITECHK_COST_RUNAWAY CPU seconds, a second under the check's own
-    budget, a process still running after _CITECHK_COST_LIMIT wall seconds stopped), which a hook made slow
+    budget, judged on the least CPU time of up to _CITECHK_COST_GUARD_RUNS runs, _citecheck_cost_least, a
+    process still running after _CITECHK_COST_LIMIT wall seconds stopped), which a hook made slow
     at the bound but linear must fail (_citecheck_cost_guard_cases). What each timed path costs is judged
     by its growth (_citecheck_cost_growth, _ratio_growth): the CPU time per character of the hook's own
     work on the shape, from an eighth of the bound to the bound, and from an eighth of 16 MiB
@@ -13621,11 +13645,13 @@ def _citecheck_cost_cases(tmp):
             else:
                 spelled_want[(name, side)] = (length, "warn", [(lexed, "lexed", ["tools/a.py:1"], 0)], False)
         command = family(family_head, family_tail, _CITECHK_COST_OVER)
-        code, note, rows, cpu, wall = _citecheck_cost_run(repo.root, command, "spelled-{}-16mib".format(name))
+        code, note, rows, cpu, wall, cpus = _citecheck_cost_least(repo.root, command,
+                                                                  "spelled-{}-16mib".format(name))
         growth = _citecheck_cost_growth(repo.root, family(family_head, family_tail, over_small), command)
         print("citation-check cost: " + json.dumps({"shape": "spelled-" + name, "side": "over",
                                                    "chars": len(command), "decision": [row[0] for row in rows],
                                                    "parse": [row[1] for row in rows], "cpu": round(cpu, 3),
+                                                   "cpus": [round(x, 3) for x in cpus],
                                                    "wall": round(wall, 3), "growth": growth},
                                                   sort_keys=True), flush=True)
         spelled[(name, "16mib")] = (code, len(command), rows, note.startswith(aiqt_hooks._CITECHK_HEAD),
@@ -13660,12 +13686,14 @@ def _citecheck_cost_cases(tmp):
         for side, size, small, large in (("at-bound", bound, under_small, bound),
                                          ("over", _CITECHK_COST_OVER, over_small, _CITECHK_COST_OVER)):
             command = _citecheck_cost_command(unit_head, unit, tail, size)
-            code, note, rows, cpu, wall = _citecheck_cost_run(repo.root, command, "cost-{}-{}".format(name, side))
+            code, note, rows, cpu, wall, cpus = _citecheck_cost_least(repo.root, command,
+                                                                      "cost-{}-{}".format(name, side))
             growth = _citecheck_cost_growth(repo.root, _citecheck_cost_command(unit_head, unit, tail, small),
                                             _citecheck_cost_command(unit_head, unit, tail, large))
             print("citation-check cost: " + json.dumps({"shape": name, "side": side, "chars": len(command),
                                                        "decision": [row[0] for row in rows],
                                                        "parse": [row[1] for row in rows], "cpu": round(cpu, 3),
+                                                       "cpus": [round(x, 3) for x in cpus],
                                                        "wall": round(wall, 3), "growth": growth},
                                                       sort_keys=True), flush=True)
             timed[(name, side)] = (code, len(command), rows, note.startswith(aiqt_hooks._CITECHK_HEAD),
