@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "e336793ffd16bf315716ae2bdd7877751bc8c5996e34603fe468a3a341564f04"
+tree-sha256 = "883adf484b8e624f8318450c08e13fa4d3e8243d8feb6137891d97a330f498a4"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4882,8 +4882,8 @@ sha256 = "214663def7b706dca28182628e5fa57efc902f94726e5cdd60026027a7d6f3c8"
 
 [[sources]]
 path = "tools/selftest_orch_hooks.py"
-bytes = 1782044
-sha256 = "03f44f3228955950e7a4ce298f41e390f77368ac81e5582215e2135d478ded8e"
+bytes = 1792749
+sha256 = "5e7c52224b5723cdf88e1733dd5bc967c0a9c0365d6bcd62e2b35241779f6035"
 
 [[sources]]
 path = "tools/selftest_orch_round_gate.py"
