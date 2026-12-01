@@ -75,18 +75,25 @@ with its product Q, CodeWhisperer, Bard or Duet ("Generated with GitHub Copilot"
 name whose part before the first slash holds an AI name ("Generated with
 <https://claude.com/claude-code>", "Generated with https://chat.openai.com", "Generated with
 chat.openai.com"), and one exception set, the same at every site that reads an AI name or product, does
-not except it. The exceptions: a snake_case name (claude_rules); Q joined by &, a hyphen, #, a slash or +
-(Google Q&A, Azure Q#); a name within one directory or one base-name part of a file name or path with a
-listed extension, read past underscore emphasis, or of a dot directory path (CLAUDE.md, codex.py,
+not except it. After a vendor word an HTML tag named by an AI name or a product is no mark, so "Generated
+with Amazon <Q>" is refused. The exceptions: a snake_case name (claude_rules); Q joined by &, a hyphen, #,
+a slash or + to a word that is no product (Google Q&A, Azure Q#; not Amazon Q/CodeWhisperer or Amazon
+Q&Bard); a name within one directory or one base-name part of a file name or path with a listed extension,
+read past underscore emphasis, or of a dot directory path ending in its slash (CLAUDE.md, codex.py,
 copilot-instructions.md, claude/rules.md, CLAUDE.md.in, config.gemini.yaml, Amazon Q.py, .claude/,
 backquoted or not; not a bare AI name before txt or lua, such as copilot.lua or _copilot.lua_, not a GPT
-model name before an extension, and not a name with an empty dot part); or a name ending its token and
-followed by the word adapter, template, config, configuration, generator, renderer, instructions or
-settings, directly or after a list of further AI names, products and vendor words ("the Claude, Gemini and
-Cursor adapters"). Such an excepted generator names a file, script or part of the project and lands unless
-the rest of the line holds an AI name, or a product after any of those vendor words, that the same
-exceptions do not except ("Generated with CLAUDE.md and Claude Code", "Generated with CLAUDE.md and Azure
-Q" and "Generated with claude_rules and Claude Code" are refused); a co-author trailer, in every
+model name before an extension, not a name with an empty dot part, and not .claude/Claude or
+.claude/agents/reviewer); or a name ending its token and followed, past closing Markdown marks, by the word
+adapter, template, config, configuration, generator, renderer, instructions or settings, directly or after
+a list of further AI names, products and vendor words ("the Claude, Gemini and Cursor adapters", "Google
+_Bard_ adapters"), whose first item holds no vendor word (Anthropic and OpenAI included, since one there
+can be the name's own vendor: "GitHub Copilot and VS Code settings" is refused) and, when it is the one
+item, is joined without a comma ("ChatGPT, OpenAI templates" is refused). Such an excepted generator names
+a file, script or part of the project and lands unless the rest of the line holds an AI name, or a product
+after any of those vendor words (read with the whole token holding it, so "tools/Google-Bard.txt" is a
+path), that the same exceptions do not except ("Generated with CLAUDE.md and Claude Code", "Generated with
+CLAUDE.md and Azure Q" and "Generated with claude_rules and Claude Code" are refused); that read costs time
+linear in the line's length; a co-author trailer, in every
 spelling of its name the commit-identity hook reads (Co-Authored-By, Co-authored by, Coauthored-by and the
 like, with or without the colon), whose value names an AI outside its <...> parts or in them (an AI local
 part, the GitHub bot noreply address with an AI name such as claude[bot]@users.noreply.github.com, a
@@ -119,8 +126,10 @@ refuse either), any other form split across lines, a zero-width or look-alike ch
 line starting with a trailer-name spelling, colon or not, that names an AI, a trailer name ending its line
 whose next line holding more than white space names an AI, a "Generated with/by" line whose first word is
 an AI name used as a noun (the Claude prompt included) or starting a file name with an unlisted extension,
-a bare AI name before txt or lua, an AI-named directory with no leading dot and no file, a vendor product
-joined by a hyphen (Google Bard-era), an excepted file followed later in its line by an AI name or product
+a bare AI name before txt or lua, an AI-named directory with no leading dot and no file, a dot directory
+path without its closing slash, a vendor product joined by a hyphen (Google Bard-era), an AI name followed
+by a vendor word or by one further name and a comma before a project word (Claude and AWS Bedrock
+settings), an HTML tag named by a product after a vendor word, an excepted file followed later in its line by an AI name or product
 the exceptions do not except, a form inside a fenced code block, since git can still read a fenced trailer as a real trailer of the squash
 message, a form quoted with an HTML tag such as <code>, a robot-face "Generated with/by" line whatever it
 names, and a person's trailer at an AI vendor's domain, are refused).
@@ -1698,10 +1707,14 @@ def _self_test_attribution():
     quotes, dashes, emoji, a Markdown image, an HTML tag with attributes, underscore emphasis, an angle
     bracket, vendor and product words or a web address whose host names an AI), a vendor's product, an AI
     tool's own or a contrived file name, an excepted file, snake_case name or joined Q followed by an AI name
-    or by a product after any vendor word, a trailer folded onto the next line and a spaced or hyphenated tag
-    lead refused at their git line positions; prose that only mentions a form, a Generated with line naming a
-    file, path, script, adapter or other part of the project as its generator (a vendor's product named so
-    included, at the generator or later in the line), a dot directory, a list of names before a project word,
+    or by a product after any vendor word, a name followed by a vendor word or by one further name and a
+    comma before a project word, a product after a joined Q or written as a tag after a vendor word, a dot
+    directory path without its closing slash, a trailer folded onto the next line and a spaced or hyphenated
+    tag lead refused at their git line positions; prose that only mentions a form, a Generated with line
+    naming a file, path, script, adapter or other part of the project as its generator (a vendor's product
+    named so included, at the generator or later in the line, inside a path or before closing Markdown marks
+    and a project word, a long such line landing in time linear in its length), a dot directory, a list of
+    names before a project word,
     a snake_case name, Q joined by &, a hyphen, #, a slash or + after a vendor word, a human co-author whose name and address name no AI (prose naming an AI on the next line
     included), and a bot address naming no AI land; a
     form added while the gates ran is refused by the fresh read; the predicate
@@ -1817,6 +1830,36 @@ def _self_test_attribution():
         "Generated with Google Q+A sheet\nGenerated with the .claude/ directory\n"
         "Generated with CLAUDE.md and the .claude/ hooks\nGenerated by the Claude, Gemini and Cursor adapters\n"
         "Generated with _claude.md\nGenerated with CLAUDE.md and config.gemini.yaml")
+    # A vendor word right after the name is no list item and one item joined with a comma is no list; a product
+    # after a joined Q, a dot directory path without its closing slash, and a product written as a tag after a
+    # vendor word are read; a product inside a path is read with its path, and closing Markdown marks may stand
+    # before a project word.
+    body_vendor_qualified_list = "Train of #5.\n\n" + "\n".join((
+        "Generated with GitHub Copilot and VS Code settings", "Generated with GPT-4o and Azure OpenAI settings",
+        "Generated with Gemini and Vertex AI config", "Generated with Claude and AWS Bedrock settings",
+        "Generated with Claude + GitHub instructions", "Generated with ChatGPT, OpenAI templates",
+        "Generated with Claude, or Copilot instructions", "Generated with ChatGPT and OpenAI templates",
+        "Generated with CLAUDE.md and GitHub Copilot and VS Code settings"))
+    body_joined_product_dot_path = "Train of #5.\n\n" + "\n".join((
+        "Generated with Amazon Q/CodeWhisperer", "Generated with Amazon Q/Bard", "Generated with Amazon Q&Bard",
+        "Generated with .claude/Claude Code", "Generated with .claude/agents/reviewer",
+        "Generated with .claude/commands/release", "Generated with CLAUDE.md and .claude/Claude Code"))
+    body_product_tag = "Train of #5.\n\n" + "\n".join((
+        "Generated with Amazon <Q>", "Generated with Google <Bard>", "Generated with Google <Duet> AI",
+        "Generated with CLAUDE.md and Amazon <Q>", "Generated with AWS <CodeWhisperer>"))
+    body_product_path_or_closing_mark = "Train of #5.\n\n" + "\n".join((
+        "Generated with CLAUDE.md and tools/Google-Bard.txt as inputs.",
+        "Generated with CLAUDE.md and tools/Amazon-Q.lua as inputs.",
+        "Generated with CLAUDE.md and src/AWS-CodeWhisperer.txt", "Generated with CLAUDE.md and notes/Google-Duet.txt",
+        "Generated with CLAUDE.md and Google _Bard_ adapters", "Generated with CLAUDE.md and Google `Bard` adapters",
+        "Generated with CLAUDE.md and Amazon _Q_ templates", "Generated with CLAUDE.md and Google **Duet** settings"))
+    # The landing reads a long line of many vendor products in one path in time linear in its length: about the
+    # CPU time of the same characters as check_msg_leaks._LINEAR_COPIES lines that much shorter.
+    copies = check_msg_leaks._LINEAR_COPIES
+    long_path = "Generated with CLAUDE.md and " + "Google-Bard/" * (150 * copies) + "x.py"
+    body_long_path = "Train of #5.\n\n" + long_path
+    body_short_paths = "Train of #5.\n\n" + "\n".join(
+        ["Generated with CLAUDE.md and " + "Google-Bard/" * 150 + "x.py"] * copies)
 
     def land_text(title, body, first=None):
         """One landing whose pull request carries title and body (first, when given, is the read before the
@@ -1904,7 +1947,16 @@ def _self_test_attribution():
              "amazon"),
             ("attribution/body-later-read-vendor-word-snake-or-joined-q-refused", FX_TITLE, body_later_reads_refused,
              body_lines(tuple((position, "generated-with") for position in range(3, 8))) + ("; and 21 more;",),
-             "claude")):
+             "claude"),
+            ("attribution/body-vendor-word-after-name-or-comma-list-refused", FX_TITLE, body_vendor_qualified_list,
+             body_lines(tuple((position, "generated-with") for position in range(3, 8))) + ("; and 4 more;",),
+             "copilot"),
+            ("attribution/body-product-after-joined-q-or-dot-path-name-refused", FX_TITLE,
+             body_joined_product_dot_path,
+             body_lines(tuple((position, "generated-with") for position in range(3, 8))) + ("; and 2 more;",),
+             "bard"),
+            ("attribution/body-product-tag-after-vendor-word-refused", FX_TITLE, body_product_tag,
+             body_lines(tuple((position, "generated-with") for position in range(3, 8))), "bard")):
         result = land_text(title, body)
         check(name, refused(result, needles, hidden, ("the squash message", "body line 8 (", "body line 9 ("))
               and result[2] == [], (result[0], result[1].calls, result[4]))
@@ -1937,6 +1989,8 @@ def _self_test_attribution():
             ("attribution/vendor-product-file-or-adapter-lands", FX_TITLE, body_vendor_products_excepted),
             ("attribution/later-vendor-product-file-or-adapter-lands", FX_TITLE, body_later_vendor_products_excepted),
             ("attribution/joined-q-dot-directory-or-name-list-lands", FX_TITLE, body_honest_joined_q_directory_list),
+            ("attribution/later-product-in-path-or-before-closing-mark-lands", FX_TITLE,
+             body_product_path_or_closing_mark),
             ("attribution/generator-project-part-lands", FX_TITLE,
              "Train of #5.\n\nGenerated with the Claude template\nGenerated with the Codex config\n"
              "Generated by the Claude generator (tools/gen_claude.py)\nGenerated by the Copilot instructions generator\n"
@@ -1952,6 +2006,11 @@ def _self_test_attribution():
         sent = [json.loads(call[2]) for call in api.puts()]
         check(name, code == 0 and len(sent) == 1 and sent[0]["commit_message"] == body.replace("\r\n", "\n").rstrip()
               and sent[0]["commit_title"] == title + " (#7)", (code, api.calls, out, err))
+    landed = []
+    ratio = check_msg_leaks._cpu_ratio(lambda body: landed.append(land_text(FX_TITLE, body)[0]), body_short_paths,
+                                       body_long_path)
+    check("attribution/long-path-line-lands-in-linear-time",
+          landed == [0] * 6 and ratio <= check_msg_leaks._LINEAR_RATIO_BOUND, (landed, ratio))
     result = land_text(FX_TITLE, body_coauthor, first=_pr())
     check("attribution/added-while-gates-ran-refused",
           refused(result, ("the pull request body line 3 ({})".format(labels["co-author-ai-name"]),), "opus")
@@ -2343,7 +2402,9 @@ def _self_test():
           "generator is an AI tool, past typographic and other quotes, dashes, emoji, a Markdown image, an "
           "HTML tag with attributes, underscore emphasis, an angle bracket, vendor and product words or a web "
           "address whose host names an AI, a vendor's product, an AI tool's own or a contrived file name, an "
-          "excepted file followed by an AI name, a co-author trailer in each spelling the commit-identity hook "
+          "excepted file followed by an AI name, a name followed by a vendor word or by one further name and a "
+          "comma before a project word, a product after a joined Q or written as a tag after a vendor word, a "
+          "dot directory path without its closing slash, a co-author trailer in each spelling the commit-identity hook "
           "reads naming "
           "an AI or with an address naming one, its value folded onto the next line included, the robot-emoji "
           "or :robot: Generated with line, behind list numbers, task boxes, links or a self-closing, spaced "
@@ -2351,7 +2412,9 @@ def _self_test():
           "before the gates by field and git line position without echoing it, each line counted once and at "
           "most five named then a count, also when added while the gates ran, prose that only mentions a "
           "form, a Generated with line naming a file, path, script, adapter or other part of the project (a "
-          "vendor's product named so included, at the generator or later in the line), a dot directory, a list "
+          "vendor's product named so included, at the generator or later in the line, inside a path or before "
+          "closing Markdown marks and a project word, a long such line landing in time linear in its length), "
+          "a dot directory, a list "
           "of names before a project word, a snake_case name, Q joined by &, a hyphen, #, a slash or + after a "
           "vendor word, a human co-author (prose naming an "
           "AI on the next line included) and a bot address naming no AI landing, the predicate the "
