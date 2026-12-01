@@ -20552,6 +20552,57 @@ def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
               ("block2", True, [("record:decided_steps", "cannot-evaluate",
                                  "the registry declares record.decided_steps with an unusable value "
                                  "({})".format(kind))]))
+    # A record block that is present but not a table (an empty list, a list holding a decided_steps table,
+    # a string, a number) is a registry the guard cannot read, never one that declares nothing: with an
+    # empty enumeration the Stop, TeammateIdle, yield-tool and attended-ask guards are each held on the one
+    # record:decided_steps row, whose detail is the resume audit's record-block finding word for word. Each
+    # allowed all four with the block read as an empty table. An absent record block still declares nothing.
+
+    def stop_family(f):
+        # (verdict, reason) of each stop-family guard, then the stop context's cannot-evaluate rows
+        f.set_turn_state({})
+        stop_res = hooks.orch_stop_guard(f.payload("Stop"))
+        f.set_turn_state({})
+        idle_res = hooks.orch_teammate_idle(f.payload("TeammateIdle"))
+        f.set_turn_state({})
+        yield_res = hooks.orch_yield_tool(f.payload("PreToolUse", "ScheduleWakeup", {"prompt": "recheck"}))
+        f.mode.write_text("Operating-mode: attended-autonomous\n", encoding="utf-8")
+        f.set_turn_state({})
+        ask_res = hooks.orch_ask_guard(f.payload("PreToolUse", "AskUserQuestion",
+                                                 {"questions": [{"question": "pick"}]},
+                                                 extra={"tool_use_id": "tu-record-block"}))
+        ctx = hooks._orch_build_ctx(f.reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)[0]
+        return ((_verdict(stop_res), stop_res[2] or ""), (_verdict(idle_res), idle_res[2] or ""),
+                (_verdict(yield_res), deny_reason(yield_res)), (_verdict(ask_res), deny_reason(ask_res)),
+                ctx["cannot_evaluate"])
+    stop_held = ("cntdef: 1 open item(s) have an unreadable proof source (cannot-evaluate): "
+                 "record:decided_steps. An unconfirmable blocker cannot license a stop (ignorance refuses the "
+                 "wind-down). Fix the source; the operator-owned escape sentinel is the release for a genuine "
+                 "block.")
+    for cid, block, kind in (("decided/record-block-empty-list-held", [], "a list"),
+                             ("decided/record-block-list-of-table-held", [{"decided_steps": "x"}], "a list"),
+                             ("decided/record-block-string-held", "x", "a string"),
+                             ("decided/record-block-number-held", 7, "a number")):
+        f = fixture(cid.split("/")[1])
+        f.reg["record"] = block
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        check(cid, stop_family(f),
+              (("block2", stop_held), ("block2", stop_held),
+               ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
+                        "record:decided_steps. Missing evidence never licenses a new idle or wake. Fix the "
+                        "source, or release through the operator-owned escape sentinel."),
+               ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
+                        "record:decided_steps. Missing evidence never licenses parking the run on a blocking "
+                        "question. Fix the source, or release through the operator-owned escape sentinel, "
+                        "then re-issue the question."),
+               [("record:decided_steps", "cannot-evaluate",
+                 "the registry declares the record block as {}, not a table, so no record surface can be "
+                 "probed: cannot-evaluate".format(kind))]))
+    f = fixture("record-block-absent")
+    del f.reg["record"]
+    (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+    check("decided/record-block-absent-allows", stop_family(f),
+          (("allow", ""), ("allow", ""), ("allow", ""), ("allow", ""), []))
     # The resume audit probes the record and parses it.
     f = fixture("resume-missing")
     found = hooks._orch_resume_probes(f.reg, str(f.root))

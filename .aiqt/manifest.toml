@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "bd46fb1611c4cb10a697e0f886094dbabe668870030f2fc780ec3a6cb381aa6c"
+tree-sha256 = "3a061a6c4cade4889535f85063aaca75fa305299fcc5bcf83829166b321de5ff"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3712094
-sha256 = "336a7fa506a399e7c8d2f6347a30a76c9b1ea3cfefa16fcc2c2d3e79003122eb"
+bytes = 3712372
+sha256 = "46716905b864674d5f6d86c2dba28014adc84c2b7c9a0aa9b877d4b36e7026af"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -3612,8 +3612,8 @@ sha256 = "814aa1f86f647c6f4cfcaba97aca8a7d24a45f26e676e189bebe00e0092895b8"
 
 [[sources]]
 path = "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3712094
-sha256 = "336a7fa506a399e7c8d2f6347a30a76c9b1ea3cfefa16fcc2c2d3e79003122eb"
+bytes = 3712372
+sha256 = "46716905b864674d5f6d86c2dba28014adc84c2b7c9a0aa9b877d4b36e7026af"
 
 [[sources]]
 path = "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"
@@ -4832,8 +4832,8 @@ sha256 = "ca4b013641ae06846e0151cedbab2ee6d52d01eb8e33a55cf30ca5f414817087"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 359190
-sha256 = "83f32520d6afdbe8d6b25dd48daf0d3e1a744124e0ae2eba2926248c9df94904"
+bytes = 359393
+sha256 = "b67a607b063fc3689368d82fdbe5d815698b5073d57d1a4ac0f0d3088b265829"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
@@ -4882,8 +4882,8 @@ sha256 = "214663def7b706dca28182628e5fa57efc902f94726e5cdd60026027a7d6f3c8"
 
 [[sources]]
 path = "tools/selftest_orch_hooks.py"
-bytes = 1807012
-sha256 = "b379eae17682f0328f5f169be73f12685a0509f9549eca6d2286fce3aed64d06"
+bytes = 1810901
+sha256 = "2e117ab51e127820a04bb1e8130f96daf26beb035df82378b865f9c573900652"
 
 [[sources]]
 path = "tools/selftest_orch_round_gate.py"

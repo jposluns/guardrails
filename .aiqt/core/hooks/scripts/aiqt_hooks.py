@@ -27290,11 +27290,16 @@ def _orch_decided_steps(reg, root):
     _orch_path refuses, a surface _orch_record_surface_read cannot read (a missing file, a FIFO, a device, a
     directory), a file longer than _ORCH_BARRIER_MAX_BYTES (a truncated record could drop a step), bytes that
     are not UTF-8, and any line the parser refuses are each a detail, which the caller holds as
-    cannot-evaluate. A record block that is not a table reads as declaring nothing here, as it does for the
-    pending-decisions haystack; the resume audit raises it. The key is read once, with a sentinel default
-    that tells an absent key from a present one whatever its value (None included)."""
+    cannot-evaluate. The record block is read by _orch_record_block, the resume audit's reader: a block
+    that is present and not a table (a list, a string, a number, a boolean or null) is a detail, that
+    reader's finding word for word, because a registry the guard cannot read never reads as nothing to
+    check; an absent block, and a table without the decided_steps key, declare nothing. The key is read
+    once, with a sentinel default that tells an absent key from a present one whatever its value (None
+    included)."""
     undeclared = object()
-    rec = reg.get("record") if isinstance(reg.get("record"), dict) else {}
+    rec, block_finding = _orch_record_block(reg)
+    if block_finding is not None:
+        return (None, block_finding)
     value = rec.get("decided_steps", undeclared)
     if value is undeclared:
         return (None, None)
