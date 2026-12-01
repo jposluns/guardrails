@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "fbdf52d319d446104824d3a7389c934be1d8bd739182f5ebde53161b9f67e4af"
+tree-sha256 = "8604d7ae5dde28236302da77c92e65f67984d7aa74d00dd748f2997412a1d88f"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4467,8 +4467,8 @@ sha256 = "113f26867083f919b701862623b413328838825c657e988aed48ad3963c5c71d"
 
 [[sources]]
 path = "tools/check_portability.py"
-bytes = 219902
-sha256 = "bc919fba1b5ca93c54c7a67f1a79afd950d3c33e94a1f57366ff7fc050d7bd28"
+bytes = 219981
+sha256 = "50217952dfdb5c8732c2a1fd8f089ea055563879694be7cb6b1720f2d7ced4c4"
 
 [[sources]]
 path = "tools/check_python_floor.py"
@@ -4852,8 +4852,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3360806
-sha256 = "d1f08039ffad3131296719a5efd2943e276bbeeb896a6a8b83040727ba99ff78"
+bytes = 3360831
+sha256 = "8bd79a48567bc57545cfa4ac6070a3854a1a07b3fcd2f423efc0e8e2e848c7db"
 
 [[sources]]
 path = "tools/selftest_checks.toml"

@@ -22775,7 +22775,7 @@ _SCN_PLUGIN = "{\"name\": \"aiqt-hooks\", \"version\": \"0.7.0\"}\n"
 _SCN_SHIPPED_REL = "aiqt/skills/aiqt/SKILL.md"
 _SCN_SHIPPED_PATH = "{r}/" + _SCN_SHIPPED_REL
 _SCN_SHIPPED = _SCN_BODY.format("1.0.6")
-_SCN_BASE_ENV = {"HOME": "{r}/home", "CLAUDE_CONFIG_DIR": "{r}/cfg", "CLAUDE_PROJECT_DIR": None,
+_SCN_BASE_ENV = {"HOME": "{r}/userhome","CLAUDE_CONFIG_DIR": "{r}/cfg", "CLAUDE_PROJECT_DIR": None,
                  "CLAUDE_PLUGIN_ROOT": "{r}/plug"}
 
 
@@ -22786,7 +22786,7 @@ def _scn_env(**changes):
 
 
 def _scn_layout(extra=None, shipped=_SCN_SHIPPED):
-    layout = {"home": _SCN_DIR, "cfg": _SCN_DIR, "proj": _SCN_DIR, "plug/.claude-plugin/plugin.json": _SCN_PLUGIN}
+    layout = {"userhome": _SCN_DIR,"cfg": _SCN_DIR, "proj": _SCN_DIR, "plug/.claude-plugin/plugin.json": _SCN_PLUGIN}
     if shipped is not None:
         layout[_SCN_SHIPPED_REL] = shipped
     layout.update(extra or {})
@@ -22817,13 +22817,13 @@ _SCN_ROWS = (
      ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin skill version unknown",
        "the aiqt plugin's own skill (" + _SCN_SHIPPED_PATH + ": no such file)"), ())),
     ("(scn-home) with CLAUDE_CONFIG_DIR unset the home .claude directory is read",
-     _scn_layout({"home/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
-     _scn_env(CLAUDE_CONFIG_DIR=None), "{r}/proj", (("{r}/home/.claude/skills/aiqt is version 1.0.5",), ())),
+     _scn_layout({"userhome/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
+     _scn_env(CLAUDE_CONFIG_DIR=None), "{r}/proj", (("{r}/userhome/.claude/skills/aiqt is version 1.0.5",), ())),
     ("(scn-home-config-empty) an empty CLAUDE_CONFIG_DIR reads the home .claude directory",
-     _scn_layout({"home/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
-     _scn_env(CLAUDE_CONFIG_DIR=""), "{r}/proj", (("{r}/home/.claude/skills/aiqt is version 1.0.5",), ())),
+     _scn_layout({"userhome/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
+     _scn_env(CLAUDE_CONFIG_DIR=""), "{r}/proj", (("{r}/userhome/.claude/skills/aiqt is version 1.0.5",), ())),
     ("(scn-config-replaces-home) a set CLAUDE_CONFIG_DIR replaces the home .claude directory, so a copy only "
-     "there prints nothing", _scn_layout({"home/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
+     "there prints nothing", _scn_layout({"userhome/.claude/skills/aiqt/SKILL.md":_SCN_BODY.format("1.0.5")}),
      _scn_env(), "{r}/proj", None),
     ("(scn-project-env) a copy under CLAUDE_PROJECT_DIR is named",
      _scn_layout({"proj2/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.6")}),

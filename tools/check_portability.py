@@ -2789,19 +2789,19 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
         pj = scan_text(pj_rel, pj_text, ident_forms, ident_maxn, term_grams, maxn)
         pj_c1 = [f for f in pj if "portability C1" in f]
         if any(":4:" in f or ":5:" in f for f in pj_c1):
-            failures.append("finding 1: identity flagged in the {} author object (should mask)".format(pj_rel))
+            failures.append("C1 attribution mask: identity flagged in the {} author object (should mask)".format(pj_rel))
         if not any(":7:" in f for f in pj_c1):
-            failures.append("finding 1: identity in a non-attribution {} field was not flagged".format(pj_rel))
+            failures.append("C1 attribution mask: identity in a non-attribution {} field was not flagged".format(pj_rel))
     other_pj = [f for f in scan_text("plugin/other/.claude-plugin/plugin.json", pj_text, ident_forms, ident_maxn,
                                      term_grams, maxn) if "portability C1" in f]
     if not any(":4:" in f for f in other_pj):
-        failures.append("finding 1: a plugin.json off PLUGIN_JSONS must not have its author object masked")
+        failures.append("C1 attribution mask: a plugin.json off PLUGIN_JSONS must not have its author object masked")
 
-    # Finding 1 (marketplace.json): the file is a portability root, and only its TOP-LEVEL owner object's
+    # The marketplace.json attribution mask: the file is a portability root, and only its TOP-LEVEL owner object's
     # name/email value spans are masked; the identity in a plugin description there is flagged, an "author"
     # object in its place is not masked, and the same text at another path is not masked.
     if MARKETPLACE_JSON not in REQUIRED_FILE_ROOTS:
-        failures.append("finding 1: {} must be a required portability root".format(MARKETPLACE_JSON))
+        failures.append("C1 attribution mask: {} must be a required portability root".format(MARKETPLACE_JSON))
     mk_text = (
         '{{\n  "name": "aiqt",\n  "owner": {{\n'
         '    "name": "{0}",\n    "email": "{1}"\n  }},\n'
@@ -2810,15 +2810,15 @@ def _self_test_main_isolated(_vectors=True, _mkdtemp=None, _symlink=None, _which
     mk_c1 = [f for f in scan_text(MARKETPLACE_JSON, mk_text, ident_forms, ident_maxn, term_grams, maxn)
              if "portability C1" in f]
     if any(":4:" in f or ":5:" in f for f in mk_c1):
-        failures.append("finding 1: identity flagged in the marketplace owner object (should mask)")
+        failures.append("C1 attribution mask: identity flagged in the marketplace owner object (should mask)")
     if not any(":10:" in f for f in mk_c1):
-        failures.append("finding 1: identity in a marketplace plugin description was not flagged")
+        failures.append("C1 attribution mask: identity in a marketplace plugin description was not flagged")
     for label, rel, text in (("an author object in the marketplace", MARKETPLACE_JSON,
                               mk_text.replace('"owner"', '"author"')),
                              ("a marketplace.json off ATTRIBUTION_JSONS", "plugin/other/marketplace.json", mk_text)):
         if not any(":4:" in f for f in scan_text(rel, text, ident_forms, ident_maxn, term_grams, maxn)
                    if "portability C1" in f):
-            failures.append("finding 1: the identity in {} must not be masked".format(label))
+            failures.append("C1 attribution mask: the identity in {} must not be masked".format(label))
 
     # Value-span C1a: an identity split across lines (name across two lines, email across two lines) is
     # caught by the WHOLE-DOCUMENT scan even though no single line carries the whole identity, and the two

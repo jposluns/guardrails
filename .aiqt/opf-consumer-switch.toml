@@ -283,6 +283,12 @@ disposition = "stays-outside-store"
 reason = "It reads changelog.toml, and where changelog.toml lives in OPF awaits the maintainer's ruling."
 
 [[reader]]
+path = "tools/build_plugin_release.py"
+records = ["changelog.toml"]
+disposition = "stays-outside-store"
+reason = "It reads the release record's [release.artifacts] digests from changelog.toml to choose and check the plugin archives it writes, and where changelog.toml lives in OPF awaits the maintainer's ruling."
+
+[[reader]]
 path = "tools/check_versions.py"
 records = ["changelog.toml"]
 disposition = "stays-outside-store"
