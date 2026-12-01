@@ -6,9 +6,13 @@
 # same no-orphan pattern check_mappings uses for standards ids). A rule may back more than one control
 # (cnsdif has both a Stop layer and a PreToolUse diff-source layer), so the control key is `id`, not the
 # corpus-id, and `rules` carries the corpus linkage. tools/gen_hooks.py renders this manifest into the
-# shipped Claude Code plugin surface under plugin/aiqt-guardrails-hooks/ (hooks/hooks.json,
+# shipped Claude Code plugin surface under plugin/aiqt-hooks/ (hooks/hooks.json,
 # hooks/scripts/aiqt_hooks.py, .claude-plugin/plugin.json) and drift-gates it in CI; this file and the
-# scripts/ tree beside it are the single edit point, the generated surface is never hand-edited.
+# scripts/ tree beside it are the single edit point, the generated surface is never hand-edited. In the
+# authoring tree it also renders, from the [skill-plugin] and [marketplace] tables below, the skill
+# plugin's manifest (plugin/aiqt/.claude-plugin/plugin.json) and the repository's plugin marketplace
+# (.claude-plugin/marketplace.json); tools/gen_skill.py writes the one rendered SKILL.md into the skill plugin
+# only, and the hooks plugin carries no copy of it.
 #
 # Fields per [[hook]]:
 #   id       a stable, unique control identifier (kebab-case slug)
@@ -81,12 +85,17 @@
 # untranslated line ends and the read that returns no data in its stdin-once rows.
 
 [plugin]
-name = "aiqt-guardrails-hooks"
+name = "aiqt-hooks"
 version = "0.7.0"
 description = "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus."
 author-name = "Jeff Posluns"
 author-email = "jeff@posluns.ca"
 homepage = "https://aiqt.ai"
+# The repository and the SPDX licence identifier every plugin.json carries (the fleet distribution standard of
+# 2026-11-15, section 2: name, version, description, author, homepage, repository
+# and an SPDX license). Both plugins render them from here. The licence is the root LICENSE, Apache License 2.0.
+repository = "https://github.com/jposluns/guardrails"
+license = "Apache-2.0"
 # Fail-closed onFailure handling is AUTHORED but NOT RENDERED: on-failure-render stays false because how
 # a client older than 2.1.295 treats the unknown onFailure key in hooks.json is unverified (it could
 # ignore the key, warn, reject that entry, or reject the whole hooks.json; the last would silently
@@ -98,6 +107,40 @@ homepage = "https://aiqt.ai"
 # hook does not block the tool call.
 claude-code-min-version = "2.1.295"
 on-failure-render = false
+
+# The skill plugin (the maintainer's two-plugin decision of 2026-11-14: a skill plugin aiqt, and a hooks
+# plugin aiqt-hooks that declares a dependency on aiqt so installing it installs aiqt, in one marketplace). With this
+# table present, tools/gen_hooks.py renders, in the authoring tree only, plugin/aiqt/.claude-plugin/plugin.json
+# (this name and description; the version, author, homepage, repository and licence of the [plugin] table above, so the two
+# plugins carry one version and the existing alignment gate covers both), and renders into the hooks
+# plugin's plugin.json a dependency on this name in EVERY tree, an adopter tree included. The hooks plugin
+# carries no copy of the skill (the maintainer's decision of 2026-11-29, which settles how the skill stops
+# loading twice: plugin skills are namespaced, so a copy in each plugin would load as aiqt:aiqt and
+# aiqt-hooks:aiqt), so the dependency is the one route by which a user of the hooks plugin gets the skill; an
+# adopter's hooks plugin without it would leave that user with no skill and no sign of it. An adopter who
+# publishes the hooks plugin in a marketplace of their own lists the skill plugin under this name in that same
+# marketplace. The dependency is the "dependencies" array of plugin names, the form the Claude Code plugin
+# manifest reference documents, a bare name resolving against the declaring plugin's own marketplace (read from
+# the published documentation on 2026-11-28 and 2026-11-29; how the CLI loads it, and how it reports a name it
+# cannot resolve, await the pinned-CLI validation). This table needs the [marketplace] table below, and that
+# table needs this one. The skill plugin carries no hooks: it holds only that manifest, the LICENSE and NOTICE
+# copies and skills/aiqt/SKILL.md (tools/gen_skill.py). A standalone copy of the skill (personal, project or
+# organization-synced) still loads beside the plugin's, since no plugin field can disable another skill; the
+# skill-copy-notice control below names such a copy at session start.
+[skill-plugin]
+name = "aiqt"
+description = "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules."
+
+# The plugin marketplace this repository publishes. tools/gen_hooks.py renders it, in the authoring tree
+# only, as .claude-plugin/marketplace.json at the repository root, listing exactly the two plugins above
+# (the [skill-plugin] first, then the [plugin]), each with the plugin root's path relative to the
+# repository root as its source, so the file never names a branch, a tag or a commit. Only the marketplace
+# name is authored here; the owner comes from the [plugin] author. The name is the project name, aiqt, the same
+# as the skill plugin's (the fleet distribution standard of 2026-11-15, section 1, and the maintainer's ruling of
+# 2026-11-15, which supersedes the earlier name aiqt-guardrails); tools/gen_hooks.py packaging_problems refuses
+# a marketplace whose name differs from the [skill-plugin] name.
+[marketplace]
+name = "aiqt"
 
 [[hook]]
 id = "diff-wall-stop"
@@ -506,6 +549,28 @@ handler = "orch_prompt_stamp"
 default = "warn"
 class = "c"
 residue = "A RECORDING substrate: stamps the clock-read UTC time of each GENUINE human prompt into turn-state (resetting the stop guard's deny counters), classifies a prompt matching a registered wake as timer-originated (not stamping it), and injects a measured-gap context line so any quiet-duration reasoning uses the measured figure. It never blocks, and a lease max_age_hours horizon that cannot be evaluated does not turn this recorder off: the stamp or classification proceeds anyway and the cannot-evaluate is surfaced as a note (armed and surfaced, never a silent skip). Turn-state is saved through the state directory opened once as a directory descriptor (with O_PATH where the platform has it, an open that needs no permission on that directory itself, only search permission on its ancestors, while the later stat, create, rename and cleanup need search permission on it, the last three write permission too; where O_PATH is absent the fallback open also needs read permission on that directory), every later step bound to it, so that directory swapped for a symlink after the open cannot redirect the save or its cleanup (the directory path itself is resolved once, at that open, a directory moved after the open still receives the save under its new name, and the writing uid is not a boundary): the hook creates a temporary file of its own beside turn-state.json (an exclusive create under a random name that never follows a symlink, so nothing already at a temporary-like name is written or removed), giving it the existing file's permission bits (0600 for a new file), writing and fsyncing it, and renaming it onto turn-state.json: a reader sees the previous file or the new one, never a part of either, and a failed save leaves the previous file (or its absence) in place and is named with its error in the note, which also names a temporary file whose removal after the failure failed, by the state directory path as given, which after a swap may no longer lead to it (one left by a process killed mid-save is removed by nothing). Concurrent saves never share a temporary file, but the last rename wins, so two hooks that update turn-state at once can lose one update (the read-modify-write is not serialized) while each reports its save as succeeded. Where turn-state cannot be written, a genuine prompt still proceeds, with a note saying its time was not stamped and the deny counters were not reset, and a timer-originated prompt's context line and a systemMessage say consuming its wake digest failed, so a later prompt with the same text may read as timer-originated or as genuine human input. Classification is digest matching against wake registrations this suite itself recorded: a wake fired through a mechanism the suite never saw is stamped as genuine human input (the safe direction: it only narrows guard autonomy). An unknown prior stamp yields an 'unknown' gap that authorizes nothing."
+
+[[hook]]
+id = "skill-copy-notice"
+rules = ["cmpmig"]  # quali / compatibility-or-migration (a standalone copy of the skill beside the plugin's)
+platform = "claude-code"
+event = "SessionStart"
+handler = "skill_copy_notice"
+default = "warn"
+class = "c"
+residue = '''
+NOTICE ONLY: SessionStart cannot block at the platform, and this control never tries to. At session start it looks for a standalone aiqt skill in three places: the user config directory (CLAUDE_CONFIG_DIR when set, else the home .claude directory) at skills/aiqt; the project's .claude/skills/aiqt, the project directory being CLAUDE_PROJECT_DIR when set, else the payload cwd; and organization-synced skills under the config directory at skills/synced/*/aiqt. When it finds one it prints one short systemMessage line naming each copy found, its version, the version of the skill the aiqt plugin ships and which is newer; it prints nothing when none is found. A copy may be deliberate, so the line names it and never tells the user to delete it.
+
+READ ONLY: it writes, creates, renames and deletes nothing, and keeps no state between sessions.
+
+VERSION: read from the copy's SKILL.md, the frontmatter first (a version line at its top level, else an indented version line under its metadata key), and a Version line at the start of a body line only when the frontmatter declares none, a line inside a fenced code block never counting; when none parses the version is reported as unknown, and an unknown on either side reports that which is newer cannot be told. The other side is the version of the skill the aiqt plugin ships, read the same way from that plugin's own SKILL.md, never a plugin.json version (which in an adopter tree, or before the 1.1.1 pack release, is not the skill's). That SKILL.md is looked for from the hooks plugin root (CLAUDE_PLUGIN_ROOT when set, else the directory above the script's hooks directory): first in an aiqt plugin directory beside the hooks plugin, then, where the hooks plugin root sits at aiqt-hooks/NAME, at aiqt/NAME beside it (a plugin cache keeping each plugin by name and version, the two plugins carrying one version). Those two layouts are assumed from this repository and its packaging, not observed in a live Claude Code install; where neither holds, the line says it could not check and which is newer cannot be told.
+
+OPT-OUT: a file aiqt-skill-copy-ok.txt in the user config directory, one line per copy holding its version (or unknown), a space and its path as the notice prints it, silences the line for that exact copy and version only. The match is textual, so another spelling of the same directory (through a symlink, say) is not matched, and a copy whose version changes is named again.
+
+FAIL POSTURE: an unreadable or malformed input (a skill directory or its SKILL.md, the opt-out file or one of its lines, the aiqt plugin's own SKILL.md, an unlistable synced directory, no project directory at all, an unexpected error) makes the line say it could not check, naming what, while it still names every copy it found; a malformed opt-out file silences nothing. A project directory that is named but does not exist holds no copy and is not named. It never stops the session.
+
+NOT SEEN: a skill named aiqt loaded from anywhere other than these three places (another plugin, an added directory, a nested project directory), a copy kept under another directory name, and the platform's actual loading, which is not observed here: that such a copy loads beside the plugin skill rests on the Claude Code documentation as read on 2026-11-29 (plugin skills are namespaced, and no plugin field disables another skill).
+'''
 
 [[hook]]
 id = "orch-resume-audit"

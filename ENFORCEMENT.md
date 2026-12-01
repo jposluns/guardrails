@@ -13,11 +13,11 @@ This register lists every rule and the shipped mechanical controls linked to it.
 | Gate-linked (class c only) | 1 |
 | Gate-linked (class c only), partial | 8 |
 | Hook-linked | 18 |
-| Hook-linked, partial | 7 |
+| Hook-linked, partial | 8 |
 | Preview only | 1 |
 | Preview only, partial | 1 |
 | Pending | 0 |
-| No control | 89 |
+| No control | 88 |
 
 ## Rules
 
@@ -67,7 +67,7 @@ This register lists every rule and the shipped mechanical controls linked to it.
 | Workers produce inert data | `wowo01` | Hook-linked, partial | `hook:write-scope`, class c |
 | Use absolute paths, not relative | `abspth` | Hook-linked | `hook:abs-paths`, class b; `hook:abs-paths-bash`, class b |
 | A behavioural change carries a check that fails without it | `chgchk` | Gate-linked (class a) | `gate:entry-guard`, class a; `gate:selftest-execution`, class a |
-| Preserve compatibility or provide a migration path | `cmpmig` | No control | No shipped control cites this rule. |
+| Preserve compatibility or provide a migration path | `cmpmig` | Hook-linked, partial | `hook:skill-copy-notice`, class c |
 | Confirm the execution target before a side-effectful operation | `exetgt` | Gate-linked (class c only), partial | `gate:derived-command-parameters`, class c; `hook:dispatch-brief-present`, class c; `hook:write-scope`, class c |
 | Defence in depth by default | `dfdpth` | No control | No shipped control cites this rule. |
 | A borrowed process timer is restored elapsed-aware | `tmrrst` | No control | No shipped control cites this rule. |
@@ -1424,6 +1424,31 @@ Technical limits (from the enforcement ledger):
 
 ```
 A COMPENSATING control, not a replacement: the CI secret-scan and gitleaks gates remain the broader backstop, and this layer moves the same high-signal detection to the moment a secret would be written, so an accidental paste is caught before it lands on disk rather than only at commit or CI time. It SINGLE-SOURCES its shapes from tools/check_secrets.py (the pack source of truth), rendered into the handler by tools/gen_secret_patterns.py and drift-gated so the two can never fork: the recognizable provider-token PREFIX shapes (GitHub, GitHub fine-grained PAT, OpenAI-style, OpenAI project key, Anthropic, AWS access key id, Slack, Slack app-level token, a private key block header, a JWT, Google API key, Stripe live and test, GitLab personal access token, SendGrid, npm, PyPI upload token, and a Slack incoming-webhook URL), the credential-named ASSIGN shape (a passwd/password/secret/token/api-key/access-key/client-secret/auth-token/private-key/credential variable assigned a literal of real length), and an ENTROPY-GATED generic-assignment shape: a token of 40 or more characters (Shannon entropy at least 3.5 bits per character judged on its first 150 characters, letters and digits required) assigned to a generic credential-like name matched on EXACT components (key/auth/token/secret/passphrase/creds/... so apiKey and client-secret match while monkey and author do not), with placeholders and environment lookups excluded before the entropy test and a metadata-named left-hand side (id/name/version/url/path/public/...) excluded. It EXCLUDES obvious placeholders (the shared PLACEHOLDER shape: your/my/the-prefixed names, change-me, example, sample, dummy, redacted, fake, test, todo, none, null, n/a, an angle-bracket or dollar-brace or dollar-VAR template, and runs of x/dot/star), and for an UNQUOTED assignment value it additionally requires both a letter and a digit, exactly as check_secrets.py does, so ordinary prose does not trip it. It scans the content a Write would write, the new_string an Edit would introduce, the concatenation of the new_string values a MultiEdit would introduce across its edits, or the command string a Bash call would emit, and DENIES on a real match, naming only the pattern label and never echoing the secret value. DISCLOSED non-catches (each of the ids R1, R2, R3, R4 and R6 names a residual class, the same class id the secrets-scan gate residue uses for it): a KEYWORD-FREE high-entropy value (an opaque = <hex> with no credential keyword near it): both this scanner and gitleaks miss it (residual class R1, the measured residue of 2026-08-08); a generic-keyword value of 12 to 39 characters, below the local 40-character floor, which gitleaks can still flag (residual class R3, a deliberate noise-control choice confirmed against pinned gitleaks 8.30.1); a real secret held under a metadata-named variable such as public_key or key_path, excluded here in the safe direction where the CI scan still catches it (residual class R4); a secret written by a tool other than Write, Edit, MultiEdit, or Bash (other content tools such as NotebookEdit are out of scope, routed to a periodic pattern review); a secret split across tokens or lines or assembled by concatenation, since the scan is per-line and lexical; on the Bash path the command string is scanned as RAW TEXT (it is not shlex-tokenized and is not executed), so a secret assembled by concatenation or supplied through a shell variable or expansion is missed, but a redirect or an embedded # does NOT cause a Bash-path miss; the ASSIGN shape also does not match a JSON-style quoted credential key ("api_key": "...") or a triple-quoted value, a curated-pattern-set format-completeness gap routed to the periodic pattern review as an open backlog item; a deferred provider family (a Twilio-class short-prefix-over-hex or a Telegram bot token, left to gitleaks, residual class R2); an unquoted value beginning with an environment-lookup root such as process.env., treated as a reference not a literal (residual class R6); and a base64-encoded or otherwise obfuscated form. gitleaks in CI is a BROADER independent scanner and a stronger net, but it is NOT exhaustive (it too misses the keyword-free high-entropy class R1 above), so it is a compensating layer, never a guarantee. It is BEST-EFFORT: it targets the accidental paste or commit, not an adversary deliberately encoding or fragmenting a secret to evade it. DEADLINE: main() gives this check 8 seconds (the 10-second hook timeout less 2), counted from before its payload read, and fails closed with exit 2 when it has not decided by then; on the worst shapes the hooks self-test times, up to 1 MB, its slowest call took about 0.29 s in-process on a 24-core host with Python 3.14.4 (one run on 2026-10-18, including the shapes whose comment reading depends on context). Interpreter start-up and a wait the interpreter cannot interrupt (a read from a hung mount, a long call into C code) fall outside that deadline, and whether the platform blocks a call whose hook it stops at its own timeout is unverified. Where SIGALRM, setitimer or the main thread is unavailable, or SIGALRM is blocked, the check runs with no deadline; cleanup that runs while the deadline unwinds is outside it.
+```
+
+### `hook:skill-copy-notice`
+
+- Platform: `claude-code`
+- Default: `warn`
+- Entry point: `SessionStart`
+- Class: `c`
+- Channel: `plugin`
+
+Technical limits (from the enforcement ledger):
+
+```
+NOTICE ONLY: SessionStart cannot block at the platform, and this control never tries to. At session start it looks for a standalone aiqt skill in three places: the user config directory (CLAUDE_CONFIG_DIR when set, else the home .claude directory) at skills/aiqt; the project's .claude/skills/aiqt, the project directory being CLAUDE_PROJECT_DIR when set, else the payload cwd; and organization-synced skills under the config directory at skills/synced/*/aiqt. When it finds one it prints one short systemMessage line naming each copy found, its version, the version of the skill the aiqt plugin ships and which is newer; it prints nothing when none is found. A copy may be deliberate, so the line names it and never tells the user to delete it.
+
+READ ONLY: it writes, creates, renames and deletes nothing, and keeps no state between sessions.
+
+VERSION: read from the copy's SKILL.md, the frontmatter first (a version line at its top level, else an indented version line under its metadata key), and a Version line at the start of a body line only when the frontmatter declares none, a line inside a fenced code block never counting; when none parses the version is reported as unknown, and an unknown on either side reports that which is newer cannot be told. The other side is the version of the skill the aiqt plugin ships, read the same way from that plugin's own SKILL.md, never a plugin.json version (which in an adopter tree, or before the 1.1.1 pack release, is not the skill's). That SKILL.md is looked for from the hooks plugin root (CLAUDE_PLUGIN_ROOT when set, else the directory above the script's hooks directory): first in an aiqt plugin directory beside the hooks plugin, then, where the hooks plugin root sits at aiqt-hooks/NAME, at aiqt/NAME beside it (a plugin cache keeping each plugin by name and version, the two plugins carrying one version). Those two layouts are assumed from this repository and its packaging, not observed in a live Claude Code install; where neither holds, the line says it could not check and which is newer cannot be told.
+
+OPT-OUT: a file aiqt-skill-copy-ok.txt in the user config directory, one line per copy holding its version (or unknown), a space and its path as the notice prints it, silences the line for that exact copy and version only. The match is textual, so another spelling of the same directory (through a symlink, say) is not matched, and a copy whose version changes is named again.
+
+FAIL POSTURE: an unreadable or malformed input (a skill directory or its SKILL.md, the opt-out file or one of its lines, the aiqt plugin's own SKILL.md, an unlistable synced directory, no project directory at all, an unexpected error) makes the line say it could not check, naming what, while it still names every copy it found; a malformed opt-out file silences nothing. A project directory that is named but does not exist holds no copy and is not named. It never stops the session.
+
+NOT SEEN: a skill named aiqt loaded from anywhere other than these three places (another plugin, an added directory, a nested project directory), a copy kept under another directory name, and the platform's actual loading, which is not observed here: that such a copy loads beside the plugin skill rests on the Claude Code documentation as read on 2026-11-29 (plugin skills are namespaced, and no plugin field disables another skill).
+
 ```
 
 ### `hook:write-scope`

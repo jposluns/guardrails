@@ -1,5 +1,6 @@
 # The aiqt.ai draft install page: the prompt for a development assistant first, then the skill download in
-# 1 line with a link to the step-by-step page (install/details/, not in the nav), then OPF.
+# 1 line with a link to the step-by-step page (install/details/, not in the nav), then the Claude Code plugin
+# install commands, then OPF.
 path = "install/index.html"
 title = "Install"
 kind = "document"
@@ -31,6 +32,39 @@ id = "skill"
 [[body]]
 component = "prose"
 html = '''<p><a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="$BASE/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
+
+[[body]]
+component = "section"
+lbl = "Claude Code"
+heading = "Or install the Claude Code plugins"
+id = "plugin"
+
+[[body]]
+component = "prose"
+# Sources for this paragraph (the Claude Code documentation, as the maintainer read it on 2026-11-29): the
+# Plugins reference, https://code.claude.com/docs/en/plugins-reference, on the plugin.json "dependencies" field
+# (a dependency is installed by claude plugin install, /reload-plugins, marketplace auto-update and marketplace
+# add, a bare name resolving in the same marketplace) and on plugin skills being namespaced (/aiqt:aiqt), so a
+# plugin skill and a personal, project or organization-synced skill of the same name all load, and no plugin
+# field disables another skill. aiqt-hooks declares "dependencies": ["aiqt"] and carries no copy of the skill.
+html = '''<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds and compares its version with the plugin's; it never removes one.</p>'''
+
+[[body]]
+component = "code"
+id = "plugin-install"
+# The plugin install commands (the fleet plugin distribution standard, section 5): add the marketplace once,
+# then install one of the two plugins. No version is typed here. The hosted catalog (site/marketplace.json) and
+# site/downloads/SHA256SUMS are rendered by tools/build_plugin_release.py at a release cut, so before the first
+# cut that ships the plugins this page names neither: gen_draft_site.py refuses a page that names a site path
+# the site tree lacks. The cut adds the hosted route here once those files are in the tree (RELEASING.md step 3).
+text = """# Add the marketplace from the GitHub repository
+/plugin marketplace add jposluns/guardrails
+
+# The skill only
+/plugin install aiqt@aiqt
+# The skill and the hooks
+/plugin install aiqt-hooks@aiqt"""
+note = "A hosted catalog on aiqt.ai, with the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip) and their checksum list, is published with the first release that ships the plugins. This page gives its address once that release is out."
 
 [[body]]
 component = "section"

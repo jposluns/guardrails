@@ -12,28 +12,38 @@ never cite a rule that does not exist. The rendered body is time-independent (th
 only in the manifest and provenance), so --check is a pure byte comparison like the sibling gates.
 
 Outputs (three in the reserved site/downloads/aiqt/ subtree, the standalone instructions file and the two zips
-beside it in site/downloads/, and the hooks plugin's copy of SKILL.md, written only when the plugin root exists):
+beside it in site/downloads/, and the skill plugin's copy of SKILL.md, written only where that plugin root exists):
   site/downloads/aiqt/SKILL.md        the generated skill body (the text the zip carries)
   site/downloads/aiqt/manifest.json   version, date, source-corpus hash, included corpus-ids
   site/downloads/aiqt/provenance.md   human-readable provenance for the same facts
   site/downloads/aiqt-instructions.md   the same body wrapped in the no-Skills-feature preamble
   site/downloads/aiqt-skill.zip       the public download, packed deterministically from that SKILL.md
   site/downloads/aiqt-skill-1.0.6.zip the version-numbered copy the site links to (byte-identical alias)
-  plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md  the same skill inside the Claude Code hooks plugin: the
-                                      SAME bytes as site/downloads/aiqt/SKILL.md (one render, no plugin variant)
+  plugin/aiqt/skills/aiqt/SKILL.md    the same skill inside the Claude Code skill plugin aiqt: the SAME bytes as
+                                      site/downloads/aiqt/SKILL.md (one render, no plugin variant)
 
-The hooks plugin's skills/ tree is owned by this generator alone (tools/gen_hooks.py never writes, prunes or
+The skill plugin's skills/ tree is owned by this generator alone (tools/gen_hooks.py never writes, prunes or
 judges it) and is orphan-scanned in full like the reserved tree: only aiqt/ and aiqt/SKILL.md may sit there.
 --check also compares the plugin copy on disk with site/downloads/aiqt/SKILL.md on disk (the pair leg), so the
-two copies cannot diverge. The plugin copy is pack content, not a separate release artefact (RELEASING.md).
-It is written only when the plugin root plugin/aiqt-guardrails-hooks/ already exists: an adopter tree that
-never installed the opt-in hooks plugin gets nothing under plugin/, so conformance C5 stays NOT APPLICABLE.
+copy cannot diverge. The plugin copy is pack content, not a separate release artefact (RELEASING.md). It is
+written only when its plugin root (PLUGIN_ROOTS) already exists: a tree without the skill plugin gets nothing
+under plugin/. The hooks plugin aiqt-hooks carries NO copy: it declares a dependency on the skill plugin
+instead, and a second copy there would load the skill twice (plugin skills are namespaced, so nothing turns
+either copy off). A plugin/aiqt-hooks/skills/ entry an earlier release wrote is a leftover
+(retired_skills_leftovers): named for removal, never deleted, like an orphan (a normal run exits 2 before
+writing anything, --check exits 1). The skill-only zip is
+also held to the chat upload shape (skill_zip_shape_problems): exactly one SKILL.md, no .claude-plugin/
+entry and at most SKILL_ZIP_MAX_FILES files.
 
 Latest only, allow-listed: only the current skill version is served, and the top
 level of site/downloads admits ONLY declared outputs: this generator's (aiqt-instructions.md,
-aiqt-skill.zip, the current aiqt-skill-<version>.zip), the generated aiqt/ directory, and the top-level
+aiqt-skill.zip, the current version-numbered zip: aiqt-<version>.zip from the 1.1.1 pack release on,
+aiqt-skill-<version>.zip before it, see versioned_zip_basename), the generated aiqt/ directory, and the top-level
 outputs of the two sibling owners, read from each owner's own table (gen_mappings.GENSRC_OUTPUTS:
-mappings.csv and mappings.json; check_sized_instructions.SIZED: the two sized condensations). Any OTHER
+mappings.csv and mappings.json; check_sized_instructions.SIZED: the two sized condensations), and the files
+the plugin release builder writes for the releases changelog.toml records, by the builder's own rule
+(build_plugin_release.release_downloads: the plugin archives and SHA256SUMS; consulted only for an entry no
+other rule admits, reading changelog.toml and .claude-plugin/marketplace.json). Any OTHER
 entry, whatever its name, case or type (a stale versioned zip, a backup, a case or separator variant, a
 symlink, directory or special file), fails closed, naming the entry for the maintainer to remove (git rm
 if tracked, rm if untracked: an interrupted run's leftover temporary file is untracked). A normal run exits 2
@@ -50,7 +60,9 @@ hostile commit can plant (a symlink at any component, a hard link, a FIFO or dev
 an unknown entry), and fails closed on it: such an entry is refused or named, never read through, written
 through or deleted. That holds for every output and for every other input this generator reads: LICENSE,
 skill-source.md, the hooks manifest, the evidence page and the pack VERSION (read only for the skill/pack
-version alignment rule, and only in the authoring tree; see resolve_pack_version) are each read through the descriptor-anchored
+version alignment rule, and only in the authoring tree; see resolve_pack_version), and changelog.toml and the
+repository marketplace (read only to judge a site/downloads entry no other rule admits; see
+_release_builder_downloads) are each read through the descriptor-anchored
 reader (O_NOFOLLOW on every component, O_NONBLOCK, fstat a regular file with exactly one link), so a hard link at a
 declared output or at one of those four inputs is refused, never read and accepted (so a hard-link-copied
 checkout, made with cp -al, is refused; an input's refusal says to break the link by copying the file and
@@ -147,17 +159,22 @@ ZIP_VERSIONED_PARTS = ("site", "downloads", "aiqt-skill-1.0.6.zip")  # the versi
 # development suffix (X.Y.Z-dev, generated from changelog.toml [unreleased]); the rule does not apply to such a
 # development VERSION (components stay independently versioned on main) and re-arms when the cut makes VERSION a
 # bare X.Y.Z again. Component versions (the skill meta version, the plugin version) stay bare MAJOR.MINOR.PATCH.
-# The hooks plugin carries the same chat skill: PLUGIN_SKILL_PARTS is written from the SAME string as the
-# reserved SKILL.md (one source, no plugin-specific variant), so the two copies are byte-identical by
-# construction, and --check also compares them on disk (the pair leg). PLUGIN_SKILLS_PARTS is the plugin's
-# skills/ tree: 100% generated by this generator (tools/gen_hooks.py never writes or prunes it) and
-# orphan-scanned in full; the only entries it may hold are PLUGIN_SKILL_REL_PARTS and its parent directory.
-# The copy is written only where the plugin root PLUGIN_ROOT_PARTS already exists (the authoring tree, or an
-# adopter that installed the opt-in hooks plugin): a tree without it gets nothing under plugin/.
-PLUGIN_ROOT_PARTS = ("plugin", "aiqt-guardrails-hooks")
-PLUGIN_SKILLS_PARTS = PLUGIN_ROOT_PARTS + ("skills",)
-PLUGIN_SKILL_REL_PARTS = ("aiqt", "SKILL.md")   # relative to PLUGIN_SKILLS_PARTS
-PLUGIN_SKILL_PARTS = PLUGIN_SKILLS_PARTS + PLUGIN_SKILL_REL_PARTS
+# The skill plugin carries the chat skill (the two-plugin layout decided on 2026-11-14): its copy under the
+# PLUGIN_ROOTS root is written from the SAME string as the reserved SKILL.md (one source, no plugin-specific
+# variant), so the copies are byte-identical by construction, and --check also compares it on disk (the pair
+# leg). The root's skills/ tree is 100% generated by this generator (tools/gen_hooks.py never writes or prunes it)
+# and orphan-scanned in full; the only entries it may hold are PLUGIN_SKILL_REL_PARTS and its parent directory.
+# The copy is written only where its plugin root already exists: a tree without it gets nothing under plugin/.
+# Since the maintainer's decision of 2026-11-29 the hooks plugin carries no copy (it declares a dependency on the
+# skill plugin, so installing it installs the skill); RETIRED_PLUGIN_SKILLS_PARTS is the skills/ tree it carried
+# before, which this generator now only names as a leftover (retired_skills_leftovers), never writes or deletes.
+SKILL_PLUGIN_ROOT_PARTS = ("plugin", "aiqt")
+PLUGIN_SKILL_REL_PARTS = ("aiqt", "SKILL.md")   # relative to a plugin root's skills/ tree
+PLUGIN_ROOTS = (SKILL_PLUGIN_ROOT_PARTS,)
+RETIRED_PLUGIN_SKILLS_PARTS = ("plugin", "aiqt-hooks", "skills")
+# The skill-only zip's upload shape (the maintainer's packaging requirement of 2026-11-15: one SKILL.md, no
+# .claude-plugin/ entry, at most 200 files).
+SKILL_ZIP_MAX_FILES = 200
 SKILL_SRC_PARTS = (".aiqt", "core", "skill", "skill-source.md")
 # The pack version file (generated from changelog.toml by tools/gen_changelog.py), read for the alignment rule
 # in the authoring tree only (resolve_pack_version); its read is bounded like opf/VERSION's in
@@ -391,7 +408,7 @@ GENSRC_OUTPUTS = (
      "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/",
                  ".aiqt/core/hooks/manifest.toml", "LICENSE"),
      "regenerate": "python3 tools/gen_skill.py"},
-    {"target": "plugin/aiqt-guardrails-hooks/skills/", "kind": "tree",
+    {"target": "plugin/aiqt/skills/", "kind": "tree",
      "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/",
                  ".aiqt/core/hooks/manifest.toml"),
      "regenerate": "python3 tools/gen_skill.py"},
@@ -665,19 +682,34 @@ def render_skill(data):
     return "\n\n".join(blocks) + "\n"
 
 
+# The version-numbered skill zip's name prefix. From PACK_ALIGN_FIRST_VERSION on the zip carries the fleet
+# standard's <project>-<version>.zip name, aiqt-<version>.zip: the name RELEASING.md step 2 requires and
+# build_plugin_release.skill_archive_name spells (its --check fails when the three disagree). A skill version
+# below it keeps the name its zip was published under, aiqt-skill-<version>.zip.
+_STANDARD_ZIP_PREFIX = "aiqt-"
+_LEGACY_ZIP_PREFIX = "aiqt-skill-"
+
+
 def versioned_zip_basename(version):
-    """The version-numbered download filename for a skill version, e.g. 'aiqt-skill-1.0.6.zip'. This is the
-    shared SHAPE helper: it spells the filename PATTERN in one place, so the build-time match assertion and any other caller derive the name the same way. It is NOT the
+    """The version-numbered download filename for a skill version: 'aiqt-<version>.zip' from
+    PACK_ALIGN_FIRST_VERSION on (e.g. 'aiqt-1.1.1.zip'), and the published 'aiqt-skill-<version>.zip' for a
+    plain version below it (e.g. 'aiqt-skill-1.0.6.zip'); a version that is not plain MAJOR.MINOR.PATCH gets the
+    standard name. This is the shared SHAPE helper: it spells the filename PATTERN in one place, so the
+    build-time match assertion and any other caller derive the name the same way. It is NOT the
     single source of the concrete versioned name: that name is spelled as a literal in several spots (the
     four in RELEASING.md's bump checklist: the skill-source.md meta version, the ZIP_VERSIONED_PARTS literal
     and its GENSRC_OUTPUTS target, check_portability.BINARY_ALLOW, and ownership.toml [checkout].binary).
     Those literals are kept consistent by the fail-closed version-match assertion in build_outputs plus the
     bump checklist, not by true single-sourcing."""
-    return "aiqt-skill-{}.zip".format(version)
+    parsed = _semver_tuple(version)
+    if parsed is not None and parsed < _semver_tuple(PACK_ALIGN_FIRST_VERSION):
+        return "{}{}.zip".format(_LEGACY_ZIP_PREFIX, version)
+    return "{}{}.zip".format(_STANDARD_ZIP_PREFIX, version)
 
 
-# A versioned skill zip is exactly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip' (strict, case-sensitive).
-_VERSIONED_ZIP = re.compile(r"^aiqt-skill-[0-9]+\.[0-9]+\.[0-9]+\.zip$")
+# A versioned skill zip is exactly 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' or the earlier
+# 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip' (strict, case-sensitive), so a stale zip of either name is named as one.
+_VERSIONED_ZIP = re.compile(r"^aiqt-(?:skill-)?[0-9]+\.[0-9]+\.[0-9]+\.zip$")
 
 
 def _sibling_downloads_outputs():
@@ -700,10 +732,49 @@ def _sibling_downloads_outputs():
     return names
 
 
+def _release_builder_downloads(root_fd, root):
+    """(basenames, None) of the top-level site/downloads entries the plugin release builder writes for the
+    releases changelog.toml records (build_plugin_release.release_downloads: the plugin archives of the newest
+    packaging release and of every release that records them, and SHA256SUMS once a release records them), or
+    (empty set, reason) when that rule cannot be evaluated here: the builder module is absent (a tree that does
+    not carry it), or changelog.toml or the repository marketplace is absent, unreadable or malformed. Both
+    inputs, at the paths the builder names (CHANGELOG_PARTS, REPO_MARKETPLACE_PARTS), are read through the
+    descriptor-anchored _read_output like every other input (a symlink, hard link or special file at either is
+    refused, OSError, exit 2; one over 4 MiB is ValueError, exit 2). Called only for an entry no other rule
+    admits, so a tree without such an entry never reads these inputs; on an unevaluable rule the entry stays
+    refused and the reason is named with it. Imported lazily, like _sibling_downloads_outputs."""
+    try:
+        import build_plugin_release  # noqa: PLC0415  lazy by design, see docstring
+    except ImportError as exc:
+        return set(), "the plugin release builder cannot be imported ({})".format(exc)
+    raw = {}
+    for what, parts in (("release record", build_plugin_release.CHANGELOG_PARTS),
+                        ("repository marketplace", build_plugin_release.REPO_MARKETPLACE_PARTS)):
+        data = _read_output(root_fd, root, root.joinpath(*parts), True, single_link=True, is_input=True,
+                            max_bytes=4 * 1024 * 1024)
+        if data is None:
+            return set(), "the {} {} is absent".format(what, "/".join(parts))
+        raw[what] = data
+    try:
+        # A ValueError covers invalid UTF-8 and a TOMLDecodeError; tomllib raises RecursionError on deep nesting
+        # and MemoryError on a many-part key, so each is named here too, never passed on as a traceback.
+        record = tomllib.loads(raw["release record"].decode("utf-8"))
+    except (ValueError, RecursionError, MemoryError) as exc:
+        return set(), "the release record cannot be parsed ({}: {})".format(type(exc).__name__, exc)
+    try:
+        names = build_plugin_release.release_downloads(
+            build_plugin_release.parse_releases(record),
+            build_plugin_release.parse_repo_marketplace(raw["repository marketplace"]))
+    except build_plugin_release.BuildError as exc:
+        return set(), "the release builder's outputs cannot be read ({})".format(exc)
+    return set(names), None
+
+
 def is_versioned_zip(filename):
-    """True for a version-numbered skill zip basename, strictly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip'.
-    The stable alias aiqt-skill.zip has no version segment, so it does not match. A backup, a 'v' prefix, a
-    case variant or a suffix (aiqt-skill-backup.zip, AIQT-skill-1.0.5.zip, aiqt-skill-1.0.5.ZIP) does not
+    """True for a version-numbered skill zip basename, strictly 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' or the
+    earlier 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip'. A plugin archive (aiqt-plugin-<V>.zip) has no version
+    right after 'aiqt-', so it does not match. The stable alias aiqt-skill.zip has no version segment, so it
+    does not match. A backup, a 'v' prefix, a case variant or a suffix (aiqt-skill-backup.zip, AIQT-skill-1.0.5.zip, aiqt-skill-1.0.5.ZIP) does not
     match either; latest_only_problems refuses those as unrecognised skill entries."""
     return _VERSIONED_ZIP.fullmatch(filename) is not None
 
@@ -737,12 +808,15 @@ def _remove_hint(rel_posix):
     return "remove it with git rm {0} if tracked, or rm {0} if untracked".format(rel_posix)
 
 
-def latest_only_problems(root_fd, current_versioned, require_current):
+def latest_only_problems(root_fd, current_versioned, require_current, root=None):
     """Latest-only plus ALLOW-LIST scan of the top level of site/downloads, opened from
     the run's root descriptor by _open_dir_fd and judged by lstat relative to it, never following a link. The
     only entries permitted are this generator's declared outputs (the instructions file, the alias
     aiqt-skill.zip, and current_versioned), each a regular file, the sibling owners' declared top-level
-    outputs (_sibling_downloads_outputs, read from their own tables), and the reserved aiqt/ directory, which
+    outputs (_sibling_downloads_outputs, read from their own tables), the files the plugin release builder
+    writes for the releases changelog.toml records (_release_builder_downloads, by the builder's own rule;
+    read only when an entry no other rule admits is present, and only with root given), each a regular file,
+    and the reserved aiqt/ directory, which
     must be a real directory by lstat (anything else at that name raises OSError: fail-closed exit 2 in both
     modes, since every generated read and write runs under it). Every OTHER entry, whatever its name, type or
     case, is a problem, never skipped and never deleted: a stale versioned zip, an undeclared name (a backup,
@@ -759,6 +833,7 @@ def latest_only_problems(root_fd, current_versioned, require_current):
             reserved_name = RESERVED_PARTS[-1]
             allowed = {INSTRUCTIONS_PARTS[-1], alias, current_versioned}
             allowed.update(_sibling_downloads_outputs())
+            release_names, release_note = None, None
             for fn in sorted(os.listdir(dfd)):
                 rel = "{}/{}".format(dl_rel, fn)
                 try:
@@ -781,9 +856,20 @@ def latest_only_problems(root_fd, current_versioned, require_current):
                     problems.append("{} is a stale versioned zip; only {} is served ({})".format(
                         fn, current_versioned, _remove_hint(rel)))
                 else:
-                    problems.append("{} is not an allowed entry; only the declared outputs ({}) and the "
+                    if release_names is None:
+                        if root is None:
+                            release_names, release_note = set(), "the release builder's outputs were not read"
+                        else:
+                            release_names, release_note = _release_builder_downloads(root_fd, root)
+                    if fn in release_names:
+                        continue
+                    release_text = ", ".join(sorted(release_names)) or "none: {}".format(
+                        release_note or "no release at or above {} is recorded".format(PACK_ALIGN_FIRST_VERSION))
+                    problems.append("{} is not an allowed entry; only the declared outputs ({}), the plugin release "
+                                    "builder's outputs for the releases changelog.toml records ({}) and the "
                                     "generated {}/ directory may sit here ({})".format(
-                                        fn, ", ".join(sorted(allowed)), reserved_name, _remove_hint(rel)))
+                                        fn, ", ".join(sorted(allowed)), release_text, reserved_name,
+                                        _remove_hint(rel)))
                 if fn == current_versioned:
                     current_present = True  # present but refused above: named there, not as missing
         finally:
@@ -992,11 +1078,13 @@ def _write_output(root_fd, root, path, content):
 
 
 def zip_versioned_version():
-    """The version substring embedded in the ZIP_VERSIONED_PARTS basename ('aiqt-skill-<v>.zip'). Lets the
+    """The version substring embedded in the ZIP_VERSIONED_PARTS basename ('aiqt-<v>.zip', or the earlier
+    'aiqt-skill-<v>.zip'). Lets the
     self-test and conformance fixtures pin their skill meta version to the shipped literal, so the
     version-match assertion in build_outputs passes for a well-formed fixture and fires only on a mismatch."""
     base = ZIP_VERSIONED_PARTS[-1]
-    return base[len("aiqt-skill-"):-len(".zip")]
+    prefix = _LEGACY_ZIP_PREFIX if base.startswith(_LEGACY_ZIP_PREFIX) else _STANDARD_ZIP_PREFIX
+    return base[len(prefix):-len(".zip")]
 
 
 def render_zip(data, license_text):
@@ -1067,10 +1155,11 @@ def render_provenance(data):
         "- Source corpus hash: {}".format(data["corpus_hash"]),
         "- Included rules (by corpus id): {}".format(", ".join(data["included_ids"])),
         "",
-        "The published aiqt-skill.zip and its version-numbered copy aiqt-skill-{}.zip are "
+        "The published aiqt-skill.zip and its version-numbered copy {} are "
         "byte-identical, packed deterministically by the same generator: each carries this same SKILL.md "
         "(byte-identical to the text recorded here) and the canonical LICENSE (Apache License 2.0), so a "
-        "recipient of the download alone also receives the licence terms.".format(m["version"]),
+        "recipient of the download alone also receives the licence terms.".format(
+            versioned_zip_basename(m["version"])),
     ]
     return "\n".join(lines) + "\n"
 
@@ -1160,7 +1249,7 @@ def build_outputs(root, root_fd=None):
         "skill", data["meta"]["version"], resolved[0], source=resolved[1])
     if problem is not None:
         raise ValueError("{} in {} (meta version), with ZIP_VERSIONED_PARTS and the rest of RELEASING.md's "
-                         "skill version bump checklist".format(problem, "/".join(SKILL_SRC_PARTS)))
+                         "version bump checklist".format(problem, "/".join(SKILL_SRC_PARTS)))
     name, homepage = plugin_identity(root, root_fd)
     data["identity_name"] = name
     data["identity_homepage"] = homepage
@@ -1178,13 +1267,41 @@ def build_outputs(root, root_fd=None):
     # the Apache License 2.0.
     license_text = _read_input(root_fd, root, LICENSE_PARTS)
     zip_bytes = render_zip(data, license_text)
+    # The skill-only zip's upload shape, fail-closed (exit 2): a render that would ship a second SKILL.md, a
+    # .claude-plugin/ entry or more than SKILL_ZIP_MAX_FILES files is refused before anything is written.
+    shape = skill_zip_shape_problems(zip_bytes)
+    if shape:
+        raise ValueError("the skill-only zip breaks its upload shape: {}".format("; ".join(shape)))
     binary = [(root.joinpath(*ZIP_PARTS), zip_bytes),
               (root.joinpath(*ZIP_VERSIONED_PARTS), zip_bytes)]
     return reserved_map, standalone, binary
 
 
+def skill_zip_shape_problems(blob):
+    """Every way the zip bytes blob break the skill-only upload shape, as a list of messages (empty
+    when it holds): exactly one member whose final path component is SKILL.md, no member whose path has a
+    .claude-plugin component (the archive is a skill, never a plugin), and at most SKILL_ZIP_MAX_FILES file
+    members. An archive zipfile cannot read is itself a problem."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            names = [info.filename for info in archive.infolist()]
+    except (zipfile.BadZipFile, ValueError, OSError) as exc:
+        return ["not a readable zip ({})".format(exc)]
+    problems = []
+    skills = [n for n in names if n.rstrip("/").split("/")[-1] == ZIP_MEMBER]
+    if len(skills) != 1:
+        problems.append("expected exactly one {}, found {}".format(ZIP_MEMBER, len(skills)))
+    plugin_meta = [n for n in names if ".claude-plugin" in n.split("/")]
+    if plugin_meta:
+        problems.append("a .claude-plugin entry is not allowed ({})".format(", ".join(plugin_meta)))
+    files = [n for n in names if not n.endswith("/")]
+    if len(files) > SKILL_ZIP_MAX_FILES:
+        problems.append("{} files, over the {}-file limit".format(len(files), SKILL_ZIP_MAX_FILES))
+    return problems
+
+
 def plugin_skill_map(reserved_map):
-    """{path relative to the plugin skills/ tree: text} for the hooks plugin's copy of the skill: the SAME
+    """{path relative to a plugin skills/ tree: text} for each plugin's copy of the skill: the SAME
     string build_outputs rendered for the reserved SKILL.md (one source, no plugin-specific variant), so the
     two copies are byte-identical by construction. Empty when nothing was built (the absent-corpus transition),
     so every surviving entry of the plugin skills/ tree is then named as an orphan, never deleted."""
@@ -1215,6 +1332,56 @@ def _tree_orphans(root_fd, root, parts, allowed):
         finally:
             os.close(tfd)
     return orphans
+
+
+def retired_skills_leftovers(root_fd):
+    """The leftover of the hooks plugin's retired copy of the chat skill: a list with one message naming
+    RETIRED_PLUGIN_SKILLS_PARTS when anything sits at that name (a directory, empty or not, a file, or a symlink,
+    dangling or not), else empty. An earlier release wrote plugin/aiqt-hooks/skills/aiqt/SKILL.md there; the hooks
+    plugin now depends on the skill plugin instead, and a copy left in place would load the skill a second time.
+    The entry is judged by lstat relative to the hooks plugin root's descriptor (opened from the run's root
+    descriptor with O_NOFOLLOW on every component, so a symlink at plugin/ or plugin/aiqt-hooks/ is refused,
+    OSError, exit 2), never followed: a symlink there is named, not read through. A real directory is listed with
+    os.fwalk relative to its own O_NOFOLLOW descriptor, so the message names every entry under it, the one file the
+    earlier generator wrote and anything else. Nothing is ever deleted: like an orphan, the caller fails a normal
+    run closed (exit 2, before any write) and reports --check drift (exit 1). An absent hooks plugin root has no
+    leftover."""
+    def _raise(exc):
+        raise exc
+    rel = "/".join(RETIRED_PLUGIN_SKILLS_PARTS)
+    name = RETIRED_PLUGIN_SKILLS_PARTS[-1]
+    pfd = _open_dir_fd(root_fd, RETIRED_PLUGIN_SKILLS_PARTS[:-1], rel)
+    if pfd is None:
+        return []
+    try:
+        try:
+            st = os.lstat(name, dir_fd=pfd)
+        except FileNotFoundError:
+            return []
+        if stat.S_ISDIR(st.st_mode):
+            entries = []
+            try:
+                sfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=pfd)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise _refusal(rel, rel, "directory") from exc
+                raise
+            try:
+                for dirpath, dirs, filenames, _dfd in os.fwalk(".", onerror=_raise, dir_fd=sfd):
+                    for fn in sorted(dirs) + sorted(filenames):
+                        entries.append(os.path.normpath(os.path.join(dirpath, fn)).replace(os.sep, "/"))
+            finally:
+                os.close(sfd)
+            what = "a directory holding {}".format(", ".join(entries) if entries else "nothing")
+        elif stat.S_ISLNK(st.st_mode):
+            what = "a symlink, not followed"
+        else:
+            what = "not a directory"
+    finally:
+        os.close(pfd)
+    return ["leftover {0} ({1}): the hooks plugin no longer carries the chat skill (the skill plugin aiqt, which it "
+            "depends on, carries it), and a skills/ tree left there would load a second copy; remove it with "
+            "git rm -r {0} if tracked, or rm -r {0} if untracked".format(rel, what)]
 
 
 def run_gen(root, check):
@@ -1269,7 +1436,7 @@ def run_gen(root, check):
         # remove (git rm if tracked, rm if untracked). On --check that (or a missing current copy) is drift
         # (exit 1); a normal run fails closed (exit 2) before touching any output. An extra entry is not an
         # output, so the byte comparison below never sees it: this scan is the only detection for it.
-        problems = latest_only_problems(root_fd, ZIP_VERSIONED_PARTS[-1], check and bool(binary))
+        problems = latest_only_problems(root_fd, ZIP_VERSIONED_PARTS[-1], check and bool(binary), root)
         if problems:
             msg = ("latest-only: expected exactly one versioned skill zip under site/downloads, {} (the "
                    "declared skill version), beside {} and the other declared outputs: {}".format(
@@ -1302,25 +1469,30 @@ def run_gen(root, check):
                                 orp, _remove_hint(orp)))
             finally:
                 os.close(rfd)
-        # The hooks plugin's skills/ tree is 100% generated by this generator too, so it is orphan-scanned in
-        # full the same way, BEFORE any write: the only entries allowed are the plugin copy of SKILL.md and
-        # its parent directory (none at all when nothing was built). A LICENSE, a references/ entry, another
-        # skill, a symlink or a leftover temporary file there is named for removal, never deleted.
-        # The plugin copy is written ONLY when the plugin root (PLUGIN_ROOT_PARTS) already exists: the
-        # authoring tree tracks it, while an adopter that never installed the opt-in hooks plugin has none,
-        # and creating it there would turn conformance C5 from NOT APPLICABLE into a failing partial plugin.
-        # The root is opened from the root descriptor with O_NOFOLLOW on every component, so a symlink at it
-        # or a parent is refused (exit 2) rather than read as absent.
-        prfd = _open_dir_fd(root_fd, PLUGIN_ROOT_PARTS, "/".join(PLUGIN_ROOT_PARTS))
-        if prfd is None:
-            plugin_map = {}
-        else:
-            os.close(prfd)
-            plugin_map = plugin_skill_map(reserved_map)
-        plugin_allowed = set(plugin_map)
-        for rel in plugin_map:
-            plugin_allowed.update("/".join(rel.split("/")[:i]) for i in range(1, rel.count("/") + 1))
-        orphans.extend(_tree_orphans(root_fd, root, PLUGIN_SKILLS_PARTS, plugin_allowed))
+        # The skill plugin's skills/ tree (PLUGIN_ROOTS) is 100% generated by this generator too, so it is
+        # orphan-scanned in full the same way, BEFORE any write: the only entries allowed are the plugin copy of
+        # SKILL.md and its parent directory (none at all when nothing was built). A LICENSE, a references/ entry,
+        # another skill, a symlink or a leftover temporary file there is named for removal, never deleted. The
+        # plugin copy is written ONLY when its plugin root already exists, so a tree without the skill plugin
+        # gets nothing under plugin/. The root is opened from the root descriptor with O_NOFOLLOW on every
+        # component, so a symlink at it or a parent is refused (exit 2) rather than read as absent. The hooks
+        # plugin's retired skills/ tree, when anything is left there, is named the same way (never deleted).
+        orphans.extend(retired_skills_leftovers(root_fd))
+        plugin_outputs = []
+        for root_parts in PLUGIN_ROOTS:
+            skills_parts = root_parts + ("skills",)
+            prfd = _open_dir_fd(root_fd, root_parts, "/".join(root_parts))
+            if prfd is None:
+                plugin_map = {}
+            else:
+                os.close(prfd)
+                plugin_map = plugin_skill_map(reserved_map)
+            plugin_allowed = set(plugin_map)
+            for rel in plugin_map:
+                plugin_allowed.update("/".join(rel.split("/")[:i]) for i in range(1, rel.count("/") + 1))
+            orphans.extend(_tree_orphans(root_fd, root, skills_parts, plugin_allowed))
+            plugin_outputs.extend((root.joinpath(*skills_parts, *rel.split("/")), content)
+                                  for rel, content in sorted(plugin_map.items()))
         if orphans:
             if not check:
                 print("error: the generator never deletes a file; " + "; ".join(orphans))
@@ -1335,8 +1507,7 @@ def run_gen(root, check):
         outputs = ([(path, content, False) for path, content in standalone]
                    + [(path, content, True) for path, content in binary]
                    + [(reserved_dir / name, content, False) for name, content in sorted(reserved_map.items())]
-                   + [(root.joinpath(*PLUGIN_SKILLS_PARTS, *rel.split("/")), content, False)
-                      for rel, content in sorted(plugin_map.items())])
+                   + [(path, content, False) for path, content in plugin_outputs])
         currents = [_read_output(root_fd, root, path, is_binary, single_link=True)
                     for path, _content, is_binary in outputs]
         for (path, content, _is_binary), current in zip(outputs, currents):
@@ -1344,17 +1515,18 @@ def run_gen(root, check):
                 drift.append(path.relative_to(root).as_posix())
                 if not check:
                     _write_output(root_fd, root, path, content)
-        # Pair leg (--check): the plugin copy on disk must be byte-identical to site/downloads/aiqt/SKILL.md on
-        # disk (both were read above through the descriptor reader), so a hand edit to either copy is named as
-        # a pair mismatch as well as drift. Only when something was built (plugin_map is then non-empty).
-        if check and plugin_map:
+        # Pair leg (--check): each plugin copy on disk must be byte-identical to site/downloads/aiqt/SKILL.md on
+        # disk (all were read above through the descriptor reader, as bytes decoded without newline translation,
+        # so a line-ending change differs), so a hand edit to any copy is named as a pair mismatch as well as
+        # drift. Only for the copies something was built for.
+        if check and plugin_outputs:
             by_path = {path: current for (path, _c, _b), current in zip(outputs, currents)}
             reserved_md = reserved_dir / "SKILL.md"
-            plugin_md = root.joinpath(*PLUGIN_SKILL_PARTS)
-            if by_path.get(reserved_md) != by_path.get(plugin_md):
-                drift.append("pair mismatch: {} is not byte-identical to {} (the plugin copy is the same skill, "
-                             "never a variant)".format(plugin_md.relative_to(root).as_posix(),
-                                                       reserved_md.relative_to(root).as_posix()))
+            for plugin_md, _content in plugin_outputs:
+                if by_path.get(reserved_md) != by_path.get(plugin_md):
+                    drift.append("pair mismatch: {} is not byte-identical to {} (the plugin copy is the same "
+                                 "skill, never a variant)".format(plugin_md.relative_to(root).as_posix(),
+                                                                 reserved_md.relative_to(root).as_posix()))
         # Evidence currency (--check only; the page is hand-authored, so a normal run cannot fix it):
         # docs/evidence.md must mention 'served from the' EXACTLY ONCE, in the one plain canonical sentence
         # naming the declared skill version (_EVIDENCE_MENTION). A missing page is drift, named;
@@ -1466,12 +1638,19 @@ def main():
 #      independent packer; an extra, prefixed, reordered or changed member, a changed timestamp, compression,
 #      creator or mode, and differing aliases each turn it red,
 #  13. an unknown option (--chek, --help, a positional) is exit 2 with the usage line and runs nothing,
-#  14. the hooks plugin's copy (plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md) is written with the reserved
-#      SKILL.md's exact bytes and declared as a gensrc tree output; a missing, one-byte-changed or CRLF copy
-#      and a pair mismatch either way are --check drift; any other entry in the plugin skills/ tree is an
-#      orphan named and never deleted (also in the absent-corpus transition); a symlink at the copy, skills/
-#      or skills/aiqt/, a hard-linked copy and a FIFO at it are refused (exit 2) having written nothing; a
-#      tree with no plugin root (plugin/aiqt-guardrails-hooks/) gets nothing under plugin/ and --check is clean.
+#  14. for the skill plugin root (plugin/aiqt), its copy (<root>/skills/aiqt/SKILL.md)
+#      is written with the reserved SKILL.md's exact bytes and declared as a gensrc tree output; a missing,
+#      one-byte-changed or CRLF copy and a pair mismatch either way are --check drift; any other entry in the
+#      plugin skills/ tree is an orphan named and never deleted (also in the absent-corpus transition); a symlink
+#      at the copy, skills/ or skills/aiqt/, a hard-linked copy and a FIFO at it are refused (exit 2) having
+#      written nothing; a tree with no plugin root gets nothing under plugin/ and --check is clean. 14k: with both
+#      plugin roots (the authoring tree), or the hooks plugin root alone (an adopter), a generate writes nothing
+#      under plugin/aiqt-hooks/ and the hooks plugin's skills/ tree is not a gensrc target.
+#  15. the skill-only zip's upload shape: exactly one SKILL.md, no .claude-plugin entry, at most 200 files.
+#  16. a leftover plugin/aiqt-hooks/skills/ (the retired hooks plugin copy) is named for removal and never deleted:
+#      exactly the copy an earlier release wrote, that copy beside other entries (each named), an empty
+#      directory, a regular file, and a symlink inside the root or dangling (named, never followed) are each
+#      --check exit 1 and a normal run exit 2 writing nothing, the entry kept; once it is removed the run is clean.
 
 # The published skill download contract. Packaging work that moves the generated skill (for example into a
 # plugin directory) must keep it, so it is pinned here as literals, never read back from ZIP_MEMBER,
@@ -1763,18 +1942,195 @@ def _write_fixture(root, skill_src_text):
                         "2.0.\n".format(zip_versioned_version()), encoding="utf-8")
 
 
-# The hooks plugin's copy of the skill, pinned as a literal (never read back from PLUGIN_SKILL_PARTS) so a move
-# of the plugin copy turns the self-test red instead of moving the expectation with it.
-_CONTRACT_PLUGIN_SKILL = "plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md"
-_CONTRACT_PLUGIN_SKILLS = "plugin/aiqt-guardrails-hooks/skills/"
-_CONTRACT_PLUGIN_ROOT = "plugin/aiqt-guardrails-hooks"
+# The plugin roots that carry a copy of the skill, and the hooks plugin root, which carries none, pinned as literals
+# (never read back from PLUGIN_ROOTS or RETIRED_PLUGIN_SKILLS_PARTS) so a move of a plugin copy, or a copy written
+# into the hooks plugin again, turns the self-test red instead of moving the expectation with it.
+_CONTRACT_PLUGIN_ROOTS = ("plugin/aiqt",)
+_CONTRACT_HOOKS_ROOT = "plugin/aiqt-hooks"
+_CONTRACT_RETIRED_SKILLS = _CONTRACT_HOOKS_ROOT + "/skills"
 
 
-def _plugin_copy_failures(tmp, good_src, capture):
-    """Self-test case 14: the hooks plugin's copy of the skill (plugin/aiqt-guardrails-hooks/skills/aiqt/SKILL.md).
-    Each row is red with the plugin copy reverted out of run_gen: 14a and 14i need the copy written and scanned,
-    14b, 14c and 14g need the pair leg, 14d the skills/ orphan scan, 14e, 14f and 14h the pre-write pass."""
+def _hooks_plugin_no_copy_failures(tmp, good_src, capture):
+    """Self-test case 14k: the hooks plugin carries no copy of the skill. With both plugin roots present (the
+    authoring tree) a generate writes the skill plugin's copy byte-identical to the reserved SKILL.md and nothing
+    under plugin/aiqt-hooks/, and --check is clean; with the hooks plugin root alone (an adopter that installed
+    only the hooks plugin) a generate writes nothing under plugin/ beyond that root and --check is clean. The
+    gensrc registry declares no target under the hooks plugin root. Red when the hooks plugin root is a
+    PLUGIN_ROOTS entry again."""
+    failures = []
+    reserved_rel = "/".join(RESERVED_PARTS + ("SKILL.md",))
+    for label, roots in (("both", _CONTRACT_PLUGIN_ROOTS + (_CONTRACT_HOOKS_ROOT,)),
+                         ("hooks-only", (_CONTRACT_HOOKS_ROOT,))):
+        base = tmp / ("nocopy-" + label)
+        base.mkdir()
+        _write_fixture(base, good_src)
+        for root_rel in roots:
+            (base / root_rel).mkdir(parents=True)
+        code, out = capture(base, False)
+        code2, out2 = capture(base, True)
+        res = (base / reserved_rel).read_bytes() if (base / reserved_rel).is_file() else None
+        under_hooks = sorted(p.relative_to(base).as_posix() for p in (base / _CONTRACT_HOOKS_ROOT).rglob("*"))
+        copies = [base / r / "skills" / "aiqt" / "SKILL.md" for r in roots if r != _CONTRACT_HOOKS_ROOT]
+        if (code != 0 or code2 != 0 or under_hooks
+                or any(not p.is_file() or p.read_bytes() != res for p in copies)):
+            failures.append("14k {}: a generate must write nothing under {}/ (found {}) and every skill plugin copy "
+                            "byte-identical to {}, and --check must be clean (exit {} then {})\n{}{}".format(
+                                label, _CONTRACT_HOOKS_ROOT, under_hooks, reserved_rel, code, code2, out, out2))
+    hooks_targets = [o["target"] for o in GENSRC_OUTPUTS if o["target"].startswith(_CONTRACT_HOOKS_ROOT + "/")]
+    if hooks_targets:
+        failures.append("14k: GENSRC_OUTPUTS must declare no target under {}/, got {}".format(
+            _CONTRACT_HOOKS_ROOT, hooks_targets))
+    return failures
+
+
+def _retired_skills_leftover_failures(tmp, good_src, capture):
+    """Self-test case 16: anything left at plugin/aiqt-hooks/skills (the hooks plugin's retired copy of the skill)
+    is a leftover, named for removal with git rm -r and rm -r and never deleted: --check exit 1 and a normal run
+    exit 2 having written nothing (another drifted output stays as it was), the entry and any link target kept and
+    never read through. Rows: exactly the copy an earlier release wrote (the reserved SKILL.md's bytes), that copy
+    beside other entries (each named), an empty directory, a regular file, a symlink to a directory inside the root
+    and a dangling symlink. Removing the entry makes a write run and --check clean again. Every row is red with
+    the leftover scan reverted out of run_gen (the exact earlier copy then passes as the hooks plugin's copy, and a
+    symlink at skills/ is refused, exit 2, instead of named)."""
     import shutil
+    failures = []
+    reserved_rel = "/".join(RESERVED_PARTS + ("SKILL.md",))
+
+    def plant_copy(base):
+        copy = base / _CONTRACT_RETIRED_SKILLS / "aiqt" / "SKILL.md"
+        copy.parent.mkdir(parents=True)
+        copy.write_bytes((base / reserved_rel).read_bytes())
+
+    def plant_extra(base):
+        plant_copy(base)
+        (base / _CONTRACT_RETIRED_SKILLS / "aiqt" / "LICENSE").write_text("stray\n", encoding="utf-8")
+        (base / _CONTRACT_RETIRED_SKILLS / "other").mkdir()
+        (base / _CONTRACT_RETIRED_SKILLS / "other" / "SKILL.md").write_text("stray\n", encoding="utf-8")
+
+    def plant_link(base):
+        target = base / "shared" / "skills"
+        (target / "aiqt").mkdir(parents=True)
+        (target / "aiqt" / "SKILL.md").write_bytes((base / reserved_rel).read_bytes())
+        os.symlink(os.path.relpath(str(target), str(base / _CONTRACT_HOOKS_ROOT)),
+                   str(base / _CONTRACT_RETIRED_SKILLS))
+
+    for label, plant, named in (
+            ("exact-copy", plant_copy, ("a directory holding aiqt, aiqt/SKILL.md",)),
+            ("extra-entries", plant_extra, ("aiqt/LICENSE", "other/SKILL.md", "other,")),
+            ("empty-dir", lambda b: (b / _CONTRACT_RETIRED_SKILLS).mkdir(), ("a directory holding nothing",)),
+            ("file", lambda b: (b / _CONTRACT_RETIRED_SKILLS).write_text("x\n", encoding="utf-8"),
+             ("not a directory",)),
+            ("symlink-inside", plant_link, ("a symlink, not followed",)),
+            ("symlink-dangling", lambda b: os.symlink("no-such-skills", str(b / _CONTRACT_RETIRED_SKILLS)),
+             ("a symlink, not followed",))):
+        base = tmp / ("leftover-" + label)
+        base.mkdir()
+        _write_fixture(base, good_src)
+        for root_rel in _CONTRACT_PLUGIN_ROOTS + (_CONTRACT_HOOKS_ROOT,):
+            (base / root_rel).mkdir(parents=True)
+        code, out = capture(base, False)
+        if code != 0:
+            failures.append("16 {}: fixture generate expected exit 0, got {}\n{}".format(label, code, out))
+            continue
+        entry = base / _CONTRACT_RETIRED_SKILLS
+        if os.path.lexists(str(entry)):
+            # Named, then cleared so the row still judges its own leftover (never a crash on the plant).
+            failures.append("16 {}: the fixture generate wrote {}".format(label, _CONTRACT_RETIRED_SKILLS))
+            shutil.rmtree(entry)
+        plant(base)
+        snap = sorted(p.relative_to(base).as_posix() for p in base.rglob("*"))
+        want = "leftover {} (".format(_CONTRACT_RETIRED_SKILLS)
+        hint = "git rm -r {0} if tracked, or rm -r {0} if untracked".format(_CONTRACT_RETIRED_SKILLS)
+        code, out = capture(base, True)
+        if code != 1 or want not in out or hint not in out or any(n not in out for n in named):
+            failures.append("16 {}: expected --check exit 1 naming {!r}, {} and the removal, got {}\n{}".format(
+                label, want, named, code, out))
+        instr = base.joinpath(*INSTRUCTIONS_PARTS)
+        instr.write_text("local edit\n", encoding="utf-8")
+        code, out = capture(base, False)
+        if (code != 2 or want not in out or instr.read_text(encoding="utf-8") != "local edit\n"
+                or not os.path.lexists(str(entry))
+                or sorted(p.relative_to(base).as_posix() for p in base.rglob("*")) != snap):
+            failures.append("16 {}: expected a normal run exit 2 naming the leftover, writing nothing and keeping "
+                            "it, got {} (kept={})\n{}".format(label, code, os.path.lexists(str(entry)), out))
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+        code, out = capture(base, False)
+        code2, out2 = capture(base, True)
+        if code != 0 or code2 != 0 or os.path.lexists(str(entry)):
+            failures.append("16 {}: the leftover removed expected a write run and --check exit 0 with nothing "
+                            "written back at {} (exit {} then {})\n{}{}".format(
+                                label, _CONTRACT_RETIRED_SKILLS, code, code2, out, out2))
+    return failures
+
+
+def _skill_zip_shape_failures(tmp, good_src, capture):
+    """Self-test case 15: the skill-only zip's upload shape (skill_zip_shape_problems). A conforming archive
+    (SKILL.md and LICENSE at the root) passes; a second SKILL.md (in a subdirectory too), no SKILL.md, a
+    .claude-plugin/plugin.json member, SKILL_ZIP_MAX_FILES + 1 files and bytes that are not a zip each fail.
+    The limit is pinned literally as 200, and exactly 200 files pass. 15b: build_outputs applies the gate: with
+    render_zip standing in for a render that breaks the shape, a fixture run is exit 2 in both modes, naming the
+    upload shape, and the zips on disk are left as they were."""
+    failures = []
+
+    def pack(names):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            for name in names:
+                archive.writestr(name, b"x\n")
+        return buf.getvalue()
+
+    if SKILL_ZIP_MAX_FILES != 200:
+        failures.append("15: the skill-only zip limit must be 200 files, got {}".format(SKILL_ZIP_MAX_FILES))
+    filler = ["ref/{}.md".format(i) for i in range(198)]
+    for label, names, ok in (("the shipped shape", ["LICENSE", "SKILL.md"], True),
+                             ("exactly 200 files", ["LICENSE", "SKILL.md"] + filler, True),
+                             ("201 files", ["LICENSE", "SKILL.md", "extra.md"] + filler, False),
+                             ("two SKILL.md", ["SKILL.md", "aiqt/SKILL.md"], False),
+                             ("no SKILL.md", ["LICENSE"], False),
+                             ("a .claude-plugin entry", ["SKILL.md", ".claude-plugin/plugin.json"], False),
+                             ("a nested .claude-plugin entry", ["SKILL.md", "x/.claude-plugin/plugin.json"], False)):
+        problems = skill_zip_shape_problems(pack(names))
+        if bool(problems) == ok:
+            failures.append("15: {} expected {}, got {!r}".format(label, "a pass" if ok else "a failure", problems))
+    if not skill_zip_shape_problems(b"not a zip"):
+        failures.append("15: bytes that are not a zip expected a failure")
+
+    # 15b. The wiring: build_outputs refuses a render that breaks the shape before anything is written.
+    base = tmp / "zipshape"
+    base.mkdir()
+    _write_fixture(base, good_src)
+    code, out = capture(base, False)
+    if code != 0:
+        failures.append("15b: fixture generate expected exit 0, got {}\n{}".format(code, out))
+    zips = [base.joinpath(*ZIP_PARTS), base.joinpath(*ZIP_VERSIONED_PARTS)]
+    before = [z.read_bytes() if z.is_file() else None for z in zips]
+    real_render_zip = globals()["render_zip"]
+    globals()["render_zip"] = lambda data, license_text: pack(["SKILL.md", "aiqt/SKILL.md"])
+    try:
+        for check in (True, False):
+            code, out = capture(base, check)
+            if code != 2 or "upload shape" not in out:
+                failures.append("15b: a render breaking the upload shape expected exit 2 naming it (check={}), "
+                                "got {}\n{}".format(check, code, out))
+    finally:
+        globals()["render_zip"] = real_render_zip
+    if [z.read_bytes() if z.is_file() else None for z in zips] != before:
+        failures.append("15b: a refused render must leave the zips on disk unchanged")
+    return failures
+
+
+def _plugin_copy_failures(tmp, good_src, capture, contract_root):
+    """Self-test case 14, for the plugin root contract_root (plugin/aiqt, the one plugin that carries it): its copy
+    of the skill (<root>/skills/aiqt/SKILL.md). Each row is red with the plugin copy reverted out of run_gen: 14a
+    and 14i need the copy written and scanned, 14b, 14c and 14g need the pair leg, 14d the skills/ orphan scan,
+    14e, 14f and 14h the pre-write pass. Every failure names the root."""
+    import shutil
+    _CONTRACT_PLUGIN_ROOT = contract_root
+    _CONTRACT_PLUGIN_SKILLS = contract_root + "/skills/"
+    _CONTRACT_PLUGIN_SKILL = contract_root + "/skills/aiqt/SKILL.md"
     failures = []
     reserved_rel = "/".join(RESERVED_PARTS + ("SKILL.md",))
 
@@ -1944,8 +2300,8 @@ def _plugin_copy_failures(tmp, good_src, capture):
         failures.append("14i: with no corpus a normal run expected exit 2 keeping the plugin copy, got {} "
                         "(kept={})\n{}".format(code, plug.is_file(), out))
 
-    # 14j. A tree with no plugin root (an adopter that never installed the opt-in hooks plugin): a generate
-    #      writes nothing under plugin/ (so conformance C5 stays NOT APPLICABLE) and --check is clean.
+    # 14j. A tree with no plugin root (an adopter that installed no plugin): a generate writes nothing under
+    #      plugin/ (so conformance C5 stays NOT APPLICABLE) and --check is clean.
     base = tmp / "plug-j"
     base.mkdir()
     _write_fixture(base, good_src)
@@ -1956,7 +2312,7 @@ def _plugin_copy_failures(tmp, good_src, capture):
     code, out = capture(base, True)
     if code != 0 or (base / "plugin").exists():
         failures.append("14j: with no plugin root --check expected exit 0, got {}\n{}".format(code, out))
-    return failures
+    return ["[{}] {}".format(contract_root, failure) for failure in failures]
 
 
 def self_test_main():
@@ -2224,24 +2580,39 @@ def self_test_main():
                 failures.append("VERSION 1.0.5 with skill {} (below the first aligned release) expected exit 0 "
                                 "({}), got {}\n{}".format(zip_versioned_version(), "--check" if chk else "generate",
                                                           code, out))
-        differ = pack_fixture("differ", good_src)
-        code, out = capture(differ, False)
-        if code != 0:
-            failures.append("the alignment fixture expected a clean first generate at VERSION 1.0.5, got {}\n{}"
-                            .format(code, out))
-        before = {p: p.read_bytes() for p in sorted(differ.joinpath(*ZIP_PARTS[:-1]).rglob("*")) if p.is_file()}
-        (differ / "VERSION").write_bytes(b"1.1.1\n")
-        for chk in (True, False):
-            code, out = capture(differ, chk)
-            if code != 2 or "differs from the pack version '1.1.1'" not in out:
-                failures.append("VERSION 1.1.1 with skill {} (outputs mirroring that source) expected exit 2 "
-                                "naming the pack version ({}), got {}\n{}".format(
-                                    zip_versioned_version(), "--check" if chk else "generate", code, out))
-        after = {p: p.read_bytes() for p in sorted(differ.joinpath(*ZIP_PARTS[:-1]).rglob("*")) if p.is_file()}
-        if after != before:
-            failures.append("a refused skill/pack alignment must write nothing")
+        def skill_version_off(pack):
+            """A skill version that differs from the pack version `pack` by construction (its patch number plus
+            one), for the fixtures whose skill must differ from VERSION. Never the shipped ZIP_VERSIONED_PARTS
+            literal: the cut moves that literal to VERSION, so a fixture spelled from it stops differing at the
+            cut and its exit-2 leg goes red. The caller pins
+            ZIP_VERSIONED_PARTS to the returned version too, so the version-match assertion (case 7) passes and
+            only the alignment rule can refuse the tree."""
+            major, minor, patch = (int(part) for part in pack.split("."))
+            return "{}.{}.{}".format(major, minor, patch + 1)
+
         real_parts = ZIP_VERSIONED_PARTS
         try:
+            # The differing twin: generated clean at VERSION 1.0.5, then VERSION moves to 1.1.1. The skill is
+            # skill_version_off("1.1.1") with a matching versioned-zip literal, so it differs from VERSION in
+            # every tree state, before and after the cut.
+            off = skill_version_off("1.1.1")
+            globals()["ZIP_VERSIONED_PARTS"] = ("site", "downloads", versioned_zip_basename(off))
+            differ = pack_fixture("differ", _SKILL_SRC.replace("__ZIPVER__", off))
+            code, out = capture(differ, False)
+            if code != 0:
+                failures.append("the alignment fixture expected a clean first generate at VERSION 1.0.5, got {}\n{}"
+                                .format(code, out))
+            before = {p: p.read_bytes() for p in sorted(differ.joinpath(*ZIP_PARTS[:-1]).rglob("*")) if p.is_file()}
+            (differ / "VERSION").write_bytes(b"1.1.1\n")
+            for chk in (True, False):
+                code, out = capture(differ, chk)
+                if code != 2 or "skill version '{}' differs from the pack version '1.1.1'".format(off) not in out:
+                    failures.append("VERSION 1.1.1 with skill {} (outputs mirroring that source) expected exit 2 "
+                                    "naming both versions ({}), got {}\n{}".format(
+                                        off, "--check" if chk else "generate", code, out))
+            after = {p: p.read_bytes() for p in sorted(differ.joinpath(*ZIP_PARTS[:-1]).rglob("*")) if p.is_file()}
+            if after != before:
+                failures.append("a refused skill/pack alignment must write nothing")
             globals()["ZIP_VERSIONED_PARTS"] = ("site", "downloads", versioned_zip_basename("1.1.1"))
             equal = pack_fixture("equal", _SKILL_SRC.replace("__ZIPVER__", "1.1.1"))
             (equal / "VERSION").write_bytes(b"1.1.1\n")
@@ -2250,12 +2621,84 @@ def self_test_main():
                 if code != 0:
                     failures.append("VERSION 1.1.1 with skill 1.1.1 expected exit 0 ({}), got {}\n{}".format(
                         "--check" if chk else "generate", code, out))
+            # 7a1. The plugin release cut's files in site/downloads. At the 1.1.1 cut the release builder writes
+            #      the two plugin archives (its freeze run, once changelog.toml records release 1.1.1) and
+            #      SHA256SUMS (its run after the archive digests are recorded) beside this generator's outputs,
+            #      and the generator sweep that follows must pass. The names are spelled here as RELEASING.md gives
+            #      them, never derived, so a rule that drifts from the builder turns a row red: the sweep passes
+            #      (both modes exit 0) with exactly the files the builder has written at each point, and fails
+            #      (--check exit 1, a normal run exit 2, the entry named) with a stray: a file the builder does
+            #      not write at that point, an archive of an unrecorded release or of an unlisted plugin, and any
+            #      archive while no packaging release is recorded or the record cannot be read.
+            cut_dl = equal.joinpath(*ZIP_PARTS[:-1])
+            cut_archives = ("aiqt-plugin-1.1.1.zip", "aiqt-hooks-plugin-1.1.1.zip")
+            cut_sums = "SHA256SUMS"
+            cut_market = equal / ".claude-plugin" / "marketplace.json"
+            cut_market.parent.mkdir(parents=True, exist_ok=True)
+            cut_market.write_text(json.dumps({"name": "fx", "owner": {"name": "o"}, "plugins": [
+                {"name": "aiqt", "source": "./plugin/aiqt"},
+                {"name": "aiqt-hooks", "source": "./plugin/aiqt-hooks"}]}, indent=2) + "\n", encoding="utf-8")
+
+            def cut_record(versions, recorded=()):
+                text = "".join('[[release]]\nversion = "{}"\n\n'.format(ver) for ver in versions)
+                if recorded:
+                    text += "[release.artifacts]\n" + "".join(
+                        '"site/downloads/{}" = "sha256:{}"\n'.format(name, "0" * 64) for name in recorded)
+                (equal / "changelog.toml").write_text(text, encoding="utf-8")
+
+            def cut_leg(label, present, stray=None):
+                for name in present + ((stray,) if stray else ()):
+                    (cut_dl / name).write_bytes(b"release builder output\n")
+                for chk, want in ((True, 1 if stray else 0), (False, 2 if stray else 0)):
+                    code, out = capture(equal, chk)
+                    if code != want or (stray and (stray not in out or "not an allowed entry" not in out)):
+                        failures.append("the cut's site/downloads ({}{}) expected {} exit {}{}, got {}\n{}".format(
+                            label, ", stray " + stray if stray else "", "--check" if chk else "generate", want,
+                            " naming the stray" if stray else "", code, out))
+                for name in present + ((stray,) if stray else ()):
+                    (cut_dl / name).unlink()
+
+            cut_record(("1.0.5", "1.1.1"))
+            cut_leg("the freeze run's archives", cut_archives)
+            cut_leg("the freeze run's archives before the record", cut_archives, cut_sums)
+            cut_record(("1.0.5", "1.1.1"), ("aiqt-1.1.1.zip", "aiqt-instructions.md") + cut_archives)
+            cut_leg("the archives and SHA256SUMS after the record", cut_archives + (cut_sums,))
+            cut_leg("the recorded cut", cut_archives + (cut_sums,), "aiqt-plugin-1.1.0.zip")
+            cut_leg("the recorded cut", cut_archives + (cut_sums,), "aiqt-extra-plugin-1.1.1.zip")
+            cut_leg("the recorded cut", cut_archives + (cut_sums,), "SHA256SUMS.txt")
+            cut_record(("1.0.5",))
+            cut_leg("no packaging release recorded", (), cut_archives[0])
+            (equal / "changelog.toml").unlink()
+            cut_leg("no release record", (), cut_archives[0])
+            cut_market.unlink()
+            cut_market.parent.rmdir()
             above = pack_fixture("above", _SKILL_SRC.replace("__ZIPVER__", "1.1.1"))
             (above / "VERSION").write_bytes(b"1.2.0\n")
             code, out = capture(above, False)
             if code != 2 or "differs from the pack version '1.2.0'" not in out:
                 failures.append("VERSION 1.2.0 with skill 1.1.1 expected exit 2 (the rule holds past the first "
                                 "release), got {}\n{}".format(code, out))
+            # 7b1. The N5 fixture of packaging change 6: the pre-cut skill version 1.0.6, spelled literally (never
+            #      the shipped literal, which the cut itself moves to 1.1.1, so the differ fixture above stops
+            #      differing then), with a matching versioned-zip literal, under the first unified pack release:
+            #      exit 2 in both modes naming both versions, nothing written; the same tree at 1.1.1-dev (main
+            #      before the cut) generates and checks clean. Removing the alignment check turns the first legs red.
+            globals()["ZIP_VERSIONED_PARTS"] = ("site", "downloads", versioned_zip_basename("1.0.6"))
+            pre_cut = pack_fixture("pre-cut-1.0.6", _SKILL_SRC.replace("__ZIPVER__", "1.0.6"))
+            (pre_cut / "VERSION").write_bytes(b"1.1.1\n")
+            for chk in (True, False):
+                code, out = capture(pre_cut, chk)
+                if code != 2 or "skill version '1.0.6' differs from the pack version '1.1.1'" not in out:
+                    failures.append("VERSION 1.1.1 with skill 1.0.6 (N5) expected exit 2 naming both versions ({}), "
+                                    "got {}\n{}".format("--check" if chk else "generate", code, out))
+            if pre_cut.joinpath(*ZIP_PARTS).exists() or pre_cut.joinpath(*RESERVED_PARTS).exists():
+                failures.append("a refused skill 1.0.6 under VERSION 1.1.1 (N5) must write nothing")
+            (pre_cut / "VERSION").write_bytes(b"1.1.1-dev\n")
+            for chk in (False, True):
+                code, out = capture(pre_cut, chk)
+                if code != 0:
+                    failures.append("VERSION 1.1.1-dev with skill 1.0.6 expected exit 0 ({}), got {}\n{}".format(
+                        "--check" if chk else "generate", code, out))
         finally:
             globals()["ZIP_VERSIONED_PARTS"] = real_parts
         # 7b2. The development VERSION (test H). Between release cuts main's VERSION is the planned next version
@@ -2413,15 +2856,24 @@ def self_test_main():
         if resolve_pack_version(tmp / "pack-align-adopter-no-manifest") is not None:
             failures.append("resolve_pack_version must return None (rule not applied) in a tree without the "
                             "authoring marker")
-        fx = pack_fixture("authoring-stale-manifest", good_src)
-        (fx / ".aiqt" / "manifest.toml").write_text(_installed_manifest_text("1.0.5"), encoding="utf-8")
-        (fx / "VERSION").write_bytes(b"1.1.1\n")
-        for chk in (True, False):
-            code, out = capture(fx, chk)
-            if code != 2 or "differs from the pack version '1.1.1' (VERSION)" not in out:
-                failures.append("an authoring tree at VERSION 1.1.1 with a stale installed manifest at 1.0.5 expected "
-                                "exit 2 reading VERSION ({}), got {}\n{}".format(
-                                    "--check" if chk else "generate", code, out))
+        # The skill here is skill_version_off("1.1.1") with a matching versioned-zip literal, never the shipped
+        # literal, so it differs from VERSION 1.1.1 before and after the cut.
+        real_parts = ZIP_VERSIONED_PARTS
+        try:
+            off = skill_version_off("1.1.1")
+            globals()["ZIP_VERSIONED_PARTS"] = ("site", "downloads", versioned_zip_basename(off))
+            fx = pack_fixture("authoring-stale-manifest", _SKILL_SRC.replace("__ZIPVER__", off))
+            (fx / ".aiqt" / "manifest.toml").write_text(_installed_manifest_text("1.0.5"), encoding="utf-8")
+            (fx / "VERSION").write_bytes(b"1.1.1\n")
+            for chk in (True, False):
+                code, out = capture(fx, chk)
+                if (code != 2 or "skill version '{}' differs from the pack version '1.1.1' (VERSION)".format(off)
+                        not in out):
+                    failures.append("an authoring tree at VERSION 1.1.1 with skill {} and a stale installed "
+                                    "manifest at 1.0.5 expected exit 2 reading VERSION ({}), got {}\n{}".format(
+                                        off, "--check" if chk else "generate", code, out))
+        finally:
+            globals()["ZIP_VERSIONED_PARTS"] = real_parts
 
         # 7c2. A deleted marker never switches the authoring repository to adopter mode. The second sign is its git
         #      index (authoring_marker_tracked): an authoring fixture generated clean at VERSION 1.0.5 is made a git
@@ -3372,9 +3824,37 @@ def self_test_main():
         if ZIP_PARTS != _CONTRACT_DOWNLOADS + (_CONTRACT_LATEST,):
             failures.append("the stable download is {!r}, expected {!r}".format(
                 "/".join(ZIP_PARTS), "/".join(_CONTRACT_DOWNLOADS + (_CONTRACT_LATEST,))))
-        if ZIP_VERSIONED_PARTS != _CONTRACT_DOWNLOADS + ("aiqt-skill-{}.zip".format(zip_versioned_version()),):
-            failures.append("the version-numbered download is {!r}, expected site/downloads/"
-                            "aiqt-skill-<version>.zip".format("/".join(ZIP_VERSIONED_PARTS)))
+        # The contract name, spelled here independently of versioned_zip_basename: aiqt-<version>.zip from
+        # 1.1.1 on (RELEASING.md step 2), the published aiqt-skill-<version>.zip below it.
+        contract_v = zip_versioned_version()
+        contract_name = ("aiqt-skill-{}.zip" if _semver_tuple(contract_v) is not None
+                         and _semver_tuple(contract_v) < (1, 1, 1) else "aiqt-{}.zip").format(contract_v)
+        if ZIP_VERSIONED_PARTS != _CONTRACT_DOWNLOADS + (contract_name,):
+            failures.append("the version-numbered download is {!r}, expected site/downloads/{} (aiqt-<version>.zip "
+                            "from 1.1.1 on, aiqt-skill-<version>.zip below it)".format(
+                                "/".join(ZIP_VERSIONED_PARTS), contract_name))
+        # The name rule itself, on both sides of the first aligned release, and the stale-zip pattern for both
+        # names: a skill zip from 1.1.1 on carries the name RELEASING.md step 2 requires, never the old one.
+        for version, want in (("1.0.6", "aiqt-skill-1.0.6.zip"), ("1.1.0", "aiqt-skill-1.1.0.zip"),
+                              ("1.1.1", "aiqt-1.1.1.zip"), ("1.2.0", "aiqt-1.2.0.zip"), ("2.0.0", "aiqt-2.0.0.zip")):
+            if versioned_zip_basename(version) != want:
+                failures.append("versioned_zip_basename({!r}) is {!r}, expected {!r}".format(
+                    version, versioned_zip_basename(version), want))
+        for name, want in (("aiqt-1.1.1.zip", True), ("aiqt-skill-1.0.6.zip", True), ("aiqt-plugin-1.1.1.zip", False),
+                           ("aiqt-hooks-plugin-1.1.1.zip", False), ("aiqt-latest.zip", False),
+                           ("aiqt-instructions.md", False)):
+            if is_versioned_zip(name) != want:
+                failures.append("is_versioned_zip({!r}) expected {}".format(name, want))
+        saved_parts = ZIP_VERSIONED_PARTS
+        try:
+            for parts, want in ((_CONTRACT_DOWNLOADS + ("aiqt-1.1.1.zip",), "1.1.1"),
+                                (_CONTRACT_DOWNLOADS + ("aiqt-skill-1.0.6.zip",), "1.0.6")):
+                globals()["ZIP_VERSIONED_PARTS"] = parts
+                if zip_versioned_version() != want:
+                    failures.append("zip_versioned_version() for {} is {!r}, expected {!r}".format(
+                        parts[-1], zip_versioned_version(), want))
+        finally:
+            globals()["ZIP_VERSIONED_PARTS"] = saved_parts
         dlc = tmp / "download-contract"
         dlc.mkdir()
         _write_fixture(dlc, good_src)
@@ -3487,7 +3967,18 @@ def self_test_main():
             failures.append("differing stable and version-numbered downloads expected --check exit 1 naming "
                             "{}, got {}\n{}".format(ZIP_VERSIONED_PARTS[-1], code, out))
 
-        failures.extend(_plugin_copy_failures(tmp, good_src, capture))
+        # Case 14 runs once per plugin root that carries a copy (the skill plugin), each in its own directory.
+        for contract_root in _CONTRACT_PLUGIN_ROOTS:
+            each = tmp / ("plugcase-" + contract_root.rsplit("/", 1)[1])
+            each.mkdir()
+            failures.extend(_plugin_copy_failures(each, good_src, capture, contract_root))
+        nocopy_dir = tmp / "plugcase-hooks-no-copy"
+        nocopy_dir.mkdir()
+        failures.extend(_hooks_plugin_no_copy_failures(nocopy_dir, good_src, capture))
+        failures.extend(_skill_zip_shape_failures(tmp, good_src, capture))
+        leftover_dir = tmp / "plugcase-leftover"
+        leftover_dir.mkdir()
+        failures.extend(_retired_skills_leftover_failures(leftover_dir, good_src, capture))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     # An unknown option is exit 2 with the usage line and runs nothing (red when main()'s guard is reverted):
@@ -3504,7 +3995,8 @@ def self_test_main():
           "source round-trips clean (SKILL.md and the zips); rule sources using the `## Detail` split "
           "generate every output byte-equal to their full renders' (core then detail); an unknown "
           "corpus-id, an invalid-UTF-8 target, and a version/zip-literal mismatch each fail closed (exit 2); "
-          "from pack 1.1.1 on a skill version that differs from VERSION fails closed (exit 2, writing nothing) "
+          "from pack 1.1.1 on a skill version that differs from VERSION fails closed (exit 2, writing nothing; "
+          "the pre-cut skill 1.0.6 spelled literally under VERSION 1.1.1 among them, clean under 1.1.1-dev) "
           "while the equal twin builds clean and a pack below 1.1.1 leaves the skill independent; a development "
           "VERSION (1.2.0-dev) leaves the skill independent while its cut (1.2.0) fails closed and any other "
           "suffix (1.2.0-rc1, -dev.0, -DEV, +dev) is malformed (exit 2); and a "
@@ -3518,7 +4010,10 @@ def self_test_main():
           "a drifted SKILL.md is caught (exit 1); nothing is ever deleted: an orphan reserved entry and a "
           "stale versioned zip plus fourteen other undeclared top-level entries (the allow-list) are kept "
           "and named for removal, git rm if tracked or rm if untracked (normal run exit 2 writing nothing, "
-          "--check exit 1); the scan refuses by "
+          "--check exit 1); the plugin release cut's files (the two plugin archives once release 1.1.1 is "
+          "recorded, SHA256SUMS too once their digests are) pass the allow-list by the release builder's rule, "
+          "while a stray beside them, SHA256SUMS before the record and an archive with no packaging release or "
+          "no readable record are named; the scan refuses by "
           "lstat a directory, a symlink and a symlinked current zip and names a missing current zip; a "
           "symlinked output, reserved directory or PARENT directory is refused with the outside file "
           "unchanged (exit 2); a parent swapped at the write boundary (the raced swap) and a hard-linked "
@@ -3540,11 +4035,18 @@ def self_test_main():
           "aliases, and whole-archive bytes equal to an independent packing), and an extra, prefixed, "
           "reordered or changed member, a changed timestamp, compression, creator, mode or file type bits, "
           "an encrypted member, an unsupported compression method, and differing aliases each break it; a "
-          "regeneration or fresh generate that fails is named by its exit code even when it wrote nothing; the "
-          "hooks plugin's skills/aiqt/SKILL.md carries the reserved SKILL.md's exact bytes, a missing, edited or "
-          "CRLF copy and a pair mismatch either way are drift, any other entry in the plugin skills/ tree is an "
-          "orphan named and never deleted, and a symlink, hard link or FIFO there is refused writing nothing; "
-          "a tree with no plugin root gets nothing under plugin/ and --check is clean.")
+          "regeneration or fresh generate that fails is named by its exit code even when it wrote nothing; in "
+          "the skill plugin (aiqt) skills/aiqt/SKILL.md carries the reserved SKILL.md's exact bytes, a "
+          "missing, edited or CRLF copy and a pair mismatch either way are drift, any other entry in the plugin "
+          "skills/ tree is an orphan named and never deleted, and a symlink, hard link or FIFO there is refused "
+          "writing nothing; a tree with no plugin root gets nothing under plugin/ and --check is clean; the hooks "
+          "plugin (aiqt-hooks) gets no copy, beside the skill plugin or alone, and no gensrc target; the "
+          "skill-only zip holds exactly one SKILL.md, no .claude-plugin entry and at most 200 files (a second "
+          "SKILL.md, none, a .claude-plugin entry, 201 files and non-zip bytes each fail), and a generate whose "
+          "rendered zip breaks that shape is exit 2 in both modes with the zips on disk unchanged; a leftover "
+          "plugin/aiqt-hooks/skills (the exact earlier copy, that copy with extra entries, an empty directory, a "
+          "file, a symlink inside the root or dangling) is named for removal and never deleted (--check exit 1, a "
+          "normal run exit 2 writing nothing) and the run is clean once it is removed.")
     return 0
 
 

@@ -3,22 +3,29 @@
 
 The pack's mechanical-enforcement controls are declared in .aiqt/core/hooks/manifest.toml (one
 [[hook]] per control) with the handler implementations beside it under .aiqt/core/hooks/scripts/.
-This tool renders them into the shipped, NESTED plugin surface under plugin/aiqt-guardrails-hooks/:
-  plugin/aiqt-guardrails-hooks/hooks/hooks.json             the plugin hook config
-  plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py  the dispatcher, copied byte-identical
-  plugin/aiqt-guardrails-hooks/.claude-plugin/plugin.json   the plugin manifest
-  plugin/aiqt-guardrails-hooks/LICENSE, .../NOTICE          the root LICENSE and NOTICE, copied byte for byte
-  .aiqt/LICENSE, .aiqt/NOTICE                               the same two copies for the .aiqt/ set
-                                                            (both pairs in the authoring tree only)
-  .claude/settings.json                                     this repository's own project hook registration
-                                                            (the authoring tree only, never an adopter tree)
-NOT owned here: plugin/aiqt-guardrails-hooks/skills/ (the chat skill the plugin carries, skills/aiqt/SKILL.md)
-is written, orphan-scanned and drift-checked by tools/gen_skill.py alone, from the same bytes as
-site/downloads/aiqt/SKILL.md. This generator never writes, compares, prunes or deletes anything under it, and
-build_desired() never lists it, so conformance.py C5 never requires it of an adopter.
+This tool renders them into the shipped, NESTED plugin surface under plugin/aiqt-hooks/:
+  plugin/aiqt-hooks/hooks/hooks.json             the plugin hook config
+  plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py  the dispatcher, copied byte-identical
+  plugin/aiqt-hooks/.claude-plugin/plugin.json   the plugin manifest (with the [skill-plugin] table, it
+                                                 declares a dependency on the skill plugin, in every tree)
+  plugin/aiqt-hooks/LICENSE, .../NOTICE          the root LICENSE and NOTICE, copied byte for byte
+  plugin/aiqt/LICENSE, .../NOTICE                the same two copies for the skill plugin
+  .aiqt/LICENSE, .aiqt/NOTICE                    the same two copies for the .aiqt/ set
+                                                 (all three pairs in the authoring tree only)
+  plugin/aiqt/.claude-plugin/plugin.json         the skill plugin's manifest, from the [skill-plugin] table
+                                                 (the authoring tree only; it registers no hooks)
+  .claude-plugin/marketplace.json                the repository's plugin marketplace, from the [marketplace]
+                                                 table, listing exactly the two plugins (the authoring tree only)
+  .claude/settings.json                          this repository's own project hook registration
+                                                 (the authoring tree only, never an adopter tree)
+NOT owned here: the skill plugin's skills/ tree (the chat skill, skills/aiqt/SKILL.md) is written,
+orphan-scanned and drift-checked by tools/gen_skill.py alone, from the same bytes as
+site/downloads/aiqt/SKILL.md. The hooks plugin carries no copy of the skill: it reaches the user through the
+hooks plugin's dependency on the skill plugin, so the skill loads once from the plugins. This generator never
+writes, compares, prunes or deletes anything under a skills/ tree, and build_desired() never lists one.
 The plugin is nested (not the whole repo) so an adopter installs only the plugin, never the authoring
 repo. The .aiqt/core/hooks/ tree is the single edit point; the generated surface is always
-regenerated, never hand-edited, and plugin/aiqt-guardrails-hooks/hooks/ is a RESERVED subtree (100%
+regenerated, never hand-edited, and plugin/aiqt-hooks/hooks/ is a RESERVED subtree (100%
 generated, orphan-pruned) exactly like the .cursor/rules/aiqt-guardrails/ adapter. The repository-local
 .claude/settings.json is generated WHOLE (personal settings belong in .claude/settings.local.json): it
 registers the PROJECT_HOOK_IDS controls for this repository's own Claude Code sessions, each matcher copied
@@ -99,12 +106,43 @@ from gen_skill import PACK_ALIGN_FIRST_VERSION, pack_alignment_problem, resolve_
 # The nested plugin surface, as repo-root-relative forward-slash paths. hooks/ under the plugin root is
 # the reserved subtree (fully generated, orphan-scanned); .claude-plugin/ is NOT walked, only its
 # plugin.json is managed, so a future hand-authored sibling stays out of reach of the prune.
-PLUGIN_ROOT_PARTS = ("plugin", "aiqt-guardrails-hooks")
+PLUGIN_ROOT_PARTS = ("plugin", "aiqt-hooks")
 PLUGIN_ROOT_REL = "/".join(PLUGIN_ROOT_PARTS)
 HOOKS_SUBTREE_PARTS = PLUGIN_ROOT_PARTS + ("hooks",)
 HOOKS_JSON_REL = PLUGIN_ROOT_REL + "/hooks/hooks.json"
 SCRIPT_REL = PLUGIN_ROOT_REL + "/hooks/scripts/aiqt_hooks.py"
 PLUGIN_JSON_REL = PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
+# The skill plugin and the marketplace (the maintainer's two-plugin decision of 2026-11-14: aiqt the skill and
+# aiqt-hooks depending on it, in one marketplace named aiqt, the project name: the fleet distribution standard of
+# 2026-11-15, section 1, and the maintainer's ruling of 2026-11-15, which supersedes the earlier name
+# aiqt-guardrails; packaging_problems refuses a marketplace named other than the skill plugin). Both are rendered by run() only, and only in the
+# authoring tree when the manifest carries the [skill-plugin] and [marketplace] tables, like the licence copies:
+# build_desired() never carries them, so conformance.py C5 never requires them of an adopter, and an adopter
+# tree never gets, loses or changes one. The skill plugin's manifest registers no hooks (no hooks key, and this
+# generator never writes a hooks/ directory under its root); its skills/ tree is tools/gen_skill.py's. The
+# marketplace's plugin sources are the plugin roots' paths relative to the repository root, never a branch, tag
+# or commit. This is the relative-source layout; the hosted archive marketplace is a later change. The hooks
+# plugin's dependency on the skill plugin is NOT authoring-only: build_desired() renders it in every tree whose
+# manifest carries the [skill-plugin] table, an adopter tree included, and C5 requires it there (self-test case
+# 38f). The hooks plugin carries no copy of the skill, so the dependency is the one route by which a user of the
+# hooks plugin gets the skill; an adopter's hooks plugin without it would leave that user with no skill and no
+# sign of it. An adopter who publishes the hooks plugin in a marketplace of their own therefore lists the skill
+# plugin, under the [skill-plugin] name, in that same marketplace, since a bare dependency name resolves only
+# there (the Claude Code plugin dependencies documentation, read 2026-11-29). How the CLI reports a dependency
+# its marketplace cannot resolve has not been observed here.
+SKILL_PLUGIN_ROOT_PARTS = ("plugin", "aiqt")
+SKILL_PLUGIN_ROOT_REL = "/".join(SKILL_PLUGIN_ROOT_PARTS)
+SKILL_PLUGIN_JSON_REL = SKILL_PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
+MARKETPLACE_JSON_REL = ".claude-plugin/marketplace.json"
+SKILL_PLUGIN_KEYS = ("name", "description")
+MARKETPLACE_KEYS = ("name",)
+# The plugin.json key the hooks plugin declares its dependency under, a list of plugin names. The form is
+# documented: the Claude Code plugin manifest reference (Fields, dependencies) and its Plugin dependencies page
+# give "dependencies" as an array whose entries may be bare plugin names, and a bare name resolves against the
+# declaring plugin's own marketplace (read from the published documentation on 2026-11-28). How the CLI
+# actually loads it has not been observed here; the pinned-CLI validation (a later change) is that test. It is
+# one constant so a correction is one edit plus regeneration.
+DEPENDENCIES_KEY = "dependencies"
 SCRIPT_NAME = "aiqt_hooks.py"
 # ${CLAUDE_PLUGIN_ROOT} resolves to the installed plugin dir, so the script path is relative to it
 # regardless of where the plugin is nested in this authoring repo.
@@ -153,9 +191,10 @@ PACK_VERSION_REL = "VERSION"
 # sit outside the reserved hooks/ subtree and are never orphan-pruned. A root source that is absent or is not a
 # regular file (a symlink is not followed) fails closed (exit 2).
 LICENCE_FILES = ("LICENSE", "NOTICE")
-LICENCE_HOMES = (PLUGIN_ROOT_REL, ".aiqt")
+LICENCE_HOMES = (PLUGIN_ROOT_REL, SKILL_PLUGIN_ROOT_REL, ".aiqt")
 # The authoring-SCOPED roster: SHIPPED paths this tool generates and drift-checks ONLY in the authoring tree, the
-# licence copies above (every LICENCE_HOMES x LICENCE_FILES path; self-test case 36 pins the equality). Unlike
+# licence copies above (every LICENCE_HOMES x LICENCE_FILES path) plus the skill plugin's manifest and the
+# marketplace file (self-test case 36 pins the equality). Unlike
 # AUTHORING_ONLY_REL these ship: they keep their release class, because gen_manifest.check_authoring_only (the
 # never-ship check) reads AUTHORING_ONLY_REL alone, so they are never on that roster. gen_gensrc reads this
 # roster statically (read_authoring_roster with SCOPED_ROSTER_NAME) and scopes their registry entries
@@ -164,8 +203,9 @@ LICENCE_HOMES = (PLUGIN_ROOT_REL, ".aiqt")
 # also on AUTHORING_ONLY_REL, so an EXACT [[exclusion]] literal for one of these copies is refused as
 # swallowing a gensrc target. The same binding rules as AUTHORING_ONLY_REL apply: a tuple of str literals bound
 # once by one plain top-level assignment.
-AUTHORING_SCOPED_REL = (".aiqt/LICENSE", ".aiqt/NOTICE", "plugin/aiqt-guardrails-hooks/LICENSE",
-                        "plugin/aiqt-guardrails-hooks/NOTICE")
+AUTHORING_SCOPED_REL = (".aiqt/LICENSE", ".aiqt/NOTICE", "plugin/aiqt-hooks/LICENSE",
+                        "plugin/aiqt-hooks/NOTICE", "plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE",
+                        "plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
 
 # The event whitelist, in the fixed render order (doc-confirmed event names, 2026-08-17; SessionStart
 # and TeammateIdle re-confirmed against the hooks reference 2026-08-29). PostToolUseFailure, the tool
@@ -199,7 +239,18 @@ REQUIRED_HOOK_KEYS = HOOK_KEYS - {"matcher", "stage", "timeout", "registration"}
 # residue must say how the adopter registers it. An opt-in control is still validated, cross-checked and listed
 # in the ledger like any other; only its plugin registration is withheld.
 REGISTRATIONS = {"plugin", "opt-in"}
-PLUGIN_KEYS = ("name", "version", "description", "author-name", "author-email", "homepage")
+PLUGIN_KEYS = ("name", "version", "description", "author-name", "author-email", "homepage", "repository", "license")
+# The fleet skill and plugin distribution standard (adopted 2026-11-15). Section 2:
+# every plugin.json carries these fields (author rendered from author-name and author-email), so
+# packaging_problems names a rendered plugin manifest missing one. Section 1: no plugin or marketplace name
+# starts with one of RESERVED_NAME_PREFIXES (the plugins reference, name), refused by load_manifest and
+# _check_packaging. The licence is an SPDX identifier, held here to the SPDX short-identifier shape (letters,
+# digits, "-" and "."; SPDX_ID_RE): a shape check, not a lookup in the SPDX licence list, and a licence
+# expression (MIT OR Apache-2.0) is refused. The repository is an https URL with no whitespace (REPOSITORY_RE).
+STANDARD_PLUGIN_FIELDS = ("name", "version", "description", "author", "homepage", "repository", "license")
+RESERVED_NAME_PREFIXES = ("claude-", "anthropic-", "anthropics-", "cc-plugin-")
+SPDX_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*\Z", re.ASCII)
+REPOSITORY_RE = re.compile(r"https://[^\s/]+/\S+\Z")
 # Optional [plugin] keys. claude-code-min-version records the oldest client version whose documented
 # onFailure semantics the authored fields rely on; on-failure-render gates whether the per-hook timeout
 # and the derived onFailure block are rendered at all (false or absent: the legacy byte-identical
@@ -244,20 +295,32 @@ _PRETOOL_BUDGET_LINE_RE = re.compile(
 # is read by the alignment check and changes no output byte, so neither generator declares it (gen_skill's
 # GENSRC_OUTPUTS does not either).
 GENSRC_OUTPUTS = (
-    {"target": "plugin/aiqt-guardrails-hooks/hooks/", "kind": "tree",
+    {"target": "plugin/aiqt-hooks/hooks/", "kind": "tree",
      "sources": (".aiqt/core/hooks/manifest.toml", ".aiqt/core/hooks/scripts/aiqt_hooks.py"),
      "regenerate": "python3 tools/gen_hooks.py"},
-    {"target": "plugin/aiqt-guardrails-hooks/.claude-plugin/plugin.json", "kind": "file",
+    {"target": "plugin/aiqt-hooks/.claude-plugin/plugin.json", "kind": "file",
      "sources": (".aiqt/core/hooks/manifest.toml", ".aiqt/core/hooks/scripts/aiqt_hooks.py"),
      "regenerate": "python3 tools/gen_hooks.py"},
     {"target": ".claude/settings.json", "kind": "file",
      "sources": (".aiqt/core/hooks/manifest.toml",),
      "regenerate": "python3 tools/gen_hooks.py"},
-    {"target": "plugin/aiqt-guardrails-hooks/LICENSE", "kind": "file",
+    {"target": "plugin/aiqt-hooks/LICENSE", "kind": "file",
      "sources": ("LICENSE",),
      "regenerate": "python3 tools/gen_hooks.py"},
-    {"target": "plugin/aiqt-guardrails-hooks/NOTICE", "kind": "file",
+    {"target": "plugin/aiqt-hooks/NOTICE", "kind": "file",
      "sources": ("NOTICE",),
+     "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": "plugin/aiqt/LICENSE", "kind": "file",
+     "sources": ("LICENSE",),
+     "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": "plugin/aiqt/NOTICE", "kind": "file",
+     "sources": ("NOTICE",),
+     "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": "plugin/aiqt/.claude-plugin/plugin.json", "kind": "file",
+     "sources": (".aiqt/core/hooks/manifest.toml",),
+     "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": ".claude-plugin/marketplace.json", "kind": "file",
+     "sources": (".aiqt/core/hooks/manifest.toml",),
      "regenerate": "python3 tools/gen_hooks.py"},
     {"target": ".aiqt/LICENSE", "kind": "file",
      "sources": ("LICENSE",),
@@ -296,7 +359,7 @@ def load_manifest(path):
     more than one control (cnsdif has a Stop layer and a PreToolUse diff-source layer), so the corpus
     linkage lives in `rules` (cross-checked against load_corpus) and `id` keys the control."""
     data = load_toml(path)
-    extra = set(data) - {"plugin", "hook"}
+    extra = set(data) - {"plugin", "hook", "skill-plugin", "marketplace"}
     if extra:
         raise ValueError("{}: unknown top-level key(s): {}".format(path.name, ", ".join(sorted(extra))))
     plugin = data.get("plugin")
@@ -307,6 +370,18 @@ def load_manifest(path):
         raise ValueError("{}: unknown [plugin] key(s): {}".format(path.name, ", ".join(sorted(p_extra))))
     for key in PLUGIN_KEYS:
         _req_str(plugin, key, "{}: [plugin]".format(path.name))
+    # The [plugin] name renders into plugin.json and the marketplace, so it is held to a kebab-case id by
+    # fullmatch (adapted from #1114): a name holding a second command or a newline is refused, never rendered.
+    if not ID_RE.fullmatch(plugin["name"]):
+        raise ValueError("{}: [plugin] name must match ^[a-z][a-z0-9-]*$ (kebab-case)".format(path.name))
+    _check_reserved_name(plugin["name"], "[plugin]", path.name)
+    if not SPDX_ID_RE.match(plugin["license"]):
+        raise ValueError("{}: [plugin] license must be one SPDX licence identifier (letters, digits, - and .), "
+                         "got {!r}".format(path.name, plugin["license"]))
+    if not REPOSITORY_RE.match(plugin["repository"]):
+        raise ValueError("{}: [plugin] repository must be an https URL with no whitespace, got {!r}".format(
+            path.name, plugin["repository"]))
+    _check_packaging(data, plugin, path.name)
     if not SEMVER_RE.match(plugin["version"]):
         raise ValueError("{}: [plugin] version must be SemVer (MAJOR.MINOR.PATCH)".format(path.name))
     if "claude-code-min-version" in plugin:
@@ -398,6 +473,61 @@ def load_manifest(path):
             raise ValueError("{}: class must be the EN-5 letter a/b/c/d".format(where))
         _req_str(hook, "residue", where)  # required, never empty: the control's honest coverage gap
     return plugin, hooks
+
+
+def _check_reserved_name(value, table, name):
+    """Refuse (ValueError, exit 2) a plugin or marketplace name that starts with a RESERVED_NAME_PREFIXES member
+    (the fleet distribution standard, section 1, after the plugins reference on name)."""
+    for prefix in RESERVED_NAME_PREFIXES:
+        if value.startswith(prefix):
+            raise ValueError("{}: {} name {!r} must not start with {!r} (a reserved prefix)".format(
+                name, table, value, prefix))
+
+
+def _check_packaging(data, plugin, name):
+    """Validate the optional [skill-plugin] and [marketplace] tables of the parsed manifest data, fail-closed
+    (ValueError, exit 2): each a table holding exactly its keys (SKILL_PLUGIN_KEYS, MARKETPLACE_KEYS) as
+    non-empty strings, each name a kebab-case id by fullmatch, the skill plugin's name distinct from the
+    [plugin] name, a [marketplace] only beside a [skill-plugin], so the marketplace always lists exactly the
+    two plugins, and a [skill-plugin] only beside a [marketplace], so the authoring tree never renders the
+    hooks plugin's dependency without the marketplace that resolves it, and run() always judges that dependency
+    with packaging_problems. Returns (skill_plugin, marketplace), each None when absent."""
+    tables = []
+    for table, keys in (("skill-plugin", SKILL_PLUGIN_KEYS), ("marketplace", MARKETPLACE_KEYS)):
+        if table not in data:
+            tables.append(None)
+            continue
+        value = data[table]
+        if not isinstance(value, dict):
+            raise ValueError("{}: {} must be a table".format(name, table))
+        t_extra = set(value) - set(keys)
+        if t_extra:
+            raise ValueError("{}: unknown [{}] key(s): {}".format(name, table, ", ".join(sorted(t_extra))))
+        for key in keys:
+            _req_str(value, key, "{}: [{}]".format(name, table))
+        if not ID_RE.fullmatch(value["name"]):
+            raise ValueError("{}: [{}] name must match ^[a-z][a-z0-9-]*$ (kebab-case)".format(name, table))
+        _check_reserved_name(value["name"], "[{}]".format(table), name)
+        tables.append(value)
+    skill, market = tables
+    if skill is not None and skill["name"] == plugin["name"]:
+        raise ValueError("{}: [skill-plugin] name must differ from the [plugin] name".format(name))
+    if market is not None and skill is None:
+        raise ValueError("{}: a [marketplace] table needs a [skill-plugin] table (the marketplace lists "
+                         "exactly the skill plugin and the hooks plugin)".format(name))
+    if skill is not None and market is None:
+        raise ValueError("{}: a [skill-plugin] table needs a [marketplace] table (the hooks plugin's dependency "
+                         "on the skill plugin resolves only through that marketplace)".format(name))
+    return skill, market
+
+
+def load_packaging(path):
+    """(plugin, skill_plugin, marketplace) from the hooks manifest at path: the validated [plugin] table and the
+    optional [skill-plugin] and [marketplace] tables (each None when absent). Raises ValueError or OSError like
+    load_manifest, which the caller maps to exit 2."""
+    plugin, _hooks = load_manifest(path)
+    skill, market = _check_packaging(load_toml(path), plugin, path.name)
+    return plugin, skill, market
 
 
 def cross_check(hooks, corpus_ids, script_text, name):
@@ -585,13 +715,184 @@ def render_hooks_json(hooks, on_failure_render=False):
     return json.dumps(obj, indent=2) + "\n"
 
 
-def render_plugin_json(plugin):
+def render_plugin_json(plugin, depends=()):
+    """The hooks plugin's plugin.json. With depends (the skill plugin's name, when the manifest carries a
+    [skill-plugin] table, in every tree; build_desired decides) it also declares that dependency
+    under DEPENDENCIES_KEY, as a list of plugin names; without it the bytes are the pre-dependency render. Every
+    render carries the STANDARD_PLUGIN_FIELDS, repository and license included, in that order."""
     obj = {"name": plugin["name"],
            "version": plugin["version"],
            "description": plugin["description"],
            "author": {"name": plugin["author-name"], "email": plugin["author-email"]},
-           "homepage": plugin["homepage"]}
+           "homepage": plugin["homepage"],
+           "repository": plugin["repository"],
+           "license": plugin["license"]}
+    if depends:
+        obj[DEPENDENCIES_KEY] = list(depends)
     return json.dumps(obj, indent=2) + "\n"
+
+
+def render_skill_plugin_json(plugin, skill):
+    """The skill plugin's plugin.json: the [skill-plugin] name and description, with the [plugin] version,
+    author, homepage, repository and license, so both plugins carry one version (check_plugin_version covers
+    both) and the STANDARD_PLUGIN_FIELDS. No hooks key and no dependency: the skill plugin registers no hooks."""
+    obj = {"name": skill["name"],
+           "version": plugin["version"],
+           "description": skill["description"],
+           "author": {"name": plugin["author-name"], "email": plugin["author-email"]},
+           "homepage": plugin["homepage"],
+           "repository": plugin["repository"],
+           "license": plugin["license"]}
+    return json.dumps(obj, indent=2) + "\n"
+
+
+def render_marketplace_json(plugin, skill, market):
+    """The repository's .claude-plugin/marketplace.json (adapted from #1114 to the two-plugin layout),
+    deterministic: the marketplace name, the owner from the [plugin] author, and exactly two plugin entries,
+    the skill plugin and then the hooks plugin, each with its name, its plugin root's path relative to the
+    repository root as the source, its description and the one plugin version. No branch, tag, ref or commit
+    is ever rendered."""
+    entries = []
+    for name, root_rel, description in ((skill["name"], SKILL_PLUGIN_ROOT_REL, skill["description"]),
+                                        (plugin["name"], PLUGIN_ROOT_REL, plugin["description"])):
+        entries.append({"name": name, "source": "./" + root_rel, "description": description,
+                        "version": plugin["version"]})
+    obj = {"name": market["name"],
+           "owner": {"name": plugin["author-name"], "email": plugin["author-email"]},
+           "plugins": entries}
+    return json.dumps(obj, indent=2) + "\n"
+
+
+def packaging_problems(desired, skill_name):
+    """Every way the rendered packaging in desired ({rel: content}, run()'s desired set) breaks the ruled
+    two-plugin layout, as a list of messages (empty when it holds). Checked: the marketplace lists exactly two
+    plugin identities, the skill plugin and the hooks plugin, each once; each entry's source is a "./" path
+    relative to the repository root that resolves to a plugin root whose .claude-plugin/plugin.json this run
+    renders, with the entry's name; the hooks plugin's DEPENDENCIES_KEY is exactly [skill_name] and that name
+    is a marketplace entry; the skill plugin's plugin.json carries no hooks key and no desired path lies under
+    its hooks/ directory. From the fleet distribution standard of 2026-11-15: the marketplace is named as the
+    skill plugin, the project name (section 1; aiqt here), and each of the two plugin manifests carries every
+    STANDARD_PLUGIN_FIELDS member as a non-empty value (section 2). A JSON document that does not parse is itself
+    a problem."""
+    problems = []
+    try:
+        market = json.loads(desired[MARKETPLACE_JSON_REL])
+        entries = market["plugins"]
+        names = [entry["name"] for entry in entries]
+        market_name = market["name"]
+    except (KeyError, TypeError, ValueError) as exc:
+        return ["{}: not a readable marketplace ({!r})".format(MARKETPLACE_JSON_REL, exc)]
+    if market_name != skill_name:
+        problems.append("{}: the marketplace name {!r} must be the project name, the skill plugin's {!r}".format(
+            MARKETPLACE_JSON_REL, market_name, skill_name))
+    for rel in (SKILL_PLUGIN_JSON_REL, PLUGIN_JSON_REL):
+        try:
+            doc = json.loads(desired[rel])
+        except (KeyError, TypeError, ValueError):
+            continue  # an unreadable manifest is named below
+        missing = [field for field in STANDARD_PLUGIN_FIELDS
+                   if not isinstance(doc, dict) or doc.get(field) in (None, "", {}, [])]
+        if missing:
+            problems.append("{}: the plugin manifest lacks the standard field(s) {}".format(
+                rel, ", ".join(missing)))
+    hooks_name = None
+    try:
+        hooks_doc = json.loads(desired[PLUGIN_JSON_REL])
+        hooks_name = hooks_doc.get("name")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        problems.append("{}: not a readable plugin manifest ({!r})".format(PLUGIN_JSON_REL, exc))
+        hooks_doc = {}
+    expected = sorted({n for n in (skill_name, hooks_name) if isinstance(n, str)})
+    if len(expected) != 2 or sorted(str(n) for n in names) != expected:
+        problems.append("{}: expected exactly the two plugins {!r}, got {!r}".format(
+            MARKETPLACE_JSON_REL, expected, names))
+    for entry in entries:
+        source = entry.get("source") if isinstance(entry, dict) else None
+        if not isinstance(source, str) or not source.startswith("./") or ".." in source.split("/"):
+            problems.append("{}: plugin {!r} source {!r} is not a ./ path inside the repository".format(
+                MARKETPLACE_JSON_REL, entry.get("name") if isinstance(entry, dict) else entry, source))
+            continue
+        manifest_rel = source[2:].rstrip("/") + "/.claude-plugin/plugin.json"
+        try:
+            target_name = json.loads(desired[manifest_rel]).get("name")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            problems.append("{}: plugin {!r} source {!r} does not resolve to a plugin root this generator "
+                            "renders ({} is not rendered)".format(MARKETPLACE_JSON_REL, entry.get("name"),
+                                                                    source, manifest_rel))
+            continue
+        if target_name != entry.get("name"):
+            problems.append("{}: plugin {!r} source {!r} resolves to the plugin {!r}".format(
+                MARKETPLACE_JSON_REL, entry.get("name"), source, target_name))
+    depends = hooks_doc.get(DEPENDENCIES_KEY) if isinstance(hooks_doc, dict) else None
+    if depends != [skill_name] or skill_name not in names:
+        problems.append("{}: the {} {!r} must be exactly [{!r}], a plugin the marketplace lists".format(
+            PLUGIN_JSON_REL, DEPENDENCIES_KEY, depends, skill_name))
+    try:
+        skill_doc = json.loads(desired[SKILL_PLUGIN_JSON_REL])
+    except (KeyError, TypeError, ValueError) as exc:
+        problems.append("{}: not a readable plugin manifest ({!r})".format(SKILL_PLUGIN_JSON_REL, exc))
+        skill_doc = {}
+    if not isinstance(skill_doc, dict) or "hooks" in skill_doc:
+        problems.append("{}: the skill plugin must register no hooks (no hooks key)".format(SKILL_PLUGIN_JSON_REL))
+    hooks_prefix = SKILL_PLUGIN_ROOT_REL + "/hooks/"
+    for rel in sorted(desired):
+        if rel.startswith(hooks_prefix):
+            problems.append("{}: the skill plugin must register no hooks, but {} is rendered".format(
+                SKILL_PLUGIN_ROOT_REL, rel))
+    return problems
+
+
+def version_alignment_problems(desired, pack_version, source=PACK_VERSION_REL):
+    """Every way the rendered packaging in desired breaks the unified version (packaging change 6, checks N1 and
+    N2), as a list of messages (empty when it holds). Judged on what this run renders, like packaging_problems, so
+    a renderer that stops carrying the one [plugin] version into a file is caught even when the hooks plugin's
+    source version (check_plugin_version) is right. N1: the skill plugin's plugin.json version equals the pack
+    version from PACK_ALIGN_FIRST_VERSION on (gen_skill.pack_alignment_problem, the same release-time rule as the
+    chat skill and the hooks plugin: a development pack version X.Y.Z-dev is not judged). N2: every marketplace
+    entry that carries a version equals the version of the plugin.json its "./" source resolves to, in every tree
+    state (a consistency of two rendered files, not a pack alignment), and from PACK_ALIGN_FIRST_VERSION on equals
+    the pack version (the same release-time rule). An entry with no version is not judged; an entry whose source
+    resolves to no rendered plugin.json is named by packaging_problems, and here too. pack_version None raises
+    ValueError (pack_alignment_problem: the rule cannot be evaluated), so the caller passes the version
+    resolve_pack_version read in the authoring tree, the one tree that renders these files."""
+    problems = []
+    try:
+        skill_version = json.loads(desired[SKILL_PLUGIN_JSON_REL])["version"]
+    except (KeyError, TypeError, ValueError) as exc:
+        problems.append("{}: no readable plugin version ({!r})".format(SKILL_PLUGIN_JSON_REL, exc))
+    else:
+        problem = pack_alignment_problem("skill plugin", skill_version, pack_version, source=source)
+        if problem is not None:
+            problems.append("{}: {}".format(SKILL_PLUGIN_JSON_REL, problem))
+    try:
+        entries = json.loads(desired[MARKETPLACE_JSON_REL])["plugins"]
+        if not isinstance(entries, list):
+            raise TypeError("plugins is not a list")
+    except (KeyError, TypeError, ValueError) as exc:
+        problems.append("{}: no readable plugin entries ({!r})".format(MARKETPLACE_JSON_REL, exc))
+        return problems
+    for entry in entries:
+        if not isinstance(entry, dict) or "version" not in entry:
+            continue
+        name, version, entry_source = entry.get("name"), entry["version"], entry.get("source")
+        try:
+            manifest_rel = entry_source[2:].rstrip("/") + "/.claude-plugin/plugin.json"
+            if not entry_source.startswith("./"):
+                raise ValueError("not a ./ source")
+            target_version = json.loads(desired[manifest_rel])["version"]
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            problems.append("{}: plugin {!r} version {!r} cannot be compared: its source {!r} resolves to no "
+                            "rendered plugin version ({!r})".format(MARKETPLACE_JSON_REL, name, version,
+                                                                    entry_source, exc))
+            continue
+        if version != target_version:
+            problems.append("{}: plugin {!r} version {!r} differs from its {} version {!r}".format(
+                MARKETPLACE_JSON_REL, name, version, manifest_rel, target_version))
+        problem = pack_alignment_problem("marketplace entry {!r}".format(name), version, pack_version,
+                                         source=source)
+        if problem is not None:
+            problems.append("{}: {}".format(MARKETPLACE_JSON_REL, problem))
+    return problems
 
 
 def render_project_settings(hooks, ids=PROJECT_HOOK_IDS):
@@ -717,12 +1018,16 @@ def build_desired(root, src_dir):
     or OSError on any malformed or unreadable input (the caller maps both to exit 2). Parameterized
     on root so conformance.py can reuse it under --root (the C5 check) without calling main(). From pack
     PACK_ALIGN_FIRST_VERSION on, the [plugin] version must equal the pack version (check_plugin_version): the
-    root VERSION, in the authoring tree only; an adopter's install is not re-checked."""
+    root VERSION, in the authoring tree only; an adopter's install is not re-checked. The hooks plugin.json
+    declares the dependency on the [skill-plugin] whenever the manifest carries that table, in the authoring tree
+    and an adopter tree alike: the hooks plugin carries no copy of the skill, so the dependency is how its user
+    gets one."""
     manifest_path = src_dir / "manifest.toml"
     script_src = src_dir / "scripts" / SCRIPT_NAME
     if not _exists(manifest_path):
         raise ValueError("{} exists but holds no manifest.toml".format(src_dir))
     plugin, hooks = load_manifest(manifest_path)
+    _plugin, skill, _market = load_packaging(manifest_path)
     check_plugin_version(root, plugin, manifest_path.name)
     rules_dir = root / ".aiqt" / "core" / "rules"
     # dir_or_absent (not is_dir): a corpus that is there but cannot be read as a directory (a
@@ -744,7 +1049,7 @@ def build_desired(root, src_dir):
         check_authored_timeouts(hooks, margin, manifest_path.name)
     return {HOOKS_JSON_REL: render_hooks_json(hooks, plugin.get("on-failure-render", False)),
             SCRIPT_REL: script_text,
-            PLUGIN_JSON_REL: render_plugin_json(plugin)}
+            PLUGIN_JSON_REL: render_plugin_json(plugin, (skill["name"],) if skill is not None else ())}
 
 
 def run(root, check, project_ids=PROJECT_HOOK_IDS):
@@ -758,6 +1063,9 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
     any other tree they are never written, compared or deleted."""
     src_dir = root / ".aiqt" / "core" / "hooks"
     desired = {}
+    authoring = False
+    skill = None
+    pack = None
     try:
         # dir_or_absent (not is_dir) inside the try: an unreadable .aiqt/ parent, or a source path that
         # is there but cannot be read as a directory, must fail closed as exit 2, not read as an absent
@@ -770,16 +1078,48 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
         if problem is not None:
             print("error: {} {} (cannot evaluate)".format(src_dir, problem))
             return 2
+        # The authoring test does not depend on the hooks source: with the source directory removed from the
+        # authoring tree, the skill plugin manifest and the marketplace file it rendered are still reconciled
+        # below as orphans.
+        authoring = authoring_tree(root)
         if dir_present(src_dir, root=root):
             desired = build_desired(root, src_dir)
-            if authoring_tree(root):
+            if authoring:
                 if project_ids:
                     _plugin, hooks = load_manifest(src_dir / "manifest.toml")
                     desired[PROJECT_SETTINGS_REL] = render_project_settings(hooks, project_ids)
                 desired.update(licence_copies(root))
+                # The skill plugin manifest and the marketplace, in the authoring tree only and only when the
+                # manifest carries their tables (load_packaging: a [marketplace] needs a [skill-plugin]).
+                plugin, skill, market = load_packaging(src_dir / "manifest.toml")
+                if skill is not None:
+                    desired[SKILL_PLUGIN_JSON_REL] = render_skill_plugin_json(plugin, skill)
+                if market is not None:
+                    desired[MARKETPLACE_JSON_REL] = render_marketplace_json(plugin, skill, market)
+                    # The pack version the unified-version checks (version_alignment_problems) compare with,
+                    # read by the one reader both generators share; an unreadable VERSION is exit 2 here.
+                    pack = resolve_pack_version(root)
     except (ValueError, OSError) as exc:
         print("error: {}".format(exc))
         return 2
+    # The ruled two-plugin layout, judged on what this run renders (packaging_problems), before anything is
+    # written: a rendered marketplace that breaks it fails closed (exit 2) in both modes, whatever the disk holds.
+    if MARKETPLACE_JSON_REL in desired:
+        problems = packaging_problems(desired, skill["name"])
+        if problems:
+            print("error: the two-plugin layout does not hold: " + "; ".join(problems))
+            return 2
+        # The unified version (checks N1 and N2), judged the same way: exit 2 in both modes, nothing written.
+        try:
+            if pack is None:
+                raise ValueError("the pack version for the unified-version checks was not read; fail-closed")
+            problems = version_alignment_problems(desired, pack[0], pack[1])
+        except ValueError as exc:
+            print("error: {}".format(exc))
+            return 2
+        if problems:
+            print("error: the unified version does not hold: " + "; ".join(problems))
+            return 2
     # Reconcile even when src_dir is absent (desired empty) so orphaned generated files are never
     # concealed. Fail-closed throughout: an unreadable target ( _exists / read_text) or an unreadable
     # plugin hooks/ dir at any depth (os.walk(onerror=raise), never rglob, which silently skips an
@@ -801,31 +1141,44 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
         # symlink there.
         hooks_dir = root.joinpath(*HOOKS_SUBTREE_PARTS)
         plugin_json = root / PLUGIN_JSON_REL
+        # In the authoring tree the skill plugin manifest and the marketplace file are reconciled (rendered or,
+        # once undeclared, pruned as orphans), so their directories are judged too, with the skill plugin's
+        # hooks/ directory, which must be absent (the skill plugin registers no hooks).
+        authored = ((root / SKILL_PLUGIN_JSON_REL, root / MARKETPLACE_JSON_REL) if authoring else ())
+        skill_hooks_dir = root.joinpath(*SKILL_PLUGIN_ROOT_PARTS, "hooks")
         probed = {}
         for path in (root.joinpath(*PLUGIN_ROOT_PARTS), hooks_dir, plugin_json.parent,
+                     *(p.parent for p in authored), *((skill_hooks_dir,) if authoring else ()),
                      *sorted({(root / rel).parent for rel in desired})):
             probed[path], problem = dir_chain_or_absent(path, root)
             if problem is not None:
                 print("error: {} {} (cannot evaluate)".format(path, problem))
                 return 2
+        # A hooks/ directory under the skill plugin root would register hooks from the skill plugin, which the
+        # ruled layout forbids. This generator never writes or deletes it, so it is named in both modes: drift
+        # (exit 1) under --check, and a refusal (exit 2) before any write in a normal run.
+        if authoring and (probed[skill_hooks_dir] or os.path.lexists(skill_hooks_dir)):
+            msg = "{}/hooks: the skill plugin must register no hooks; remove it (git rm -r if tracked)".format(
+                SKILL_PLUGIN_ROOT_REL)
+            if not check:
+                print("error: " + msg)
+                return 2
+            drift.append(msg)
         for rel, content in sorted(desired.items()):
             target = root / rel
-            # A bytes value (a licence copy) is compared and written as bytes, so the copy is byte for byte.
-            raw = isinstance(content, bytes)
-            if not _exists(target):
-                current = None
-            elif raw:
-                current = target.read_bytes()
-            else:
-                current = target.read_text(encoding="utf-8")
-            if current != content:
+            # Every target is compared and written as bytes: a bytes value (a licence copy) as itself, a str
+            # value as its UTF-8 encoding. No newline translation on read or write, so a CRLF or lone CR on
+            # disk is drift (self-test case 38i) and a write on any platform puts down exactly the LF render.
+            # A str target that is not valid UTF-8 still fails closed (exit 2, the UnicodeDecodeError below).
+            data = content if isinstance(content, bytes) else content.encode("utf-8")
+            current = target.read_bytes() if _exists(target) else None
+            if current is not None and not isinstance(content, bytes):
+                current.decode("utf-8")
+            if current != data:
                 drift.append(rel)
                 if not check:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    if raw:
-                        target.write_bytes(content)
-                    else:
-                        target.write_text(content, encoding="utf-8")
+                    target.write_bytes(data)
         # Orphan scan, scoped to the RESERVED plugin hooks/ subtree (100% generated) plus the one
         # managed .claude-plugin/plugin.json; nothing else is ever walked, written, or deleted.
         if probed[hooks_dir]:
@@ -843,9 +1196,17 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
             drift.append("orphan " + PLUGIN_JSON_REL)
             if not check:
                 plugin_json.unlink()
+        # In the authoring tree a skill plugin manifest or marketplace file the manifest no longer declares is an
+        # orphan; in any other tree neither is ever read, written or deleted.
+        for path in authored:
+            rel = path.relative_to(root).as_posix()
+            if rel not in desired and _exists(path):
+                drift.append("orphan " + rel)
+                if not check:
+                    path.unlink()
     except (OSError, ValueError) as exc:
-        # ValueError catches UnicodeDecodeError from read_text on a non-utf-8 target during the drift
-        # comparison; fail closed (exit 2), never a traceback.
+        # ValueError catches UnicodeDecodeError from the strict decode of a non-utf-8 str target during the
+        # drift comparison; fail closed (exit 2), never a traceback.
         print("error: {}".format(exc))
         return 2
     if check and drift:
@@ -1010,7 +1371,7 @@ def main():
 #      refused just below it and generate just above it, so the rule cannot narrow to the onFailure
 #      predicate or to the first hook; with the switch false or absent the below, at and above values
 #      still generate and render the default timeout.
-#  36. the licence copies: an authoring tree generates LICENSE and NOTICE under the plugin root and under .aiqt/
+#  36. the licence copies: an authoring tree generates LICENSE and NOTICE under both plugin roots and under .aiqt/
 #      byte-identical to the root sources (a CRLF, non-ASCII NOTICE fixture included) and --check is clean; each
 #      copy missing, differing by one byte, or with its line ends flipped fails --check (exit 1) and a write
 #      run restores it; a root source that is absent or a symlink fails closed (exit 2); build_desired() never
@@ -1030,6 +1391,23 @@ def main():
 #      (1.2.0-dev) in an authoring tree leaves the plugin at 0.1.0 independent (generate and --check clean, plugin.json
 #      at 0.1.0); the same tree at 1.2.0 (the cut) is exit 2 naming both versions; at 1.2.0-rc1, or any other
 #      suffix, it is exit 2 naming the grammar; nothing is written by a refused run.
+#  38. the two-plugin layout (_packaging_failures): the marketplace and the skill plugin manifest render to
+#      spelled-out bytes in the authoring tree only, the hooks plugin manifest declares the dependency there
+#      and in an adopter tree alike, and packaging_problems names a third, missing or duplicate plugin, an
+#      unresolved, escaping or crossed source, a wrong or missing dependency and a hooks registration in the
+#      skill plugin; run() fails closed on any such problem; hand edits and CRLF line ends are drift, a hooks/
+#      directory under the skill plugin root is drift or a refusal, malformed tables (a [skill-plugin] without
+#      a [marketplace] included) exit 2, undeclared files are orphans, and this repository's manifest renders
+#      exactly aiqt and aiqt-hooks in the marketplace aiqt. Under the fleet distribution standard of 2026-11-15:
+#      the marketplace is named as the skill plugin, both plugin manifests carry name, version, description,
+#      author, homepage, repository and an SPDX license, and no plugin or marketplace name starts with claude-,
+#      anthropic-, anthropics- or cc-plugin-.
+#  39. the unified version (_version_alignment_failures; packaging change 6, checks N1 and N2 with the N5
+#      fixtures at pack 1.1.1): version_alignment_problems names the skill plugin at 1.1.0 and a marketplace entry
+#      at 1.1.0 under pack 1.1.1, judges neither under 1.1.1-dev, names an entry differing from its plugin.json in
+#      every tree state, and cannot evaluate pack None; run() fails closed (exit 2, both modes, nothing written)
+#      on a render it refuses, on a skill plugin rendered at 1.1.0 and on the hooks plugin at 0.7.0 under VERSION
+#      1.1.1, and generates clean at 1.1.1 and at 1.1.1-dev.
 # Every vector that removes the entries its own faults caused (cases 20b, 21b, 27 and 28)
 # does so by PROVENANCE, never by message text: each named entry from the staged cleanup,
 # the removal and absence helpers and the launch diagnostic carries its stage and the
@@ -1077,6 +1455,8 @@ description = "Self-test plugin."
 author-name = "Self Test"
 author-email = "selftest@example.invalid"
 homepage = "https://example.invalid"
+repository = "https://example.invalid/selftest"
+license = "Apache-2.0"
 
 [[hook]]
 id = "selftest-control"
@@ -1169,6 +1549,459 @@ def _build_project_tree(base, authoring=True):
         path.write_text(path.read_text(encoding="utf-8") + tail, encoding="utf-8")
     if authoring:
         _write_marker(base)
+
+
+# Case 38: the two-plugin layout. The tables appended to the synthetic manifest, and the bytes they must render,
+# spelled out (never built from the render functions), so a changed key, order, source or dependency fails.
+# The marketplace is named as the skill plugin (the project name, standard section 1), which packaging_problems
+# requires.
+_PACKAGING_TAIL = ('\n[skill-plugin]\nname = "selftest-skill"\ndescription = "Self-test skill plugin."\n'
+                   '\n[marketplace]\nname = "selftest-skill"\n')
+_WANT_MARKETPLACE = (
+    '{\n  "name": "selftest-skill",\n  "owner": {\n    "name": "Self Test",\n'
+    '    "email": "selftest@example.invalid"\n  },\n  "plugins": [\n    {\n'
+    '      "name": "selftest-skill",\n      "source": "./plugin/aiqt",\n'
+    '      "description": "Self-test skill plugin.",\n      "version": "0.1.0"\n    },\n    {\n'
+    '      "name": "aiqt-selftest-hooks",\n      "source": "./plugin/aiqt-hooks",\n'
+    '      "description": "Self-test plugin.",\n      "version": "0.1.0"\n    }\n  ]\n}\n')
+_WANT_SKILL_PLUGIN = (
+    '{\n  "name": "selftest-skill",\n  "version": "0.1.0",\n  "description": "Self-test skill plugin.",\n'
+    '  "author": {\n    "name": "Self Test",\n    "email": "selftest@example.invalid"\n  },\n'
+    '  "homepage": "https://example.invalid",\n  "repository": "https://example.invalid/selftest",\n'
+    '  "license": "Apache-2.0"\n}\n')
+_WANT_DEPENDENCY = ('  "homepage": "https://example.invalid",\n  "repository": "https://example.invalid/selftest",\n'
+                    '  "license": "Apache-2.0",\n  "dependencies": [\n    "selftest-skill"\n  ]\n}\n')
+
+
+def _packaging_failures(tmp, run_project):
+    """Self-test case 38, the two-plugin layout. 38a: an authoring tree with the [skill-plugin] and
+    [marketplace] tables renders the marketplace and the skill plugin manifest to spelled-out bytes, the hooks
+    plugin manifest declaring the dependency, and packaging_problems finds nothing. 38b: each break of the ruled
+    layout, made in the rendered set, is a named problem: a third plugin, a missing plugin, a duplicate, a source
+    that resolves nowhere, outside the repository or to the other plugin, a dependency on another name or none,
+    a hooks key in the skill plugin and a rendered path under its hooks/. 38c: on disk, a hand-edited marketplace
+    or skill plugin manifest is --check drift (exit 1), and a hooks/ directory under the skill plugin root is
+    drift under --check and a refusal (exit 2) in a normal run. 38d: malformed tables fail closed (exit 2), a
+    [skill-plugin] without a [marketplace] among them. 38e: tables removed, the two files are orphans (exit 1)
+    and a write run prunes them. 38f: an adopter tree never gets either file, build_desired() never carries
+    them, and the adopter's hooks plugin manifest declares the dependency, on disk and in build_desired(). 38h: run()
+    fails closed (exit 2, nothing written) on a layout packaging_problems refuses. 38i: a CRLF marketplace or
+    hooks plugin manifest is --check drift and a write run restores the LF bytes. 38g: this repository's own
+    manifest renders exactly the ruled identities: the marketplace aiqt listing aiqt and aiqt-hooks, the hooks
+    plugin depending on aiqt, both plugin manifests carrying the repository and the Apache-2.0 licence, with no
+    problem. The fleet distribution standard of 2026-11-15 adds: in 38b, a marketplace not named as the skill
+    plugin and a plugin manifest lacking a standard field are named problems; in 38d, a reserved name prefix in
+    any of the three tables and a missing or malformed [plugin] repository or license exit 2; in 38f, an
+    adopter's hooks plugin manifest still carries the repository and license."""
+    failures = []
+    base = tmp / "packaging"
+    base.mkdir()
+    _build_project_tree(base)
+    manifest = base / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    plain = manifest.read_text(encoding="utf-8")
+    manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8")
+    rels = (MARKETPLACE_JSON_REL, PLUGIN_JSON_REL, SKILL_PLUGIN_JSON_REL)
+
+    def on_disk():
+        return {rel: (base / rel).read_text(encoding="utf-8") for rel in rels if (base / rel).is_file()}
+
+    # 38a.
+    if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+        failures.append("38a: a packaging tree expected a clean generate and a clean --check")
+    got = on_disk()
+    if got.get(MARKETPLACE_JSON_REL) != _WANT_MARKETPLACE:
+        failures.append("38a: marketplace.json expected {!r}, got {!r}".format(
+            _WANT_MARKETPLACE, got.get(MARKETPLACE_JSON_REL)))
+    if got.get(SKILL_PLUGIN_JSON_REL) != _WANT_SKILL_PLUGIN:
+        failures.append("38a: the skill plugin.json expected {!r}, got {!r}".format(
+            _WANT_SKILL_PLUGIN, got.get(SKILL_PLUGIN_JSON_REL)))
+    if not got.get(PLUGIN_JSON_REL, "").endswith(_WANT_DEPENDENCY):
+        failures.append("38a: the hooks plugin.json must end with the dependency {!r}, got {!r}".format(
+            _WANT_DEPENDENCY, got.get(PLUGIN_JSON_REL)))
+    if len(got) != 3 or packaging_problems(got, "selftest-skill"):
+        failures.append("38a: the rendered layout expected no problem, got {!r}".format(
+            packaging_problems(got, "selftest-skill") if len(got) == 3 else sorted(got)))
+
+    # 38b. Each break, applied to a copy of the rendered set.
+    def market_with(mutate):
+        doc = json.loads(_WANT_MARKETPLACE)
+        mutate(doc["plugins"])
+        return json.dumps(doc, indent=2) + "\n"
+
+    def set_source(plugins, value):
+        plugins[0]["source"] = value
+
+    hooks_doc = json.loads(got.get(PLUGIN_JSON_REL, "{}"))
+    breaks = (
+        ("a third plugin", MARKETPLACE_JSON_REL, market_with(
+            lambda p: p.append({"name": "extra", "source": "./plugin/aiqt", "version": "0.1.0"}))),
+        ("the skill plugin missing", MARKETPLACE_JSON_REL, market_with(lambda p: p.pop(0))),
+        ("the hooks plugin twice", MARKETPLACE_JSON_REL, market_with(lambda p: p.__setitem__(0, dict(p[1])))),
+        ("a source that resolves nowhere", MARKETPLACE_JSON_REL,
+         market_with(lambda p: set_source(p, "./plugin/missing"))),
+        ("a source outside the repository", MARKETPLACE_JSON_REL,
+         market_with(lambda p: set_source(p, "./plugin/../../elsewhere"))),
+        ("a source to the other plugin", MARKETPLACE_JSON_REL,
+         market_with(lambda p: set_source(p, "./plugin/aiqt-hooks"))),
+        ("a dependency on another name", PLUGIN_JSON_REL,
+         json.dumps(dict(hooks_doc, **{DEPENDENCIES_KEY: ["other"]}), indent=2) + "\n"),
+        ("no dependency", PLUGIN_JSON_REL,
+         json.dumps({k: v for k, v in hooks_doc.items() if k != DEPENDENCIES_KEY}, indent=2) + "\n"),
+        ("a hooks key in the skill plugin", SKILL_PLUGIN_JSON_REL,
+         _WANT_SKILL_PLUGIN[:-2] + ',\n  "hooks": "./hooks/hooks.json"\n}\n'),
+        ("a rendered path under the skill plugin's hooks/", SKILL_PLUGIN_ROOT_REL + "/hooks/hooks.json",
+         '{"hooks": {}}\n'),
+        # The fleet distribution standard of 2026-11-15: the marketplace carries the project name (section 1),
+        # and each plugin manifest carries repository and license (section 2).
+        ("a marketplace not named as the skill plugin", MARKETPLACE_JSON_REL,
+         _WANT_MARKETPLACE.replace('"name": "selftest-skill",\n  "owner"', '"name": "selftest-market",\n  "owner"')),
+        ("a skill plugin manifest with no license", SKILL_PLUGIN_JSON_REL,
+         json.dumps({k: v for k, v in json.loads(_WANT_SKILL_PLUGIN).items() if k != "license"}, indent=2) + "\n"),
+        ("a hooks plugin manifest with no repository", PLUGIN_JSON_REL,
+         json.dumps({k: v for k, v in hooks_doc.items() if k != "repository"}, indent=2) + "\n"),
+        ("a hooks plugin manifest with an empty homepage", PLUGIN_JSON_REL,
+         json.dumps(dict(hooks_doc, homepage=""), indent=2) + "\n"),
+    )
+    for label, rel, text in breaks:
+        broken = dict(got, **{rel: text})
+        if not packaging_problems(broken, "selftest-skill"):
+            failures.append("38b: {} expected a named packaging problem".format(label))
+
+    # 38c. On disk.
+    for rel, text in ((MARKETPLACE_JSON_REL, breaks[0][2]), (SKILL_PLUGIN_JSON_REL, _WANT_SKILL_PLUGIN + " ")):
+        # The parent is created first: when 38a rendered nothing (a regressed render), this write must still
+        # land, so the failure is reported as the named 38a and 38c entries, never an uncaught FileNotFoundError.
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text, encoding="utf-8")
+        if run_project(base, check=True) != 1:
+            failures.append("38c: a hand-edited {} expected --check exit 1".format(rel))
+        if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+            failures.append("38c: a write run after a hand-edited {} expected it restored".format(rel))
+    stray = base / SKILL_PLUGIN_ROOT_REL / "hooks"
+    stray.mkdir(parents=True)
+    (stray / "hooks.json").write_text('{"hooks": {}}\n', encoding="utf-8")
+    if run_project(base, check=True) != 1:
+        failures.append("38c: a hooks/ directory under the skill plugin root expected --check exit 1")
+    if run_project(base, check=False) != 2 or not (stray / "hooks.json").is_file():
+        failures.append("38c: a hooks/ directory under the skill plugin root expected a normal run exit 2, kept")
+    shutil.rmtree(stray)
+    if run_project(base, check=True) != 0:
+        failures.append("38c: the stray hooks/ removed expected --check exit 0")
+
+    # 38d. Malformed tables.
+    for label, tail in (
+            ("a marketplace with no skill plugin", '\n[marketplace]\nname = "selftest-market"\n'),
+            ("a skill plugin with no marketplace", _PACKAGING_TAIL.split("\n[marketplace]")[0] + "\n"),
+            ("an unknown skill plugin key", _PACKAGING_TAIL.replace("[marketplace]", 'hooks = "x"\n\n[marketplace]')),
+            ("a skill plugin named as the hooks plugin",
+             _PACKAGING_TAIL.replace('"selftest-skill"', '"aiqt-selftest-hooks"')),
+            ("a non-kebab skill plugin name", _PACKAGING_TAIL.replace('"selftest-skill"', '"Selftest_Skill"')),
+            ("a trailing-newline marketplace name",
+             _PACKAGING_TAIL.replace('[marketplace]\nname = "selftest-skill"',
+                                     '[marketplace]\nname = "selftest-skill\\n"')),
+            ("a marketplace that is not a table", '\nmarketplace = "selftest-market"\n'),
+            # The fleet distribution standard of 2026-11-15, section 1: reserved name prefixes, each table.
+            ("a skill plugin name starting anthropic-",
+             _PACKAGING_TAIL.replace('"selftest-skill"', '"anthropic-skill"')),
+            # The marketplace must carry the skill plugin's name (packaging_problems), so these two rename both:
+            # only the prefix refusal decides them.
+            ("a skill plugin and marketplace named cc-plugin-",
+             _PACKAGING_TAIL.replace('"selftest-skill"', '"cc-plugin-skill"')),
+            ("a skill plugin and marketplace named anthropics-",
+             _PACKAGING_TAIL.replace('"selftest-skill"', '"anthropics-skill"'))):
+        text = plain + tail
+        if label == "a marketplace that is not a table":
+            text = 'marketplace = "selftest-market"\n' + plain
+        manifest.write_text(text, encoding="utf-8")
+        for check in (True, False):
+            if run_project(base, check=check) != 2:
+                failures.append("38d: {} expected exit 2 (check={})".format(label, check))
+    # The [plugin] table under the same standard: a reserved name prefix (section 1), and a repository and an SPDX
+    # licence identifier that are present and well formed (section 2). The same tree with the valid values passes.
+    for label, old, new in (
+            ("a [plugin] name starting claude-", 'name = "aiqt-selftest-hooks"', 'name = "claude-selftest-hooks"'),
+            ("no [plugin] repository", 'repository = "https://example.invalid/selftest"\n', ""),
+            ("no [plugin] license", 'license = "Apache-2.0"\n', ""),
+            ("an empty [plugin] license", 'license = "Apache-2.0"', 'license = ""'),
+            ("a [plugin] license in prose", 'license = "Apache-2.0"', 'license = "Apache License 2.0"'),
+            ("a [plugin] licence expression", 'license = "Apache-2.0"', 'license = "MIT OR Apache-2.0"'),
+            ("a [plugin] license with a trailing newline", 'license = "Apache-2.0"', 'license = "Apache-2.0\\n"'),
+            ("a non-https [plugin] repository", 'repository = "https://example.invalid/selftest"',
+             'repository = "http://example.invalid/selftest"'),
+            ("a [plugin] repository holding a space", 'repository = "https://example.invalid/selftest"',
+             'repository = "https://example.invalid/self test"')):
+        if old not in plain:
+            failures.append("38d: {}: the fixture lost its anchor {!r}".format(label, old))
+            continue
+        manifest.write_text(plain.replace(old, new) + _PACKAGING_TAIL, encoding="utf-8")
+        for check in (True, False):
+            if run_project(base, check=check) != 2:
+                failures.append("38d: {} expected exit 2 (check={})".format(label, check))
+    manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8")
+    if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+        failures.append("38d: the valid [plugin] repository and license expected a clean generate and --check")
+    manifest.write_text(plain.replace('name = "aiqt-selftest-hooks"', 'name = "aiqt-selftest-hooks; touch x"')
+                        + _PACKAGING_TAIL, encoding="utf-8")
+    if run_project(base, check=True) != 2:
+        failures.append("38d: a [plugin] name holding a second command expected exit 2")
+
+    # 38e. Orphans.
+    manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8")
+    if run_project(base, check=False) != 0:
+        failures.append("38e: regeneration before the orphan case expected exit 0")
+    manifest.write_text(plain, encoding="utf-8")
+    if run_project(base, check=True) != 1:
+        failures.append("38e: the two files once undeclared expected --check exit 1 (orphans)")
+    if (run_project(base, check=False) != 0 or (base / MARKETPLACE_JSON_REL).exists()
+            or (base / SKILL_PLUGIN_JSON_REL).exists()):
+        failures.append("38e: a write run must prune the orphan marketplace and skill plugin manifest")
+
+    # 38f. An adopter tree, and build_desired().
+    adopt = tmp / "packaging-adopter"
+    adopt.mkdir()
+    _build_project_tree(adopt, authoring=False)
+    adopt_manifest = adopt / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    adopt_manifest.write_text(adopt_manifest.read_text(encoding="utf-8") + _PACKAGING_TAIL, encoding="utf-8")
+    for check in (False, True):
+        if run_project(adopt, check=check) != 0:
+            failures.append("38f: an adopter tree with the tables expected exit 0 (check={})".format(check))
+    if (adopt / MARKETPLACE_JSON_REL).exists() or (adopt / SKILL_PLUGIN_JSON_REL).exists():
+        failures.append("38f: an adopter run must never write the marketplace or the skill plugin manifest")
+    # The adopter's hooks plugin.json declares the dependency on the skill plugin, on disk and in build_desired()
+    # (the C5 render), as the authoring tree above (38a) does: the hooks plugin carries no copy of the skill, so
+    # without the dependency an adopter's user would get no skill and no sign of it.
+    try:
+        adopt_doc = json.loads((adopt / PLUGIN_JSON_REL).read_text(encoding="utf-8"))
+        if not isinstance(adopt_doc, dict) or adopt_doc.get(DEPENDENCIES_KEY) != ["selftest-skill"]:
+            failures.append("38f: an adopter's hooks plugin.json must carry {!r}: ['selftest-skill'], got {!r}".format(
+                DEPENDENCIES_KEY, adopt_doc))
+        # It still carries the standard's repository and license (section 2), in every tree.
+        elif (adopt_doc.get("repository"), adopt_doc.get("license")) != ("https://example.invalid/selftest",
+                                                                        "Apache-2.0"):
+            failures.append("38f: an adopter's hooks plugin.json must carry the repository and license, got "
+                            "{!r}".format(adopt_doc))
+    except (OSError, ValueError) as exc:
+        failures.append("38f: an adopter's hooks plugin.json expected to be readable: {!r}".format(exc))
+    try:
+        carried = build_desired(adopt, adopt / ".aiqt" / "core" / "hooks")
+        if MARKETPLACE_JSON_REL in carried or SKILL_PLUGIN_JSON_REL in carried:
+            failures.append("38f: build_desired() must not carry the packaging files (adopter C5)")
+        if json.loads(carried.get(PLUGIN_JSON_REL, "{}")).get(DEPENDENCIES_KEY) != ["selftest-skill"]:
+            failures.append("38f: build_desired() must render the dependency in an adopter tree (C5)")
+    except (ValueError, OSError) as exc:
+        failures.append("38f: build_desired expected to succeed: {}".format(exc))
+
+    # 38h. run() judges what it renders with packaging_problems and fails closed on any problem, in both modes,
+    # writing nothing: with packaging_problems standing in for a broken layout, the run is exit 2.
+    manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8")
+    if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+        failures.append("38h: regeneration before the wiring case expected exit 0")
+    before = on_disk()
+    real_problems = globals()["packaging_problems"]
+    globals()["packaging_problems"] = lambda desired, skill_name: ["38h stand-in problem"]
+    try:
+        (base / MARKETPLACE_JSON_REL).parent.mkdir(parents=True, exist_ok=True)
+        (base / MARKETPLACE_JSON_REL).write_text(breaks[0][2], encoding="utf-8")
+        for check in (True, False):
+            if run_project(base, check=check) != 2:
+                failures.append("38h: a layout packaging_problems refuses expected exit 2 (check={})".format(check))
+        if (base / MARKETPLACE_JSON_REL).read_text(encoding="utf-8") != breaks[0][2]:
+            failures.append("38h: a refused run must write nothing")
+    finally:
+        globals()["packaging_problems"] = real_problems
+    if run_project(base, check=False) != 0 or on_disk() != before:
+        failures.append("38h: the real packaging_problems restored expected a clean regeneration")
+
+    # 38i. Line endings are drift: a CRLF marketplace.json or hooks plugin.json is --check exit 1, and a write
+    # run restores the LF bytes.
+    for rel in (MARKETPLACE_JSON_REL, PLUGIN_JSON_REL):
+        if not (base / rel).is_file():
+            failures.append("38i: {} expected on disk before the line-ending case".format(rel))
+            continue
+        lf = (base / rel).read_bytes()
+        (base / rel).write_bytes(lf.replace(b"\n", b"\r\n"))
+        if run_project(base, check=True) != 1:
+            failures.append("38i: a CRLF {} expected --check exit 1".format(rel))
+        if run_project(base, check=False) != 0 or (base / rel).read_bytes() != lf:
+            failures.append("38i: a write run after a CRLF {} expected the LF bytes restored".format(rel))
+
+    # 38g. This repository's own manifest.
+    real = Path(__file__).resolve().parent.parent / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    try:
+        plugin, skill, market = load_packaging(real)
+        rendered = {MARKETPLACE_JSON_REL: render_marketplace_json(plugin, skill, market),
+                    PLUGIN_JSON_REL: render_plugin_json(plugin, (skill["name"],)),
+                    SKILL_PLUGIN_JSON_REL: render_skill_plugin_json(plugin, skill)}
+        market_doc = json.loads(rendered[MARKETPLACE_JSON_REL])
+        names = [p["name"] for p in market_doc["plugins"]]
+        if (market["name"], market_doc["name"], names, plugin["name"], skill["name"]) != (
+                "aiqt", "aiqt", ["aiqt", "aiqt-hooks"], "aiqt-hooks", "aiqt"):
+            failures.append("38g: the repository manifest must render the marketplace aiqt listing "
+                            "aiqt and aiqt-hooks, got {!r}".format((market["name"], names)))
+        # Both plugin manifests carry the repository and the SPDX licence (standard section 2).
+        for rel in (PLUGIN_JSON_REL, SKILL_PLUGIN_JSON_REL):
+            doc = json.loads(rendered[rel])
+            if (doc.get("repository"), doc.get("license")) != ("https://github.com/jposluns/guardrails",
+                                                               "Apache-2.0"):
+                failures.append("38g: {} must carry the repository and the Apache-2.0 licence, got {!r}".format(
+                    rel, (doc.get("repository"), doc.get("license"))))
+        if packaging_problems(rendered, skill["name"]):
+            failures.append("38g: the repository layout: {}".format(packaging_problems(rendered, skill["name"])))
+    except (ValueError, OSError, TypeError, KeyError) as exc:
+        failures.append("38g: the repository manifest must carry the [skill-plugin] and [marketplace] tables "
+                        "({!r})".format(exc))
+    return failures
+
+
+def _version_alignment_failures(tmp, run_project):
+    """Self-test case 39, the unified version (packaging change 6: checks N1 and N2, and the N5 fixtures at pack
+    1.1.1 for the surfaces this generator renders). 39a: version_alignment_problems on rendered sets spelled from
+    case 38's bytes. At pack 1.1.1 every file at 1.1.1 holds; the skill plugin at 1.1.0 (its marketplace entry
+    carrying no version, so only N1 can name it) is one problem; a marketplace entry at 1.1.0 whose plugin.json is
+    also 1.1.0 (so only N2's pack leg can name it) is one problem; at the development pack 1.1.1-dev neither is
+    judged, while an entry at 1.1.0 beside its plugin.json at 1.1.1 is still one problem (N2's file leg holds in
+    every tree state); an entry with no version is not judged; and pack None cannot be evaluated (ValueError). 39b:
+    run() in an authoring tree: the packaging tree at VERSION 1.1.1 with the [plugin] version 1.1.1 generates and
+    checks clean; the hooks plugin at 0.7.0 under VERSION 1.1.1 is exit 2 naming both versions in both modes, and
+    the same tree at 1.1.1-dev is clean; with version_alignment_problems standing in for a broken render, the run is
+    exit 2 in both modes and writes nothing (the wiring), and a skill plugin render at 1.1.0 is exit 2 in both modes
+    (N1 judged on the render, not on the source); a render whose pack version was not read is exit 2 in both
+    modes and writes nothing (run()'s fail-closed branch)."""
+    import io
+    from contextlib import redirect_stdout
+    failures = []
+
+    def rendered(skill_version="1.1.1", hooks_version="1.1.1", entry_versions=("1.1.1", "1.1.1")):
+        market = json.loads(_WANT_MARKETPLACE)
+        for entry, version in zip(market["plugins"], entry_versions):
+            if version is None:
+                entry.pop("version")
+            else:
+                entry["version"] = version
+        skill_doc = json.loads(_WANT_SKILL_PLUGIN)
+        skill_doc["version"] = skill_version
+        hooks_doc = json.loads(_WANT_SKILL_PLUGIN)
+        hooks_doc.update(name="aiqt-selftest-hooks", version=hooks_version, description="Self-test plugin.")
+        hooks_doc[DEPENDENCIES_KEY] = ["selftest-skill"]
+        return {MARKETPLACE_JSON_REL: json.dumps(market, indent=2) + "\n",
+                SKILL_PLUGIN_JSON_REL: json.dumps(skill_doc, indent=2) + "\n",
+                PLUGIN_JSON_REL: json.dumps(hooks_doc, indent=2) + "\n"}
+
+    # 39a.
+    for label, desired, pack, want in (
+            ("every file at 1.1.1 under pack 1.1.1", rendered(), "1.1.1", ()),
+            ("the skill plugin at 1.1.0 under pack 1.1.1 (N1)",
+             rendered(skill_version="1.1.0", entry_versions=(None, "1.1.1")), "1.1.1",
+             (SKILL_PLUGIN_JSON_REL + ": skill plugin version '1.1.0' differs from the pack version '1.1.1'",)),
+            ("a marketplace entry at 1.1.0 under pack 1.1.1, its plugin.json at 1.1.0 (N2, pack leg)",
+             rendered(hooks_version="1.1.0", entry_versions=("1.1.1", "1.1.0")), "1.1.1",
+             (MARKETPLACE_JSON_REL + ": marketplace entry 'aiqt-selftest-hooks' version '1.1.0' differs from the "
+              "pack version '1.1.1'",)),
+            ("the skill plugin at 1.1.0 under pack 1.1.1-dev", rendered(skill_version="1.1.0",
+                                                                       entry_versions=(None, "1.1.1")),
+             "1.1.1-dev", ()),
+            ("a marketplace entry at 1.1.0, its plugin.json at 1.1.0, under pack 1.1.1-dev",
+             rendered(hooks_version="1.1.0", entry_versions=("1.1.1", "1.1.0")), "1.1.1-dev", ()),
+            ("a marketplace entry at 1.1.0 beside its plugin.json at 1.1.1, under pack 1.1.1-dev (N2, file leg)",
+             rendered(entry_versions=("1.1.1", "1.1.0")), "1.1.1-dev",
+             (MARKETPLACE_JSON_REL + ": plugin 'aiqt-selftest-hooks' version '1.1.0' differs from its "
+              + PLUGIN_JSON_REL + " version '1.1.1'",)),
+            ("no entry version under pack 1.1.1", rendered(entry_versions=(None, None)), "1.1.1", ())):
+        try:
+            got = version_alignment_problems(desired, pack)
+        except ValueError as exc:
+            failures.append("39a: {} expected a judgement, raised {!r}".format(label, exc))
+            continue
+        if len(got) != len(want) or any(not problem.startswith(prefix) for problem, prefix in zip(got, want)):
+            failures.append("39a: {} expected {!r}, got {!r}".format(label, list(want), got))
+    try:
+        version_alignment_problems(rendered(), None)
+        failures.append("39a: pack None expected ValueError (the rule cannot be evaluated)")
+    except ValueError:
+        pass
+
+    # 39b.
+    base = tmp / "version-alignment"
+    base.mkdir()
+    _build_project_tree(base)
+    manifest = base / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    plain = manifest.read_text(encoding="utf-8")
+    if 'version = "0.1.0"' not in plain:
+        failures.append("39b: the fixture manifest lost its anchor 'version = \"0.1.0\"'")
+        return failures
+
+    def at(plugin_version, pack):
+        manifest.write_text(plain.replace('version = "0.1.0"', 'version = "{}"'.format(plugin_version), 1)
+                            + _PACKAGING_TAIL, encoding="utf-8")
+        (base / PACK_VERSION_REL).write_bytes(pack.encode("ascii") + b"\n")
+
+    def captured(check):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = run(base, check)
+        return code, buf.getvalue()
+
+    at("1.1.1", "1.1.1")
+    if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+        failures.append("39b: the packaging tree at VERSION 1.1.1 with the plugin at 1.1.1 expected a clean "
+                        "generate and --check")
+    at("0.7.0", "1.1.1")
+    for check in (True, False):
+        code, out = captured(check)
+        if code != 2 or "hooks plugin version '0.7.0' differs from the pack version '1.1.1'" not in out:
+            failures.append("39b: the hooks plugin at 0.7.0 under VERSION 1.1.1 expected exit 2 naming both "
+                            "versions (check={}), got {} {!r}".format(check, code, out))
+    at("0.7.0", "1.1.1-dev")
+    if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+        failures.append("39b: the hooks plugin at 0.7.0 under VERSION 1.1.1-dev expected a clean generate and "
+                        "--check")
+    at("1.1.1", "1.1.1")
+    if run_project(base, check=False) != 0:
+        failures.append("39b: regeneration before the wiring case expected exit 0")
+    before = {rel: (base / rel).read_bytes() for rel in (MARKETPLACE_JSON_REL, SKILL_PLUGIN_JSON_REL)
+              if (base / rel).is_file()}
+    real_problems = globals()["version_alignment_problems"]
+    globals()["version_alignment_problems"] = lambda desired, pack_version, source=None: ["39b stand-in problem"]
+    try:
+        (base / MARKETPLACE_JSON_REL).write_text("{}\n", encoding="utf-8")
+        for check in (True, False):
+            code, out = captured(check)
+            if code != 2 or "39b stand-in problem" not in out:
+                failures.append("39b: a render version_alignment_problems refuses expected exit 2 (check={}), got "
+                                "{} {!r}".format(check, code, out))
+        if (base / MARKETPLACE_JSON_REL).read_text(encoding="utf-8") != "{}\n":
+            failures.append("39b: a refused run must write nothing")
+    finally:
+        globals()["version_alignment_problems"] = real_problems
+    real_render = globals()["render_skill_plugin_json"]
+    globals()["render_skill_plugin_json"] = lambda plugin, skill: real_render(dict(plugin, version="1.1.0"), skill)
+    try:
+        for check in (True, False):
+            code, out = captured(check)
+            if code != 2 or "skill plugin version '1.1.0' differs from the pack version '1.1.1'" not in out:
+                failures.append("39b: a skill plugin rendered at 1.1.0 under VERSION 1.1.1 expected exit 2 naming "
+                                "both versions (check={}), got {} {!r}".format(check, code, out))
+    finally:
+        globals()["render_skill_plugin_json"] = real_render
+    # The fail-closed branch of run(): a marketplace rendered while the pack version was not
+    # read (resolve_pack_version standing in to return None) is exit 2 in both modes, naming the unread pack
+    # version, and writes nothing. Red if that branch passes the render through instead of refusing it.
+    real_resolve = globals()["resolve_pack_version"]
+    globals()["resolve_pack_version"] = lambda root: None
+    try:
+        (base / MARKETPLACE_JSON_REL).write_text("{}\n", encoding="utf-8")
+        for check in (True, False):
+            code, out = captured(check)
+            if code != 2 or "the pack version for the unified-version checks was not read" not in out:
+                failures.append("39b: a render whose pack version was not read expected exit 2 naming it (check={}), "
+                                "got {} {!r}".format(check, code, out))
+        if (base / MARKETPLACE_JSON_REL).read_text(encoding="utf-8") != "{}\n":
+            failures.append("39b: a run refused for an unread pack version must write nothing")
+    finally:
+        globals()["resolve_pack_version"] = real_resolve
+    if run_project(base, check=False) != 0 or {rel: (base / rel).read_bytes() for rel in before} != before:
+        failures.append("39b: the real checks and render restored expected a clean regeneration")
+    return failures
 
 
 # The bad-marker loop's NOT RUN discipline (#535's rule: coverage that did not run FAILS the self-test,
@@ -1743,7 +2576,8 @@ def self_test_main(_nested=False):
             failures.append("orphan under the plugin hooks/ expected exit 1")
         stray.unlink()
 
-        # 2b. The plugin's skills/ tree belongs to tools/gen_skill.py, never to this generator: a planted
+        # 2b. A skills/ tree under the hooks plugin (which now carries no copy of the skill; a leftover from an
+        #     earlier release is tools/gen_skill.py's to judge) never belongs to this generator: a planted
         #     skills/aiqt/SKILL.md survives a write run byte for byte and is not reported as drift by --check.
         #     Red if the orphan prune widens from hooks/ to the plugin root (the same file under hooks/ is
         #     pruned and reported, case 2), or if this generator starts to render or compare skills/.
@@ -1896,7 +2730,7 @@ def self_test_main(_nested=False):
         #     orphan), and .claude/ in the authoring tree (no settings.json). Outside the root, it is exit 2 with
         #     nothing written or deleted there, never followed out of the repository; inside the root, it is read
         #     (exit 0, the file written there, or the orphan pruned).
-        for name, parts, sub, fname in (("plugin", ("plugin",), ("aiqt-guardrails-hooks", "hooks"), "hooks.json"),
+        for name, parts, sub, fname in (("plugin", ("plugin",), ("aiqt-hooks", "hooks"), "hooks.json"),
                                         ("scripts", HOOKS_SUBTREE_PARTS + ("scripts",), (), SCRIPT_NAME),
                                         ("claude-plugin", PLUGIN_ROOT_PARTS + (".claude-plugin",), (), "plugin.json"),
                                         ("claude", (".claude",), (), "settings.json")):
@@ -2179,7 +3013,7 @@ def self_test_main(_nested=False):
         _build_project_tree(proj)
         if run_project(proj, check=False) != 0:
             failures.append("project tree: generation expected exit 0")
-        want_cmd = ('python3 -I "$CLAUDE_PROJECT_DIR"/plugin/aiqt-guardrails-hooks/hooks/scripts/'
+        want_cmd = ('python3 -I "$CLAUDE_PROJECT_DIR"/plugin/aiqt-hooks/hooks/scripts/'
                     'aiqt_hooks.py gensrc_guard')
         want = {"hooks": {"PreToolUse": [{"matcher": "Edit|Bash", "hooks": [
             {"type": "command", "command": want_cmd, "timeout": TIMEOUT}]}]}}
@@ -4235,21 +5069,23 @@ def self_test_main(_nested=False):
                 ("second-above", "second", 11, 0, ())):
             fit_case(label, switch_on, timeout, want, needles=needles, shape=shape)
 
-        # 36. The licence copies. The four paths are spelled literally (never built from LICENCE_HOMES), so a
+        # 36. The licence copies. The six paths are spelled literally (never built from LICENCE_HOMES), so a
         #     dropped home or a renamed file fails here.
-        copy_rels = ("plugin/aiqt-guardrails-hooks/LICENSE", "plugin/aiqt-guardrails-hooks/NOTICE",
-                     ".aiqt/LICENSE", ".aiqt/NOTICE")
+        copy_rels = ("plugin/aiqt-hooks/LICENSE", "plugin/aiqt-hooks/NOTICE",
+                     "plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE", ".aiqt/LICENSE", ".aiqt/NOTICE")
         # The authoring-scoped roster (gen_gensrc scopes these registry entries "authoring") names exactly the
-        # copies run() generates only in the authoring tree, each a declared GENSRC_OUTPUTS file, and none is on
-        # the never-ship AUTHORING_ONLY_REL roster (the copies ship).
+        # copies plus the skill plugin manifest and the marketplace file, which run() generates only in the
+        # authoring tree, each a declared GENSRC_OUTPUTS file, and none is on the never-ship AUTHORING_ONLY_REL
+        # roster (they ship).
+        packaging_rels = ("plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
         declared_files = {d["target"] for d in GENSRC_OUTPUTS if d["kind"] == "file"}
-        if (sorted(AUTHORING_SCOPED_REL) != sorted(copy_rels)
-                or sorted(AUTHORING_SCOPED_REL) != sorted("{}/{}".format(home, name) for home in LICENCE_HOMES
-                                                          for name in LICENCE_FILES)
+        if (sorted(AUTHORING_SCOPED_REL) != sorted(copy_rels + packaging_rels)
+                or sorted(copy_rels) != sorted("{}/{}".format(home, name) for home in LICENCE_HOMES
+                                               for name in LICENCE_FILES)
                 or not set(AUTHORING_SCOPED_REL) <= declared_files
                 or set(AUTHORING_SCOPED_REL) & set(AUTHORING_ONLY_REL)):
-            failures.append("licence copies: AUTHORING_SCOPED_REL must name exactly the four declared copies, "
-                            "off AUTHORING_ONLY_REL, got {!r}".format(AUTHORING_SCOPED_REL))
+            failures.append("licence copies: AUTHORING_SCOPED_REL must name exactly the six declared copies and "
+                            "the two packaging files, off AUTHORING_ONLY_REL, got {!r}".format(AUTHORING_SCOPED_REL))
         lic = tmp / "licence-copies"
         lic.mkdir()
         _build_project_tree(lic)
@@ -4608,6 +5444,9 @@ def self_test_main(_nested=False):
                     and ".aiqt/core/hooks/manifest.toml" not in out_decl["sources"]):
                 failures.append("GENSRC_OUTPUTS {}: the hooks manifest must stay a declared source".format(
                     out_decl["target"]))
+
+        failures.extend(_packaging_failures(tmp, run_project))
+        failures.extend(_version_alignment_failures(tmp, run_project))
     finally:
         try:
             _rmtree_verified(tmp, "suite temp cleanup")
@@ -4756,7 +5595,20 @@ def self_test_main(_nested=False):
           "hard-linked, and an own VERSION of 1.1.1, 1.2.0, another format, CRLF, absent, dangling or a "
           "directory all pass), an authoring tree reads VERSION, never a stale manifest, an authoring "
           "repository whose git-tracked marker was deleted is exit 2 while its never-tracked twin passes, "
-          "and no GENSRC_OUTPUTS entry declares the pack version source"
+          "and no GENSRC_OUTPUTS entry declares the pack version source; the two-plugin layout renders the "
+          "marketplace and the skill plugin manifest to spelled-out bytes in the authoring tree only, the hooks "
+          "plugin declaring its dependency on the skill plugin, a third, missing or duplicate plugin, an "
+          "unresolved, escaping or crossed source, a wrong or missing dependency and a hooks registration in the "
+          "skill plugin are each named, run() fails closed (exit 2, nothing written) on a layout packaging_problems "
+          "refuses, hand edits and CRLF line ends are drift, a hooks/ directory under the skill plugin root is "
+          "drift or a refusal, malformed tables (a skill plugin without a marketplace included) exit 2, "
+          "undeclared files are pruned as orphans, an adopter tree never gets them and its hooks plugin manifest "
+          "declares the dependency, and this repository's manifest renders exactly aiqt and aiqt-hooks in the "
+          "marketplace aiqt; a marketplace not named as the skill plugin, a plugin manifest lacking a standard "
+          "field, a reserved name prefix and a missing or malformed repository or SPDX license are refused; "
+          "under pack 1.1.1 the skill plugin at 1.1.0, a marketplace entry at 1.1.0 and the hooks plugin at 0.7.0 "
+          "are refused (exit 2, nothing written), neither of the first two judged under 1.1.1-dev, and a "
+          "marketplace entry differing from its plugin.json is refused in every tree state"
           + note)
     return 0
 

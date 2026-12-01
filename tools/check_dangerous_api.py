@@ -982,9 +982,9 @@ ALLOWLIST = (
      " backslash away)"),
     (".aiqt/core/hooks/scripts/aiqt_hooks.py", "_ai_value_match", "regex", 1, _AI_WORD),
     (".aiqt/core/hooks/scripts/aiqt_hooks.py", "_GitWordChain.unread", "regex", 1, _GIT_WORD),
-    ("plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py", "_ai_value_match", "regex", 1,
+    ("plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py", "_ai_value_match", "regex", 1,
      _AI_WORD + " (the generated plugin copy)"),
-    ("plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py", "_GitWordChain.unread", "regex",
+    ("plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py", "_GitWordChain.unread", "regex",
      1, _GIT_WORD + " (the generated plugin copy)"),
 )
 

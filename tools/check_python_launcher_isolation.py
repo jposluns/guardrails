@@ -15,7 +15,7 @@ floor-guard shape; the comment above the guard says why that import loads no sib
 guard passes does it import the rest of the stdlib and the sibling generator whose plugin path it tracks.
 
 SCANNED SURFACES (the declared set, resolved from the repo root):
-  - the generated plugin hook config plugin/aiqt-guardrails-hooks/hooks/hooks.json (required; the scan
+  - the generated plugin hook config plugin/aiqt-hooks/hooks/hooks.json (required; the scan
     path is taken from gen_hooks so it tracks the generator),
   - tools/run_all_checks.sh (required),
   - every *.yml/*.yaml candidate under .github/workflows/ (required directory); only a regular file is

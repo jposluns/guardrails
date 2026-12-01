@@ -50,9 +50,9 @@ code-digest = "06244bdd13c2a7f2ea7a2942c0177ca91be07c8d1d879b9ea24b451ce23a0dcf"
 renderer-id = "skill"
 entrypoint = "tools/gen_skill.py"
 semantics-revision = 2
-targets = ["site/downloads/aiqt/", "site/downloads/aiqt-instructions.md", "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.6.zip", "plugin/aiqt-guardrails-hooks/skills/"]
-closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
-code-digest = "49dc49325075ae7a309da32ee74bfd3f6bdfdeda5b9abbfa5ceda2aeedbf75fc"
+targets = ["site/downloads/aiqt/", "site/downloads/aiqt-instructions.md", "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.6.zip", "plugin/aiqt/skills/"]
+closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/build_plugin_release.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
+code-digest = "4bae8c0553086b88d4ffc845e7b6b43884ea3c447987816821dfba709fa58a59"
 
 [[renderer]]
 renderer-id = "worker-pack"

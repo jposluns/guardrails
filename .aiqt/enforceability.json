@@ -340,10 +340,19 @@
       "family": "aiqt",
       "gates": [],
       "githooks": [],
-      "hooks": [],
+      "hooks": [
+        {
+          "class": "c",
+          "default": "warn",
+          "event": "SessionStart",
+          "id": "skill-copy-notice",
+          "platform": "claude-code",
+          "residue": "NOTICE ONLY: SessionStart cannot block at the platform, and this control never tries to. At session start it looks for a standalone aiqt skill in three places: the user config directory (CLAUDE_CONFIG_DIR when set, else the home .claude directory) at skills/aiqt; the project's .claude/skills/aiqt, the project directory being CLAUDE_PROJECT_DIR when set, else the payload cwd; and organization-synced skills under the config directory at skills/synced/*/aiqt. When it finds one it prints one short systemMessage line naming each copy found, its version, the version of the skill the aiqt plugin ships and which is newer; it prints nothing when none is found. A copy may be deliberate, so the line names it and never tells the user to delete it.\n\nREAD ONLY: it writes, creates, renames and deletes nothing, and keeps no state between sessions.\n\nVERSION: read from the copy's SKILL.md, the frontmatter first (a version line at its top level, else an indented version line under its metadata key), and a Version line at the start of a body line only when the frontmatter declares none, a line inside a fenced code block never counting; when none parses the version is reported as unknown, and an unknown on either side reports that which is newer cannot be told. The other side is the version of the skill the aiqt plugin ships, read the same way from that plugin's own SKILL.md, never a plugin.json version (which in an adopter tree, or before the 1.1.1 pack release, is not the skill's). That SKILL.md is looked for from the hooks plugin root (CLAUDE_PLUGIN_ROOT when set, else the directory above the script's hooks directory): first in an aiqt plugin directory beside the hooks plugin, then, where the hooks plugin root sits at aiqt-hooks/NAME, at aiqt/NAME beside it (a plugin cache keeping each plugin by name and version, the two plugins carrying one version). Those two layouts are assumed from this repository and its packaging, not observed in a live Claude Code install; where neither holds, the line says it could not check and which is newer cannot be told.\n\nOPT-OUT: a file aiqt-skill-copy-ok.txt in the user config directory, one line per copy holding its version (or unknown), a space and its path as the notice prints it, silences the line for that exact copy and version only. The match is textual, so another spelling of the same directory (through a symlink, say) is not matched, and a copy whose version changes is named again.\n\nFAIL POSTURE: an unreadable or malformed input (a skill directory or its SKILL.md, the opt-out file or one of its lines, the aiqt plugin's own SKILL.md, an unlistable synced directory, no project directory at all, an unexpected error) makes the line say it could not check, naming what, while it still names every copy it found; a malformed opt-out file silences nothing. A project directory that is named but does not exist holds no copy and is not named. It never stops the session.\n\nNOT SEEN: a skill named aiqt loaded from anywhere other than these three places (another plugin, an added directory, a nested project directory), a copy kept under another directory name, and the platform's actual loading, which is not observed here: that such a copy loads beside the plugin skill rests on the Claude Code documentation as read on 2026-11-29 (plugin skills are namespaced, and no plugin field disables another skill).\n"
+        }
+      ],
       "previews": [],
       "source": ".aiqt/core/rules/quali-compatibility-or-migration.md",
-      "status": "prose-only"
+      "status": "hook-linked"
     },
     {
       "corpus-id": "cmtidn",

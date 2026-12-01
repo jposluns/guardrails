@@ -575,7 +575,7 @@ if tuple(sys.version_info[:2]) < ({major}, {minor}):
     os._exit(2)
 '''
 HOOK_SURFACES = (".aiqt/core/hooks/scripts/aiqt_hooks.py",
-                 "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py")
+                 "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py")
 MODES_NAME = "FLOOR_FAIL_OPEN_MODES"
 MODE_RE = re.compile(r"[a-z][a-z0-9_]*")
 DENY_PROBE_MODE = "floor_deny_probe"

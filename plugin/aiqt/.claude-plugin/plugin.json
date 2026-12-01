@@ -1,0 +1,12 @@
+{
+  "name": "aiqt",
+  "version": "0.7.0",
+  "description": "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules.",
+  "author": {
+    "name": "Jeff Posluns",
+    "email": "jeff@posluns.ca"
+  },
+  "homepage": "https://aiqt.ai",
+  "repository": "https://github.com/jposluns/guardrails",
+  "license": "Apache-2.0"
+}
