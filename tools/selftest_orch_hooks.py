@@ -2904,29 +2904,35 @@ _RATIO_GROWTH_TRIES = 2
 _CITECHK_GROWTH_FACTOR = 8
 
 
-def _ratio_decision(least, lengths, calls):
+def _ratio_decision(least, lengths, calls, limit=None):
     """The verdict of _ratio_growth on the least block time of its small and large input (least, CPU
     seconds), their lengths (lengths) and the calls in each block (calls), each a (small, large) pair. The
-    CPU time per character of the large input over that of the small one must stay under the square root
-    of the length factor (c2 * c2 * n1 < c1 * c1 * n2, compared exactly in rationals, so a value exactly at
-    the bound fails): linear code reads about 1 there (under 1 where a fixed cost per call is shared over
-    more characters), and quadratic code reads the length factor (8 for an eightfold length), so each sits
-    a factor of about 2.8 from the bound. A least time of zero, below the clock's resolution, is no
-    measurement ("cannot evaluate")."""
+    CPU time per character of the large input over that of the small one must stay under the bound,
+    compared exactly in rationals, so a value exactly at the bound fails. Linear code reads about 1 there
+    (under 1 where a fixed cost per call is shared over more characters), and quadratic code alone reads
+    the length factor (8 for an eightfold length). Without limit, the bound is the square root of the
+    length factor (c2 * c2 * n1 < c1 * c1 * n2), so each sits a factor of about 2.8 from it; with limit, a
+    rational, the bound is limit itself (c2 < limit * c1), which also fails a quadratic term on a linear
+    base once that term is large enough at the large input (_CITECHK_COST_GROWTH). A least time of zero,
+    below the clock's resolution, is no measurement ("cannot evaluate")."""
     if any(Fraction(took) == 0 for took in least):
         return "cannot evaluate: a least time of zero at {} characters".format(
             ", ".join(str(length) for took, length in zip(least, lengths) if Fraction(took) == 0))
     c1, c2 = (Fraction(took) / (count * length) for took, count, length in zip(least, calls, lengths))
-    if c2 * c2 * lengths[0] < c1 * c1 * lengths[1]:
+    if limit is None:
+        within, bound = c2 * c2 * lengths[0] < c1 * c1 * lengths[1], (lengths[1] / lengths[0]) ** 0.5
+    else:
+        within, bound = c2 < Fraction(limit) * c1, float(limit)
+    if within:
         return "linear"
     return ("not linear: CPU time per character grew {:.2f} times from {} to {} characters (bound {:.2f});"
             " least {:.4f}s over {} calls to {:.4f}s over {} calls".format(
-                float(c2 / c1), lengths[0], lengths[1], (lengths[1] / lengths[0]) ** 0.5,
+                float(c2 / c1), lengths[0], lengths[1], bound,
                 float(least[0]), calls[0], float(least[1]), calls[1]))
 
 
 def _ratio_growth(call, small, large, rounds=_RATIO_GROWTH_ROUNDS, floor=_RATIO_GROWTH_FLOOR,
-                  tries=_RATIO_GROWTH_TRIES):
+                  tries=_RATIO_GROWTH_TRIES, limit=None):
     """'linear' when call's own CPU time per character does not grow from the text small to the text large,
     a whole number of times longer (_ratio_decision), else a verdict naming what failed. No fixed time
     decides, and neither does elapsed time: only this process's CPU time is read, and only as a ratio of two
@@ -2936,15 +2942,21 @@ def _ratio_growth(call, small, large, rounds=_RATIO_GROWTH_ROUNDS, floor=_RATIO_
     until the least of _GROWTH_CALIBRATION_TRIES small blocks reaches floor (or _GROWTH_MAX_REPEATS),
     the small text read first (_quadratic_mutant takes the first length it reads as its unit). Both blocks
     are then timed in each of rounds rounds, the small first in an even round and the large first in an odd
-    one, and each keeps its least time, since stray work only adds time. To fail linear code, load must
-    lift the large block's least time against the small one's by about 2.8 (the square root of an eightfold
-    length) in every round, and do so again in each of tries measurements, each calibrated and timed
-    afresh: a fault fails only when every measurement finds it, so quadratic code fails every time and one
-    disturbed measurement passes on the next. A quadratic term fails once it is over about a quarter of the
-    small input's time (1 - f + 8 f over 2.8). A block still running after _HANG_BACKSTOP wall seconds ends
-    the growth at once, reported as a wall timeout naming the CPU seconds it measured (as _linear_growth
-    reports one): a fixed wall-clock limit, set far over every block these rows time, that a hang or code
-    far slower than linear reaches, and that a host slowed past it reaches too, never a proof of a hang."""
+    one, and each keeps its least time, since stray work only adds time. Where either least time is still
+    under floor (a large input faster than the small one, for a fixed cost per call), the count doubles and
+    both are timed again, short of _GROWTH_MAX_REPEATS, so neither least time that decides is under it. The
+    bound is the square root of the length factor, or limit where it is given (_ratio_decision). To fail
+    linear code, load must lift the large block's least time against the small one's by the bound (about
+    2.8 for an eightfold length without limit) in every round, and do so again in each of tries
+    measurements, each calibrated and timed afresh: a fault fails only when every measurement finds it, so
+    quadratic code fails every time and one disturbed measurement passes on the next. Without limit, a
+    quadratic term fails once it is over about a quarter of the small input's time (1 - f + 8 f over 2.8).
+    A block still running after _HANG_BACKSTOP wall seconds ends the growth at once, reported as a wall
+    timeout naming the CPU seconds it measured (as _linear_growth reports one): a fixed wall-clock limit,
+    set far over every block these rows time, that a hang or code far slower than linear reaches, and that
+    a host slowed past it reaches too, never a proof of a hang (citeledger/ratio-growth-decision,
+    citeledger/ratio-growth-tries, citeledger/ratio-growth-calibration and
+    citeledger/ratio-growth-wall-timeout pin this over a stubbed clock and backstop)."""
     clock = time.process_time
     lengths = (len(small), len(large))
     factor = max(1, lengths[1] // max(1, lengths[0]))
@@ -2974,15 +2986,19 @@ def _ratio_growth(call, small, large, rounds=_RATIO_GROWTH_ROUNDS, floor=_RATIO_
             if min(tried) >= floor or repeats >= _GROWTH_MAX_REPEATS:
                 break
             repeats *= 2
-        calls = (repeats * factor, repeats)
-        least = [None, None]
-        for round_number in range(rounds):
-            for index in ((0, 1) if round_number % 2 == 0 else (1, 0)):
-                took, done = _block((small, large)[index], calls[index])
-                if not done:
-                    return _timeout(lengths[index], took)
-                least[index] = took if least[index] is None else min(least[index], took)
-        verdict = _ratio_decision(least, lengths, calls)
+        while True:
+            calls = (repeats * factor, repeats)
+            least = [None, None]
+            for round_number in range(rounds):
+                for index in ((0, 1) if round_number % 2 == 0 else (1, 0)):
+                    took, done = _block((small, large)[index], calls[index])
+                    if not done:
+                        return _timeout(lengths[index], took)
+                    least[index] = took if least[index] is None else min(least[index], took)
+            if min(least) >= floor or repeats >= _GROWTH_MAX_REPEATS:
+                break
+            repeats *= 2
+        verdict = _ratio_decision(least, lengths, calls, limit)
         if not verdict.startswith("not linear"):
             return verdict
     return verdict
@@ -13255,14 +13271,45 @@ _CITECHK_COST_ROWS = {"lexed": [("warn", "lexed", _CITECHK_COST_CITED)],
                       "raw, expanded": [("warn", "raw", [])]}
 _CITECHK_COST_OVER = 16 * 1024 * 1024  # the length the shapes are timed at over the bound (characters)
 # The runaway guard of a timed hook process: the CPU seconds it may take (the process and the git probes it
-# waited for), twice the check's 6 second budget and about three times the most a run of linear code took
-# on a host about 60 percent busy (4.16 at the bound), so load does not reach it and a run far over the
-# budget does. Growth, not this guard, catches code that turns superlinear (_citecheck_cost_growth).
-_CITECHK_COST_RUNAWAY = 12.0
+# waited for), twice the check's own budget (_CITECHK_BUDGET), so a run that could not finish inside that
+# budget even with a whole core to itself fails, whatever the growth. CPU time is what the process used,
+# not how long it waited for a core, so a loaded host lifts it far less than elapsed time. The timed
+# process runs with its wall-clock budgets lifted (_CITECHK_COST_LAUNCH), so such a run still ends with
+# its rows and this guard alone decides it. Growth, not this guard, catches code that turns superlinear
+# (_citecheck_cost_growth).
+_CITECHK_COST_RUNAWAY = 2 * aiqt_hooks._CITECHK_BUDGET
 # The wall seconds a timed hook process is given before it is stopped: a hang backstop, set far over the
 # platform's 10 second hook timeout (tools/gen_hooks.py, TIMEOUT) so that a loaded host stretching a run
 # of linear code does not reach it; elapsed time decides nothing else here.
 _CITECHK_COST_LIMIT = 60
+# The bound of the cost rows' growth (_citecheck_cost_growth, _ratio_decision with limit): the CPU time
+# per character of the hook's own work from an eighth of a length to that length must grow by under 3/2.
+# Linear code reads about 1 (under 1 where a fixed cost per call is shared over more characters). Code
+# whose time at the large input is a linear part L and a quadratic part Q reads (L + Q) / (L + Q / 8), so
+# a quadratic term on a linear base fails once Q is over 8/13 of L at the large input (about 62 percent
+# more time than linear code there), and quadratic code alone reads 8. Judged from an eighth of the
+# command bound to the bound, that large input is the longest command the check lexes.
+_CITECHK_COST_GROWTH = Fraction(3, 2)
+# The wall seconds the timed hook process is given in place of its own budgets (_CITECHK_BUDGET, and the
+# dispatcher's PRETOOL_BUDGET_SECONDS), far over _CITECHK_COST_LIMIT so that the process limit is reached
+# first: on a busy host a run of linear code can pass those budgets, end with a note and no row (or fail
+# closed) and so fail the rows for elapsed time alone. Lifted, the rows judge what the hook decides, the
+# runaway guard judges its CPU time and the growth judges its cost; no hook code changes.
+_CITECHK_COST_BUDGET = 10 * _CITECHK_COST_LIMIT
+# The program the timed hook process runs (python3 -I -B -c, the hook script's path and the budget as its
+# arguments): the hook script compiled from its source, never from a cached compilation, and run as a
+# module, its two budgets set to the budget given, then its own main on the mode, exiting as the script's
+# own entry does (os._exit with main's code).
+_CITECHK_COST_LAUNCH = (
+    "import os, sys, types\n"
+    "path = sys.argv[1]\n"
+    "hooks = types.ModuleType('aiqt_hooks')\n"
+    "hooks.__file__ = path\n"
+    "sys.modules['aiqt_hooks'] = hooks\n"
+    "with open(path, 'rb') as handle:\n"
+    "    exec(compile(handle.read(), path, 'exec'), hooks.__dict__)\n"
+    "hooks._CITECHK_BUDGET = hooks.PRETOOL_BUDGET_SECONDS = float(sys.argv[2])\n"
+    "os._exit(hooks.main(['citation_read_check']))\n")
 
 
 def _citecheck_cost_command(head, unit, tail, size):
@@ -13274,11 +13321,13 @@ def _citecheck_cost_command(head, unit, tail, size):
 
 def _citecheck_cost_run(root, command, session):
     """One citation_read_check call on command at root, made as the platform makes it: the hook script run
-    as its own process (python3 -I -B, so it compiles the hook rather than reading a cached compilation), the
-    payload on its standard input. (exit code, note, each citint row it appended as (decision, parse, the
-    full list of citations it judged, each with its class, in the row's order and duplicates included), CPU
-    seconds of that process and the git probes it waited for, wall seconds); the exit code is "timeout"
-    where it ran past _CITECHK_COST_LIMIT seconds and was stopped."""
+    as its own process (python3 -I -B, compiling the hook rather than reading a cached compilation), the
+    payload on its standard input, through the hook's own main, with its two wall-clock budgets lifted to
+    _CITECHK_COST_BUDGET seconds (_CITECHK_COST_LAUNCH), so what it decides does not depend on how busy
+    the host is. (exit code, note, each citint row it appended as (decision, parse, the full list of
+    citations it judged, each with its class, in the row's order and duplicates included), CPU seconds of
+    that process and the git probes it waited for, wall seconds); the exit code is "timeout" where it ran
+    past _CITECHK_COST_LIMIT seconds and was stopped."""
     import resource
     events = Path(aiqt_hooks._orch_state_dir_for_root(str(root))) / "guard-events.jsonl"
 
@@ -13291,7 +13340,8 @@ def _citecheck_cost_run(root, command, session):
     before, used = len(rows()), resource.getrusage(resource.RUSAGE_CHILDREN)
     began = time.perf_counter()
     try:
-        done = subprocess.run([sys.executable, "-I", "-B", aiqt_hooks.__file__, "citation_read_check"],
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", _CITECHK_COST_LAUNCH, aiqt_hooks.__file__,
+                               str(_CITECHK_COST_BUDGET)],
                               input=payload, capture_output=True, timeout=_CITECHK_COST_LIMIT)
         code, out = done.returncode, done.stdout
     except subprocess.TimeoutExpired:
@@ -13309,8 +13359,9 @@ def _citecheck_cost_run(root, command, session):
 
 
 def _citecheck_cost_growth(root, small, large):
-    """The growth verdict (_ratio_growth) of the part of a citation_read_check call whose time grows with
-    the command's length, from the command small to the command large: the hook's own _citechk_run, called
+    """The growth verdict (_ratio_growth, bound _CITECHK_COST_GROWTH) of the part of a citation_read_check
+    call whose time grows with the command's length, from the command small to the command large (eight
+    times longer): the hook's own _citechk_run, called
     in this process on the payload the platform sends from root, with the toplevel probe
     (_recovery_toplevel) answering at once that it found no toplevel, so each call runs the bound check, the
     prefilter, the kind search, the lexing and the scan the hook runs on that command, and then returns
@@ -13323,7 +13374,7 @@ def _citecheck_cost_growth(root, small, large):
                                  "tool_input": {"command": command}, "session_id": "cost-growth"})
     try:
         aiqt_hooks._recovery_toplevel = lambda *_args, **_kwargs: None
-        return _ratio_growth(_call, small, large)
+        return _ratio_growth(_call, small, large, limit=_CITECHK_COST_GROWTH)
     finally:
         aiqt_hooks._recovery_toplevel = real
 
@@ -13332,7 +13383,12 @@ def _citecheck_cost_mutant(root, name, small, large):
     """_citecheck_cost_growth from small to large with _quadratic_mutant over the hook function name (the
     lexing, _citechk_commands, under the bound; _citechk_too_long over it), restored in a finally: the
     verdict's head before its colon, which must read "not linear", so the growth the cost rows judge is
-    shown to fail on the defect it exists for, quadratic work on the timed path."""
+    shown to fail on the defect it exists for, quadratic work on the timed path. The mutant repeats the
+    function, so only the function's own work turns quadratic: with the rest of the timed call (and any
+    fixed cost of the function) R and the function's length-dependent time f at the small input, the leg
+    reads (R + 8 f) / (R + f), which reaches _CITECHK_COST_GROWTH only while R is at most 13 f. A hook
+    whose timed path came to cost far more outside the mutated function would turn the leg "linear" and
+    fail it, a false failure that names the leg, not a false pass."""
     real = getattr(aiqt_hooks, name)
     try:
         setattr(aiqt_hooks, name, _quadratic_mutant(real))
@@ -13364,15 +13420,18 @@ def _citecheck_cost_cases(tmp):
     its note; at 16 MiB, it must end with the note and the one warn row of a command over
     the bound. Each run's CPU time (the process and the git probes it waited for) and wall time are printed,
     one line each ("citation-check cost: " and a JSON object, with the growth verdict below), so the
-    figures the residue gives can be made again from this suite. No single run's time decides against a
-    tight bound, since a busy host stretches both CPU and elapsed time: a run is held only to the runaway
-    guard (_CITECHK_COST_RUNAWAY CPU seconds, a process still running after _CITECHK_COST_LIMIT wall seconds
-    stopped). What each timed path costs is judged by its growth (_citecheck_cost_growth, _ratio_growth): the
-    CPU time per character of the hook's own work on the shape, from a sixty-fourth of the bound to an
-    eighth of it, and from an eighth of 16 MiB to 16 MiB over it, must not grow by the square root of the
-    eightfold length, so lexing, searching or scanning that turns quadratic fails, and the same growth over
-    _quadratic_mutant on the lexing (the semicolons shape) and on _citechk_too_long (the prose family) must
-    read "not linear". The URL pattern and the kind search, made linear, mask and find what the plain
+    figures the residue gives can be made again from this suite. No run's elapsed time decides, and no
+    run's CPU time is held to a tight bound, since a busy host stretches both: each timed process runs
+    with the hook's wall-clock budgets lifted (_citecheck_cost_run), so its rows and note are what the hook
+    decides however busy the host, and a run is held only to the runaway guard (_CITECHK_COST_RUNAWAY CPU
+    seconds, a process still running after _CITECHK_COST_LIMIT wall seconds stopped). What each timed path
+    costs is judged by its growth (_citecheck_cost_growth, _ratio_growth): the CPU time per character of
+    the hook's own work on the shape, from an eighth of the bound to the bound, and from an eighth of 16 MiB
+    to 16 MiB over it, must grow by under _CITECHK_COST_GROWTH, so lexing, searching or scanning that turns
+    quadratic fails, and so does a quadratic term on a linear base once it adds about 62 percent at the
+    large input; the same growth over _quadratic_mutant on the lexing (the look-alikes shape) and on
+    _citechk_too_long (the prose family) must read "not linear". The URL pattern and the kind search, made
+    linear, mask and find what the plain
     patterns did on a fixed set of generated strings, and on the worst shape of each, timed in this process,
     their time per character does not grow from 8 Ki to 64 Ki characters (_citechk_pattern_growth), so
     putting a plain pattern back fails check-linear-patterns."""
@@ -13380,10 +13439,10 @@ def _citecheck_cost_cases(tmp):
     import re
     repo = _CiteRepo(tmp / "citecheck-cost", {"tools/a.py": b"a1\na2\n", "msg.txt": b"see tools/a.py:1\n"})
     bound = aiqt_hooks._CITECHK_COMMAND_MAX
-    # The lengths growth is judged between (_citecheck_cost_growth): under the bound, a sixty-fourth of it to
-    # an eighth (the lexing's growth, at lengths that keep each shape's blocks short); over it, an eighth of
-    # 16 MiB (twice the bound) to 16 MiB.
-    under_small, over_small = bound // 64, _CITECHK_COST_OVER // _CITECHK_GROWTH_FACTOR
+    # The lengths growth is judged between (_citecheck_cost_growth): at the bound, an eighth of it to the
+    # bound itself, the range the bound protects, so a quadratic term is judged where it costs most; over
+    # it, an eighth of 16 MiB (twice the bound) to 16 MiB.
+    under_small, over_small = bound // _CITECHK_GROWTH_FACTOR, _CITECHK_COST_OVER // _CITECHK_GROWTH_FACTOR
     phrase = "this check cannot evaluate a command longer than {:,} characters".format(bound)
     head = "git commit -m 'see tools/a.py:1"
 
@@ -13533,7 +13592,7 @@ def _citecheck_cost_cases(tmp):
     # The shapes, timed through the hook's own process at exactly the bound's length and exactly 16 MiB.
     timed, want = {}, {}
     for name, unit_head, unit, tail, outcome in _CITECHK_COST_SHAPES:
-        for side, size, small, large in (("at-bound", bound, under_small, bound // _CITECHK_GROWTH_FACTOR),
+        for side, size, small, large in (("at-bound", bound, under_small, bound),
                                          ("over", _CITECHK_COST_OVER, over_small, _CITECHK_COST_OVER)):
             command = _citecheck_cost_command(unit_head, unit, tail, size)
             code, note, rows, cpu, wall = _citecheck_cost_run(repo.root, command, "cost-{}-{}".format(name, side))
@@ -13550,13 +13609,15 @@ def _citecheck_cost_cases(tmp):
                 want[(name, side)] = (0, size, _CITECHK_COST_ROWS[outcome], True, False, True, "linear")
             else:
                 want[(name, side)] = (0, size, [("warn", "too-long", [])], True, True, True, "linear")
-    # The growth those rows judge fails on quadratic work in the lexing under the bound: _quadratic_mutant
-    # over _citechk_commands, on the semicolons shape (the one-word commands the lexing costs most on).
-    semicolons = next(shape for shape in _CITECHK_COST_SHAPES if shape[0] == "semicolons")
-    timed[("semicolons", "at-bound-quadratic")] = _citecheck_cost_mutant(
-        repo.root, "_citechk_commands", _citecheck_cost_command(*semicolons[1:4], under_small),
-        _citecheck_cost_command(*semicolons[1:4], bound // _CITECHK_GROWTH_FACTOR))
-    want[("semicolons", "at-bound-quadratic")] = "not linear"
+    # The growth those rows judge fails on quadratic work in the lexing up to the bound: _quadratic_mutant
+    # over _citechk_commands, on the look-alikes shape (a lexed shape whose timed call goes almost wholly to
+    # _citechk_commands, and among the cheapest at the bound, where the mutant runs that function eight
+    # times over).
+    lookalikes = next(shape for shape in _CITECHK_COST_SHAPES if shape[0] == "look-alikes")
+    timed[("look-alikes", "at-bound-quadratic")] = _citecheck_cost_mutant(
+        repo.root, "_citechk_commands", _citecheck_cost_command(*lookalikes[1:4], under_small),
+        _citecheck_cost_command(*lookalikes[1:4], bound))
+    want[("look-alikes", "at-bound-quadratic")] = "not linear"
     check("citeledger/check-cost-shapes", timed, want)
     # The linear patterns against the plain ones they replace, on strings drawn from the characters they turn
     # on (a fixed seed, so every run draws the same strings).
@@ -13589,6 +13650,7 @@ def _citecheck_cost_cases(tmp):
           (differ[:3], _citechk_pattern_growth(hook_url, aiqt_hooks._citechk_kind)), ([], []))
     _citechk_linear_regression_cases(hook_url)
     _linear_growth_cases()
+    _ratio_growth_cases()
 
 
 class _QuadraticPattern:
@@ -13782,6 +13844,115 @@ def _linear_growth_cases():
     check("citeledger/linear-growth-wall-timeout", ended,
           [("calibration-second-block", "wall timeout", "1000", 2),
            ("middle-size-timed-block", "wall timeout", "2000", 20)])
+
+
+def _ratio_stub_run(cost, extra=None, timeout_at=None):
+    """(verdict, blocks) of _ratio_growth over a stubbed clock and backstop, nothing really timed: a small
+    input of 1000 characters and a large one of 8000, each call advancing the clock by cost(characters)
+    (exact rationals), the block at index i lifted by extra[i] more, and the block at index timeout_at ended
+    by the backstop without running. blocks lists each block as (characters, calls), None for the one
+    ended. The clock and the backstop are restored in a finally."""
+    global time, _hang_backstopped
+    extra = extra or {}
+    state = {"now": Fraction(0), "calls": 0, "characters": 0}
+    blocks = []
+
+    class _Clock:
+        @staticmethod
+        def process_time():
+            return state["now"]
+
+    def _call(text):
+        state["calls"] += 1
+        state["characters"] = len(text)
+        state["now"] += cost(len(text))
+
+    def _backstop(run):
+        index = len(blocks)
+        state["calls"] = 0
+        if index == timeout_at:
+            blocks.append(None)
+            return False
+        run()
+        state["now"] += extra.get(index, 0)
+        blocks.append((state["characters"], state["calls"]))
+        return True
+    saved = (time, _hang_backstopped)
+    try:
+        time, _hang_backstopped = _Clock, _backstop
+        verdict = _ratio_growth(_call, "x" * 1000, "x" * 8000)
+    finally:
+        time, _hang_backstopped = saved
+    return (verdict, blocks)
+
+
+def _ratio_growth_cases():
+    """_ratio_growth and _ratio_decision, the growth rule of citeledger/check-linear-patterns and of the
+    timed citation-check rows, over a stubbed clock and backstop (_ratio_stub_run) and simulated least
+    times, nothing really timed. Linear cases cost 1 millisecond per call at 1000 characters and 8 at 8000,
+    so each try calibrates in nine blocks (three at each count from 1 to 4 small-input repeats, the least
+    reaching the 0.03 second floor at 32 milliseconds) and times ten (five rounds of two); the large
+    blocks of the first try are at indexes 10, 11, 14, 15 and 18, and of the second at 29, 30, 33, 34 and 37.
+    citeledger/ratio-growth-decision: each bound fails exactly at its value and passes just inside it, the
+    square root of the length factor (2 for a fourfold length) and a given limit (3/2), and a least time of
+    zero cannot be evaluated.
+    citeledger/ratio-growth-tries: linear code passes on one measurement (19 blocks) and quadratic code
+    fails on both (38); a measurement whose every round's large block is lifted fails alone and passes on
+    the next (38 blocks), one lifted so in both measurements fails, and one where a single round is not
+    lifted passes on its least time (19 blocks).
+    citeledger/ratio-growth-calibration: one lifted calibration block does not fix the count (the least of
+    three decides, so the rounds run 32 and 4 calls per block); where every calibration block was lifted,
+    the rounds start at 8 and 1 calls, under the floor, and the count doubles and both inputs are timed
+    again until it is reached (33 blocks); and a large input far faster than the small one is timed again
+    until its own least time reaches the floor (256 and 32 calls, 63 blocks).
+    citeledger/ratio-growth-wall-timeout: a block the backstop ends, in calibration or in a round, ends the
+    growth at once with no further block, reported as a wall timeout at that block's length, not a hang."""
+    def _cost(per_call):
+        return lambda characters: Fraction(per_call[characters]) / 1000
+    linear = {1000: 1, 8000: 8}
+    lifted = Fraction(64, 1000)
+    lengths, calls = (1000, 8000), (8, 1)
+    decided = [(case, _ratio_decision(least, case_lengths, calls, limit).split(":")[0])
+               for case, least, case_lengths, limit in (
+                   ("root-exactly-2", (8, 8), (1000, 4000), None),
+                   ("root-just-under-2", (8, Fraction(7999, 1000)), (1000, 4000), None),
+                   ("limit-exactly-3/2", (8, 12), lengths, Fraction(3, 2)),
+                   ("limit-just-under-3/2", (8, Fraction(11999, 1000)), lengths, Fraction(3, 2)),
+                   ("limit-quadratic", (8, 64), lengths, Fraction(3, 2)),
+                   ("zero-small", (0, 8), lengths, None))]
+    check("citeledger/ratio-growth-decision", decided,
+          [("root-exactly-2", "not linear"), ("root-just-under-2", "linear"),
+           ("limit-exactly-3/2", "not linear"), ("limit-just-under-3/2", "linear"),
+           ("limit-quadratic", "not linear"), ("zero-small", "cannot evaluate")])
+    tries = []
+    for case, per_call, extra in (
+            ("linear", linear, {}), ("quadratic", {1000: 1, 8000: 64}, {}),
+            ("first-try-lifted", linear, dict.fromkeys((10, 11, 14, 15, 18), lifted)),
+            ("both-tries-lifted", linear, dict.fromkeys((10, 11, 14, 15, 18, 29, 30, 33, 34, 37), lifted)),
+            ("one-round-clean", linear, dict.fromkeys((10, 11, 14, 15), lifted))):
+        verdict, blocks = _ratio_stub_run(_cost(per_call), extra)
+        tries.append((case, verdict.split(":")[0], len(blocks)))
+    check("citeledger/ratio-growth-tries", tries,
+          [("linear", "linear", 19), ("quadratic", "not linear", 38), ("first-try-lifted", "linear", 38),
+           ("both-tries-lifted", "not linear", 38), ("one-round-clean", "linear", 19)])
+    calibration = []
+    for case, per_call, extra in (("one-noisy-sample", linear, {0: Fraction(30, 1000)}),
+                                  ("every-calibration-sample-noisy", linear,
+                                   dict.fromkeys((0, 1, 2), Fraction(30, 1000))),
+                                  ("large-under-floor", {1000: 4, 8000: 1}, {})):
+        verdict, blocks = _ratio_stub_run(_cost(per_call), extra)
+        calibration.append((case, verdict.split(":")[0], sorted({count for _characters, count in blocks[-10:]}),
+                            len(blocks)))
+    check("citeledger/ratio-growth-calibration", calibration,
+          [("one-noisy-sample", "linear", [4, 32], 19), ("every-calibration-sample-noisy", "linear", [4, 32], 33),
+           ("large-under-floor", "linear", [32, 256], 63)])
+    ended = []
+    for case, index in (("calibration-second-block", 1), ("first-large-block", 10)):
+        verdict, blocks = _ratio_stub_run(_cost(linear), timeout_at=index)
+        ended.append((case, verdict.split(":")[0], verdict.split(" characters")[0].split()[-1], len(blocks)))
+    check("citeledger/ratio-growth-wall-timeout", ended,
+          [("calibration-second-block", "wall timeout", "1000", 2),
+           ("first-large-block", "wall timeout", "8000", 11)])
 
 
 def _citechk_pattern_growth(url_mask, kind):
