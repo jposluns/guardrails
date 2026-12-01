@@ -460,7 +460,7 @@ forbids; read over the whole brief, line by line, before scope is applied):
                        prohibition on the tool's line, a tool named without a .py or .sh path, a forbidden file
                        inside a declared directory ("INPUT: /w" with "Never read /w/secret": the brief may mean
                        read the rest), a relative or variable ($) path, a home path against the path it expands
-                       to ("INPUT: /home/u/in.md" with "Never read ~/in.md."), a path in an http:// or https://
+                       to (an INPUT line naming the home directory's in.md as an absolute path, with "Never read ~/in.md."), a path in an http:// or https://
                        word, a path the forbidding words name on another line ("Do not read the file below:"
                        then a path), a prohibition in other words (avoid, stay out of, forbidden, off limits) or
                        with no verb from P10_READ_VERBS ("Do not use /w.", "Never rely on /w."), an object after
