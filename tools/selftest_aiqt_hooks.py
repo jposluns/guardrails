@@ -91,6 +91,7 @@ off-roster verb and data an accepted scan consumed stay allowed; a checker-shape
 the command: the check-then-git narrowing when the command also names git or holds a $ or backquote after the
 check, or the plumbing or push-redirect deny), except that a known verification run followed by an
 always-succeeding trailer (|| true, || echo TEXT, ; true, && X || true, | tee LOG || true) denies (gmask-* rows),
+as does one piped into final stages that pass their input on or always succeed (| tee LOG, | cat, | true),
 and a narrow
 verification run on the allow-list whose output reaches a sink on the allow-list (head or tail with
 one positive line count, grep -m N/-q/-c/-l/-L, rg -q/-c/-l) denies; option-value, post-'--', and
@@ -5584,7 +5585,8 @@ _GPR_ROWS = (
 
 # The gatdis status-masking test (gmask-*, _verification_mask): a known verification run (or one of the
 # check-then-git rule's checks) followed by an always-succeeding trailer ('|| true', '|| :', '|| exit 0', '; true',
-# '; :', any echo or printf), directly or after its own pipeline stages and commands joined by '&&', denies; one
+# '; :', any echo or printf), directly or after its own pipeline stages and commands joined by '&&', denies, and so
+# does one piped into later stages that each pass their input on or always succeed (a tee, cat or true); one
 # whose stdout goes to /dev/null and whose exit is never read only notes, pending a maintainer reading of the
 # rule. "main" is the decision observed with the test absent (the handler run before the change); with
 # _verification_mask stubbed to return None every row gives main again, each flip row is red, and each reason
@@ -5614,7 +5616,14 @@ _GMASK_ROWS = (
     ("gmask-37", "pytest 2>&1 | tee /abs/log || true", "allow", "deny", "flip"),
     ("gmask-38", "python3 -I -B tools/check_selftest_execution.py --suite unit || true", "allow-note", "deny",
      "flip"),
-    # the exit reaches the caller, is kept by '&&', is branched on or re-raised, or stdout is kept
+    # a pipeline whose final stage passes its input on or always succeeds reports that stage's status
+    ("gmask-42", "pytest | tee /abs/log", "allow", "deny", "flip"),
+    ("gmask-45", "pytest 2>&1 | cat", "allow", "deny", "flip"),
+    ("gmask-46", "pytest | true", "allow", "deny", "flip"),
+    ("gmask-47", "make test 2>&1 | tee /abs/log && echo ok", "allow", "deny", "flip"),
+    # a wait whose only operand is the -p variable name reads no job's exit
+    ("gmask-48", "make test >/dev/null 2>&1 & wait -p v", "allow", "allow-note", "flip"),
+    # the exit reaches the caller, is kept by '&&', is branched on or re-raised, or a wait reads it
     # (gmask-40: a bare exit passes the check's status on, so no discard note; the stub cannot show that change)
     ("gmask-14", "pytest >/dev/null 2>&1", "allow", "allow", "keep"),
     ("gmask-15", "cd /r && make test > /dev/null", "allow", "allow", "keep"),
@@ -5630,7 +5639,8 @@ _GMASK_ROWS = (
     ("gmask-39", "make test >/dev/null 2>&1 & wait %1", "allow", "allow", "keep"),
     ("gmask-40", "pytest >/dev/null 2>&1; exit", "allow", "allow", "keep"),
     ("gmask-41", "pytest || { echo FAIL; exit 1; }", "allow", "allow", "keep"),
-    ("gmask-42", "pytest | tee /abs/log", "allow", "allow", "keep"),
+    ("gmask-49", "make test >/dev/null 2>&1 & wait -n", "allow", "allow", "keep"),
+    ("gmask-50", "make test >/dev/null 2>&1 & wait -p v %1", "allow", "allow", "keep"),
     # a producer off both lists or outside the canonical shape keeps the note tier
     ("gmask-43", "python3 -I -B tools/check_manifest.py --protected X || true", "allow-note", "allow-note", "keep"),
     ("gmask-44", "pytest; make test || true", "allow-note", "allow-note", "keep"),
@@ -5641,6 +5651,10 @@ _GMASK_ROWS = (
     ("gmask-32", 'pytest || true "unbalanced', "allow-note", "allow-note", "keep"),
     ("gmask-33", "pytest || true <<<x", "allow-note", "allow-note", "keep"),
 )
+
+
+# The gmask-* rows the pipeline deny decides (a final stage whose status the pipeline reports), not a trailer.
+_GMASK_PIPE_LABELS = frozenset(("gmask-42", "gmask-45", "gmask-46", "gmask-47"))
 
 
 def _gcg_reason(command):
@@ -5664,8 +5678,11 @@ def _test_gate_mask(failures):
     for label, command, main, now, kind in _GMASK_ROWS:
         if kind == "reason" or (kind == "flip" and now == "deny"):
             reason = _gcg_reason(command)
-            for token in ("always-succeeding trailer", "a printed copy of the exit is output, not the verdict",
-                          "/abs/path/check.log"):
+            tokens = (("final pipeline stage", "reports that stage's status", "/abs/path/check.log")
+                      if label in _GMASK_PIPE_LABELS else
+                      ("always-succeeding trailer", "a printed copy of the exit is output, not the verdict",
+                       "/abs/path/check.log"))
+            for token in tokens:
                 if token not in reason:
                     failures.append("({}-msg) the trailer deny does not name {!r}: {!r}".format(label, token, reason))
         if kind == "flip" and now == "allow-note":
@@ -34161,7 +34178,8 @@ def _main_isolated(monitor):
         gexpect("(gw-w) checker with no swallow allows", "pytest && echo done", "allow")
         gexpect("(gw-x) non-checker || true allows (disclosed scoping choice)",
                 "grep -q foo file.txt || true", "allow")
-        gexpect("(gw-y) checker | tee is not truncating, allows", "pytest | tee out.log", "allow")
+        gexpect("(gw-y) checker | tee reports tee's status, denies (status masking)", "pytest | tee out.log",
+                "deny")
         gexpect("(gw-z) echo is not checker-shaped", "echo test || true", "allow")
 
         # Precedence and disjointness (mirrors pl-l1/pl-m1).
@@ -36573,7 +36591,8 @@ def _main_isolated(monitor):
             ("(gw-ct-k6) inside an if condition, notes (outside the canonical deny shape)", "if make test | tail; then :; fi", 'allow-note'),
             ("(gw-ct-k7) an earlier real-file tee does not exempt the sink, denies",
              "pytest | tee /var/tmp/x/l | tail", "deny"),
-            ("(gw-ct-k8) a real-file tee with no sink allows", "pytest | tee /var/tmp/x/l", "allow"),
+            ("(gw-ct-k8) a real-file tee with no sink reports tee's status, denies (status masking)",
+             "pytest | tee /var/tmp/x/l", "deny"),
             ("(gw-ct-k9) the piped segment is echo, not the check, notes (outside the canonical deny shape)", "pytest && echo ok | head", 'allow-note'),
             ("(gw-ct-k10) less is not truncating, allows", "pytest | less", "allow"),
             ("(gw-ct-k11) a sibling group's pipe is not the check's, notes (outside the canonical deny shape)", "pytest; (echo x) | tail", 'allow-note'),

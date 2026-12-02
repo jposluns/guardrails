@@ -20228,11 +20228,42 @@ def _gate_mask_chain_end(records, i):
     return j
 
 
+def _gate_mask_pipe_end(records, i):
+    """The last stage of the pipeline whose first stage is the producer records[i], when the producer is not
+    its final stage and every later stage is a simple command with stdin not redirected that passes its input
+    on or always succeeds (_gate_plain_filter: cat, tee, tr, uniq; or true or ':' with any words), or None.
+    The pipeline then reports that stage's status, not the check's, unless pipefail is set; set is never a
+    benign prefix, so no canonical producer has pipefail set earlier in the same command."""
+    j = i
+    while records[j].sep_after in _GATE_PIPES:
+        k = _gate_mask_next(records, j)
+        if k is None:
+            return None
+        stage = records[k]
+        if not _gate_simple(stage) or _gate_stdin_redirected(stage):
+            return None
+        if not (_gate_plain_filter(stage.argv) or (stage.argv and stage.argv[0] in _GATE_MASK_ALWAYS)):
+            return None
+        j = k
+    return j if j != i else None
+
+
 def _gate_wait_reads(seg):
-    """True when a wait segment reads a job's exit: it names a job or process, or carries -n. A bare wait
-    returns 0 whatever the jobs it waited for returned."""
+    """True when a wait segment reads a job's exit: it carries -n, or an operand that names a job or process
+    (a %-jobspec, a decimal process id, or an expansion such as $! that may hold one). The value of -p (a
+    variable name) names no job, and a bare wait returns 0 whatever the jobs it waited for returned."""
     args = seg.argv[1:]
-    return any(not tok.startswith("-") or tok == "-n" for tok in args)
+    skip = False
+    for tok in args:
+        if skip:
+            skip = False
+            continue
+        if tok == "-p":
+            skip = True
+            continue
+        if tok == "-n" or tok.startswith(("%", "$")) or (tok.isascii() and tok.isdigit()):
+            return True
+    return False
 
 
 def _gate_mask_producer(seg, case_depth):
@@ -20265,11 +20296,15 @@ def _verification_mask(records):
     trailer (_gate_mask_trailer), whatever the producer's redirections; when the check fails, the '&&' chain is
     skipped and the trailer runs, and a pipeline's status is its final stage's, so the command reports the
     trailer's status ('pytest || echo FAIL', 'pytest && echo ok || echo fail', 'pytest | tee LOG || true').
+    kind 'pipeline' (a DENY), read when no trailer is: the producer is not the final stage of its pipeline and
+    every later stage passes its input on or always succeeds (_gate_mask_pipe_end), so the pipeline reports
+    that stage's status, not the check's ('pytest | tee LOG', 'pytest 2>&1 | cat', 'pytest | true'), unless
+    a later segment's raw text names PIPESTATUS.
     kind 'discard' (a NOTE, pending a maintainer reading of the rule): the producer is its own whole pipeline,
     its stdout goes to exactly /dev/null (_gate_devnull_stdout) and its exit is never read, because it ends in
     '&' and Next is not a wait that reads a job's exit (_gate_wait_reads), or it ends in ';' or a newline and
     Next is not a bare exit and its raw text holds no '$?' or '${?}' (for this note, Next skips every empty
-    segment). A producer that is the last command of
+    segment). Outside a 'pipeline' hit, a producer that is the last command of
     its chain, or whose chain ends in '&' or before a command that is not a trailer, is neither. The first
     producer decides: the segment after it is never a benign prefix, so no later one is canonical."""
     for (i, seg), case_depth in zip(enumerate(records), _gate_case_depths(records)):
@@ -20281,14 +20316,16 @@ def _verification_mask(records):
             return None   # run only when an earlier command fails, or never: not canonical
         word = _gate_word(_gate_peel(seg.argv, producer=True)[0])
         end = _gate_mask_chain_end(records, i)
-        if end is None:
-            return None
-        after = _gate_mask_next(records, end)
-        if after is not None and records[end].sep_after in _GATE_MASK_SEPS:
-            trailer = _gate_mask_trailer(records[after])
-            if trailer is not None:
-                return word, "trailer", trailer
-        if end != i:
+        if end is not None:
+            after = _gate_mask_next(records, end)
+            if after is not None and records[end].sep_after in _GATE_MASK_SEPS:
+                trailer = _gate_mask_trailer(records[after])
+                if trailer is not None:
+                    return word, "trailer", trailer
+        last = _gate_mask_pipe_end(records, i)
+        if last is not None and not any("PIPESTATUS" in later.raw for later in records[i + 1:]):
+            return word, "pipeline", _command_word(records[last].argv)
+        if end is None or end != i:
             return None
         sep = seg.sep_after
         nxt = next((later for later in records[i + 1:] if later.argv or later.redirects), None)
@@ -20303,9 +20340,23 @@ def _verification_mask(records):
     return None
 
 
+_GATE_MASK_DENY_KINDS = frozenset(("trailer", "pipeline"))
+
+
 def _verification_mask_deny(hit):
-    """The (reason, banner) of the deny for a _verification_mask 'trailer' hit."""
-    word, _kind, trailer = hit
+    """The (reason, banner) of the deny for a _verification_mask 'trailer' or 'pipeline' hit."""
+    word, kind, trailer = hit
+    if kind == "pipeline":
+        return (
+            "AIQT rule gatdis (gate-discipline): this '{}' command is on the hook's list of known verification "
+            "runs, and it is piped into '{}', a final pipeline stage that passes its input on or always succeeds, "
+            "so by default the pipeline reports that stage's status, not the check's, and a failing check reads "
+            "as a pass ('set -o pipefail' makes the pipeline fail when any stage fails). Run the check alone with "
+            "its full output in a file at an absolute path and no pipe after it, for example `<command> > "
+            "/abs/path/check.log 2>&1`, take the verdict from that command's own exit status, and read the file "
+            "in a separate step.".format(word, trailer or "a later stage"),
+            "AIQT guardrail: denied a known verification run piped into a final stage whose status the pipeline "
+            "reports ({}) (rule gatdis).".format(trailer or "a later stage"))
     return (
         "AIQT rule gatdis (gate-discipline): this '{}' command is on the hook's list of known verification runs, "
         "and it is followed by '{}', an always-succeeding trailer, so the command reports the trailer's status, "
@@ -22168,9 +22219,15 @@ def gate_weakening(data):
     the sink deny and before the floor, run-time and interim checks, so each earlier deny keeps its message; on
     a parse error the complete recovered segments are read the same way after the recovered sink. So
     'pytest || echo FAIL', 'pytest; echo done', 'pytest && true || true', 'pytest && echo ok || echo fail',
-    'pytest 2>&1 | tee LOG || true' and 'pytest | tee LOG; true' deny. A producer that is its own whole
+    'pytest 2>&1 | tee LOG || true' and 'pytest | tee LOG; true' deny. With no such trailer, a producer piped
+    into later stages that each pass their input on or always succeed (_gate_mask_pipe_end: cat, tee, tr, uniq,
+    true or ':'), with no later segment naming PIPESTATUS, DENIES too, since the pipeline reports its final
+    stage's status ('pytest | tee LOG', 'pytest 2>&1 | cat', 'pytest | true', 'make test | tee LOG && echo
+    ok'); pipefail set by an earlier call is invisible to the hook, so such a pipeline denies under it too, a
+    disclosed over-deny. A producer that is its own whole
     pipeline, whose stdout goes to exactly /dev/null and whose exit is never read (it ends in '&' with no wait
-    after it that names a job or carries -n, or in ';' or a newline before a command that is not a bare exit
+    after it that carries -n or an operand naming a job, a %-jobspec, a process id or an expansion such as $!,
+    the variable name after -p naming none, or in ';' or a newline before a command that is not a bare exit
     and whose raw text holds no '$?' or '${?}') ALLOWS-WITH-NOTE through pending_note, naming the discarded
     output and the unread exit: that shape is a NOTE, not a deny, pending a maintainer reading of the rule,
     since the rule names trailers by spelling and not a discard. A producer that is the last command of its
@@ -22184,11 +22241,22 @@ def gate_weakening(data):
     a later listed run after the first producer (pytest; make test || true and the like keep the note); a
     trailer spelled otherwise (a path such as /bin/true, command true, an exit 1 made success-shaped, a trailer
     after another command such as '|| false || true', a trap, set +e, or a saved exit printed later without a
-    re-raise, which the interim narrowing already denies when written with '$'); /dev/null spelled other than
+    re-raise, which the interim narrowing already denies when written with '$'); a grouped trailer
+    ('pytest || (exit 0)', 'pytest || { true; }'); a trailer behind exec ('pytest || exec true') or an exit 0
+    spelled otherwise ('exit 00'); a pipeline whose final stage is off the pass-through list (sed, awk, grep,
+    sort, wc, a compound), whose status the pipeline reports, which keeps the note tier or a plain allow; a
+    background run whose stdout is kept ('pytest &', 'pytest & wait'), a plain allow, since the discard note
+    reads only a stdout sent to /dev/null; a trailer on a line after an unquoted here-document on the check
+    ('pytest <<EOF', a body, 'EOF', then 'true'); a listed check spelled by another path
+    ('./tools/run_all_checks.sh || true', a tools/check_NAME.py script run directly), which keeps the note;
+    /dev/null spelled other than
     exactly (//dev/null, /proc/self/fd/N, a variable); a trailer in the segment where the lexer stopped on a
     parse error, and the discard note on that path; the uncertain-'#' doubt path; and execution outside the
-    Bash tool. The deny reads only the command after the chain, so a later command that re-raises the failure
-    ('pytest || echo FAIL; exit 1') is still denied. NOTE tier: every
+    Bash tool. The deny reads only the command after the chain, so a later command that keeps the failure is
+    still denied, the safe direction: one that re-raises it ('pytest || echo FAIL; exit 1'), or one that fails
+    after the trailer ('pytest || echo FAIL | false', 'pytest || true && false'), each of which exits nonzero;
+    and an echo between two listed runs ('make test', 'echo ---', 'make lint' on three lines) denies while the
+    same two runs with nothing between them allow, though both lose the first run's status. NOTE tier: every
     other checker-shaped segment (the broad heuristic) whose failure signal is swallowed by a following
     '|| true'/'|| :', or piped into an adjacent head/tail, ALLOWS-WITH-NOTE, and so does a shape outside the
     canonical deny that _gate_flow_note sees (an unlisted tool, mode or option, a compound or grouped stage,
@@ -22345,9 +22413,10 @@ def gate_weakening(data):
             reason, banner = _verification_sink_message(hit)
             return _deny(reason, banner)
         # The same over the complete recovered segments: a listed verification run followed by an
-        # always-succeeding trailer denies; the discard note is not read on this path.
+        # always-succeeding trailer, or piped into a final stage whose status the pipeline reports, denies; the
+        # discard note is not read on this path.
         hit = _verification_mask(recovered)
-        if hit is not None and hit[1] == "trailer":
+        if hit is not None and hit[1] in _GATE_MASK_DENY_KINDS:
             reason, banner = _verification_mask_deny(hit)
             return _deny(reason, banner)
         # A git command that runs under a git alias the command defines denies as on a parsed command
@@ -22569,7 +22638,7 @@ def gate_weakening(data):
     # and sink denies (each keeps its message) and before the floor, run-time and interim checks. One whose
     # output is discarded to /dev/null and whose exit is never read only notes, through pending_note below.
     masks = [found for found in (_verification_mask(reading) for reading in readings) if found is not None]
-    trailer_hit = next((found for found in masks if found[1] == "trailer"), None)
+    trailer_hit = next((found for found in masks if found[1] in _GATE_MASK_DENY_KINDS), None)
     if trailer_hit is not None:
         reason, banner = _verification_mask_deny(trailer_hit)
         return _deny(reason, banner)
