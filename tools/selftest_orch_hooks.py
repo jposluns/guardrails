@@ -13181,7 +13181,8 @@ _CITECHK_COST_PAIRS = 3
 # The passes of the reference over the command and the ratio, per side, as measured on one x86_64 host
 # with Python 3.14 while another self-test suite ran beside it. At the bound, where the hook lexes and
 # scans, 8 passes and a ratio of 6: clean shapes read 0.27 to 4.41 there, so the costliest keeps a factor
-# of about 1.36 of headroom, and a quadratic pass added before the lexing that cost about 2.5 more CPU
+# of about 1.36 of headroom (measured on that one host only; on a host under more load it may be thinner),
+# and a quadratic pass added before the lexing that cost about 2.5 more CPU
 # seconds there read 6.48 to 9.43, over the ratio on all 17 shapes. Over the bound, where the hook only
 # names the command as too long, one pass and a ratio of 2: clean shapes read 0.14 to 0.74 there, and nine
 # passes in Python over the command added before the bound is checked read 3.36 to 4.31, over the ratio
