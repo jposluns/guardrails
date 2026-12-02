@@ -20172,16 +20172,22 @@ def _verification_sink_message(hit):
 
 
 # The always-succeeding trailers the mask test reads after a producer (_gate_mask_trailer): true or ':' with any
-# words, and exit with the one operand 0. An echo or printf whose raw text holds '$?' or '${?}' prints a copy of the
-# exit and succeeds itself, so it masks too. A bare exit re-raises the check's status and is not one.
+# words, exit with the one operand 0, and an echo or printf with any words. An echo or printf succeeds itself, so
+# whatever it prints ('|| echo FAIL', '; echo done', a copy of '$?') the command reports its status, not the
+# check's. A bare exit re-raises the check's status and is not one; neither is a grouped echo-and-re-raise
+# ('|| { echo FAIL; exit 1; }'), which is not a simple command.
 _GATE_MASK_ALWAYS = frozenset(("true", ":"))
 _GATE_MASK_PRINTERS = frozenset(("echo", "printf"))
 _GATE_MASK_SEPS = frozenset(("||", ";", ""))
+# The separators the mask test walks across after a producer before it reads the trailer: a later stage of the
+# producer's own pipeline (the pipeline's status is its final stage's) and a command joined by '&&' (skipped
+# when the check fails, so its failure reaches the '||', ';' or newline after the chain).
+_GATE_MASK_CHAIN = frozenset(("|", "|&", "&&"))
 
 
 def _gate_mask_trailer(seg):
-    """The always-succeeding trailer a segment spells (true, ':', 'exit 0', or an echo or printf of the prior
-    exit), as the words it was written with, or None."""
+    """The always-succeeding trailer a segment spells (true, ':', 'exit 0', or an echo or printf), as the words
+    it was written with, or None."""
     argv = seg.argv
     if not argv or not _gate_simple(seg):
         return None
@@ -20190,9 +20196,56 @@ def _gate_mask_trailer(seg):
         return word
     if word == "exit" and argv[1:] == ["0"]:
         return "exit 0"
-    if word in _GATE_MASK_PRINTERS and ("$?" in seg.raw or "${?}" in seg.raw):
-        return "{} of the prior exit ($?)".format(word)
+    if word in _GATE_MASK_PRINTERS:
+        if "$?" in seg.raw or "${?}" in seg.raw:
+            return "{} of the prior exit ($?)".format(word)
+        return "{} TEXT".format(word)
     return None
+
+
+def _gate_mask_next(records, i):
+    """The index of the first segment after records[i] with a word or a redirection, skipping only empty newline
+    segments; None at the end of the command or at an empty segment that opens or closes a subshell."""
+    for j in range(i + 1, len(records)):
+        seg = records[j]
+        if seg.argv or seg.redirects:
+            return j
+        if seg.sep_after:
+            return None
+    return None
+
+
+def _gate_mask_chain_end(records, i):
+    """The index of the last segment of the and-chain that starts at the producer records[i]: the walk crosses
+    each '|', '|&' or '&&' separator (_GATE_MASK_CHAIN) to the next segment while that segment is a simple
+    command (_gate_simple). None when a crossed segment is missing or not simple (a compound, a subshell)."""
+    j = i
+    while records[j].sep_after in _GATE_MASK_CHAIN:
+        k = _gate_mask_next(records, j)
+        if k is None or not _gate_simple(records[k]):
+            return None
+        j = k
+    return j
+
+
+def _gate_wait_reads(seg):
+    """True when a wait segment reads a job's exit: it names a job or process, or carries -n. A bare wait
+    returns 0 whatever the jobs it waited for returned."""
+    args = seg.argv[1:]
+    return any(not tok.startswith("-") or tok == "-n" for tok in args)
+
+
+def _gate_mask_producer(seg, case_depth):
+    """The producer test of the status-masking test: _gate_producer, or a simple command outside every case
+    compound whose argv after _gate_peel, joined by single spaces, is one of the check-then-git rule's checks
+    (_GATE_CG_CHECK_RE: tools/run_all_checks.sh, a tools/check_NAME.py or tools/selftest_NAME.py script, the
+    selftest-execution check with --suite SUITE, the gate-record run), so both rules read one hand-kept list."""
+    if _gate_producer(seg, case_depth):
+        return True
+    if case_depth or not _gate_simple(seg):
+        return False
+    argv = _gate_peel(seg.argv, producer=True)
+    return bool(argv) and _GATE_CG_CHECK_RE.fullmatch(" ".join(argv)) is not None
 
 
 def _gate_devnull_stdout(seg):
@@ -20204,33 +20257,45 @@ def _gate_devnull_stdout(seg):
 def _verification_mask(records):
     """gatdis status-masking test: (producer word, kind, detail) for the first canonical verification run whose
     result is hidden, or None. The producer is canonical as for _verification_sink (every earlier segment
-    _gate_benign_prefix, _gate_producer, not _gate_conditional_run) and is its own whole pipeline (its
-    separator is not '|' or '|&'); Next is the first later segment with a word or a redirection. kind
-    'trailer' (a DENY): the producer ends in '||', ';' or a newline and Next is an always-succeeding trailer
-    (_gate_mask_trailer), whatever the producer's redirections; once it has run nothing later can recover the
-    check's exit. kind 'discard' (a NOTE, pending a maintainer reading of the rule): the producer's stdout goes
-    to exactly /dev/null (_gate_devnull_stdout) and its exit is never read, because it ends in '&' and Next is
-    not wait, or it ends in ';' or a newline and Next's raw text holds no '$?' or '${?}'. A producer that is the
-    last command, or joined by '&&' to what follows, keeps its own exit in the result and is neither. The
-    first producer decides: the segment after it is never a benign prefix, so no later one is canonical."""
+    _gate_benign_prefix, not _gate_conditional_run) and passes _gate_mask_producer (_gate_producer, or one of
+    the check-then-git rule's checks). The chain end is the last segment reached from the producer across '|',
+    '|&' and '&&' separators while each crossed segment is simple (_gate_mask_chain_end); Next is the first
+    later segment with a word or a redirection, with only empty newline segments between (_gate_mask_next).
+    kind 'trailer' (a DENY): the chain end ends in '||', ';' or a newline and Next is an always-succeeding
+    trailer (_gate_mask_trailer), whatever the producer's redirections; when the check fails, the '&&' chain is
+    skipped and the trailer runs, and a pipeline's status is its final stage's, so the command reports the
+    trailer's status ('pytest || echo FAIL', 'pytest && echo ok || echo fail', 'pytest | tee LOG || true').
+    kind 'discard' (a NOTE, pending a maintainer reading of the rule): the producer is its own whole pipeline,
+    its stdout goes to exactly /dev/null (_gate_devnull_stdout) and its exit is never read, because it ends in
+    '&' and Next is not a wait that reads a job's exit (_gate_wait_reads), or it ends in ';' or a newline and
+    Next is not a bare exit and its raw text holds no '$?' or '${?}' (for this note, Next skips every empty
+    segment). A producer that is the last command of
+    its chain, or whose chain ends in '&' or before a command that is not a trailer, is neither. The first
+    producer decides: the segment after it is never a benign prefix, so no later one is canonical."""
     for (i, seg), case_depth in zip(enumerate(records), _gate_case_depths(records)):
         if i and not _gate_benign_prefix(records[i - 1]):
             return None   # an earlier command may set the run's environment or configuration
-        if seg.sep_after in _GATE_PIPES or not _gate_producer(seg, case_depth):
+        if not _gate_mask_producer(seg, case_depth):
             continue
         if _gate_conditional_run(records, i):
             return None   # run only when an earlier command fails, or never: not canonical
         word = _gate_word(_gate_peel(seg.argv, producer=True)[0])
-        nxt = next((later for later in records[i + 1:] if later.argv or later.redirects), None)
-        sep = seg.sep_after
-        if nxt is not None and sep in _GATE_MASK_SEPS:
-            trailer = _gate_mask_trailer(nxt)
+        end = _gate_mask_chain_end(records, i)
+        if end is None:
+            return None
+        after = _gate_mask_next(records, end)
+        if after is not None and records[end].sep_after in _GATE_MASK_SEPS:
+            trailer = _gate_mask_trailer(records[after])
             if trailer is not None:
                 return word, "trailer", trailer
+        if end != i:
+            return None
+        sep = seg.sep_after
+        nxt = next((later for later in records[i + 1:] if later.argv or later.redirects), None)
         if _gate_devnull_stdout(seg):
-            if sep == "&" and (nxt is None or _command_word(nxt.argv) != "wait"):
-                return word, "discard", "run in the background with no wait after it"
-            if (sep in (";", "") and nxt is not None
+            if sep == "&" and (nxt is None or _command_word(nxt.argv) != "wait" or not _gate_wait_reads(nxt)):
+                return word, "discard", "run in the background with no wait for its exit after it"
+            if (sep in (";", "") and nxt is not None and nxt.argv != ["exit"]
                     and "$?" not in nxt.raw and "${?}" not in nxt.raw):
                 return word, "discard", "followed by '{}', which does not read its exit".format(
                     _command_word(nxt.argv) or "a redirection")
@@ -21665,6 +21730,9 @@ _GATE_CG_GITS = (
     r"git push origin (?P<ref>[A-Za-z0-9_][A-Za-z0-9._/-]{0,199})",
     r"git -C " + _GATE_CG_ABS + r" push origin (?P<cref>[A-Za-z0-9_][A-Za-z0-9._/-]{0,199})",
 )
+# The status-masking test (_gate_mask_producer) reads the same checks: one list, maintained by hand here, not
+# derived from the CI workflow or tools/run_all_checks.sh.
+_GATE_CG_CHECK_RE = re.compile("(?:{})".format("|".join(_GATE_CG_CHECKS)), re.ASCII)
 _GATE_CHECK_GIT_SHAPE_RE = re.compile(
     "(?:{})(?: > {} 2>&1)? && (?:{})".format("|".join(_GATE_CG_CHECKS), _GATE_CG_ABS, "|".join(_GATE_CG_GITS)),
     re.ASCII)
@@ -22091,27 +22159,36 @@ def gate_weakening(data):
     (it makes the pipeline fail when any stage fails, though not always with the check's own status, and the
     output is still cut). The deny is held until the segment loop ends so a
     --no-verify deny keeps its own message, and it suppresses the note. STATUS-MASKING TEST
-    (_verification_mask), on the same canonical producer (_gate_producer, every earlier segment benign, not
-    joined by '||') when the producer is its own whole pipeline: a producer followed by '||', ';' or a newline
-    and then an always-succeeding trailer (_gate_mask_trailer: true or ':', exit 0, or an echo or printf whose
-    raw text holds '$?' or '${?}') DENIES, whatever the producer's redirections, right after the sink deny and
-    before the floor, run-time and interim checks, so each earlier deny keeps its message; on a parse error the
-    complete recovered segments are read the same way after the recovered sink. A producer whose stdout goes to
-    exactly /dev/null and whose exit is never read (it ends in '&' with no wait after it, or in ';' or a newline
-    before a command whose raw text holds no '$?' or '${?}') ALLOWS-WITH-NOTE through pending_note, naming the
-    discarded output and the unread exit: that shape is a NOTE, not a deny, pending a maintainer reading of the
-    rule, since the rule names trailers by spelling and not a discard. A producer that is the last command
-    (its exit reaches the caller), joined by '&&' to what follows, or followed by '|| exit' or '|| echo TEXT'
-    is neither. Its residual: a check inside sh -c, bash -c, eval or xargs (R1); a script that masks
-    internally, or a runner off the run-form list (jest, a script run directly such as tools/run_all_checks.sh
-    || true, python3.12), which keeps the note or allow; masking inside a program (a configuration that forces
-    exit 0, a plugin); a producer that is compound, grouped or negated ({ pytest; } || true, ( pytest ) ||
-    true, ! pytest, if pytest; then :; fi), or after a non-benign prefix, or behind VAR= or env; a trailer
-    spelled otherwise (|| echo TEXT, an exit 1 made success-shaped, a trap, set +e, or a saved exit printed
-    later without a re-raise, which the interim narrowing already denies when written with '$'); /dev/null
-    spelled other than exactly (//dev/null, /proc/self/fd/N, a variable); a trailer in the segment where the
-    lexer stopped on a parse error, and the discard note on that path; the uncertain-'#' doubt path; and
-    execution outside the Bash tool. NOTE tier: every
+    (_verification_mask), on the same canonical producer (every earlier segment benign, not joined by '||'),
+    where the producer is _gate_producer or one of the check-then-git rule's checks (_gate_mask_producer reads
+    _GATE_CG_CHECKS, so tools/run_all_checks.sh and check_selftest_execution.py --suite SUITE count; both lists
+    are maintained by hand): a producer whose chain (its own pipeline stages and commands joined by '&&', each
+    simple) ends in '||', ';' or a newline and then an always-succeeding trailer (_gate_mask_trailer: true or
+    ':', exit 0, or an echo or printf with any words) DENIES, whatever the producer's redirections, right after
+    the sink deny and before the floor, run-time and interim checks, so each earlier deny keeps its message; on
+    a parse error the complete recovered segments are read the same way after the recovered sink. So
+    'pytest || echo FAIL', 'pytest; echo done', 'pytest && true || true', 'pytest && echo ok || echo fail',
+    'pytest 2>&1 | tee LOG || true' and 'pytest | tee LOG; true' deny. A producer that is its own whole
+    pipeline, whose stdout goes to exactly /dev/null and whose exit is never read (it ends in '&' with no wait
+    after it that names a job or carries -n, or in ';' or a newline before a command that is not a bare exit
+    and whose raw text holds no '$?' or '${?}') ALLOWS-WITH-NOTE through pending_note, naming the discarded
+    output and the unread exit: that shape is a NOTE, not a deny, pending a maintainer reading of the rule,
+    since the rule names trailers by spelling and not a discard. A producer that is the last command of its
+    chain (its exit reaches the caller: 'pytest && next'), or followed by '|| exit', a re-raise, or a grouped
+    echo-and-re-raise ('|| { echo FAIL; exit 1; }'), is neither. Its residual: a check inside sh -c, bash -c,
+    eval or xargs (R1); a script that masks internally, or a runner off both lists (jest, python3.12, a listed
+    script with other arguments such as tools/check_manifest.py --protected X), which keeps the note or allow;
+    masking inside a program (a configuration that forces exit 0, a plugin); a producer that is compound,
+    grouped or negated ({ pytest; } || true, ( pytest ) || true, ! pytest, if pytest; then :; fi), or after a
+    non-benign prefix, or behind VAR= or env; a chain that crosses a compound or subshell before the trailer;
+    a later listed run after the first producer (pytest; make test || true and the like keep the note); a
+    trailer spelled otherwise (a path such as /bin/true, command true, an exit 1 made success-shaped, a trailer
+    after another command such as '|| false || true', a trap, set +e, or a saved exit printed later without a
+    re-raise, which the interim narrowing already denies when written with '$'); /dev/null spelled other than
+    exactly (//dev/null, /proc/self/fd/N, a variable); a trailer in the segment where the lexer stopped on a
+    parse error, and the discard note on that path; the uncertain-'#' doubt path; and execution outside the
+    Bash tool. The deny reads only the command after the chain, so a later command that re-raises the failure
+    ('pytest || echo FAIL; exit 1') is still denied. NOTE tier: every
     other checker-shaped segment (the broad heuristic) whose failure signal is swallowed by a following
     '|| true'/'|| :', or piped into an adjacent head/tail, ALLOWS-WITH-NOTE, and so does a shape outside the
     canonical deny that _gate_flow_note sees (an unlisted tool, mode or option, a compound or grouped stage,
@@ -22451,10 +22528,11 @@ def gate_weakening(data):
             nxt_index += 1
         nxt = records[nxt_index].argv if nxt_index < len(records) else []
         # the broad checker-shape swallow ('|| true'/'|| :') and truncating-pipe
-        # ('| head/tail') HEURISTIC is too broad - a benign optional probe ('test -d /cache || true', 'pytest
-        # || true' while iterating, 'make | head' to glance at output) is common and is not a gate bypass - so
-        # it stays an ALLOW-WITH-NOTE. The narrow deny tier (a verification run whose output reaches a
-        # truncating sink, _verification_sink below) and the CONFIRMED --no-verify bypass above DENY.
+        # ('| head/tail') HEURISTIC is too broad - a benign optional probe ('test -d /cache || true', 'make |
+        # head' to glance at output) is common and is not a gate bypass - so it stays an ALLOW-WITH-NOTE. The
+        # narrow deny tiers (a verification run whose output reaches a truncating sink, _verification_sink
+        # below; a verification run followed by an always-succeeding trailer such as 'pytest || true',
+        # _verification_mask below) and the CONFIRMED --no-verify bypass above DENY.
         if sep_after == "||" and _command_word(nxt) in _EXIT_SWALLOWS:
             if pending_note is None:
                 pending_note = (

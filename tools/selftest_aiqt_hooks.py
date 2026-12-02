@@ -89,7 +89,9 @@ spans a newline, and a git whose subcommand cannot be resolved, while an
 off-roster verb and data an accepted scan consumed stay allowed; a checker-shaped segment whose failure is swallowed
 (|| true, || :) or piped into an adjacent head or tail allows with a note (unless an interim deny below refuses
 the command: the check-then-git narrowing when the command also names git or holds a $ or backquote after the
-check, or the plumbing or push-redirect deny), except that a narrow
+check, or the plumbing or push-redirect deny), except that a known verification run followed by an
+always-succeeding trailer (|| true, || echo TEXT, ; true, && X || true, | tee LOG || true) denies (gmask-* rows),
+and a narrow
 verification run on the allow-list whose output reaches a sink on the allow-list (head or tail with
 one positive line count, grep -m N/-q/-c/-l/-L, rg -q/-c/-l) denies; option-value, post-'--', and
 push/merge -n edges stay allowed; and the parse-error fallback fails safe. The interim narrowing (gcg-* rows): a
@@ -5580,12 +5582,13 @@ _GPR_ROWS = (
 )
 
 
-# The gatdis status-masking test (gmask-*, _verification_mask): a known verification run followed by an
-# always-succeeding trailer ('|| true', '|| :', '|| exit 0', '; true', '; :', an echo or printf of the prior exit)
-# denies; one whose stdout goes to /dev/null and whose exit is never read only notes, pending a maintainer
-# reading of the rule. "main" is the decision observed with the test absent (the handler run before the change);
-# with _verification_mask stubbed to return None every row gives main again, each flip row is red, and each
-# reason row (denied before by the interim narrowing, now by the trailer deny) loses the trailer message.
+# The gatdis status-masking test (gmask-*, _verification_mask): a known verification run (or one of the
+# check-then-git rule's checks) followed by an always-succeeding trailer ('|| true', '|| :', '|| exit 0', '; true',
+# '; :', any echo or printf), directly or after its own pipeline stages and commands joined by '&&', denies; one
+# whose stdout goes to /dev/null and whose exit is never read only notes, pending a maintainer reading of the
+# rule. "main" is the decision observed with the test absent (the handler run before the change); with
+# _verification_mask stubbed to return None every row gives main again, each flip row is red, and each reason
+# row (denied before by the interim narrowing, now by the trailer deny) loses the trailer message.
 _GMASK_ROWS = (
     # (label, command, main decision, decision now, kind)
     ("gmask-01", "pytest || true", "allow-note", "deny", "flip"),
@@ -5601,7 +5604,18 @@ _GMASK_ROWS = (
     ("gmask-11", "pytest > /dev/null 2>&1; printf 'rc=%s\\n' \"$?\"", "deny", "deny", "reason"),
     ("gmask-12", "pytest; echo rc=$?", "deny", "deny", "reason"),
     ("gmask-13", ">/dev/null pytest || true", "allow-note", "deny", "flip"),
+    ("gmask-20", "pytest > /dev/null || echo FAIL", "allow", "deny", "flip"),
+    ("gmask-22", "pytest | tee /abs/log; true", "allow", "deny", "flip"),
+    ("gmask-23", "make test >/dev/null 2>&1 &\nwait", "allow", "allow-note", "flip"),
+    ("gmask-27", "tools/run_all_checks.sh || true", "allow-note", "deny", "flip"),
+    ("gmask-34", "pytest; echo done", "allow", "deny", "flip"),
+    ("gmask-35", "pytest && true || true", "allow", "deny", "flip"),
+    ("gmask-36", "pytest && echo ok || echo fail", "allow", "deny", "flip"),
+    ("gmask-37", "pytest 2>&1 | tee /abs/log || true", "allow", "deny", "flip"),
+    ("gmask-38", "python3 -I -B tools/check_selftest_execution.py --suite unit || true", "allow-note", "deny",
+     "flip"),
     # the exit reaches the caller, is kept by '&&', is branched on or re-raised, or stdout is kept
+    # (gmask-40: a bare exit passes the check's status on, so no discard note; the stub cannot show that change)
     ("gmask-14", "pytest >/dev/null 2>&1", "allow", "allow", "keep"),
     ("gmask-15", "cd /r && make test > /dev/null", "allow", "allow", "keep"),
     ("gmask-16", "python3 -I -B tools/check_leaks.py >/dev/null 2>&1", "allow", "allow", "keep"),
@@ -5609,15 +5623,17 @@ _GMASK_ROWS = (
     ("gmask-18", "python3 -I -B tools/check_leaks.py > /dev/null 2>&1 && git commit -m 'fix parser'", "allow",
      "allow", "keep"),
     ("gmask-19", "pytest >/dev/null 2>&1 || exit", "allow", "allow", "keep"),
-    ("gmask-20", "pytest > /dev/null || echo FAIL", "allow", "allow", "keep"),
     ("gmask-21", "pytest 2>/dev/null; ls", "allow", "allow", "keep"),
-    ("gmask-22", "pytest | tee /abs/log; true", "allow", "allow", "keep"),
-    ("gmask-23", "make test >/dev/null 2>&1 &\nwait", "allow", "allow", "keep"),
     ("gmask-24", "grep -q foo f || true", "allow", "allow", "keep"),
     ("gmask-25", "{ pytest; } || true", "allow", "allow", "keep"),
     ("gmask-26", "sh -c 'pytest || true'", "allow", "allow", "keep"),
-    # a producer off the run-form list or outside the canonical shape keeps the note tier
-    ("gmask-27", "tools/run_all_checks.sh || true", "allow-note", "allow-note", "keep"),
+    ("gmask-39", "make test >/dev/null 2>&1 & wait %1", "allow", "allow", "keep"),
+    ("gmask-40", "pytest >/dev/null 2>&1; exit", "allow", "allow", "keep"),
+    ("gmask-41", "pytest || { echo FAIL; exit 1; }", "allow", "allow", "keep"),
+    ("gmask-42", "pytest | tee /abs/log", "allow", "allow", "keep"),
+    # a producer off both lists or outside the canonical shape keeps the note tier
+    ("gmask-43", "python3 -I -B tools/check_manifest.py --protected X || true", "allow-note", "allow-note", "keep"),
+    ("gmask-44", "pytest; make test || true", "allow-note", "allow-note", "keep"),
     ("gmask-28", "jest || true", "allow-note", "allow-note", "keep"),
     ("gmask-29", "export X=1; pytest || true", "allow-note", "allow-note", "keep"),
     ("gmask-30", "PYTEST_ADDOPTS=-q pytest || true", "allow-note", "allow-note", "keep"),
@@ -7004,8 +7020,8 @@ def _hd_bash_oracle(vectors, failures, exceptions, search_path, unterminated=_hd
 # ANSI-C escape instead); the -plain and -parsed rows hold the deny or note the split spelling now matches (the
 # note where the fallback tier only notes: cnsdif's fallback never denies, and expbnd's cd target and gatdis's
 # swallow tiers are notes), and the -none rows hold the allow of a command whose de-quoted readings spell no
-# hazard either. fbv-gatdis-swallow-parsed denies: the parsed path reads a listed verification run behind an
-# always-succeeding trailer (_verification_mask), while the parse-error rows keep the fallback's note.
+# hazard either. fbv-gatdis-swallow-parsed denies: the parsed path reads a listed verification run followed by
+# an always-succeeding trailer (_verification_mask), while the parse-error rows keep the fallback's note.
 _AI_TRAILER_VALUE = "Claude <noreply@anthropic.com>"
 _FALLBACK_VIEW_ROWS = (
     ("fbv-msg-split", "commit_msg_subst", "git co''mmit -m \"$(id)\" <<<x", "deny", True),
@@ -34120,9 +34136,10 @@ def _main_isolated(monitor):
                 "deny")
 
         # the checker-shape swallow/truncate HEURISTIC is too broad (a benign optional
-        # probe is common and is not a gate bypass), so a checker outside the run-form list ALLOWS-WITH-NOTE
-        # (gw-r). A known verification run followed by an always-succeeding trailer is the status-masking shape
-        # (_verification_mask), so it DENIES (gw-o, gw-p, gw-q, gw-u, gw-v). The truncating-pipe vectors here
+        # probe is common and is not a gate bypass), so a checker outside both lists ALLOWS-WITH-NOTE (gw-r). A
+        # known verification run, or a check the check-then-git rule lists (gw-r-listed), followed by an
+        # always-succeeding trailer is the status-masking shape (_verification_mask), so it DENIES (gw-o, gw-p,
+        # gw-q, gw-u, gw-v, gw-r-listed). The truncating-pipe vectors here
         # (gw-s, gw-t) are verification runs whose output reaches a truncating sink, so the deny tier DENIES them.
         gexpect("(gw-o) pytest || true denies (a known run behind an always-succeeding trailer)", "pytest || true",
                 "deny")
@@ -34130,7 +34147,9 @@ def _main_isolated(monitor):
         gexpect("(gw-q) make test || true denies (runner + operand behind a status-masking trailer)",
                 "make test || true", "deny")
         gexpect("(gw-r) checker-named script || true allows-with-note (name parts; finding 14)",
-                "tools/run_all_checks.sh || true", "allow-note")
+                "tools/run_checks.sh || true", "allow-note")
+        gexpect("(gw-r-listed) a check the check-then-git rule lists || true denies (status-masking trailer)",
+                "tools/run_all_checks.sh || true", "deny")
         gexpect("(gw-s) pytest | head denies (verification run into a truncating sink; deny tier)",
                 "pytest | head", "deny")
         gexpect("(gw-t) pytest -q | tail -20 denies (deny tier)", "pytest -q | tail -20", "deny")
@@ -45390,7 +45409,8 @@ def _main_isolated(monitor):
           "denies (a disclosed over-deny of text that merely names such a command); and it denies a known "
           "verification run whose output reaches "
           "a truncating sink on its allow-list (head or tail with one positive line count, grep -m N/-q/-c/-l/-L, "
-          "rg -q/-c/-l; cut, any other spelling and a sed or awk program only note), and "
+          "rg -q/-c/-l; cut, any other spelling and a sed or awk program only note), and a known "
+          "verification run followed by an always-succeeding trailer (|| true, || echo TEXT, && X || true), and "
           "ALLOWS-WITH-NOTE every other checker-shaped segment whose failure is swallowed (|| true) or "
           "truncated (| head/tail) - the broad heuristic is too broad to deny - unless the command meets "
           "one of the guard's interim denies, which run after every deny above: the check-then-git "
