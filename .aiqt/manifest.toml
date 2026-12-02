@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "314f2f49bff97f8dccb089b17dcaa4ef0252ddd1d35af8a356c0c8d266c783ea"
+tree-sha256 = "b3b9e84473f676ead6ebedeb6f8508408b0b4b9f2f8dadcb39dd1a2f0d3bf538"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -12,8 +12,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = ".aiqt/NOTICE"
-bytes = 11996
-sha256 = "bae43dcfb3e30c428f59a243370f83e2835ef9706caa5692c83f9d7137964cb3"
+bytes = 11976
+sha256 = "49c328fba019e936129fa95ad31b95350f359ced10baf6189fe3904c6b36a1cd"
 
 [[sources]]
 path = ".aiqt/assurance-schema.md"
@@ -27,8 +27,8 @@ sha256 = "9bf86b7a1a51656b13907f3422bf3bf974d3d41fa6cf2c9bc4b04686ee8f8190"
 
 [[sources]]
 path = ".aiqt/attribution.toml"
-bytes = 12189
-sha256 = "e1bc4fd9a974aa49ec48fdaebe0a59ef157f8ef85f2b18ace01e9cd568884b9a"
+bytes = 12169
+sha256 = "cb830aa455f68f81246279b54b26c1bb7fba40db3e07595f83a04587f23b1d02"
 
 [[sources]]
 path = ".aiqt/core/adapter-blocks.toml"
@@ -137,8 +137,8 @@ sha256 = "f1625261cc219e8a08ac893874d74d2f1e435683d9e552d877fefcdde6880f9d"
 
 [[sources]]
 path = ".aiqt/core/ownership.toml"
-bytes = 30755
-sha256 = "5aadc86980ca04deb727abf2159d9841f8c05f3ca39d134da47196f478c1cea8"
+bytes = 30996
+sha256 = "66dd1b4b8da13790b832cb05a940d0974c3ea216346dd5aaed3fbb3ff2ec6647"
 
 [[sources]]
 path = ".aiqt/core/profiles/worker-pack.md"
@@ -1017,18 +1017,18 @@ sha256 = "b398b46e4f87217ea6f7d5c2679568a83d99d285c8e2519cfc93040ec6d11bdd"
 
 [[sources]]
 path = ".baseline/check_palette.py"
-bytes = 18643
-sha256 = "cae71e9a43e87c5687bc50dc75784e83b3a5b643a4e9a07298294b9d270971a4"
+bytes = 27764
+sha256 = "00ed3de3eed31bdc2e0cebfaca3f8c9a7a407c32bf0f39ee212cd2d22acbdea0"
 
 [[sources]]
 path = ".baseline/opfiles-pin.toml"
-bytes = 7974
-sha256 = "ca2004fe16d4adf88d28892b1aec7ec1026533a1beebf92d07245557fb4e4f21"
+bytes = 8151
+sha256 = "f8954691e34df178489b632b31b9a19c393260e83c356d75ce8f34aba77a662d"
 
 [[sources]]
 path = ".baseline/pin.toml"
-bytes = 7626
-sha256 = "d58fe4c372546838672266f6cd25e04ed5a58ef730228f913e9196a7222acb90"
+bytes = 7803
+sha256 = "5cb764317f5573e139fbad54fd97495a2eaa7e4feece3455b23335cd0291a023"
 
 [[sources]]
 path = ".claude-plugin/marketplace.json"
@@ -2382,8 +2382,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 55526
-sha256 = "bb8dc99dcc7751bbfc564363c34a8bed92f8e1b3c172aafc99d2b90aa6768c0c"
+bytes = 55510
+sha256 = "a24368ae7b1759d16eeaf02a6d52a2056b03bc02a7c6f1f5b66aac3a32283b20"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -2487,8 +2487,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "NOTICE"
-bytes = 11996
-sha256 = "bae43dcfb3e30c428f59a243370f83e2835ef9706caa5692c83f9d7137964cb3"
+bytes = 11976
+sha256 = "49c328fba019e936129fa95ad31b95350f359ced10baf6189fe3904c6b36a1cd"
 
 [[sources]]
 path = "README.md"
@@ -2787,8 +2787,8 @@ sha256 = "450bd45de1be2170f78c25d2baf687cc8078e0fafb62959c9fee13ba4b84565d"
 
 [[sources]]
 path = "opf/site/draft-src/license.toml"
-bytes = 5565
-sha256 = "c376a98ba7e6151bfb185a9cd0f9c9f6d631b15a9d454bbf83d19564618bc6e3"
+bytes = 5055
+sha256 = "7367210aafaa9ee0014032e4241fea7c71abee4bb1872a6105412b136bf65e7c"
 
 [[sources]]
 path = "opf/site/draft-src/model.toml"
@@ -2802,18 +2802,18 @@ sha256 = "a2f161ac3b6bdf0fc7f4707974b4ce545d1befe33e58e857002788a95f3c0949"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/LICENSE"
-bytes = 7048
-sha256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+bytes = 11358
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/NOTICE.md"
-bytes = 1242
-sha256 = "deeffb1a277a0b1f591feea15ecc10fbf4fc916cf0db07885625a288cc6e3b1e"
+bytes = 4206
+sha256 = "161ad1da47a6083558c90e407b0ddd37765827c7ec304b2584497faa2992b5eb"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/baseline.css"
-bytes = 66876
-sha256 = "8a902e09bc770744e4f1a15066a0c5ef33095d829a5dc59486a502c567dac777"
+bytes = 89138
+sha256 = "392597bf9c18a0a03d6f7fb91d173dfdc2041f28070ccea8739cef98d5bbc523"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/copy.js"
@@ -2822,8 +2822,8 @@ sha256 = "9bf99b50471889b768c795af5a4f84f526cecf7622a1f1265ca3d088b31339a4"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/fonts.css"
-bytes = 1611
-sha256 = "a309a8ff4026a67fb5d10dea2c02e5b9ea2c1b32d4b18d7892015e038397396a"
+bytes = 1808
+sha256 = "b9573d444f52dc81cae6e2620aedfe819976858bd7224bfa721ec00b8880dfad"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/fonts/dancing-script-LICENSE.txt"
@@ -2831,9 +2831,9 @@ bytes = 4442
 sha256 = "c02c0002d3bbd41a16933c162888c400469c7029f1362ca9d60d5ed20ea7d157"
 
 [[sources]]
-path = "opf/site/draft/assets/baseline/fonts/dancing-script-latin-wght-normal.woff2"
-bytes = 42708
-sha256 = "51acdc0e009e1d84cca6b654c4218275d8ee33dd243f3df25f7412a824a78d99"
+path = "opf/site/draft/assets/baseline/fonts/dancing-script-wght-normal.ttf"
+bytes = 133636
+sha256 = "21808625578fe8d8cd10cb684be546dca077b27cd03a53a2f1ec11dc743c924c"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/fonts/jetbrains-mono-LICENSE.txt"
@@ -3032,8 +3032,8 @@ sha256 = "a74c1604acb4032e763afe0cf0a9ed9b4e5f4bdb76790d24a3de16a48eda5c1b"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/marks/NOTICE.md"
-bytes = 2892
-sha256 = "b39a747fb9f73ec9373bd2329060af372e14185fcdc7f91fa67ea2cda3b6dd20"
+bytes = 2925
+sha256 = "50ad83e823faacee589bc3bbb88b7f3fc77efbdd270a89d7584d1bbd421cd04e"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/marks/github-invertocat-black.svg"
@@ -3057,13 +3057,13 @@ sha256 = "195be086656233fc1a0089086d9190d28dc6abce39c2290612d1893233e1f166"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/palettes.css"
-bytes = 24177
-sha256 = "cf4bed49e0c3c16fcc8272acbf8263753e2f392db6dcdac96313540b0da220f2"
+bytes = 30769
+sha256 = "d3e4326a5c694df7479241ce1a22dc70a2624c5d4457f30cf9ee67d233b5ac55"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/rail.js"
-bytes = 2809
-sha256 = "36535faf2df8637e694ff2a57af982b9c67c9f410f80d4dfceb193c4f2d601ca"
+bytes = 3214
+sha256 = "83a27465fe49c60282e31306a64d3c19c98bd13dc8125fa75fb2a3c9c74d3bc2"
 
 [[sources]]
 path = "opf/site/draft/assets/baseline/scheme.js"
@@ -3092,8 +3092,8 @@ sha256 = "b45e169eb8ad2c1b6c7a07bbd41ad521f11b113f5214dd402b186a78d6556ed8"
 
 [[sources]]
 path = "opf/site/license/index.html"
-bytes = 11834
-sha256 = "0dbcb82f7a0de5e6fac8e457494a890ae6fc8be45ecef04d0acf611265d9ee7a"
+bytes = 11324
+sha256 = "0a49d7b658547cbd9ec2db93933ea20b98773eaa6f8b7b512021c3e02bd25c67"
 
 [[sources]]
 path = "opf/site/llms.txt"
@@ -3607,8 +3607,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "plugin/aiqt-hooks/NOTICE"
-bytes = 11996
-sha256 = "bae43dcfb3e30c428f59a243370f83e2835ef9706caa5692c83f9d7137964cb3"
+bytes = 11976
+sha256 = "49c328fba019e936129fa95ad31b95350f359ced10baf6189fe3904c6b36a1cd"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/hooks.json"
@@ -3632,8 +3632,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "plugin/aiqt/NOTICE"
-bytes = 11996
-sha256 = "bae43dcfb3e30c428f59a243370f83e2835ef9706caa5692c83f9d7137964cb3"
+bytes = 11976
+sha256 = "49c328fba019e936129fa95ad31b95350f359ced10baf6189fe3904c6b36a1cd"
 
 [[sources]]
 path = "plugin/aiqt/skills/aiqt/SKILL.md"
@@ -3772,8 +3772,8 @@ sha256 = "0e26008f86da734ec3056f2382dce7ba28997d2dc6e8b931fe4eb602ad62abe9"
 
 [[sources]]
 path = "site/draft-src/license.toml"
-bytes = 6150
-sha256 = "3b9d623ff00cae2717f6b78c71ffe84435326789ace4ba0af7a36581caa967c1"
+bytes = 5640
+sha256 = "5530d3e12e3b6dbaabce6f9d12d6316cb5581c71a88cfd784d585a4b465ef7fb"
 
 [[sources]]
 path = "site/draft-src/mappings.toml"
@@ -3797,18 +3797,18 @@ sha256 = "facc6fb0607b6b0618dd13adf74ef1c07b49fcf294aaa28feddd11d09aac7970"
 
 [[sources]]
 path = "site/draft/assets/baseline/LICENSE"
-bytes = 7048
-sha256 = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+bytes = 11358
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "site/draft/assets/baseline/NOTICE.md"
-bytes = 1242
-sha256 = "deeffb1a277a0b1f591feea15ecc10fbf4fc916cf0db07885625a288cc6e3b1e"
+bytes = 4206
+sha256 = "161ad1da47a6083558c90e407b0ddd37765827c7ec304b2584497faa2992b5eb"
 
 [[sources]]
 path = "site/draft/assets/baseline/baseline.css"
-bytes = 66876
-sha256 = "8a902e09bc770744e4f1a15066a0c5ef33095d829a5dc59486a502c567dac777"
+bytes = 89138
+sha256 = "392597bf9c18a0a03d6f7fb91d173dfdc2041f28070ccea8739cef98d5bbc523"
 
 [[sources]]
 path = "site/draft/assets/baseline/copy.js"
@@ -3817,8 +3817,8 @@ sha256 = "9bf99b50471889b768c795af5a4f84f526cecf7622a1f1265ca3d088b31339a4"
 
 [[sources]]
 path = "site/draft/assets/baseline/fonts.css"
-bytes = 1611
-sha256 = "a309a8ff4026a67fb5d10dea2c02e5b9ea2c1b32d4b18d7892015e038397396a"
+bytes = 1808
+sha256 = "b9573d444f52dc81cae6e2620aedfe819976858bd7224bfa721ec00b8880dfad"
 
 [[sources]]
 path = "site/draft/assets/baseline/fonts/dancing-script-LICENSE.txt"
@@ -3826,9 +3826,9 @@ bytes = 4442
 sha256 = "c02c0002d3bbd41a16933c162888c400469c7029f1362ca9d60d5ed20ea7d157"
 
 [[sources]]
-path = "site/draft/assets/baseline/fonts/dancing-script-latin-wght-normal.woff2"
-bytes = 42708
-sha256 = "51acdc0e009e1d84cca6b654c4218275d8ee33dd243f3df25f7412a824a78d99"
+path = "site/draft/assets/baseline/fonts/dancing-script-wght-normal.ttf"
+bytes = 133636
+sha256 = "21808625578fe8d8cd10cb684be546dca077b27cd03a53a2f1ec11dc743c924c"
 
 [[sources]]
 path = "site/draft/assets/baseline/fonts/jetbrains-mono-LICENSE.txt"
@@ -4027,8 +4027,8 @@ sha256 = "a74c1604acb4032e763afe0cf0a9ed9b4e5f4bdb76790d24a3de16a48eda5c1b"
 
 [[sources]]
 path = "site/draft/assets/baseline/marks/NOTICE.md"
-bytes = 2892
-sha256 = "b39a747fb9f73ec9373bd2329060af372e14185fcdc7f91fa67ea2cda3b6dd20"
+bytes = 2925
+sha256 = "50ad83e823faacee589bc3bbb88b7f3fc77efbdd270a89d7584d1bbd421cd04e"
 
 [[sources]]
 path = "site/draft/assets/baseline/marks/github-invertocat-black.svg"
@@ -4052,13 +4052,13 @@ sha256 = "195be086656233fc1a0089086d9190d28dc6abce39c2290612d1893233e1f166"
 
 [[sources]]
 path = "site/draft/assets/baseline/palettes.css"
-bytes = 24177
-sha256 = "cf4bed49e0c3c16fcc8272acbf8263753e2f392db6dcdac96313540b0da220f2"
+bytes = 30769
+sha256 = "d3e4326a5c694df7479241ce1a22dc70a2624c5d4457f30cf9ee67d233b5ac55"
 
 [[sources]]
 path = "site/draft/assets/baseline/rail.js"
-bytes = 2809
-sha256 = "36535faf2df8637e694ff2a57af982b9c67c9f410f80d4dfceb193c4f2d601ca"
+bytes = 3214
+sha256 = "83a27465fe49c60282e31306a64d3c19c98bd13dc8125fa75fb2a3c9c74d3bc2"
 
 [[sources]]
 path = "site/draft/assets/baseline/scheme.js"
@@ -4117,8 +4117,8 @@ sha256 = "2f6781b6a9ed743ba446b9de0ef2e8ad0bdd552e828699790d162c4ffebaf310"
 
 [[sources]]
 path = "site/license/index.html"
-bytes = 12322
-sha256 = "5788a648c1856a34c2262c0e7064cda643f0222da40eeb2bb6de16bfe93e883b"
+bytes = 11812
+sha256 = "53be2c337deabca5556933bc8e83b9606c4ae8ce01104b2d930e3071cd1b0635"
 
 [[sources]]
 path = "site/llms.txt"
@@ -4347,8 +4347,8 @@ sha256 = "deca65cf225de3c36857ff37283726916018419146faa3a0ccd6e585f08a84c6"
 
 [[sources]]
 path = "tools/check_footer.py"
-bytes = 138738
-sha256 = "49100eede30034ae13f5bc222f8f69bfee71ab6f9b6583e3ea047961772a8cbd"
+bytes = 138743
+sha256 = "771bc565c14ec9c31a4ba5995b78846606e0974c409d2a2f8c578b5fdf1c005c"
 
 [[sources]]
 path = "tools/check_gensrc_failclose.py"
@@ -4387,8 +4387,8 @@ sha256 = "48f6b50dc1fcd60a0309a45fd7e38f46ee237a482ce4e1db3002f00fc86c699c"
 
 [[sources]]
 path = "tools/check_internal_names.py"
-bytes = 344744
-sha256 = "72115ba641bf2161a1786abbe71bead5271231743897111d9d679d06f17a7721"
+bytes = 360573
+sha256 = "960610a748abe8b8e0d023df286011b5ca1be60256701e9e2e9aae57bf6e113a"
 
 [[sources]]
 path = "tools/check_leaks.py"
@@ -4672,8 +4672,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 392942
-sha256 = "94c3bef2546890a7608c46fce04f03dac270318d7d7259489ddadc6ba5a83a21"
+bytes = 392947
+sha256 = "54c9f79c296c6950eace85bf35d6c854ff7feb81ebbb69f8387da4c68c0a6c0c"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
@@ -4767,8 +4767,8 @@ sha256 = "49960dad994a6cda99e4a3c0c5dad5306eb329ea718c7e52a169feb53a1e2cdc"
 
 [[sources]]
 path = "tools/leak-hashes.txt"
-bytes = 442
-sha256 = "138df9180843eccc8dd09812fe17c45c82514936f2002a968d930ae2bc6eb9fc"
+bytes = 507
+sha256 = "9529d44a8ded739e3cee68e77202e4dfb098c989c40f6998597485833c3efc84"
 
 [[sources]]
 path = "tools/measure_hook_latency.py"
@@ -4857,8 +4857,8 @@ sha256 = "5aecceee294f85b9babc4cd0ce4261fd5fbd8949afbc448ec9b11796e3f3d028"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 374009
-sha256 = "52e91b5e8bef57fad9f24d4bf8ed1c87b8d691fb6b6392274057375db2c19ec4"
+bytes = 375014
+sha256 = "552cf65deba3c530fd0a843907d3a2395d0ead9208c968b5bf7bbf7fdfc7f4b1"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
