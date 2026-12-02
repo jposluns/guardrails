@@ -1084,6 +1084,9 @@ authority rather than estimated: the effective floor is the lesser of the floor 
 supports and falls as soon as the share is lowered, and work the share cannot run at once is queued,
 which is continuation, not a stop.
 
+Every step of a recorded maintainer decision not recorded done is an open item of the authoritative
+backlog set, held only as any other open item is held, never by a reason the assistant writes.
+
 ## Express authorization before execution
 
 A planning discussion is not authorization. Execution of a plan-initiating unit of work begins only on an
@@ -1143,6 +1146,9 @@ with nothing left pending or half-integrated. On git that close is a green merge
 
 A session resumes from its durable handoff rather than starting cold, and works under a single named
 operating mode.
+
+On resume the session re-reads the steps of every recorded maintainer decision and takes each step
+not recorded done as open work.
 
 ## A standing constraint persists across context loss
 

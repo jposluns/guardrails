@@ -162,7 +162,7 @@ path = "opf/tools/opf.py"
 fix-id = 2
 
 [[path]]
-path = "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py"
+path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
 fix-id = 32
 review-round = 1
 

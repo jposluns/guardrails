@@ -354,6 +354,9 @@ run_gate "mistakes-register-append-selftest" python3 -I -B tools/orch_register.p
 run_gate "aei-enumerator-selftest" python3 -I -B tools/aei_backlog_md.py --self-test
 run_gate "skill-selftest"  python3 -I -B tools/gen_skill.py --self-test
 run_gate "skill-drift"     python3 -I -B tools/gen_skill.py --check
+# Packaging change 3: the plugin release builder (frozen release files; writes nothing between cuts).
+run_gate "plugin-release-selftest" python3 -I -B tools/build_plugin_release.py --self-test
+run_gate "plugin-release"          python3 -I -B tools/build_plugin_release.py --check
 run_gate "gensrc-registry-selftest" python3 -I -B tools/gen_gensrc.py --self-test
 run_gate "gensrc-registry-drift" python3 -I -B tools/gen_gensrc.py --check
 run_gate "gensrc-failclose-selftest" python3 -I -B tools/check_gensrc_failclose.py --self-test

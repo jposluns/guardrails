@@ -129,13 +129,14 @@ SITE_REGENERATED = frozenset({
 # (restating_documents), site pages included; because of that whole-tree walk, the
 # opf-declaration live gate and its self-test also run in the always-run site job, so a
 # site-only change that turns them red fails every lane (the execution-reconciled registration
-# stays in the selftest-execution job).
+# stays in the selftest-execution-c job).
 # tools/check_python_floor.py reads site/development.html, site/install/index.html,
 # opf/site/adopt.md and opf/site/adopt/index.html; its live gate runs in the always-run registry job in every run and in
 # two of the three config lanes (the malformed lane excludes the bare launch, which stays in the
 # combined and system lanes), so those pages need no exclusion either. What the fast lane
-# deliberately gives up for a site-only train is every check in the 51 skipped jobs
-# (opf-tooling-a, opf-tooling-b, opf-tooling-c, selftest-execution, git-fixture-env-core,
+# deliberately gives up for a site-only train is every check in the 53 skipped jobs
+# (opf-tooling-a, opf-tooling-b, opf-tooling-c, selftest-execution-a, selftest-execution-b,
+# selftest-execution-c, git-fixture-env-core,
 # opf-host-patch, git-fixture-env-core-host-patch, the 43 config shard jobs and
 # byte-canon-matrix): every step of those jobs is skipped, and of their commands only the
 # child-status probe, the opf-declaration live gate and its selftest-execution suite, and

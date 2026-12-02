@@ -5,8 +5,11 @@ placeholder page each keeps (noindex, linking the root).
   gen_draft_site.py              write every registered page
   gen_draft_site.py --check      exit 1 if any target differs from a fresh build or a page folder holds an
                                  unlisted page or a leftover temporary page file (TEMP_NAME_RE),
-                                 2 if one cannot be read or a root-relative link resolves
-                                 to nothing the site serves (both checks also run on a normal run); it
+                                 2 if one cannot be read, a root-relative link resolves
+                                 to nothing the site serves, or a page names a site path
+                                 (its own https origin, or a root-relative path of 2 or more
+                                 segments in its text) that the site tree lacks
+                                 (named_path_findings); these checks also run on a normal run; it
                                  also compares the reference CLI status lines (STATUS_LINES)
   gen_draft_site.py --self-test  assert the shell, the components, the refusals and the base-path rules
 
@@ -556,7 +559,7 @@ def _inline(site, value, cell=False):
 # it), rendered wherever the $HOOK_COUNT token appears, so a hook added to or removed from the manifest drifts
 # the pages that state it. The self-test row hooks/live-count-matches-registration holds the live count to the
 # number of launchers the committed plugin hooks.json registers.
-HOOKS_JSON = "plugin/aiqt-guardrails-hooks/hooks/hooks.json"
+HOOKS_JSON = "plugin/aiqt-hooks/hooks/hooks.json"
 HOOKS_SOURCE = ".aiqt/core/hooks/manifest.toml"
 
 
@@ -852,6 +855,118 @@ def _version_and_status(root=None):
             if isinstance(date, str) and date:
                 return "AIQT pack " + version, "Published " + date
     raise RefusedPage("changelog.toml: no dated release entry for VERSION {}".format(version))
+
+
+# The unified-version site text (packaging change 6, check N4): from the first unified pack release on, the skill,
+# the plugins and the pack carry one version (the maintainer's unified-version ruling, with its ruled wording), so the aiqt.ai data
+# files must no longer describe two independent versions. On a release VERSION at or above VERSION_TEXT_FIRST:
+#   - the install-details data file must carry the ruled sentence with both numbers equal to VERSION in a string
+#     value (a TOML comment does not count, and TOML escapes are decoded first), and the retired phrase must be gone
+#     from it;
+#   - on each of the three pages (install-details, teams, future), every sentence of the ruled form must name
+#     VERSION twice, so the ruled sentence itself passes on every one of them;
+#   - on each of the three pages, every other Skill version mention is refused when it names a version at or below
+#     VERSION: "chat Skill (1.0.6)", "chat Skill (v1.0.6)", "chat Skill, version 1.0.6,", "chat Skill&nbsp;(1.0.6)",
+#     "chat Skill 1.0.6" and "The Skill is version 1.0.6." (no matching clause) alike. A mention above VERSION is a
+#     roadmap mention and passes ("The repository Skill is version 1.2.0 work, in development." or "A later chat
+#     Skill (2.0) is planned." at VERSION 1.1.1), and so do "the 1.2.0 design" and "Every Skill is
+#     version-controlled", which tie no number to the Skill.
+# The refusals judge both the raw text (a stale form in a TOML comment is refused too) and the decoded string values
+# (an escaped spelling cannot get past them); only the presence rule is limited to the values. Like every alignment
+# rule it is a release-time rule: a development VERSION (X.Y.Z-dev, main between cuts) and a release below the first
+# are not judged. Read from ROOT, like the page data and the control strip; build() runs it for the declared pages
+# only, so a refusal is exit 2 in both modes.
+VERSION_TEXT_FIRST = "1.1.1"
+VERSION_TEXT_SENTENCE = "The Skill is version {0}, matching AIQT pack release {0}."
+VERSION_TEXT_SENTENCE_FILE = "install-details.toml"
+VERSION_TEXT_RETIRED_PHRASE = "carries its own version"
+VERSION_TEXT_PLAIN_FILES = ("teams.toml", "future.toml")
+_VERSION_TEXT_NUMBER = r"[0-9]+(?:\.[0-9]+)+"
+# A gap between "Skill" and the version it names: whitespace (\s on a str pattern matches the no-break space
+# character too), a no-break space as an HTML entity, and the comma of an apposition.
+_VERSION_TEXT_GAP = r"(?:\s|&nbsp;|&#160;|&#[xX]0*[aA]0;|,)"
+_VERSION_TEXT_SENTENCE_RE = re.compile(r"Skill is version ({0}), matching AIQT pack release ({0})".format(
+    _VERSION_TEXT_NUMBER), re.IGNORECASE)
+_VERSION_TEXT_MENTION_RE = re.compile(
+    (r"(?:\bchat{g}+)?\bSkill{g}*(?P<open>\({g}*)?(?:(?:is|was){g}+)?(?:version{g}*)?v?(?P<number>{n})"
+     r"(?(open)\)?)").format(g=_VERSION_TEXT_GAP, n=_VERSION_TEXT_NUMBER), re.IGNORECASE)
+
+
+def _version_text_key(number):
+    """The comparable key of a version number as the site text spells it ('2.0' is (2, 0, 0)); None when a part is
+    too long to convert (judged as not above VERSION, so refused)."""
+    try:
+        parts = tuple(int(part) for part in number.split("."))
+    except ValueError:
+        return None
+    return parts + (0,) * (3 - len(parts))
+
+
+def _version_text_values(node):
+    """Every string value in a parsed TOML document, in document order."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _version_text_values(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _version_text_values(value)
+
+
+def version_text_problems(root=None, src="site/draft-src"):
+    """Every way the aiqt.ai data files under root/src break the unified-version site text (check N4 above), as a
+    list of messages; empty on a development VERSION, on a release below VERSION_TEXT_FIRST, or when the text
+    holds. RefusedPage (cannot evaluate) when VERSION or a named data file cannot be read or parsed, or VERSION is
+    neither X.Y.Z nor X.Y.Z-dev."""
+    root = ROOT if root is None else Path(root)
+    try:
+        with open(root / "VERSION", encoding="utf-8") as handle:
+            version = handle.read().strip()
+    except (OSError, UnicodeError) as exc:
+        raise RefusedPage("site version text: cannot read VERSION ({})".format(exc)) from exc
+    tree = parse_tree_version(version)
+    if tree is None:
+        raise RefusedPage("site version text: VERSION {!r} is neither X.Y.Z nor X.Y.Z{}".format(version, DEV_SUFFIX))
+    if tree[1] or tree[0] < _parse(VERSION_TEXT_FIRST):
+        return []
+    texts = {}
+    for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
+        try:
+            with open(root / src / name, encoding="utf-8") as handle:
+                raw = handle.read()
+        except (OSError, UnicodeError) as exc:
+            raise RefusedPage("site version text: cannot read {}/{} ({})".format(src, name, exc)) from exc
+        try:
+            values = "\n".join(_version_text_values(tomllib.loads(raw)))
+        except (RecursionError, MemoryError, ValueError) as exc:
+            raise RefusedPage("site version text: cannot parse {}/{} ({}: {})".format(
+                src, name, type(exc).__name__, exc)) from exc
+        texts[name] = (raw, values)
+    problems = []
+    ruled = VERSION_TEXT_SENTENCE.format(version)
+    details_raw, details_values = texts[VERSION_TEXT_SENTENCE_FILE]
+    details_where = "{}/{}".format(src, VERSION_TEXT_SENTENCE_FILE)
+    if ruled not in details_values:
+        problems.append("{}: lacks the ruled sentence {!r} in a string value".format(details_where, ruled))
+    for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
+        where = "{}/{}".format(src, name)
+        found = {}
+        for kind, text in zip(("raw", "values"), texts[name]):
+            found[kind] = []
+            for match in _VERSION_TEXT_SENTENCE_RE.finditer(text):
+                if (match.group(1), match.group(2)) != (version, version):
+                    found[kind].append("{}: {!r} must name VERSION {} twice".format(where, match.group(0), version))
+            for match in _VERSION_TEXT_MENTION_RE.finditer(_VERSION_TEXT_SENTENCE_RE.sub(" ", text)):
+                key = _version_text_key(match.group("number"))
+                if key is None or key <= tree[0]:
+                    found[kind].append("{}: names a separate Skill version ({!r})".format(where, match.group(0)))
+        # A mention in a plain string value is in the raw text too: the decoded values add only what the raw text
+        # does not already name (an escaped spelling).
+        problems.extend(found["raw"] + [problem for problem in found["values"] if problem not in found["raw"]])
+    if any(VERSION_TEXT_RETIRED_PHRASE.lower() in text.lower() for text in (details_raw, details_values)):
+        problems.append("{}: still says the Skill {!r}".format(details_where, VERSION_TEXT_RETIRED_PHRASE))
+    return problems
 
 
 def _c_control(site, doc, where):
@@ -2048,6 +2163,10 @@ def build(pages=None, sites=SITES, registered=True, tree=ROOT):
         if set(outputs) != targets:
             raise RefusedPage("built outputs {} differ from GENSRC_OUTPUTS {}".format(
                 sorted(outputs), sorted(targets)))
+        # The unified-version site text (check N4), on the declared aiqt.ai data files.
+        problems = version_text_problems(ROOT, SITES[0]["src"])
+        if problems:
+            raise RefusedPage("the unified-version site text does not hold: " + "; ".join(problems))
     return outputs
 
 
@@ -2127,6 +2246,102 @@ def unresolved_links(outputs, sites=SITES, tree=ROOT):
     return found
 
 
+class _NamedText(HTMLParser):
+    """The text a page shows (code and prose alike, character references decoded) and every attribute value of
+    every element ((tag, attribute, value): an anchor's or a link's href, a title, a meta content), so a path
+    the page names in words is read as well as one it links or carries in an attribute."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text = []
+        self.attrs = []
+
+    def handle_starttag(self, tag, attrs):
+        self.attrs.extend((tag, name, value) for name, value in attrs if isinstance(value, str))
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+# A root-relative path named in a page's text: 2 or more segments ("/downloads/SHA256SUMS"), or 1 segment that
+# ends in a file extension ("/marketplace.json"), so a slash command such as "/plugin" or "/reload-plugins" is
+# not read as a path. It is read only at the start of a text run or after whitespace or an opening bracket or
+# quote, so a path that continues other text is not read: "<project>/.claude/skills" (after ">"),
+# "#!/usr/bin/env" (after "!"), "{root}/tools/check.py" (after "}"), a word, a number or another URL.
+_NAMED_ROOT_PATH = re.compile(
+    r"(?<![^\s(\[\"'" + chr(0x201C) + chr(0x2018) + r"])"
+    r"(/[A-Za-z0-9._~%-]+(?:/[A-Za-z0-9._~%-]*)+|/[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*\.[A-Za-z][A-Za-z0-9]*)"
+    r"(?!\.?[A-Za-z0-9_~%/-])")
+# The trailing sentence punctuation a named path or URL never ends with.
+_NAMED_TRAIL = ".,;:!?"
+
+
+def _site_path_present(site, path, pages, redirects, tree):
+    """True when the root-relative `path` (no #fragment or ?query) is a page the site generates, the source
+    of a rule in its live root's _redirects file, or a file in its live root tree: the path as-is, plus
+    ".html", or its folder's index.html."""
+    if path in pages or path in redirects:
+        return True
+    rel = path.strip("/")
+    if rel and any(unquote(segment) in ("", ".", "..") for segment in rel.split("/")):
+        return False
+    live = Path(tree) / site["live"]
+    candidates = [live / rel / "index.html"] if rel else [live / "index.html"]
+    if rel and not path.endswith("/"):
+        candidates += [live / rel, live / (rel + ".html")]
+    return any(candidate.is_file() for candidate in candidates)
+
+
+def _own_address(site):
+    """The pattern of the site's own address in any of the forms a reader would follow: its https origin
+    (_origin), also with http, with a www. host, with no scheme ("aiqt.ai/marketplace.json") and with the
+    scheme and host in any letter case; group 1 is the path (None for the bare host). It is not read inside
+    another host name or an email address (after a word character, ".", "@" or "-"), nor when the host runs on
+    ("aiqt.ai.example"). Over-read, stated: another host's URL whose path holds the host name after a "/"
+    ("example.com/aiqt.ai/x") is read as the site's address."""
+    host = re.escape(_origin(site).split("://", 1)[1])
+    return re.compile(r"(?<![\w.@-])(?i:(?:https?://)?(?:www\.)?" + host + r")(/[^\s\"'<>()]*)?(?![\w.-])")
+
+
+def named_path_findings(outputs, sites=SITES, tree=ROOT):
+    """Every site path a built page names that the site tree lacks, so a page never points a reader at a file
+    the published site does not serve. A path is named by the site's own address (_own_address: its origin with
+    https or http, with or without www. or a scheme, in any case) in the page's text or in any attribute value
+    of any element (an anchor's or a link's href, a title), or as a root-relative path in its text
+    (_NAMED_ROOT_PATH: 2 or more segments, or 1 segment with a file extension; a root-relative href is
+    unresolved_links' to judge). It must resolve as _site_path_present says, in the site's live root under
+    `tree`; the #fragment and ?query are set aside. A path a release renders later (the hosted marketplace) is
+    therefore named only once that file is in the tree. Each finding says what was read as a site path and
+    where, so text that is not a site path can be told apart and reworded. Residue, not read: a root-relative
+    path in an attribute other than as the site's address (unresolved_links reads root-relative href and src
+    values only), a root-relative path that continues other text (after ">", "}", "!", "=" or a word), a
+    1-segment root-relative path with no file extension, and a path split by markup across text runs."""
+    found = []
+    for site in sites:
+        prefix = site["root"] + "/"
+        rels = sorted(target[len(prefix):] for target in outputs if target.startswith(prefix))
+        pages = {_page_url(site, rel) for rel in rels}
+        redirects = _redirect_sources(Path(tree) / site["live"] / "_redirects")
+        own = _own_address(site)
+        address = "the {} site address".format(_origin(site).split("://", 1)[1])
+        for rel in rels:
+            parser = _NamedText()
+            parser.feed(outputs[prefix + rel])
+            parser.close()
+            text = "\n".join(parser.text)  # each text run on its own line: no path runs on into the next
+            named = [(m.group(1) or "/", address + " in the page text") for m in own.finditer(text)]
+            named += [(m.group(1) or "/", "{} in the {} attribute of <{}>".format(address, attr, tag))
+                      for tag, attr, value in parser.attrs for m in own.finditer(value)]
+            named += [(m.group(1), "a root-relative site path in the page text")
+                      for m in _NAMED_ROOT_PATH.finditer(text)]
+            for value, how in named:
+                path = value.rstrip(_NAMED_TRAIL).partition("#")[0].split("?", 1)[0] or "/"
+                if not _site_path_present(site, path, pages, redirects, tree):
+                    found.append("{}{}: names {} (read as {}) but {}/ holds no file at that path".format(
+                        prefix, rel, value.rstrip(_NAMED_TRAIL), how, site["live"]))
+    return sorted(set(found))
+
+
 # The name run() gives a page's temporary file beside its target: "." + the target's name + "." + the
 # writing process id + ".tmp", or, when a file is already at that name, the same with "." + n inserted
 # before ".tmp" (_temp_names). One left in a page folder (a run killed between its write and its replace)
@@ -2197,7 +2412,7 @@ def run(root, check, outputs=None):
         print("error: refused: {}".format(exc), file=sys.stderr)
         return 2
     try:
-        unresolved = unresolved_links(outputs)
+        unresolved = unresolved_links(outputs) + named_path_findings(outputs)
     except (OSError, ValueError) as exc:
         print("error: cannot read a redirects file ({}); fail-closed".format(exc), file=sys.stderr)
         return 2
@@ -3245,6 +3460,137 @@ def _self_test():
                for label in (dev_label, cut_label))
            and "<dd>AIQT pack " in control and bare_label.search(control) is None,
            (dev_label, cut_label, control))
+
+    # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the three data
+    # files under a temporary root; the good text carries the ruled sentence and keeps the roadmap's "1.2.0 design"
+    # and "development assistant (1.2.0)" mentions, so the targeted patterns are shown not to ban every version
+    # number. Each negative fixture breaks exactly one rule at VERSION 1.1.1 (one also at 1.2.0), so each row is
+    # held by its own pattern; a development VERSION and a release below 1.1.1 are not judged even with the
+    # pre-cut text; a malformed VERSION or a missing data file cannot be evaluated; and build() refuses a page set
+    # whose text the check refuses (the wiring row, with the check standing in).
+    good_details = ("html = '''Do not unzip it. The Skill is version {v}, matching AIQT pack release {v}.'''\n")
+    good_teams = ("html = '''With the chat Skill, that record lives in the conversation. Repository-level records "
+                  "are part of the 1.2.0 design, in development. The development assistant (1.2.0) is not "
+                  "available yet.'''\n")
+    good_future = "html = '''What you can use today is the AIQT chat assistant, which each person adds.'''\n"
+    stale_details = ("html = '''Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT "
+                     "pack release 1.0.5.'''\n")
+
+    def text_problems(version_text, details=None, teams=good_teams, future=good_future, drop=None):
+        with tempfile.TemporaryDirectory(prefix="gen-draft-site-version-text-") as tmp:
+            data = Path(tmp) / "site" / "draft-src"
+            data.mkdir(parents=True)
+            (Path(tmp) / "VERSION").write_text(version_text, encoding="utf-8")
+            v = version_text.strip()
+            files = {VERSION_TEXT_SENTENCE_FILE: good_details.format(v=v) if details is None else details,
+                     "teams.toml": teams, "future.toml": future}
+            for name, text in files.items():
+                if name != drop:
+                    (data / name).write_text(text, encoding="utf-8")
+            return version_text_problems(tmp)
+
+    for label, version_text, kwargs in (
+            ("n4/dev-version-not-judged", "1.1.1-dev\n",
+             {"details": stale_details, "teams": "the chat Skill (1.0.6)\n",
+              "future": "(its chat Skill is version 1.0.6)\n"}),
+            ("n4/release-below-first-not-judged", "1.0.5\n",
+             {"details": stale_details, "teams": "the chat Skill (1.0.6)\n"}),
+            ("n4/ruled-text-at-1.1.1-passes-with-roadmap-1.2.0", "1.1.1\n", {}),
+            ("n4/ruled-text-at-1.2.0-passes", "1.2.0\n", {})):
+        got = accepted(label, lambda: text_problems(version_text, **kwargs))
+        expect(label, got == [], got)
+    for label, version_text, kwargs, needle in (
+            ("n4/install-details-without-ruled-sentence-refused", "1.1.1\n",
+             {"details": "html = '''Do not unzip it.'''\n"}, "lacks the ruled sentence"),
+            ("n4/retired-phrase-beside-ruled-sentence-refused", "1.1.1\n",
+             {"details": good_details.format(v="1.1.1") + "# The Skill carries its own version.\n"},
+             "carries its own version"),
+            ("n4/second-sentence-naming-1.1.0-refused", "1.1.1\n",
+             {"details": good_details.format(v="1.1.1")
+              + "note = '''The Skill is version 1.1.0, matching AIQT pack release 1.1.1.'''\n"},
+             "must name VERSION 1.1.1 twice"),
+            ("n4/sentence-naming-1.1.1-at-1.2.0-refused", "1.2.0\n",
+             {"details": good_details.format(v="1.2.0")
+              + "note = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"},
+             "must name VERSION 1.2.0 twice"),
+            ("n4/teams-chat-skill-version-refused", "1.1.1\n",
+             {"teams": good_teams + "note = '''the chat Skill (1.0.6) where the assistant accepts Skills'''\n"},
+             "teams.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
+            ("n4/teams-skill-is-version-refused", "1.1.1\n",
+             {"teams": good_teams + "note = '''(its chat Skill is version 1.0.6)'''\n"},
+             "teams.toml: names a separate Skill version ('chat Skill is version 1.0.6')"),
+            ("n4/future-skill-is-version-refused", "1.1.1\n",
+             {"future": "html = '''the AIQT chat assistant (its chat Skill is version 1.0.6), which'''\n"},
+             "future.toml: names a separate Skill version ('chat Skill is version 1.0.6')"),
+            ("n4/future-chat-skill-version-refused", "1.1.1\n",
+             {"future": "html = '''the chat Skill (1.1.1)'''\n"},
+             "future.toml: names a separate Skill version ('chat Skill (1.1.1)')")):
+        got = accepted(label, lambda: text_problems(version_text, **kwargs))
+        expect(label, len(got) == 1 and needle in got[0], got)
+    # The pre-cut install-details sentence itself breaks two rules at once: the ruled sentence is missing and the
+    # retired phrase is there.
+    got = accepted("n4/pre-cut-install-details-sentence-refused", text_problems, "1.1.1\n", stale_details)
+    expect("n4/pre-cut-install-details-sentence-refused",
+           len(got) == 2 and "lacks the ruled sentence" in got[0] and "carries its own version" in got[1], got)
+    # A roadmap mention that ties a version ABOVE VERSION to the Skill passes, and the ruled
+    # sentence itself passes on every page where it belongs (install-details, teams and future), as do a Skill
+    # sentence with no number and a version number not tied to the Skill. Red if the mention rule refuses every
+    # number (the above-VERSION reading reverted) or stops masking the ruled sentence before it looks for mentions.
+    ruled_111 = "html = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"
+    for label, kwargs in (
+            ("n4/teams-roadmap-skill-is-version-1.2.0-work-passes",
+             {"teams": good_teams + "note = '''The repository Skill is version 1.2.0 work, in development.'''\n"}),
+            ("n4/future-roadmap-chat-skill-2.0-passes",
+             {"future": good_future + "note = '''A later chat Skill (2.0) is planned.'''\n"}),
+            ("n4/teams-ruled-sentence-passes", {"teams": good_teams + ruled_111.replace("html", "note")}),
+            ("n4/future-ruled-sentence-passes", {"future": good_future + ruled_111.replace("html", "note")}),
+            ("n4/skill-without-number-and-unrelated-number-pass",
+             {"teams": good_teams + "note = '''Every Skill is version-controlled. Claude Code 2.1.295.'''\n"})):
+        got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
+        expect(label, got == [], got)
+    # Each stale spelling of a separate Skill version at or below VERSION is refused on both
+    # the teams and the future page (one problem each); an extra "The Skill is version 1.0.6." on install-details
+    # beside the ruled sentence is refused; a ruled sentence that sits only in a TOML comment does not satisfy the
+    # presence rule; a TOML-escaped stale spelling is refused (the decoded values are judged); and a ruled-form
+    # sentence naming another version on the teams page is refused as such. Red if the gap, the "v" prefix, the
+    # optional "version" word, the install-details mention scan, the values-only presence rule or the decoded scan
+    # is reverted.
+    for page in ("teams", "future"):
+        base = good_teams if page == "teams" else good_future
+        for slug, stale in (("v-prefix", "chat Skill (v1.0.6)"), ("comma-version", "chat Skill, version 1.0.6,"),
+                            ("nbsp-entity", "chat Skill&nbsp;(1.0.6)"), ("bare-number", "chat Skill 1.0.6")):
+            label = "n4/{}-{}-refused".format(page, slug)
+            got = accepted(label, lambda: text_problems(
+                "1.1.1\n", **{page: base + "note = '''the {} where the assistant accepts Skills'''\n".format(stale)}))
+            expect(label, len(got) == 1 and "{}.toml: names a separate Skill version".format(page) in got[0], got)
+    for label, kwargs, needle in (
+            ("n4/install-details-extra-skill-is-version-refused",
+             {"details": good_details.format(v="1.1.1") + "note = '''The Skill is version 1.0.6.'''\n"},
+             "install-details.toml: names a separate Skill version ('Skill is version 1.0.6')"),
+            ("n4/ruled-sentence-only-in-toml-comment-refused",
+             {"details": "# The Skill is version 1.1.1, matching AIQT pack release 1.1.1.\n"
+                         "html = '''Do not unzip it.'''\n"},
+             "lacks the ruled sentence"),
+            ("n4/toml-escaped-chat-skill-version-refused",
+             {"teams": good_teams + 'note = "the chat Skill \\u00281.0.6)"\n'},
+             "teams.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
+            ("n4/teams-ruled-form-naming-1.1.0-refused",
+             {"teams": good_teams + "note = '''The Skill is version 1.1.0, matching AIQT pack release 1.1.1.'''\n"},
+             "teams.toml: 'Skill is version 1.1.0, matching AIQT pack release 1.1.1' must name VERSION 1.1.1 twice")):
+        got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
+        expect(label, len(got) == 1 and needle in got[0], got)
+    refused("n4/unparseable-data-file-refused", text_problems, "1.1.1\n", None, "html = '''unterminated\n")
+    for label, version_text, drop in (("n4/malformed-version-refused", "1.1.1-rc1\n", None),
+                                      ("n4/missing-teams-file-refused", "1.1.1\n", "teams.toml")):
+        refused(label, text_problems, version_text, None, good_teams, good_future, drop)
+    real_text_problems = globals()["version_text_problems"]
+    globals()["version_text_problems"] = lambda root=None, src="site/draft-src": ["n4 stand-in problem"]
+    try:
+        message = refused("n4/build-refuses-what-the-check-refuses", build)
+        expect("n4/build-refuses-what-the-check-refuses", "n4 stand-in problem" in message, message)
+    finally:
+        globals()["version_text_problems"] = real_text_problems
+
     clause = rendered('component = "clause"\nid = "st-1"\nnum = "1"\ntitle = "T"\nlbl = "Clause 1"\n'
                       'rail = "T"\n')
     expect("component/clause", clause == (
@@ -4527,6 +4873,63 @@ def _self_test():
         expect(name, len(got) == want, got)
     got = unresolved_links(with_link(outputs, staged_home, '<a href=" /development">x</a>'), staged_)
     expect("links/staged-whitespace-named", len(got) == 1 and "leading or trailing whitespace" in got[0], got)
+
+    # Named site paths (named_path_findings): a page may name, in its text or an anchor, only a site path the
+    # site tree holds, so the install page never points at a release file (the hosted marketplace,
+    # SHA256SUMS) before the cut renders it. The declared pages pass on this tree; each case adds 1 name.
+    expect("named/live-clean", named_path_findings(live_outputs) == [], named_path_findings(live_outputs))
+    live_home = "site/index.html"
+    for name, markup, want in (
+            ("named/own-origin-absent-in-code-flagged", "<pre>/plugin marketplace add https://aiqt.ai/absent.json"
+             "</pre>", 1),
+            ("named/own-origin-absent-in-prose-flagged", "<p>See https://aiqt.ai/downloads/absent.zip.</p>", 1),
+            ("named/own-origin-absent-anchor-flagged", '<a href="https://aiqt.ai/absent/">x</a>', 1),
+            ("named/root-relative-absent-in-prose-flagged", "<p>each listed in /downloads/ABSENTSUMS</p>", 1),
+            ("named/own-origin-file-passes", "<p>Read https://aiqt.ai/llms.txt.</p>", 0),
+            ("named/own-origin-page-with-fragment-passes", "<p>https://aiqt.ai/install/#plugin</p>", 0),
+            ("named/own-origin-redirect-source-passes", "<p>https://aiqt.ai/rule1</p>", 0),
+            ("named/root-relative-file-passes", "<p><code>/downloads/aiqt-instructions.md</code>.</p>", 0),
+            ("named/slash-command-not-a-path", "<pre>/plugin install aiqt@aiqt\n/reload-plugins</pre>", 0),
+            ("named/other-origin-not-judged", "<p>https://opfiles.ai/absent.json and https://example.com/a/b</p>",
+             0),
+            ("named/lookalike-host-not-judged", "<p>https://aiqt.ai.example/absent.json</p>", 0),
+            ("named/subdomain-not-judged", "<p>https://sub.aiqt.ai/absent.json</p>", 0),
+            ("named/email-address-not-judged", "<p>Write to security@aiqt.ai.</p>", 0),
+            # Text that continues into a slash is not a site path: none of these is read.
+            ("named/after-angle-bracket-not-a-path", "<p>&lt;project&gt;/.claude/skills/aiqt</p>", 0),
+            ("named/shebang-not-a-path", "<pre>#!/usr/bin/env python3</pre>", 0),
+            ("named/after-brace-not-a-path", "<p>{root}/tools/check.py</p>", 0),
+            # Every form of the site's own address a reader would follow is read.
+            ("named/own-host-no-scheme-flagged", "<p>aiqt.ai/absent.json</p>", 1),
+            ("named/own-origin-http-flagged", "<p>http://aiqt.ai/absent.json</p>", 1),
+            ("named/own-origin-www-flagged", "<p>https://www.aiqt.ai/absent.json</p>", 1),
+            ("named/own-origin-upper-case-flagged", "<p>HTTPS://AIQT.AI/absent.json</p>", 1),
+            ("named/root-relative-one-segment-file-flagged", "<p>Add /absent.json first.</p>", 1),
+            ("named/root-relative-one-segment-file-passes", "<p>Read /llms.txt.</p>", 0),
+            ("named/own-origin-in-title-flagged", '<a href="/install/" title="https://aiqt.ai/absent.json">x</a>',
+             1),
+            ("named/own-origin-in-link-href-flagged", '<link rel="alternate" href="https://aiqt.ai/absent.json">',
+             1)):
+        got = named_path_findings(with_link(live_outputs, live_home, markup))
+        expect(name, len(got) == want, got)
+    # Each finding names what was read as a site path and how, not only the site tree.
+    for name, markup, how in (
+            ("named/message-root-relative", "<p>{root} /tools/absent.py</p>",
+             "names /tools/absent.py (read as a root-relative site path in the page text) but site/ holds"),
+            ("named/message-own-address", "<p>https://aiqt.ai/absent.json</p>",
+             "names /absent.json (read as the aiqt.ai site address in the page text) but site/ holds"),
+            ("named/message-attribute", '<a href="/install/" title="https://aiqt.ai/absent.json">x</a>',
+             "names /absent.json (read as the aiqt.ai site address in the title attribute of <a>) but site/")):
+        got = named_path_findings(with_link(live_outputs, live_home, markup))
+        expect(name, len(got) == 1 and how in got[0], got)
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-named-") as named_tree:
+        os.makedirs(Path(named_tree) / "site")
+        one = {live_home: "<main><pre>/plugin marketplace add https://aiqt.ai/marketplace.json</pre></main>"}
+        got = named_path_findings(one, (SITES[0],), named_tree)
+        expect("named/catalog-before-cut-flagged", len(got) == 1 and "/marketplace.json" in got[0], got)
+        Path(named_tree, "site", "marketplace.json").write_text("{}\n", encoding="utf-8")
+        got = named_path_findings(one, (SITES[0],), named_tree)
+        expect("named/catalog-after-cut-passes", got == [], got)
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-bare-") as bare:
         for site_ in SITES:
             os.makedirs(Path(bare) / site_["live"])
@@ -5576,9 +5979,15 @@ def _self_test():
           "cycle, base path, every "
           "component's reference markup, the control strip's Version and Status on a cut and on a "
           "development VERSION (a missing, malformed, mismatched or not-above [unreleased] or an undated latest "
-          "release refused, the Version cell named \"AIQT pack <version>\", never bare), the data-file refusals, "
-          "derived scripts with rail.js only where "
-          "the rail lists sections, the link rules, kept live paths, the mappings bodies, promotion "
+          "release refused, the Version cell named \"AIQT pack <version>\", never bare), "
+          "the unified-version site text from release 1.1.1 on (the ruled install-details "
+          "sentence required with both numbers equal to VERSION, the retired phrase and a separate team or "
+          "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
+          "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
+          "the rail lists sections, the link rules, named site paths held to the site tree (every own-address "
+          "form, attribute values and 1-segment files read, text running into a slash not read, each finding "
+          "naming what it read as a path), kept live paths, "
+          "the mappings bodies, promotion "
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
           "a symbolically linked parent directory there refused, each layer of the read driven on its "

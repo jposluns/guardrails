@@ -38,7 +38,7 @@ format-version = 1
 
 [detect]
 names = ["TODO.md", "changelog.toml", "roadmap.toml", "pending-fixes.toml", "orchestration.json", "orchestration.local.json"]
-keys = ["mistakes_register", "attestations", "pending_decisions", "handoff", "findings", "mode", "state_dir", "lease", "record"]
+keys = ["mistakes_register", "attestations", "pending_decisions", "handoff", "findings", "mode", "state_dir", "lease", "record", "decided_steps"]
 flags = ["--backlog"]
 modules = ["aiqt_hooks", "check_mistakes_register"]
 
@@ -281,6 +281,18 @@ path = "tools/check_artifact_checksums.py"
 records = ["changelog.toml"]
 disposition = "stays-outside-store"
 reason = "It reads changelog.toml, and where changelog.toml lives in OPF awaits the maintainer's ruling."
+
+[[reader]]
+path = "tools/build_plugin_release.py"
+records = ["changelog.toml"]
+disposition = "stays-outside-store"
+reason = "It reads the release record's [release.artifacts] digests from changelog.toml to choose and check the plugin archives it writes, and where changelog.toml lives in OPF awaits the maintainer's ruling."
+
+[[reader]]
+path = "tools/gen_skill.py"
+records = ["changelog.toml"]
+disposition = "stays-outside-store"
+reason = "It reads the releases changelog.toml records, through the plugin release builder's parser, to admit in site/downloads exactly the files that builder writes for them, and where changelog.toml lives in OPF awaits the maintainer's ruling."
 
 [[reader]]
 path = "tools/check_versions.py"

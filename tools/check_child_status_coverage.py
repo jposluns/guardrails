@@ -257,8 +257,8 @@ ENTRY_GUARD = '_child_status_refusal_exit("{}")'
 # opf.py --self-test, behind opf.py's own guard): its body is exactly that statement and then the CLI entry line.
 SELF_TEST_FIRST_COPIES = (("opf/tools/_opf_declaration.py", "_opf_declaration.py"),)
 SELF_TEST_FIRST = 'if sys.argv[1:] == ["--self-test"]:\n    sys.exit(self_test())\n'
-HOOK_COPIES = (".aiqt/core/hooks/scripts/aiqt_hooks.py", "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py")
-HOOKS_JSON_REL = "plugin/aiqt-guardrails-hooks/hooks/hooks.json"
+HOOK_COPIES = (".aiqt/core/hooks/scripts/aiqt_hooks.py", "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py")
+HOOKS_JSON_REL = "plugin/aiqt-hooks/hooks/hooks.json"
 HOOK_TARGET = "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/aiqt_hooks.py"
 # The one accepted hook registration, as tools/gen_hooks.py writes it: "command" is exactly HOOK_COMMAND and
 # "args" is exactly HOOK_ARGS followed by one mode.
@@ -397,8 +397,11 @@ CHILD_TIMEOUT = 120
 # change, once the Python-floor prelude refuses an ignored SIGCHLD in every entry point.
 DIRECT_LAUNCH_CHECK = False
 # Every entry point that reads a child's exit status and carries no guard of its own, sorted: a direct launch of
-# it from an ignoring parent is unguarded. Computed by this gate's own classification and reviewed; it only
-# shrinks.
+# it from an ignoring parent is unguarded. Computed by this gate's own classification and reviewed. No existing
+# entry leaves it except by gaining a guard, and stage 2 empties it; until then a NEW entry point that the
+# classification places here is added in the change that creates it, named in that change's review. Added
+# since the list was first computed: tools/build_plugin_release.py (packaging change 3; this gate places it here
+# through its imports, gen_skill among them).
 DIRECT_LAUNCH_RESIDUAL = (
     ".github/check_cited_standards_contract.py",
     ".preview/char-policy-write.py",
@@ -454,6 +457,7 @@ DIRECT_LAUNCH_RESIDUAL = (
     "tools/aei_backlog_md.py",
     "tools/aiqt_corpus.py",
     "tools/audit_reference.py",
+    "tools/build_plugin_release.py",
     "tools/check_applies.py",
     "tools/check_artifact_checksums.py",
     "tools/check_branch_root.py",

@@ -39,6 +39,17 @@
 <p class="lbl sec">Chat assistants</p>
 <h2 id="skill">Or add the skill</h2>
 <p><a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>
+<p class="lbl sec">Claude Code</p>
+<h2 id="plugin">Or install the Claude Code plugins</h2>
+<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds and compares its version with the plugin's; it never removes one.</p>
+<pre id="plugin-install" class="hascopy"><button class="copy" type="button" data-copy="plugin-install" hidden>Copy</button># Add the marketplace from the GitHub repository
+/plugin marketplace add jposluns/guardrails
+
+# The skill only
+/plugin install aiqt@aiqt
+# The skill and the hooks
+/plugin install aiqt-hooks@aiqt</pre>
+<p class="code-note">A hosted catalog on aiqt.ai, with the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip) and their checksum list, is published with the first release that ships the plugins. This page gives its address once that release is out.</p>
 <p class="lbl sec">Included</p>
 <h2 id="opf">OPFiles keeps your project's records straight</h2>
 <p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, generates the readable versions from it, and fails the build when the 2 disagree. Your assistant always knows what was decided and what is still open, and it significantly cuts errors.</p><p>An AIQT adoption sets up OPF by default. It is optional: say so in your plan review and the adoption skips it, and you can add it later.</p>
