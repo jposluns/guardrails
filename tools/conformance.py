@@ -515,7 +515,10 @@ def _plugin_skill_leftover(root):
         entries = []
         try:
             for dirpath, dirs, filenames in os.walk(skills, onerror=_walk_raise):
-                for fn in sorted(dirs) + sorted(filenames):
+                # Sorted in place, so the walk also descends in sorted order: the listing is then one order
+                # whatever order the filesystem lists entries in.
+                dirs.sort()
+                for fn in dirs + sorted(filenames):
                     entries.append((Path(dirpath) / fn).relative_to(skills).as_posix())
         except OSError as exc:
             return (MALFORMED, "cannot read {}: {}".format(skills_rel, exc.strerror or exc))
@@ -1985,7 +1988,10 @@ def self_test_main():
         #      an empty directory, a regular file, a symlink to a directory inside the root, a dangling symlink) is
         #      exit 1, C2 FAIL with plugin-skill FAIL naming the leftover and what is there, never followed, and
         #      gen_skill --check names the same leftover. Red when conformance passes the earlier copy (it judged
-        #      that copy as conformant) or refuses a symlink there as MALFORMED instead of naming it.
+        #      that copy as conformant) or refuses a symlink there as MALFORMED instead of naming it. The copy beside
+        #      another skill is planted in both creation orders and must name the entries in one order: red when the
+        #      walk descends in the order the filesystem lists them (on a filesystem that lists entries in creation
+        #      order, the second creation order names rogue/SKILL.md before aiqt/SKILL.md).
         retired = Path(*gen_skill.RETIRED_PLUGIN_SKILLS_PARTS)
         retired_rel = retired.as_posix()
 
@@ -1999,13 +2005,17 @@ def self_test_main():
             _write_surfaces(t)
             return t
 
-        def _plant_copy(t, extra=False):
+        def _plant_copy(t, extra=False, rogue_first=False):
+            def _plant_rogue():
+                (t / retired / "rogue").mkdir(parents=True)
+                (t / retired / "rogue" / "SKILL.md").write_text("---\nname: rogue\n---\nrogue\n", encoding="utf-8")
+            if extra and rogue_first:
+                _plant_rogue()
             copy = t / retired / "aiqt" / "SKILL.md"
             copy.parent.mkdir(parents=True)
             copy.write_bytes(t.joinpath(*gen_skill.RESERVED_PARTS, "SKILL.md").read_bytes())
-            if extra:
-                (t / retired / "rogue").mkdir()
-                (t / retired / "rogue" / "SKILL.md").write_text("---\nname: rogue\n---\nrogue\n", encoding="utf-8")
+            if extra and not rogue_first:
+                _plant_rogue()
 
         def _plant_link(t):
             shared = t / "shared" / "skills"
@@ -2027,6 +2037,8 @@ def self_test_main():
         for label, plant, what in (
                 ("exact-copy", _plant_copy, "a directory holding aiqt, aiqt/SKILL.md"),
                 ("copy-and-rogue", lambda t: _plant_copy(t, extra=True),
+                 "a directory holding aiqt, rogue, aiqt/SKILL.md, rogue/SKILL.md"),
+                ("rogue-then-copy", lambda t: _plant_copy(t, extra=True, rogue_first=True),
                  "a directory holding aiqt, rogue, aiqt/SKILL.md, rogue/SKILL.md"),
                 ("empty-dir", lambda t: (t / retired).mkdir(), "a directory holding nothing"),
                 ("file", lambda t: (t / retired).write_text("not a directory\n", encoding="utf-8"), "not a directory"),
