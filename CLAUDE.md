@@ -102,8 +102,9 @@ generated-file `--check` and the manifest check, run locally before its push, a 
 per head; the full roster is first proven on the train tree by the train pull request's Quality run.
 Whenever the full `tools/run_all_checks.sh` runs, it FAILS when gitleaks is not on PATH or reports another
 version than the `Secrets (gitleaks)` step of `quality.yml` pins (`tools/check_gitleaks_pin.py`; its live
-leg is local-only, and CI runs its self-test). Behind the trigger, as a second layer, the 51 heavy jobs
-(`opf-tooling-a`, `opf-tooling-b`, `opf-tooling-c`, `selftest-execution`, the `git-fixture-env-core` canary,
+leg is local-only, and CI runs its self-test). Behind the trigger, as a second layer, the 53 heavy jobs
+(`opf-tooling-a`, `opf-tooling-b`, `opf-tooling-c`, `selftest-execution-a`, `selftest-execution-b`,
+`selftest-execution-c`, the `git-fixture-env-core` canary,
 the 45 host jobs and `byte-canon-matrix`) carry one pinned job-level `if:` and run only on a push and on a pull
 request whose head is a `merge-train-*` branch of this repository; every other job runs in every run. A
 label added to any other pull request into main starts a run whose heavy jobs are skipped, so its
@@ -145,7 +146,7 @@ runs only in skippable jobs; `tools/check_opf_declaration.py`, which decodes eve
 `.html` file in the tree, also runs (live gate and self-test) in the always-run `site` job; and
 `tools/check_python_floor.py` (which reads `site/development.html`, `site/install/index.html`,
 `opf/site/adopt.md` and `opf/site/adopt/index.html`) runs live in the always-run registry job in
-every run. What the fast lane deliberately gives up for a site-only train is every check in the 51
+every run. What the fast lane deliberately gives up for a site-only train is every check in the 53
 heavy jobs named above: every step of those jobs is skipped. Of their commands, only the
 child-status probe (`opf/tools/_child_status.py`), the opf-declaration live gate and its
 `selftest-execution` suite, and `tools/check_byte_canon.py` (live gate and self-test) also run,

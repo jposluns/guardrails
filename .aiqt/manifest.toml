@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "234d2219e011af72718ae266cfad82d54829c3fa27c8dda7058e21cff29647ab"
+tree-sha256 = "314f2f49bff97f8dccb089b17dcaa4ef0252ddd1d35af8a356c0c8d266c783ea"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4312,8 +4312,8 @@ sha256 = "8980b67c1d24b230407f9d4e404d6b8156779a6b1d375da4896ed743b82ce3b7"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 550180
-sha256 = "a40c18d067289815d0f073538ce000b8517d5ab6f24764b11897f9b478b09778"
+bytes = 550358
+sha256 = "386eb8e417406578a4dfa69affb5f6336504cc1d0341fcbf12100b56d4524eef"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -4617,8 +4617,8 @@ sha256 = "6d1cbe482407eaced7e8dd7ecc89942df665500371be80956aeb8c9d5a01c307"
 
 [[sources]]
 path = "tools/ci_site_scope.py"
-bytes = 66915
-sha256 = "b0fa40d1f94ac44b818660015db141d889882c48c31f3576994f9083dc1e8bcc"
+bytes = 66965
+sha256 = "0ef5486550fb742cba8e01bc001ccfe15be4360933426e2c9f6c48dbf7764bde"
 
 [[sources]]
 path = "tools/conformance.py"
