@@ -13164,6 +13164,62 @@ _CITECHK_COST_CPU = 4.0                # CPU seconds a timed run may take: 2 und
 _CITECHK_COST_WALL = 5.0               # wall seconds a timed run may take: half the 10 second hook timeout
 _CITECHK_COST_LIMIT = 10               # seconds a timed hook process is given before it is stopped, as the
                                        # platform stops a hook (tools/gen_hooks.py, TIMEOUT)
+# The timing of citeledger/check-cost-shapes (_citecheck_cost_judged). No fixed CPU or wall bound decides
+# it: each timed hook run is compared with a reference process this process runs just before or after it
+# (_CITECHK_COST_REFERENCE), whose cost is known and linear: the same interpreter start, a compilation of
+# the same hook source, a decoding of the same payload and one pass in Python over every character of the
+# command. This assumes, without having established it, that other work on the host lifts the CPU time of
+# two processes run back to back alike, so that their ratio keeps what the hook itself spends; where it
+# lifts one alone, the later pairs below take that out. The hook run may take at most _CITECHK_COST_RATIO
+# times the CPU time of its reference, judged on the least ratio of up to _CITECHK_COST_PAIRS pairs: a further pair is made
+# only while every pair so far is over it, each pair in the other order from the one before, so a pair
+# lifted on one side alone passes on a later one, while a hook that costs too much is over it in every
+# pair. Each further hook run must decide as the first did, so no rerun lends its time to another outcome.
+# The ratio is set per side. At the bound, where the hook lexes and scans, it is 6: a reference there is
+# mostly the start and the compilation, about 0.7 CPU seconds where it was measured (one x86_64 host,
+# Python 3.14), so 6 of them is about 4.2 seconds, near the fixed 4 second bound the row once held each
+# run to. Clean shapes read 1.1 to 4.4 there, so the costliest (semicolons) keeps a factor of about 1.4
+# of headroom; a quadratic pass added to the lexing that cost about 2.5 more CPU seconds at the bound
+# failed the 5 costliest of the 17 shapes there, and one that cost about 4.5 more failed all 17. Over the
+# bound, where the hook only names the command as too long, it is 4: clean shapes read 0.4 to 0.9 there (the
+# reference's pass over 16 MiB is the larger cost), so lexing or scanning a command the bound should have
+# stopped fails.
+_CITECHK_COST_PAIRS = 3
+_CITECHK_COST_RATIO = {"at-bound": Fraction(6), "over": Fraction(4)}
+# The wall seconds a timed run of check-cost-shapes is given before it is stopped: a hang backstop only,
+# far over the platform's timeout, so that a loaded host stretching a run of linear code does not reach it.
+_CITECHK_COST_BACKSTOP = 60
+# The seconds the hook's own wall-clock budgets (_CITECHK_BUDGET, and the dispatcher's
+# PRETOOL_BUDGET_SECONDS) are lifted to in the runs of check-cost-shapes, far over the backstop, so that
+# what the hook decides there does not depend on how busy the host is; its cost is judged by the ratio.
+_CITECHK_COST_BUDGET = 10 * _CITECHK_COST_BACKSTOP
+# The program a timed hook run of check-cost-shapes runs (python3 -I -B -c, then the hook script's path
+# and the budget): the hook script compiled from its source and run as a module, its two budgets set to
+# the budget given, then its own main on the mode, exiting as the script's own entry does.
+_CITECHK_COST_LAUNCH = (
+    "import os, sys, types\n"
+    "path = sys.argv[1]\n"
+    "hooks = types.ModuleType('aiqt_hooks')\n"
+    "hooks.__file__ = path\n"
+    "sys.modules['aiqt_hooks'] = hooks\n"
+    "with open(path, 'rb') as handle:\n"
+    "    exec(compile(handle.read(), path, 'exec'), hooks.__dict__)\n"
+    "hooks._CITECHK_BUDGET = hooks.PRETOOL_BUDGET_SECONDS = float(sys.argv[2])\n"
+    "os._exit(hooks.main(['citation_read_check']))\n")
+# The reference program (the same arguments): the hook source compiled but not run, the payload on its
+# standard input decoded, and one pass in Python over every character of the command, a cost that is
+# fixed plus linear in the command's length by construction and runs no hook code.
+_CITECHK_COST_REFERENCE = (
+    "import json, os, sys\n"
+    "path = sys.argv[1]\n"
+    "with open(path, 'rb') as handle:\n"
+    "    compile(handle.read(), path, 'exec')\n"
+    "command = json.loads(sys.stdin.buffer.read())['tool_input']['command']\n"
+    "count = 0\n"
+    "for char in command:\n"
+    "    if char == ';':\n"
+    "        count += 1\n"
+    "os._exit(0 if count >= 0 else 1)\n")
 
 
 def _citecheck_cost_command(head, unit, tail, size):
@@ -13173,13 +13229,15 @@ def _citecheck_cost_command(head, unit, tail, size):
     return command + " " * (size - len(command))
 
 
-def _citecheck_cost_run(root, command, session):
+def _citecheck_cost_run(root, command, session, program=None, limit=_CITECHK_COST_LIMIT):
     """One citation_read_check call on command at root, made as the platform makes it: the hook script run
     as its own process (python3 -I -B, so it compiles the hook rather than reading a cached compilation), the
     payload on its standard input. (exit code, note, each citint row it appended as (decision, parse, the
     full list of citations it judged, each with its class, in the row's order and duplicates included), CPU
     seconds of that process and the git probes it waited for, wall seconds); the exit code is "timeout"
-    where it ran past _CITECHK_COST_LIMIT seconds and was stopped."""
+    where it ran past limit seconds (_CITECHK_COST_LIMIT unless given) and was stopped. Where program is
+    given, the process runs it (python3 -I -B -c program, the hook script's path and _CITECHK_COST_BUDGET
+    as its arguments) in place of the hook script."""
     import resource
     events = Path(aiqt_hooks._orch_state_dir_for_root(str(root))) / "guard-events.jsonl"
 
@@ -13192,8 +13250,9 @@ def _citecheck_cost_run(root, command, session):
     before, used = len(rows()), resource.getrusage(resource.RUSAGE_CHILDREN)
     began = time.perf_counter()
     try:
-        done = subprocess.run([sys.executable, "-I", "-B", aiqt_hooks.__file__, "citation_read_check"],
-                              input=payload, capture_output=True, timeout=_CITECHK_COST_LIMIT)
+        argv = ([sys.executable, "-I", "-B", aiqt_hooks.__file__, "citation_read_check"] if program is None
+                else [sys.executable, "-I", "-B", "-c", program, aiqt_hooks.__file__, str(_CITECHK_COST_BUDGET)])
+        done = subprocess.run(argv, input=payload, capture_output=True, timeout=limit)
         code, out = done.returncode, done.stdout
     except subprocess.TimeoutExpired:
         code, out = "timeout", b""
@@ -13207,6 +13266,79 @@ def _citecheck_cost_run(root, command, session):
     found = [(r["decision"], r["detail"]["parse"], [(c["cite"], c["class"]) for c in r["detail"]["citations"]])
              for r in rows()[before:] if r.get("kind") == "citint"]
     return code, note, found, cpu, wall
+
+
+def _citecheck_cost_judged(root, command, session, ratio, run=_citecheck_cost_run):
+    """The hook run on command, judged against its reference (_CITECHK_COST_REFERENCE), each a process run
+    through run (_citecheck_cost_run unless given) and stopped past _CITECHK_COST_BACKSTOP wall seconds:
+    (exit code, note and rows of the first hook run, whether its least CPU ratio is within ratio (one of
+    _CITECHK_COST_RATIO), whether every further hook run decided as the first, the pairs as [hook CPU
+    seconds, reference CPU seconds, hook wall seconds]). Pairs are made, the first with the reference
+    first and each later one in the other order, up to _CITECHK_COST_PAIRS, while every pair so far is
+    over the ratio. A further hook run decides as the first where its exit code, rows and note (the key
+    the hook derives from its session, aiqt_hooks._cite_sha256, masked) are the first run's. A reference
+    that does not exit 0, or a CPU time of zero for it, leaves the ratio unjudged and the call fails."""
+    def outcome(code, note, rows, name):
+        key = aiqt_hooks._cite_sha256(name.encode("utf-8", "replace"))[:16]
+        return code, note.replace(key, "<session key>"), rows
+    first, same, pairs, within = None, True, [], False
+    for index in range(_CITECHK_COST_PAIRS):
+        name = session if index == 0 else "{}-{}".format(session, index)
+        order = ("reference", "hook") if index % 2 == 0 else ("hook", "reference")
+        took = {}
+        for side in order:
+            if side == "hook":
+                code, note, rows, cpu, wall = run(root, command, name, _CITECHK_COST_LAUNCH, _CITECHK_COST_BACKSTOP)
+                took["hook"], took["wall"] = cpu, wall
+                if first is None:
+                    first, kept = outcome(code, note, rows, name), (code, note, rows)
+                elif outcome(code, note, rows, name) != first:
+                    same = False
+            else:
+                ref_code, _note, _rows, cpu, _wall = run(root, command, name + "-reference", _CITECHK_COST_REFERENCE,
+                                                         _CITECHK_COST_BACKSTOP)
+                took["reference"] = cpu if ref_code == 0 else None
+        pairs.append([round(took["hook"], 3), None if took["reference"] is None else round(took["reference"], 3),
+                      round(took["wall"], 3)])
+        if not took["reference"]:
+            break
+        if Fraction(took["hook"]) <= ratio * Fraction(took["reference"]):
+            within = True
+            break
+    return kept + (within, same, pairs)
+
+
+def _citecheck_cost_shapes_cases(root):
+    """citeledger/check-cost-shapes: each command shape of _CITECHK_COST_SHAPES through the hook run as its
+    own process, at exactly the bound's length and exactly 16 MiB, its budgets lifted
+    (_CITECHK_COST_LAUNCH) so that what it decides does not depend on how busy the host is. At the bound
+    its rows (_CITECHK_COST_ROWS: the decision, parse and full list of citations of each, duplicates
+    included) and its note are checked; at 16 MiB it must end with the note and the one warn row of a
+    command over the bound. Its cost is judged against a reference run beside it (_citecheck_cost_judged):
+    at most _CITECHK_COST_RATIO times the reference's CPU time in the least of up to _CITECHK_COST_PAIRS
+    pairs, and every hook run deciding alike. Each shape's pairs are printed ("citation-check cost: " and a
+    JSON object), so the figures can be made again from this suite."""
+    bound = aiqt_hooks._CITECHK_COMMAND_MAX
+    phrase = "this check cannot evaluate a command longer than {:,} characters".format(bound)
+    timed, want = {}, {}
+    for name, unit_head, unit, tail, outcome in _CITECHK_COST_SHAPES:
+        for side, size in (("at-bound", bound), ("over", _CITECHK_COST_OVER)):
+            command = _citecheck_cost_command(unit_head, unit, tail, size)
+            code, note, rows, within, same, pairs = _citecheck_cost_judged(
+                root, command, "cost-{}-{}".format(name, side), _CITECHK_COST_RATIO[side])
+            print("citation-check cost: " + json.dumps({"shape": name, "side": side, "chars": len(command),
+                                                       "decision": [row[0] for row in rows],
+                                                       "parse": [row[1] for row in rows], "pairs": pairs,
+                                                       "ratio": [None if not reference else round(hook / reference, 3)
+                                                                 for hook, reference, _wall in pairs]},
+                                                      sort_keys=True), flush=True)
+            timed[(name, side)] = (code, len(command), rows, note.startswith(aiqt_hooks._CITECHK_HEAD),
+                                   phrase in note, within, same)
+            if side == "at-bound":
+                want[(name, side)] = (0, size, _CITECHK_COST_ROWS[outcome], True, False, True, True)
+            else:
+                want[(name, side)] = (0, size, [("warn", "too-long", [])], True, True, True, True)
+    check("citeledger/check-cost-shapes", timed, want)
 
 
 def _citecheck_cost_cases(tmp):
@@ -13225,16 +13357,16 @@ def _citecheck_cost_cases(tmp):
     character under the bound, at it and over it, and at 16 MiB: whatever each names, each over the bound
     gets the note and its too-long row. Without a session cwd (absent or empty), a command over the bound is
     inert, as every command is there, and the same command with the cwd present gets the note and its row.
-    Each command shape of _CITECHK_COST_SHAPES is then timed through the hook run as its own process, as the
-    platform runs it, at exactly the bound's length and exactly 16 MiB: at the bound, its rows are checked
-    (_CITECHK_COST_ROWS: the decision, parse and full list of citations of each, duplicates included, so a
-    row that allows where a warn is due, or that judges a citation once more or once less, fails) and so is
-    its note; at 16 MiB, it must end with the note and the one warn row of a command over
-    the bound. Each run's CPU time (the process and the git probes it waited for) and wall time are printed,
-    one line each ("citation-check cost: " and a JSON object), so the figures the residue gives can be made
-    again from this suite; a run is checked to take at most _CITECHK_COST_CPU seconds of CPU time, 2 under
-    the check's 6 second budget (CPU time, which a runner busy with other work stretches less than elapsed
-    time), and at most _CITECHK_COST_WALL seconds of wall time, half the platform's 10 second timeout. The
+    Each command shape of _CITECHK_COST_SHAPES is then timed through the hook run as its own process at
+    exactly the bound's length and exactly 16 MiB (_citecheck_cost_shapes_cases): at the bound, its rows are
+    checked (_CITECHK_COST_ROWS: the decision, parse and full list of citations of each, duplicates
+    included, so a row that allows where a warn is due, or that judges a citation once more or once less,
+    fails) and so is its note; at 16 MiB, it must end with the note and the one warn row of a command over
+    the bound. No fixed CPU or wall bound judges those runs: each is compared with a reference run of known
+    linear cost made beside it (_citecheck_cost_judged, _CITECHK_COST_RATIO). The 16 MiB legs of the
+    spellings above are each checked to take at most _CITECHK_COST_CPU seconds of CPU time and at most
+    _CITECHK_COST_WALL seconds of wall time, and each of their runs is printed ("citation-check cost: " and a
+    JSON object). The
     URL pattern and the kind search, made linear, mask and find what the plain patterns did on a fixed set
     of generated strings, and on the worst shape of each, timed in this process, take at most a tenth of the
     plain patterns' time, so putting a plain pattern back fails check-linear-patterns."""
@@ -13380,22 +13512,7 @@ def _citecheck_cost_cases(tmp):
     check("citeledger/check-command-bound-no-cwd", no_cwd,
           {"absent": (0, None, None), "empty": (0, None, None), "present": ("warn", True, [(None, "too-long")])})
     # The shapes, timed through the hook's own process at exactly the bound's length and exactly 16 MiB.
-    timed, want = {}, {}
-    for name, unit_head, unit, tail, outcome in _CITECHK_COST_SHAPES:
-        for side, size in (("at-bound", bound), ("over", _CITECHK_COST_OVER)):
-            command = _citecheck_cost_command(unit_head, unit, tail, size)
-            code, note, rows, cpu, wall = _citecheck_cost_run(repo.root, command, "cost-{}-{}".format(name, side))
-            print("citation-check cost: " + json.dumps({"shape": name, "side": side, "chars": len(command),
-                                                       "decision": [row[0] for row in rows],
-                                                       "parse": [row[1] for row in rows], "cpu": round(cpu, 3),
-                                                       "wall": round(wall, 3)}, sort_keys=True), flush=True)
-            timed[(name, side)] = (code, len(command), rows, note.startswith(aiqt_hooks._CITECHK_HEAD),
-                                   phrase in note, cpu <= _CITECHK_COST_CPU, wall <= _CITECHK_COST_WALL)
-            if side == "at-bound":
-                want[(name, side)] = (0, size, _CITECHK_COST_ROWS[outcome], True, False, True, True)
-            else:
-                want[(name, side)] = (0, size, [("warn", "too-long", [])], True, True, True, True)
-    check("citeledger/check-cost-shapes", timed, want)
+    _citecheck_cost_shapes_cases(repo.root)
     # The linear patterns against the plain ones they replace, on strings drawn from the characters they turn
     # on (a fixed seed, so every run draws the same strings).
     plain_url = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+|<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>")
