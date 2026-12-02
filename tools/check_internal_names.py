@@ -164,8 +164,8 @@ beside TRACKED_WOFF2_SUFFIX): a .woff2 over its size bound or without the wOF2 s
 and fails closed at exit 2; one it accepts is scanned whole as binary, as a binary PNG chunk is. Every
 tracked file whose suffix is TRACKED_TTF_SUFFIX (.ttf, in lower case only) goes through the TrueType rule,
 verify_ttf (stated beside TRACKED_TTF_SUFFIX): a .ttf over its size bound, without a TrueType sfnt version
-in its first 4 bytes, with no tables or with a table directory running past its end CANNOT BE EVALUATED and
-fails closed at exit 2; one it accepts is scanned whole as binary, as a .woff2 is.
+in its first 4 bytes, with no tables, or with a table directory or a table record running past its end
+CANNOT BE EVALUATED and fails closed at exit 2; one it accepts is scanned whole as binary, as a .woff2 is.
 Any other non-UTF-8 tracked file whatever its suffix (a
 malformed .csv, or a .csv that starts with the ZIP signature, say), a tracked path absent from the working
 tree, or a tracked path that is not a readable regular file CANNOT BE EVALUATED and fails closed at exit 2,
@@ -275,13 +275,14 @@ import check_leaks  # noqa: E402  reuse the leak gate's normalization + structur
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 SKIP_NAMES = {"internal-name-hashes.txt", "check_internal_names.py", "check_leaks.py", "leak-hashes.txt"}
 TEXT_SUFFIXES = check_leaks.TEXT_SUFFIXES
-# The suffix of the ZIP archive, one of the two binary formats the role rule evaluates (the committed skill
+# The suffix of the ZIP archive, one of the binary formats the role rule evaluates (the committed skill
 # archives under site/downloads/). Every tracked file under it goes through the leak gate's archive rule
 # (check_leaks.verify_archive) whether or not its bytes decode as UTF-8, so the suffix only selects the rule:
-# a file the rule refuses cannot be evaluated, and only a file it accepts can be skipped as binary. A
-# tracked file in any binary format other than these two cannot be evaluated until a rule for it is added here.
+# a file the rule refuses cannot be evaluated, and only a file it accepts can be skipped as binary. A tracked
+# file in any binary format other than those with a rule here (ZIP, and PNG, WOFF2 and TrueType below) cannot
+# be evaluated until a rule for it is added here.
 TRACKED_ARCHIVE_SUFFIX = ".zip"
-# The suffix of the PNG image, the other binary format the role rule evaluates (a site link-preview card),
+# The suffix of the PNG image, a second binary format the role rule evaluates (a site link-preview card),
 # matched exactly: ".PNG", ".gif" and every other binary suffix still cannot be evaluated. Every tracked file
 # under it goes through verify_png whether or not its bytes decode as UTF-8, and it holds the ZIP rule's
 # posture: anything the rule cannot read in full cannot be evaluated (exit 2), never skipped. The read stops
@@ -352,11 +353,13 @@ MAX_WOFF2_FILE_SIZE = 8 * 1024 * 1024  # a latin-subset web font is well under 1
 # decode as UTF-8, with the WOFF2 rule's posture: the read stops one byte past MAX_TTF_FILE_SIZE and a file over
 # it is refused, and a file that is not a TrueType font by its header bytes cannot be evaluated (exit 2), never
 # skipped: the first 4 bytes must be a TrueType sfnt version (TTF_SIGNATURES: 0x00010000, or "true"), the table
-# count after them must be at least 1, and the 12-byte header with its table directory (16 bytes a table) must
-# fit in the file. A file the rule accepts is scanned whole as binary, as the WOFF2 rule scans its file: each
-# byte above 0x7F read as a character that is not part of a word, and no internal-allow exemption. A hit is a
-# finding (exit 1). RESIDUAL: the tables are not parsed, so text stored as UTF-16 (the Windows strings of the
-# name table) is not seen as words; single-byte text (the Macintosh name strings, post glyph names) is.
+# count after them must be at least 1, the 12-byte header with its table directory (16 bytes a table) must
+# fit in the file, and each table record's offset plus length must lie within the file. A file the rule
+# accepts is scanned whole as binary, as the WOFF2 rule scans its file: each byte above 0x7F read as a
+# character that is not part of a word, and no internal-allow exemption. A hit is a finding (exit 1).
+# RESIDUAL: the tables are not parsed, so text stored as UTF-16 (the Windows strings of the name table) is not
+# seen as words; single-byte text (the Macintosh name strings, post glyph names) is. A header whose records
+# cover the bytes after it is accepted whatever those bytes hold; they are scanned as binary, as above.
 TRACKED_TTF_SUFFIX = ".ttf"
 TTF_SIGNATURES = (b"\x00\x01\x00\x00", b"true")
 MAX_TTF_FILE_SIZE = 8 * 1024 * 1024  # a variable script font is well under 1 MiB
@@ -1770,8 +1773,9 @@ def verify_woff2(path):
 def ttf_sections(data):
     """The TrueType rule (see TRACKED_TTF_SUFFIX) over a file's bytes: returns [(where, text, is_text)] with one
     binary entry, the whole file (each byte above 0x7F replaced, never exempt); raises CannotEvaluate on a file
-    over MAX_TTF_FILE_SIZE, one whose first 4 bytes are not a TrueType sfnt version, one with no tables, or one
-    whose header and table directory do not fit in it."""
+    over MAX_TTF_FILE_SIZE, one whose first 4 bytes are not a TrueType sfnt version, one with no tables, one
+    whose header and table directory do not fit in it, or one with a table record whose offset plus length runs
+    past its end."""
     if len(data) > MAX_TTF_FILE_SIZE:
         raise check_leaks.CannotEvaluate("a TrueType font of more than MAX_TTF_FILE_SIZE ({}) bytes; the read "
                                          "stopped at {} bytes and the rest was not read".format(
@@ -1786,6 +1790,13 @@ def ttf_sections(data):
     if 12 + 16 * tables > len(data):
         raise check_leaks.CannotEvaluate("the table directory of {} tables runs past the end of the file ({} "
                                          "bytes)".format(tables, len(data)))
+    for index in range(tables):
+        record = data[12 + 16 * index:28 + 16 * index]
+        offset, length = int.from_bytes(record[8:12], "big"), int.from_bytes(record[12:16], "big")
+        if offset + length > len(data):
+            raise check_leaks.CannotEvaluate("table record {} of {} (offset {}, length {}) runs past the end of "
+                                             "the file ({} bytes)".format(index + 1, tables, offset, length,
+                                                                          len(data)))
     return [("font bytes", data.decode(encoding="ascii", errors="replace"), False)]
 
 
@@ -1826,7 +1837,11 @@ def scan_tracked_roles(root, relpaths):
     whether or not its bytes decode as UTF-8: one it refuses (over MAX_WOFF2_FILE_SIZE, or not starting
     with the WOFF2 signature) is unevaluable, named with its reason; in one it accepts, the whole file
     (each byte above 0x7F already replaced) is scanned with no internal-allow exemption, a finding naming
-    "font bytes" and the line within it. Any other file that is not valid UTF-8,
+    "font bytes" and the line within it. A file whose suffix is TRACKED_TTF_SUFFIX goes through verify_ttf
+    whether or not its bytes decode as UTF-8: one it refuses (over MAX_TTF_FILE_SIZE, without a TrueType sfnt
+    version, with no tables, or with a table directory or a table record running past its end) is
+    unevaluable, named with its reason; one it accepts is scanned whole as a .woff2 is, with no internal-allow
+    exemption, a finding naming "font bytes" and the line within it. Any other file that is not valid UTF-8,
     whatever its suffix, and a tracked path absent from the working tree are unevaluable too. A tracked path
     that is present but not a regular file raises OSError (exit 2) through _present, before any open, and so
     does a read error."""
@@ -4874,10 +4889,13 @@ def _self_test(caller_env=None):
             # The TrueType rule, verify_ttf, over tracked .ttf files, built as the WOFF2 vectors are: each paired
             # vector has a flip, a scratch copy of this gate with that check removed, which must give the vector
             # another verdict. The minimal font is a header naming 1 table and its 16-byte directory entry (a
-            # 0xFF byte in it, so the bytes are not UTF-8), then text; no byte of it breaks a line.
-            def ttf_font(tables=b"\x00\x01", signature=TTF_SIGNATURES[0]):
+            # 0xFF byte in it, so the bytes are not UTF-8), then text; no byte of it breaks a line (so no offset
+            # or length here may hold 0x0A to 0x0D or 0x1C to 0x1E, which str.splitlines() breaks on). By
+            # default the entry's table starts at offset 32 and is 4 bytes long, so it lies inside the file
+            # once at least 8 bytes follow the directory.
+            def ttf_font(tables=b"\x00\x01", signature=TTF_SIGNATURES[0], offset=32, length=4):
                 return (signature + tables + b"\x00\x10\x00\x00\x00\x00" + b"name" + b"\xff\xfe\x00\x00"
-                        + b"\x00\x00\x00\x20" + b"\x00\x00\x00\x20")
+                        + offset.to_bytes(4, "big") + length.to_bytes(4, "big"))
             clean_ttf = ttf_font() + plain_text
             ttf_rule = ": tracked .ttf fails the TrueType rule ("
             ttf_bad_signature = "the first 4 bytes are not a TrueType sfnt version (0x00010000 or true))"
@@ -4896,6 +4914,23 @@ def _self_test(caller_env=None):
                          ttf_font(tables=b"\x01\x00") + plain_text,
                          "font.ttf" + ttf_rule + "the table directory of 256 tables runs past the end of the file",
                          (("if 12 + 16 * tables " + "> len(data):", "if False:"),)),
+                        # The directory at an exact fit (28 bytes, its one record covering the last 8) passes,
+                        # and one byte short is refused: each row turns red under its off-by-one mutant.
+                        ("ttf/directory-exact-fit", "ttf/directory-exact-fit-flip", "font.ttf",
+                         ttf_font(offset=20, length=8), "clean",
+                         (("if 12 + 16 * tables " + "> len(data):", "if 12 + 16 * tables >= len(data):"),)),
+                        ("ttf/directory-one-byte-short", "ttf/directory-one-byte-short-flip", "font.ttf",
+                         ttf_font(offset=20, length=8)[:27],
+                         "font.ttf" + ttf_rule + "the table directory of 1 tables runs past the end of the file "
+                         "(27 bytes))",
+                         (("if 12 + 16 * tables " + "> len(data):", "if 12 + 15 * tables > len(data):"),)),
+                        # A payload behind a bare 28-byte header whose one table record points past the end of
+                        # the file is refused.
+                        ("ttf/table-record-past-end", "ttf/table-record-past-end-flip", "font.ttf",
+                         ttf_font(offset=32, length=32) + plain_text,
+                         "font.ttf" + ttf_rule + "table record 1 of 1 (offset 32, length 32) runs past the end of "
+                         "the file (48 bytes))",
+                         (("if offset + length " + "> len(data):", "if False:"),)),
                         ("ttf/binary-finding", "ttf/binary-finding-flip", "font.ttf",
                          ttf_font() + b"\xc0" + role_word + b"\xff", "font.ttf:font bytes:1: " + role,
                          (('data.decode(encoding="ascii", ' + 'errors="replace")', 'data.decode("latin-1")'),)),
@@ -5132,10 +5167,11 @@ def _self_test(caller_env=None):
           "evaluate a .WOFF2 or a .woff, holds the file-size bound one unit inside, at and outside, and each "
           "of its five paired checks, removed in a copy of the gate, turns its vector red; and the TrueType "
           "rule passes a clean tracked .ttf under either sfnt version, refuses (exit 2) another signature (a "
-          "PNG named .ttf and UTF-8 text included), no tables, a table directory past the end and a header "
-          "cut short, finds the role name next to a byte above 0x7F and past an internal-allow marker, still "
-          "cannot evaluate a .TTF, a .otf or a .ttc, holds the file-size bound one unit inside, at and "
-          "outside, and each of its seven paired checks, removed in a copy of the gate, turns its vector red.")
+          "PNG named .ttf and UTF-8 text included), no tables, a table directory past the end or one byte "
+          "short of an exact fit (which passes), a table record past the end and a header cut short, finds "
+          "the role name next to a byte above 0x7F and past an internal-allow marker, still cannot evaluate a "
+          ".TTF, a .otf or a .ttc, holds the file-size bound one unit inside, at and outside, and each of its "
+          "ten paired checks, removed or mutated in a copy of the gate, turns its vector red.")
     return 0
 
 
