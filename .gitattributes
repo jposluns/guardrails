@@ -567,7 +567,7 @@ opf/site/draft/assets/baseline/baseline.css text eol=lf
 opf/site/draft/assets/baseline/copy.js text eol=lf
 opf/site/draft/assets/baseline/fonts.css text eol=lf
 opf/site/draft/assets/baseline/fonts/dancing-script-LICENSE.txt text eol=lf
-opf/site/draft/assets/baseline/fonts/dancing-script-latin-wght-normal.woff2 binary
+opf/site/draft/assets/baseline/fonts/dancing-script-wght-normal.ttf binary
 opf/site/draft/assets/baseline/fonts/jetbrains-mono-LICENSE.txt text eol=lf
 opf/site/draft/assets/baseline/fonts/jetbrains-mono-latin-wght-italic.woff2 binary
 opf/site/draft/assets/baseline/fonts/jetbrains-mono-latin-wght-normal.woff2 binary
@@ -763,7 +763,7 @@ site/draft/assets/baseline/baseline.css text eol=lf
 site/draft/assets/baseline/copy.js text eol=lf
 site/draft/assets/baseline/fonts.css text eol=lf
 site/draft/assets/baseline/fonts/dancing-script-LICENSE.txt text eol=lf
-site/draft/assets/baseline/fonts/dancing-script-latin-wght-normal.woff2 binary
+site/draft/assets/baseline/fonts/dancing-script-wght-normal.ttf binary
 site/draft/assets/baseline/fonts/jetbrains-mono-LICENSE.txt text eol=lf
 site/draft/assets/baseline/fonts/jetbrains-mono-latin-wght-italic.woff2 binary
 site/draft/assets/baseline/fonts/jetbrains-mono-latin-wght-normal.woff2 binary

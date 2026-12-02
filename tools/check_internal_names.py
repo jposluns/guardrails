@@ -161,7 +161,11 @@ classify, are scanned as binary (no internal-allow exemption, a byte above 0x7F 
 the pixel data, PLTE and the standard non-text ancillary chunks are unread. Every tracked file whose suffix
 is TRACKED_WOFF2_SUFFIX (.woff2, in lower case only) goes through the WOFF2 rule, verify_woff2 (stated
 beside TRACKED_WOFF2_SUFFIX): a .woff2 over its size bound or without the wOF2 signature CANNOT BE EVALUATED
-and fails closed at exit 2; one it accepts is scanned whole as binary, as a binary PNG chunk is.
+and fails closed at exit 2; one it accepts is scanned whole as binary, as a binary PNG chunk is. Every
+tracked file whose suffix is TRACKED_TTF_SUFFIX (.ttf, in lower case only) goes through the TrueType rule,
+verify_ttf (stated beside TRACKED_TTF_SUFFIX): a .ttf over its size bound, without a TrueType sfnt version
+in its first 4 bytes, with no tables or with a table directory running past its end CANNOT BE EVALUATED and
+fails closed at exit 2; one it accepts is scanned whole as binary, as a .woff2 is.
 Any other non-UTF-8 tracked file whatever its suffix (a
 malformed .csv, or a .csv that starts with the ZIP signature, say), a tracked path absent from the working
 tree, or a tracked path that is not a readable regular file CANNOT BE EVALUATED and fails closed at exit 2,
@@ -342,6 +346,20 @@ _PNG_REPEATABLE = frozenset((b"IDAT", b"fcTL", b"fdAT"))
 TRACKED_WOFF2_SUFFIX = ".woff2"
 WOFF2_SIGNATURE = b"wOF2"
 MAX_WOFF2_FILE_SIZE = 8 * 1024 * 1024  # a latin-subset web font is well under 1 MiB
+# The suffix of the TrueType font (the site template's self-hosted script font), a fourth binary format the
+# role rule evaluates, matched exactly as the WOFF2 suffix is: ".TTF", ".otf", ".ttc" and every other binary
+# suffix still cannot be evaluated. Every tracked file under it goes through verify_ttf whether or not its bytes
+# decode as UTF-8, with the WOFF2 rule's posture: the read stops one byte past MAX_TTF_FILE_SIZE and a file over
+# it is refused, and a file that is not a TrueType font by its header bytes cannot be evaluated (exit 2), never
+# skipped: the first 4 bytes must be a TrueType sfnt version (TTF_SIGNATURES: 0x00010000, or "true"), the table
+# count after them must be at least 1, and the 12-byte header with its table directory (16 bytes a table) must
+# fit in the file. A file the rule accepts is scanned whole as binary, as the WOFF2 rule scans its file: each
+# byte above 0x7F read as a character that is not part of a word, and no internal-allow exemption. A hit is a
+# finding (exit 1). RESIDUAL: the tables are not parsed, so text stored as UTF-16 (the Windows strings of the
+# name table) is not seen as words; single-byte text (the Macintosh name strings, post glyph names) is.
+TRACKED_TTF_SUFFIX = ".ttf"
+TTF_SIGNATURES = (b"\x00\x01\x00\x00", b"true")
+MAX_TTF_FILE_SIZE = 8 * 1024 * 1024  # a variable script font is well under 1 MiB
 HASHES_RELPATH = ("tools", "internal-name-hashes.txt")
 
 # The QA-suite shipped surfaces this gate is responsible for keeping genericized. Files are scanned
@@ -1749,6 +1767,37 @@ def verify_woff2(path):
     return woff2_sections(data)
 
 
+def ttf_sections(data):
+    """The TrueType rule (see TRACKED_TTF_SUFFIX) over a file's bytes: returns [(where, text, is_text)] with one
+    binary entry, the whole file (each byte above 0x7F replaced, never exempt); raises CannotEvaluate on a file
+    over MAX_TTF_FILE_SIZE, one whose first 4 bytes are not a TrueType sfnt version, one with no tables, or one
+    whose header and table directory do not fit in it."""
+    if len(data) > MAX_TTF_FILE_SIZE:
+        raise check_leaks.CannotEvaluate("a TrueType font of more than MAX_TTF_FILE_SIZE ({}) bytes; the read "
+                                         "stopped at {} bytes and the rest was not read".format(
+                                             MAX_TTF_FILE_SIZE, len(data)))
+    if data[:4] not in TTF_SIGNATURES:
+        raise check_leaks.CannotEvaluate("the first 4 bytes are not a TrueType sfnt version (0x00010000 or true)")
+    if len(data) < 12:
+        raise check_leaks.CannotEvaluate("the 12-byte font header is truncated at {} bytes".format(len(data)))
+    tables = int.from_bytes(data[4:6], "big")
+    if tables < 1:
+        raise check_leaks.CannotEvaluate("the font header names no tables")
+    if 12 + 16 * tables > len(data):
+        raise check_leaks.CannotEvaluate("the table directory of {} tables runs past the end of the file ({} "
+                                         "bytes)".format(tables, len(data)))
+    return [("font bytes", data.decode(encoding="ascii", errors="replace"), False)]
+
+
+def verify_ttf(path):
+    """The TrueType rule for a tracked file: its bytes read through one descriptor, stopping one byte past
+    MAX_TTF_FILE_SIZE, then ttf_sections. Raises CannotEvaluate or, on a read error, OSError. Like verify_woff2
+    it makes no stat probe: the caller classifies the path before the open."""
+    with path.open("rb") as handle:
+        data = handle.read(MAX_TTF_FILE_SIZE + 1)
+    return ttf_sections(data)
+
+
 def scan_role_text(text, honour_marker=True):
     """(line, label) role-name and review-round label findings in `text`. A line carrying an `internal-allow`
     marker is exempt; the marker exempts that line only, never the rest of the file. A binary PNG chunk is
@@ -1796,6 +1845,19 @@ def scan_tracked_roles(root, relpaths):
                 continue
             for where, text, is_text in sections:
                 for number, label in scan_role_text(text, honour_marker=is_text):
+                    findings.append("{}:{}:{}: {}".format(rel, where, number, label))
+            continue
+        if path.suffix == TRACKED_TTF_SUFFIX:
+            try:
+                sections = verify_ttf(path) if _present(path) else None
+            except check_leaks.CannotEvaluate as exc:
+                unevaluable.append("{}: tracked .ttf fails the TrueType rule ({}){}".format(rel, exc, cannot))
+                continue
+            if sections is None:
+                unevaluable.append("{}: tracked file is absent from the working tree{}".format(rel, cannot))
+                continue
+            for where, text, _is_text in sections:
+                for number, label in scan_role_text(text, honour_marker=False):
                     findings.append("{}:{}:{}: {}".format(rel, where, number, label))
             continue
         if path.suffix == TRACKED_PNG_SUFFIX:
@@ -4808,6 +4870,85 @@ def _self_test(caller_env=None):
                 len(clean_woff2) - 1, len(clean_woff2))
             check("woff2/file-size-bound-ends",
                   seen[:2] == ["clean", "clean"] and "font.woff2" + woff2_rule + reason in seen[2], seen)
+
+            # The TrueType rule, verify_ttf, over tracked .ttf files, built as the WOFF2 vectors are: each paired
+            # vector has a flip, a scratch copy of this gate with that check removed, which must give the vector
+            # another verdict. The minimal font is a header naming 1 table and its 16-byte directory entry (a
+            # 0xFF byte in it, so the bytes are not UTF-8), then text; no byte of it breaks a line.
+            def ttf_font(tables=b"\x00\x01", signature=TTF_SIGNATURES[0]):
+                return (signature + tables + b"\x00\x10\x00\x00\x00\x00" + b"name" + b"\xff\xfe\x00\x00"
+                        + b"\x00\x00\x00\x20" + b"\x00\x00\x00\x20")
+            clean_ttf = ttf_font() + plain_text
+            ttf_rule = ": tracked .ttf fails the TrueType rule ("
+            ttf_bad_signature = "the first 4 bytes are not a TrueType sfnt version (0x00010000 or true))"
+            tdir = Path(tempfile.mkdtemp(prefix="aiqt-internal-names-ttf-mutant-"))
+            try:
+                for check_id, flip_id, relname, data, expect, mutations in (
+                        ("ttf/clean-minimal", "ttf/clean-minimal-flip", "font.ttf", clean_ttf, "clean",
+                         (("if path.suffix == " + "TRACKED_TTF_SUFFIX:", "if False:"),)),
+                        ("ttf/bad-signature", "ttf/bad-signature-flip", "font.ttf",
+                         b"OTTO" + clean_ttf[4:], "font.ttf" + ttf_rule + ttf_bad_signature,
+                         (("if data[:4] not in " + "TTF_SIGNATURES:", "if False:"),)),
+                        ("ttf/no-tables", "ttf/no-tables-flip", "font.ttf", ttf_font(tables=b"\x00\x00") + plain_text,
+                         "font.ttf" + ttf_rule + "the font header names no tables)",
+                         (("if tables " + "< 1:", "if False:"),)),
+                        ("ttf/truncated-directory", "ttf/truncated-directory-flip", "font.ttf",
+                         ttf_font(tables=b"\x01\x00") + plain_text,
+                         "font.ttf" + ttf_rule + "the table directory of 256 tables runs past the end of the file",
+                         (("if 12 + 16 * tables " + "> len(data):", "if False:"),)),
+                        ("ttf/binary-finding", "ttf/binary-finding-flip", "font.ttf",
+                         ttf_font() + b"\xc0" + role_word + b"\xff", "font.ttf:font bytes:1: " + role,
+                         (('data.decode(encoding="ascii", ' + 'errors="replace")', 'data.decode("latin-1")'),)),
+                        ("ttf/marker-ignored", "ttf/marker-ignored-flip", "font.ttf",
+                         ttf_font() + marker + b" \x01\x02 " + role_text, "font.ttf:font bytes:1: " + role,
+                         (("scan_role_text(text, " + "honour_marker=False)", "scan_role_text(text)"),)),
+                        ("ttf/other-case-suffix-refused", "ttf/other-case-suffix-refused-flip", "font.TTF",
+                         clean_ttf, "font.TTF" + not_utf8,
+                         (("if path.suffix == " + "TRACKED_TTF_SUFFIX:",
+                           "if path.suffix.lower() == " + "TRACKED_TTF_SUFFIX:"),))):
+                    got = tracked_verdict(this, relname, data)
+                    check(check_id, png_holds(expect, got), (expect, got))
+                    source, faults = gate_source, []
+                    for anchor, replacement in mutations:
+                        if source.count(anchor) != 1:
+                            faults.append("anchor {!r} occurs {} times".format(anchor, source.count(anchor)))
+                        source = source.replace(anchor, replacement)
+                    flipped = None
+                    if not faults:
+                        module = _load_ratchet_mutant(source, tdir, flip_id.replace("/", "_").replace("-", "_"))
+                        flipped = tracked_verdict(module, relname, data)
+                        if (flipped == expect) if expect == "clean" else (expect in flipped):
+                            faults.append("the vector still holds with its check removed")
+                    check(flip_id, not faults, (faults, flipped))
+            finally:
+                shutil.rmtree(tdir, ignore_errors=True)
+            # The Apple signature is accepted; a non-font binary under the .ttf suffix (PNG bytes), UTF-8 text
+            # without a signature and a header cut short are refused, never read as text; and a .otf or a .ttc
+            # is not under the rule.
+            for check_id, relname, data, expect in (
+                    ("ttf/apple-signature-accepted", "font.ttf", ttf_font(signature=TTF_SIGNATURES[1]) + plain_text,
+                     "clean"),
+                    ("ttf/non-font-binary-refused", "font.ttf", PNG_SIGNATURE + b"\x00\x00\x00\x0dIHDR\xff",
+                     "font.ttf" + ttf_rule + ttf_bad_signature),
+                    ("ttf/utf8-without-signature-refused", "font.ttf", b"plain text\n",
+                     "font.ttf" + ttf_rule + ttf_bad_signature),
+                    ("ttf/truncated-header-refused", "font.ttf", TTF_SIGNATURES[0] + b"\x00\x01\xff",
+                     "font.ttf" + ttf_rule + "the 12-byte font header is truncated at 7 bytes)"),
+                    ("ttf/otf-suffix-unevaluable", "font.otf", clean_ttf, "font.otf" + not_utf8),
+                    ("ttf/ttc-suffix-unevaluable", "font.ttc", clean_ttf, "font.ttc" + not_utf8)):
+                got = tracked_verdict(this, relname, data)
+                check(check_id, png_holds(expect, got), (expect, got))
+            saved, seen = MAX_TTF_FILE_SIZE, []
+            try:
+                for value in (len(clean_ttf) + 1, len(clean_ttf), len(clean_ttf) - 1):
+                    setattr(this, "MAX_TTF_FILE_SIZE", value)
+                    seen.append(tracked_verdict(this, "font.ttf", clean_ttf))
+            finally:
+                setattr(this, "MAX_TTF_FILE_SIZE", saved)
+            reason = "a TrueType font of more than MAX_TTF_FILE_SIZE ({}) bytes; the read stopped at {} bytes".format(
+                len(clean_ttf) - 1, len(clean_ttf))
+            check("ttf/file-size-bound-ends",
+                  seen[:2] == ["clean", "clean"] and "font.ttf" + ttf_rule + reason in seen[2], seen)
         finally:
             shutil.rmtree(pngdir, ignore_errors=True)
 
@@ -4989,7 +5130,12 @@ def _self_test(caller_env=None):
           "rule passes a clean tracked .woff2, refuses (exit 2) another signature (UTF-8 text included), "
           "finds the role name next to a byte above 0x7F and past an internal-allow marker, still cannot "
           "evaluate a .WOFF2 or a .woff, holds the file-size bound one unit inside, at and outside, and each "
-          "of its five paired checks, removed in a copy of the gate, turns its vector red.")
+          "of its five paired checks, removed in a copy of the gate, turns its vector red; and the TrueType "
+          "rule passes a clean tracked .ttf under either sfnt version, refuses (exit 2) another signature (a "
+          "PNG named .ttf and UTF-8 text included), no tables, a table directory past the end and a header "
+          "cut short, finds the role name next to a byte above 0x7F and past an internal-allow marker, still "
+          "cannot evaluate a .TTF, a .otf or a .ttc, holds the file-size bound one unit inside, at and "
+          "outside, and each of its seven paired checks, removed in a copy of the gate, turns its vector red.")
     return 0
 
 
