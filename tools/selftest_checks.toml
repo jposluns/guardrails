@@ -6661,6 +6661,8 @@ expected-check-ids = [
   "ttf/directory-one-byte-short-flip",
   "ttf/table-record-past-end",
   "ttf/table-record-past-end-flip",
+  "ttf/second-record-past-end",
+  "ttf/second-record-past-end-flip",
   "ttf/binary-finding",
   "ttf/binary-finding-flip",
   "ttf/marker-ignored",

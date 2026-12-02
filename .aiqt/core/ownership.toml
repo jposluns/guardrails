@@ -576,8 +576,9 @@ note = "The documented adopter vendoring location; reserved, never a pack-immuta
 # Apple touch icons copied byte for byte from the shared site template's logos/ folder; the pinned 1.16.0
 # copies under site/draft/assets/baseline/logos/ and opf/site/draft/assets/baseline/logos/ are the same
 # bytes, under the licence the template's own NOTICE.md states for its logos. They are PNG images, so they
-# are marked binary: git applies no text conversion and byte-canon does not read them; their bytes match
-# the template's SHA256SUMS and are pinned by the release manifest.
+# are marked binary: git applies no text conversion and byte-canon does not read them; their bytes equal
+# the pinned copies, whose SHA-256 .baseline/pin.toml and .baseline/opfiles-pin.toml record, and are pinned
+# by the release manifest.
 # The site/draft/assets/baseline/ files are an unchanged copy of the published site template, pinned by
 # SHA-256 in .baseline/pin.toml: the fonts, the touch icons and the LinkedIn mark are binary formats, and palettes.css (2
 # trailing newlines) and marks/orcid-id.svg (no trailing newline) ship upstream outside the text canon, so all

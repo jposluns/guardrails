@@ -358,8 +358,10 @@ MAX_WOFF2_FILE_SIZE = 8 * 1024 * 1024  # a latin-subset web font is well under 1
 # accepts is scanned whole as binary, as the WOFF2 rule scans its file: each byte above 0x7F read as a
 # character that is not part of a word, and no internal-allow exemption. A hit is a finding (exit 1).
 # RESIDUAL: the tables are not parsed, so text stored as UTF-16 (the Windows strings of the name table) is not
-# seen as words; single-byte text (the Macintosh name strings, post glyph names) is. A header whose records
-# cover the bytes after it is accepted whatever those bytes hold; they are scanned as binary, as above.
+# seen as words; single-byte text (the Macintosh name strings, post glyph names) is. The rule checks only that
+# each record's offset plus length stays within the file: a header whose table records stay in bounds is
+# accepted whatever the rest of the file holds. A record of length 0, a record that overlaps the header or the
+# table directory, and trailing bytes no record covers are all allowed; every byte is scanned as binary, as above.
 TRACKED_TTF_SUFFIX = ".ttf"
 TTF_SIGNATURES = (b"\x00\x01\x00\x00", b"true")
 MAX_TTF_FILE_SIZE = 8 * 1024 * 1024  # a variable script font is well under 1 MiB
@@ -1775,7 +1777,9 @@ def ttf_sections(data):
     binary entry, the whole file (each byte above 0x7F replaced, never exempt); raises CannotEvaluate on a file
     over MAX_TTF_FILE_SIZE, one whose first 4 bytes are not a TrueType sfnt version, one with no tables, one
     whose header and table directory do not fit in it, or one with a table record whose offset plus length runs
-    past its end."""
+    past its end. That bound is the only test of a record: a header whose table records stay in bounds is
+    accepted whatever the rest of the file holds, and a record of length 0, a record that overlaps the header
+    or the table directory, and trailing bytes no record covers are all allowed."""
     if len(data) > MAX_TTF_FILE_SIZE:
         raise check_leaks.CannotEvaluate("a TrueType font of more than MAX_TTF_FILE_SIZE ({}) bytes; the read "
                                          "stopped at {} bytes and the rest was not read".format(
@@ -4931,6 +4935,15 @@ def _self_test(caller_env=None):
                          "font.ttf" + ttf_rule + "table record 1 of 1 (offset 32, length 32) runs past the end of "
                          "the file (48 bytes))",
                          (("if offset + length " + "> len(data):", "if False:"),)),
+                        # Every record is bounded, not only the first: in a 2-table header whose first record
+                        # lies inside the file, a second record past the end is refused, and the row turns red
+                        # under a mutant that reads the first record alone.
+                        ("ttf/second-record-past-end", "ttf/second-record-past-end-flip", "font.ttf",
+                         ttf_font(tables=b"\x00\x02", offset=44, length=4) + b"post" + b"\xff\xfe\x00\x00"
+                         + (44).to_bytes(4, "big") + (32).to_bytes(4, "big") + plain_text,
+                         "font.ttf" + ttf_rule + "table record 2 of 2 (offset 44, length 32) runs past the end of "
+                         "the file (64 bytes))",
+                         (("for index in " + "range(tables):", "for index in range(min(tables, 1)):"),)),
                         ("ttf/binary-finding", "ttf/binary-finding-flip", "font.ttf",
                          ttf_font() + b"\xc0" + role_word + b"\xff", "font.ttf:font bytes:1: " + role,
                          (('data.decode(encoding="ascii", ' + 'errors="replace")', 'data.decode("latin-1")'),)),
@@ -5168,10 +5181,11 @@ def _self_test(caller_env=None):
           "of its five paired checks, removed in a copy of the gate, turns its vector red; and the TrueType "
           "rule passes a clean tracked .ttf under either sfnt version, refuses (exit 2) another signature (a "
           "PNG named .ttf and UTF-8 text included), no tables, a table directory past the end or one byte "
-          "short of an exact fit (which passes), a table record past the end and a header cut short, finds "
+          "short of an exact fit (which passes), a table record past the end (the second of two included) and "
+          "a header cut short, finds "
           "the role name next to a byte above 0x7F and past an internal-allow marker, still cannot evaluate a "
           ".TTF, a .otf or a .ttc, holds the file-size bound one unit inside, at and outside, and each of its "
-          "ten paired checks, removed or mutated in a copy of the gate, turns its vector red.")
+          "eleven paired checks, removed or mutated in a copy of the gate, turns its vector red.")
     return 0
 
 

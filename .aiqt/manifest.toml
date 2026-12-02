@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "e3c6f207bf9c4f2294396b78db28d6b011f4fc8486070e85e0bbca3761490218"
+tree-sha256 = "a21d5afc9a5e01103bed9171cd6f212f9e6740f5dba1e57aac05ac831b09841c"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -137,8 +137,8 @@ sha256 = "f1625261cc219e8a08ac893874d74d2f1e435683d9e552d877fefcdde6880f9d"
 
 [[sources]]
 path = ".aiqt/core/ownership.toml"
-bytes = 30051
-sha256 = "83e7405323f590b52160894fc7a10fb7417ec3604d8216b0f4bebbd0165f4308"
+bytes = 30118
+sha256 = "7ec9deab50d79ddfd3470f4ce6eefc15c0209c78a9c13b36884e7d24751f3311"
 
 [[sources]]
 path = ".aiqt/core/profiles/worker-pack.md"
@@ -1022,13 +1022,13 @@ sha256 = "00ed3de3eed31bdc2e0cebfaca3f8c9a7a407c32bf0f39ee212cd2d22acbdea0"
 
 [[sources]]
 path = ".baseline/opfiles-pin.toml"
-bytes = 7967
-sha256 = "3c17e5b33f5eb359317990a339e737250132bdd1c39ed7862815f432d9139be4"
+bytes = 8151
+sha256 = "f8954691e34df178489b632b31b9a19c393260e83c356d75ce8f34aba77a662d"
 
 [[sources]]
 path = ".baseline/pin.toml"
-bytes = 7619
-sha256 = "df9f3618959596fc017f22a9307f97676f474c468b4efa8c975d7d06aa7c5206"
+bytes = 7803
+sha256 = "5cb764317f5573e139fbad54fd97495a2eaa7e4feece3455b23335cd0291a023"
 
 [[sources]]
 path = ".claude/RULES-INDEX.md"
@@ -2782,8 +2782,8 @@ sha256 = "450bd45de1be2170f78c25d2baf687cc8078e0fafb62959c9fee13ba4b84565d"
 
 [[sources]]
 path = "opf/site/draft-src/license.toml"
-bytes = 4796
-sha256 = "66a6da8453aa7fce9359a11e6b6180c4676b4892399b82bbbe6028e989018c44"
+bytes = 5055
+sha256 = "7367210aafaa9ee0014032e4241fea7c71abee4bb1872a6105412b136bf65e7c"
 
 [[sources]]
 path = "opf/site/draft-src/model.toml"
@@ -3087,8 +3087,8 @@ sha256 = "b45e169eb8ad2c1b6c7a07bbd41ad521f11b113f5214dd402b186a78d6556ed8"
 
 [[sources]]
 path = "opf/site/license/index.html"
-bytes = 11065
-sha256 = "f44d9e8670fd0bf146cf33e343d68d909f26c5df871d6b6fbd35bc272c62cde9"
+bytes = 11324
+sha256 = "0a49d7b658547cbd9ec2db93933ea20b98773eaa6f8b7b512021c3e02bd25c67"
 
 [[sources]]
 path = "opf/site/llms.txt"
@@ -3752,8 +3752,8 @@ sha256 = "593d3cd369450807089af02f6b3833538bca7c56bdf999b89ec514ffde0ef39d"
 
 [[sources]]
 path = "site/draft-src/license.toml"
-bytes = 5381
-sha256 = "8b816ed9fdf41b009eeef65dd8c58f8bffe2991b35b61279b3abf533161b8096"
+bytes = 5640
+sha256 = "5530d3e12e3b6dbaabce6f9d12d6316cb5581c71a88cfd784d585a4b465ef7fb"
 
 [[sources]]
 path = "site/draft-src/mappings.toml"
@@ -4097,8 +4097,8 @@ sha256 = "7598025cea417cef53c58712a7da93c2df7f90479f6c0d8fa5a4d9cfaeb51c73"
 
 [[sources]]
 path = "site/license/index.html"
-bytes = 11553
-sha256 = "fc7090c14a4d0e28c9d01d12277c81f5a968fed15e8f7d89dbbee4e3dd386540"
+bytes = 11812
+sha256 = "53be2c337deabca5556933bc8e83b9606c4ae8ce01104b2d930e3071cd1b0635"
 
 [[sources]]
 path = "site/llms.txt"
@@ -4362,8 +4362,8 @@ sha256 = "48f6b50dc1fcd60a0309a45fd7e38f46ee237a482ce4e1db3002f00fc86c699c"
 
 [[sources]]
 path = "tools/check_internal_names.py"
-bytes = 359151
-sha256 = "a7fd9d87ece9ffafaefd39ca7fc08aba9c4ae807caa0f73ce0a96b3ec2bff3f9"
+bytes = 360573
+sha256 = "960610a748abe8b8e0d023df286011b5ca1be60256701e9e2e9aae57bf6e113a"
 
 [[sources]]
 path = "tools/check_leaks.py"
@@ -4832,8 +4832,8 @@ sha256 = "ca4b013641ae06846e0151cedbab2ee6d52d01eb8e33a55cf30ca5f414817087"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 361344
-sha256 = "3c7e56afe40a3af883cf8311406132384b998b3233112fd3bfe78d3cc7cf1629"
+bytes = 361413
+sha256 = "775e6e7b3383891428fb52a77b8db72f3f269404616d9044a49b3a1bc5fdda05"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"

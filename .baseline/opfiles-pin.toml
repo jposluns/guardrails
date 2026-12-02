@@ -4,8 +4,10 @@
 # only the opf/site/draft/assets/baseline copy, and .baseline/pin.toml names only the site/ copy; both
 # pin the 1 shared palette gate, .baseline/check_palette.py, which is never served.
 # Update it only together with the copied files, when the pin moves to a new baseline version.
-# Not copied: matrix.js, the template's matrix-table script, because no page of this site uses it;
-# copy and pin it here before any page loads it.
+# Copied: only the files listed below. The package holds files this copy leaves out, among them
+# matrix.js (the matrix-table script the copied baseline.css names) and logo files the copied NOTICE.md
+# names but logos/ here does not hold; no page of this site loads any of them. Copy and pin a file here
+# before any page loads it.
 version = "1.16.0"
 
 [files]
