@@ -1324,7 +1324,8 @@ def _tree_orphans(root_fd, root, parts, allowed):
     if tfd is not None:
         try:
             for dirpath, dirs, filenames, _dfd in os.fwalk(".", onerror=_raise, dir_fd=tfd):
-                for fn in sorted(dirs) + sorted(filenames):
+                dirs.sort()  # in place, so the walk descends in sorted order and the orphans come out in one order
+                for fn in dirs + sorted(filenames):
                     rel = os.path.normpath(os.path.join(dirpath, fn)).replace(os.sep, "/")
                     if rel not in allowed:
                         orp = (tree_dir / rel).relative_to(root).as_posix()
@@ -1368,7 +1369,10 @@ def retired_skills_leftovers(root_fd):
                 raise
             try:
                 for dirpath, dirs, filenames, _dfd in os.fwalk(".", onerror=_raise, dir_fd=sfd):
-                    for fn in sorted(dirs) + sorted(filenames):
+                    # Sorted in place, so the walk also descends in sorted order: the listing is then one order
+                    # whatever order the filesystem lists entries in.
+                    dirs.sort()
+                    for fn in dirs + sorted(filenames):
                         entries.append(os.path.normpath(os.path.join(dirpath, fn)).replace(os.sep, "/"))
             finally:
                 os.close(sfd)
@@ -1461,7 +1465,8 @@ def run_gen(root, check):
         if rfd is not None:
             try:
                 for dirpath, dirs, filenames, _dfd in os.fwalk(".", onerror=_raise, dir_fd=rfd):
-                    for fn in sorted(dirs) + sorted(filenames):
+                    dirs.sort()  # in place, so the walk descends in sorted order and the orphans come out in one order
+                    for fn in dirs + sorted(filenames):
                         rel = os.path.normpath(os.path.join(dirpath, fn)).replace(os.sep, "/")
                         if rel not in reserved_map:
                             orp = (reserved_dir / rel).relative_to(root).as_posix()

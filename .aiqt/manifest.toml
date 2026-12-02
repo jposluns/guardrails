@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "0971d2001896bb86ed5cf165a8dec6b105aaf002df8f23acf38f9222e7cdc017"
+tree-sha256 = "234d2219e011af72718ae266cfad82d54829c3fa27c8dda7058e21cff29647ab"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -163,7 +163,7 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 [[sources]]
 path = ".aiqt/core/renderers.toml"
 bytes = 3527
-sha256 = "e1eee45a6448fb6f1710a911189b5e26f212391d1271ec38241d33ea2af9b5c6"
+sha256 = "0bf025933fed1f6b3d1134421fc92dcf0545cc6d32b0267f4322957c61569022"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -4622,8 +4622,8 @@ sha256 = "b0fa40d1f94ac44b818660015db141d889882c48c31f3576994f9083dc1e8bcc"
 
 [[sources]]
 path = "tools/conformance.py"
-bytes = 149914
-sha256 = "b037a40409d7f106843f179d41ae9df19cff42708fa42df9644dcbfa129ec1cd"
+bytes = 150808
+sha256 = "4e3a3c4da4e92c81f760eaff360f79cd50b835b9da19324d4c18320af125d68a"
 
 [[sources]]
 path = "tools/doctor.py"
@@ -4747,8 +4747,8 @@ sha256 = "da46591c5eb6070ac9cf404c3a0680b8266b003a27ebfe625f5013575e569101"
 
 [[sources]]
 path = "tools/gen_skill.py"
-bytes = 255270
-sha256 = "c77aa09037ee10ade8f21db96b99aedfcbebcfd9cc321f2974b56b992f48837c"
+bytes = 255696
+sha256 = "5f24eb8aeee23e7dec4ed1a33bda9f642af45b231842dbd91fd4971038efcf72"
 
 [[sources]]
 path = "tools/gen_worker_pack.py"
