@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "7236b7c7c886eba9808587b45817b41160a1cd0c8826748b2d3b1e63dd6e00cd"
+tree-sha256 = "c81a6218755317c983edeb887c854437de8bcdb216c515787c261e92f63df280"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -117,8 +117,8 @@ sha256 = "865cadb8121f8bbad178edeecefeae4f965f4322226c8da2e751a4732d20801f"
 
 [[sources]]
 path = ".aiqt/core/instruction-budget.toml"
-bytes = 32522
-sha256 = "989f25a4784e7806d13e2b5bf2fe562e27c1e2fcb3d47effefb4bd74b615f01c"
+bytes = 31194
+sha256 = "e4680fc195935bd7b86594ffaaebeb012e7ea6105388b5094cb1b06724981ced"
 
 [[sources]]
 path = ".aiqt/core/migration/crosswalk-schema.toml"
