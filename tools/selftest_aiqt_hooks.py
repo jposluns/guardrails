@@ -5580,10 +5580,101 @@ _GPR_ROWS = (
 )
 
 
+# The gatdis status-masking test (gmask-*, _verification_mask): a known verification run followed by an
+# always-succeeding trailer ('|| true', '|| :', '|| exit 0', '; true', '; :', an echo or printf of the prior exit)
+# denies; one whose stdout goes to /dev/null and whose exit is never read only notes, pending a maintainer
+# reading of the rule. "main" is the decision observed with the test absent (the handler run before the change);
+# with _verification_mask stubbed to return None every row gives main again, each flip row is red, and each
+# reason row (denied before by the interim narrowing, now by the trailer deny) loses the trailer message.
+_GMASK_ROWS = (
+    # (label, command, main decision, decision now, kind)
+    ("gmask-01", "pytest || true", "allow-note", "deny", "flip"),
+    ("gmask-02", "make test || :", "allow-note", "deny", "flip"),
+    ("gmask-03", "npm test || exit 0", "allow", "deny", "flip"),
+    ("gmask-04", "pytest -q; true", "allow", "deny", "flip"),
+    ("gmask-05", "ruff check . ; :", "allow", "deny", "flip"),
+    ("gmask-06", "time pytest || true", "allow", "deny", "flip"),
+    ("gmask-07", "pytest >/dev/null 2>&1; ls", "allow", "allow-note", "flip"),
+    ("gmask-08", "make test &>/dev/null &", "allow", "allow-note", "flip"),
+    ("gmask-09", "cd /r && pytest >/dev/null\nls", "allow", "allow-note", "flip"),
+    ("gmask-10", "pytest || true; cat <<<x", "allow", "deny", "flip"),
+    ("gmask-11", "pytest > /dev/null 2>&1; printf 'rc=%s\\n' \"$?\"", "deny", "deny", "reason"),
+    ("gmask-12", "pytest; echo rc=$?", "deny", "deny", "reason"),
+    ("gmask-13", ">/dev/null pytest || true", "allow-note", "deny", "flip"),
+    # the exit reaches the caller, is kept by '&&', is branched on or re-raised, or stdout is kept
+    ("gmask-14", "pytest >/dev/null 2>&1", "allow", "allow", "keep"),
+    ("gmask-15", "cd /r && make test > /dev/null", "allow", "allow", "keep"),
+    ("gmask-16", "python3 -I -B tools/check_leaks.py >/dev/null 2>&1", "allow", "allow", "keep"),
+    ("gmask-17", "pytest >/dev/null 2>&1 && echo ok", "allow", "allow", "keep"),
+    ("gmask-18", "python3 -I -B tools/check_leaks.py > /dev/null 2>&1 && git commit -m 'fix parser'", "allow",
+     "allow", "keep"),
+    ("gmask-19", "pytest >/dev/null 2>&1 || exit", "allow", "allow", "keep"),
+    ("gmask-20", "pytest > /dev/null || echo FAIL", "allow", "allow", "keep"),
+    ("gmask-21", "pytest 2>/dev/null; ls", "allow", "allow", "keep"),
+    ("gmask-22", "pytest | tee /abs/log; true", "allow", "allow", "keep"),
+    ("gmask-23", "make test >/dev/null 2>&1 &\nwait", "allow", "allow", "keep"),
+    ("gmask-24", "grep -q foo f || true", "allow", "allow", "keep"),
+    ("gmask-25", "{ pytest; } || true", "allow", "allow", "keep"),
+    ("gmask-26", "sh -c 'pytest || true'", "allow", "allow", "keep"),
+    # a producer off the run-form list or outside the canonical shape keeps the note tier
+    ("gmask-27", "tools/run_all_checks.sh || true", "allow-note", "allow-note", "keep"),
+    ("gmask-28", "jest || true", "allow-note", "allow-note", "keep"),
+    ("gmask-29", "export X=1; pytest || true", "allow-note", "allow-note", "keep"),
+    ("gmask-30", "PYTEST_ADDOPTS=-q pytest || true", "allow-note", "allow-note", "keep"),
+    ("gmask-31", "true || pytest || true", "allow-note", "allow-note", "keep"),
+    ("gmask-32", 'pytest || true "unbalanced', "allow-note", "allow-note", "keep"),
+    ("gmask-33", "pytest || true <<<x", "allow-note", "allow-note", "keep"),
+)
+
+
 def _gcg_reason(command):
     _code, obj, _err = aiqt_hooks.gate_weakening({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                                                   "tool_input": {"command": command}})
     return ((obj or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+
+
+def _gmask_note(command):
+    _code, obj, _err = aiqt_hooks.gate_weakening({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                  "tool_input": {"command": command}})
+    return (obj or {}).get("systemMessage", "")
+
+
+def _test_gate_mask(failures):
+    """The gatdis status-masking rows (gmask-*), their message rows and their revert proof."""
+    for label, command, main, now, kind in _GMASK_ROWS:
+        got = _decision(aiqt_hooks.gate_weakening, command)
+        if got != now:
+            failures.append("({}) gate_weakening({!r}): expected {}, got {}".format(label, command, now, got))
+    for label, command, main, now, kind in _GMASK_ROWS:
+        if kind == "reason" or (kind == "flip" and now == "deny"):
+            reason = _gcg_reason(command)
+            for token in ("always-succeeding trailer", "a printed copy of the exit is output, not the verdict",
+                          "/abs/path/check.log"):
+                if token not in reason:
+                    failures.append("({}-msg) the trailer deny does not name {!r}: {!r}".format(label, token, reason))
+        if kind == "flip" and now == "allow-note":
+            note = _gmask_note(command)
+            for token in ("discarded to /dev/null", "its exit is not read"):
+                if token not in note:
+                    failures.append("({}-msg) the discard note does not name {!r}: {!r}".format(label, token, note))
+    if "'exit 0'" not in _gcg_reason("npm test || exit 0"):
+        failures.append("(gmask-msg-03) the trailer deny does not name the trailer it read")
+    if "--no-verify" not in _gcg_reason("pytest || true; git commit -n -m 'x'"):
+        failures.append("(gmask-msg-nv) the hook-bypass deny no longer keeps its own message over the trailer deny")
+    saved_mask = aiqt_hooks._verification_mask
+    try:
+        aiqt_hooks._verification_mask = lambda records: None
+        for label, command, main, now, kind in _GMASK_ROWS:
+            got = _decision(aiqt_hooks.gate_weakening, command)
+            if got != main:
+                failures.append("({}-revert) with the masking test stubbed, gate_weakening({!r}) should give main's "
+                                "{}, got {}".format(label, command, main, got))
+            if kind == "flip" and got == now:
+                failures.append("({}-revert) flip row is not red with the masking test stubbed".format(label))
+            if kind == "reason" and "always-succeeding trailer" in _gcg_reason(command):
+                failures.append("({}-revert) reason row keeps the trailer message with the test stubbed".format(label))
+    finally:
+        aiqt_hooks._verification_mask = saved_mask
 
 
 def _test_gate_check_git(failures, tmp):
@@ -5603,8 +5694,11 @@ def _test_gate_check_git(failures, tmp):
     if "--no-verify" not in _gcg_reason("bash tools/run_all_checks.sh && git commit -F /tmp/msg --no-verify"):
         failures.append("(gcg-msg-18) the hook-bypass deny no longer keeps its own message")
     saved_rule, saved_shape = aiqt_hooks._gate_check_then_git, aiqt_hooks._gate_check_git_shape
+    saved_mask = aiqt_hooks._verification_mask
     try:
+        # main's decision predates the status-masking test too, so it is stubbed with the narrowing (gcg-05)
         aiqt_hooks._gate_check_then_git = lambda command, records=None: False
+        aiqt_hooks._verification_mask = lambda records: None
         for label, command, main, now, kind in _GCG_ROWS:
             got = _decision(aiqt_hooks.gate_weakening, command)
             if got != main:
@@ -5613,12 +5707,14 @@ def _test_gate_check_git(failures, tmp):
             if kind == "flip" and got == now:
                 failures.append("({}-revert) flip row is not red with the narrowing reverted".format(label))
         aiqt_hooks._gate_check_then_git = saved_rule
+        aiqt_hooks._verification_mask = saved_mask
         aiqt_hooks._gate_check_git_shape = lambda command: False
         for label, command, main, now, kind in _GCG_ROWS:
             if kind == "shape" and _decision(aiqt_hooks.gate_weakening, command) == now:
                 failures.append("({}-empty) shape row is not red with the shape list emptied".format(label))
     finally:
         aiqt_hooks._gate_check_then_git, aiqt_hooks._gate_check_git_shape = saved_rule, saved_shape
+        aiqt_hooks._verification_mask = saved_mask
     for label, command, main, now, kind in _GPL_ROWS:
         got = _decision(aiqt_hooks.gate_weakening, command)
         if got != now:
@@ -6908,7 +7004,8 @@ def _hd_bash_oracle(vectors, failures, exceptions, search_path, unterminated=_hd
 # ANSI-C escape instead); the -plain and -parsed rows hold the deny or note the split spelling now matches (the
 # note where the fallback tier only notes: cnsdif's fallback never denies, and expbnd's cd target and gatdis's
 # swallow tiers are notes), and the -none rows hold the allow of a command whose de-quoted readings spell no
-# hazard either.
+# hazard either. fbv-gatdis-swallow-parsed denies: the parsed path reads a listed verification run behind an
+# always-succeeding trailer (_verification_mask), while the parse-error rows keep the fallback's note.
 _AI_TRAILER_VALUE = "Claude <noreply@anthropic.com>"
 _FALLBACK_VIEW_ROWS = (
     ("fbv-msg-split", "commit_msg_subst", "git co''mmit -m \"$(id)\" <<<x", "deny", True),
@@ -6945,7 +7042,7 @@ _FALLBACK_VIEW_ROWS = (
     ("fbv-expbnd-target-none", "git_explicit_binding", "cd /tmp && git st''atus <<<z", "allow", False),
     ("fbv-gatdis-swallow-split", "gate_weakening", "pyt''est || true <<<x", "allow-note", True),
     ("fbv-gatdis-swallow-plain", "gate_weakening", "pytest || true <<<x", "allow-note", False),
-    ("fbv-gatdis-swallow-parsed", "gate_weakening", "pyt''est || true", "allow-note", False),
+    ("fbv-gatdis-swallow-parsed", "gate_weakening", "pyt''est || true", "deny", False),
     ("fbv-gatdis-swallow-none", "gate_weakening", "ls || true <<<x", "allow", False),
 )
 
@@ -34023,22 +34120,23 @@ def _main_isolated(monitor):
                 "deny")
 
         # the checker-shape swallow/truncate HEURISTIC is too broad (a benign optional
-        # probe is common and is not a gate bypass), so it ALLOWS-WITH-NOTE, not deny. These previously
-        # denied; each swallow now allows with a note. The truncating-pipe vectors here (gw-s, gw-t) are
-        # verification runs whose output reaches a truncating sink, so the gatdis deny tier DENIES them.
-        gexpect("(gw-o) pytest || true allows-with-note (heuristic relaxed, finding 14)", "pytest || true",
-                "allow-note")
-        gexpect("(gw-p) pytest || : allows-with-note", "pytest -q || :", "allow-note")
-        gexpect("(gw-q) make test || true allows-with-note (runner + operand; finding 14)",
-                "make test || true", "allow-note")
+        # probe is common and is not a gate bypass), so a checker outside the run-form list ALLOWS-WITH-NOTE
+        # (gw-r). A known verification run followed by an always-succeeding trailer is the status-masking shape
+        # (_verification_mask), so it DENIES (gw-o, gw-p, gw-q, gw-u, gw-v). The truncating-pipe vectors here
+        # (gw-s, gw-t) are verification runs whose output reaches a truncating sink, so the deny tier DENIES them.
+        gexpect("(gw-o) pytest || true denies (a known run behind an always-succeeding trailer)", "pytest || true",
+                "deny")
+        gexpect("(gw-p) pytest || : denies (status-masking trailer)", "pytest -q || :", "deny")
+        gexpect("(gw-q) make test || true denies (runner + operand behind a status-masking trailer)",
+                "make test || true", "deny")
         gexpect("(gw-r) checker-named script || true allows-with-note (name parts; finding 14)",
                 "tools/run_all_checks.sh || true", "allow-note")
         gexpect("(gw-s) pytest | head denies (verification run into a truncating sink; deny tier)",
                 "pytest | head", "deny")
         gexpect("(gw-t) pytest -q | tail -20 denies (deny tier)", "pytest -q | tail -20", "deny")
-        gexpect("(gw-u) python -m pytest || true allows-with-note (runner -m module; finding 14)",
-                "python -m pytest || true", "allow-note")
-        gexpect("(gw-v) npm test || true allows-with-note", "npm test || true", "allow-note")
+        gexpect("(gw-u) python -m pytest || true denies (runner -m module behind a status-masking trailer)",
+                "python -m pytest || true", "deny")
+        gexpect("(gw-v) npm test || true denies (status-masking trailer)", "npm test || true", "deny")
 
         # The heuristic stays scoped: non-checkers and non-truncating pipes are untouched.
         gexpect("(gw-w) checker with no swallow allows", "pytest && echo done", "allow")
@@ -34163,8 +34261,8 @@ def _main_isolated(monitor):
         gexpect("(gw-an) revert with a stray -n is out of the verb roster, allows",
                 "git revert -n 0000", "allow")
         gexpect("(gw-ao) a plain pytest with no swallow allows", "pytest", "allow")
-        gexpect("(gw-ap) ruff check . || true allows-with-note", "ruff check . || true",
-                "allow-note")
+        gexpect("(gw-ap) ruff check . || true denies (status-masking trailer)", "ruff check . || true",
+                "deny")
         gexpect("(gw-aq) npm test | tail denies (runner target 'test' into a truncating sink; deny tier)",
                 "npm test | tail", "deny")
         # DISCLOSED safe-direction over-deny (residue): a separated option VALUE that itself spells
@@ -34176,22 +34274,23 @@ def _main_isolated(monitor):
         # gatdis round-2: the newline-continuation ASK-miss (F3) and the --resolvemsg
         # value-option over-block (F4) are fixed; the adjacency/regression locks hold; the disclosed
         # redirect-pollution slips (F1/F2, routed to the common enforcement-hook redesign) are pinned.
-        gexpect("(gw-as) newline before the swallow allows-with-note (F3 adjacency held; finding 14)",
-                "pytest ||\n true", "allow-note")
+        gexpect("(gw-as) newline before the trailer still pairs it with the check, denies (adjacency held)",
+                "pytest ||\n true", "deny")
         gexpect("(gw-at) newline before the truncating sink denies (F3 adjacency held; deny tier)",
                 "pytest |\n head", "deny")
         gexpect("(gw-au) am --resolvemsg -n consumes -n as the message value, allows (F4)",
                 "git am --resolvemsg -n patch.mbox", "allow")
-        gexpect("(gw-av) pytest || true allows-with-note (adjacency lock held; finding 14)",
-                "pytest || true", "allow-note")
-        gexpect("(gw-aw) pytest ; true allows (';' is not a swallow)", "pytest ; true", "allow")
+        gexpect("(gw-av) pytest || true denies (adjacency lock held; status-masking trailer)",
+                "pytest || true", "deny")
+        gexpect("(gw-aw) pytest ; true denies (a ';' true trailer masks the exit as '|| true' does)",
+                "pytest ; true", "deny")
         gexpect("(gw-ax) am -n still denies (bare short -n is the bypass)", "git am -n", "deny")
         # L11 shared raw-aware tokenizer: a redirect anywhere in the command is removed from argv, so the
         # former F1/F2 redirect-pollution slips are CLOSED. The bypass/checker is no longer hidden.
         gexpect("(gw-ay) redirect before the git subcommand no longer slips, denies (L11 tokenizer)",
                 "git >/dev/null commit --no-verify -m x", "deny")
-        gexpect("(gw-az) redirect before the checker word no longer slips; allows-with-note (L11 tokenizer "
-                "still de-pollutes argv; finding 14)", ">/dev/null pytest || true", "allow-note")
+        gexpect("(gw-az) redirect before the checker word does not slip; denies (the tokenizer removes the "
+                "redirect from argv; status-masking trailer)", ">/dev/null pytest || true", "deny")
 
         # gatdis round-3 (F-123 disclosed residuals): the shared L11 tokenizer (_lex_command) treats a '#'
         # as an ordinary word character (it does no comment-stripping), so an embedded unquoted '#' is lexed
@@ -34199,8 +34298,8 @@ def _main_isolated(monitor):
         # stays CLOSED; the two contrived safe-direction over-blocks still DENY.
         gexpect("(gw-ba) embedded-# no longer hides the trailing --no-verify, denies (round-32 lexer fix)",
                 "git commit -m ticket#123 --no-verify", "deny")
-        gexpect("(gw-bb) embedded-# no longer hides the '|| true' swallow; allows-with-note (lexer still "
-                "lexes it; finding 14)", "pytest foo#bar || true", "allow-note")
+        gexpect("(gw-bb) embedded-# does not hide the '|| true' trailer; denies (the lexer reads the '#' as a "
+                "word character)", "pytest foo#bar || true", "deny")
         gexpect("(gw-bc) a trailing --verify does not cancel --no-verify here, still denies "
                 "(disclosed --verify-cancel over-block)", "git commit --no-verify --verify -m x", "deny")
         gexpect("(gw-bd) a clustered -hn reads 'n' as the bypass, still denies "
@@ -35961,8 +36060,8 @@ def _main_isolated(monitor):
                 "git >/dev/null commit --no-verify -m x", "deny")
         gexpect("(gw-l11b) trailing redirect does not hide --no-verify, denies",
                 "git commit --no-verify -m x >/dev/null", "deny")
-        gexpect("(gw-l11c) leading redirect before the checker no longer hides the swallow; allows-with-note "
-                "(finding 14)", ">/dev/null pytest || true", "allow-note")
+        gexpect("(gw-l11c) leading redirect before the checker does not hide the trailer; denies "
+                "(status-masking trailer)", ">/dev/null pytest || true", "deny")
         gexpect("(gw-l11d) interspersed redirect does not hide the truncating sink; denies (deny tier)",
                 "pytest 2>/dev/null | head", "deny")
         # A QUOTED redirect-shaped option value stays argv and does not mask the bypass verb.
@@ -44222,6 +44321,7 @@ def _main_isolated(monitor):
         _test_console_prefix(failures, tmp)
         _test_pgrep_self_match(failures)
         _test_gate_check_git(failures, tmp)
+        _test_gate_mask(failures)
         _test_trkasy_no_amp(failures, tmp)
         _test_trkasy_heredoc_body_data(failures, tmp)
         _test_trkasy_heredoc_consumer(failures, tmp)
