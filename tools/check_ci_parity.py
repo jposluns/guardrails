@@ -711,7 +711,9 @@ REQUIRED_STATUS_JOB = (
     "          HEAVY_RESULTS: ${{ needs.opf-tooling-a.result || 'missing' }} "
     "${{ needs.opf-tooling-b.result || 'missing' }} "
     "${{ needs.opf-tooling-c.result || 'missing' }} "
-    "${{ needs.selftest-execution.result || 'missing' }} "
+    "${{ needs.selftest-execution-a.result || 'missing' }} "
+    "${{ needs.selftest-execution-b.result || 'missing' }} "
+    "${{ needs.selftest-execution-c.result || 'missing' }} "
     "${{ needs.git-fixture-env-core.result || 'missing' }} "
     "${{ needs.opf-host-patch.result || 'missing' }} "
     "${{ needs.git-fixture-env-core-host-patch.result || 'missing' }} "
@@ -799,7 +801,8 @@ HEAVY_JOB_IF_LINE = (
 HEAVY_JOB_NEEDS_LINE = "    needs: scope"
 SCOPE_JOB_ID = "scope"
 HEAVY_JOBS = frozenset({
-    "opf-tooling-a", "opf-tooling-b", "opf-tooling-c", "selftest-execution",
+    "opf-tooling-a", "opf-tooling-b", "opf-tooling-c",
+    "selftest-execution-a", "selftest-execution-b", "selftest-execution-c",
     "git-fixture-env-core",
     "opf-host-patch", "git-fixture-env-core-host-patch", "byte-canon-matrix",
     *SHARD_JOBS,
