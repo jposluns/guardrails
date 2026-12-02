@@ -86,7 +86,8 @@ jobs:
   # Within a job the steps keep their original relative order. The Quality gates job at the end
   # is the one required status of this workflow and aggregates every job (msg-leaks.yml is a second).
   # The heavy jobs (opf-tooling-a, opf-tooling-b, opf-tooling-c, selftest-execution-a,
-  # selftest-execution-b, selftest-execution-c, the git-fixture-env-core canary, the 45 host-patch jobs and byte-canon-matrix) carry one pinned job-level if:,
+  # selftest-execution-b, selftest-execution-c, the git-fixture-env-core canary, the 45 host-patch
+  # jobs and byte-canon-matrix) carry one pinned job-level if:,
   # so they run only on a push, on a workflow_dispatch or schedule run of refs/heads/main, and on a pull
   # request whose head is a merge-train-* branch of this repository; every other job runs in every run.
   # This workflow carries no schedule: trigger yet; the schedule arm makes a future scheduled run on
@@ -1336,12 +1337,14 @@ jobs:
         run: python3 -I -B tools/check_hook_coverage.py --self-test
 
   # The execution-reconciled self-tests run as three heavy jobs, selftest-execution-a, -b and -c,
-  # so the suites run in parallel rather than one after another. Each step runs in exactly one of
-  # the three, in its original relative order; each job repeats only the checkout, the Python
-  # setup and the child-status probe. The split balances the suites' registered check-id counts
-  # in tools/selftest_checks.toml (a proxy for run time, not a measured duration): -a runs the
-  # largest suite alone, -b the gate's own self-test and the suites before brief-capability, and
-  # -c the rest with the live gates that follow their self-tests.
+  # so the suites run in parallel rather than one after another. Each other step runs in exactly
+  # one of the three, in its original relative order; each job repeats the checkout, the Python
+  # setup, the child-status probe and the gate's own self-test, which runs as the first gate step
+  # of every job so a broken gate stops that job before any suite, as in the single job before
+  # the split. The split balances the suites' registered check-id counts in
+  # tools/selftest_checks.toml (a proxy for run time, not a measured duration): -a runs the
+  # largest suite alone, -b the suites before brief-capability, and -c the rest with the live
+  # gates that follow their self-tests.
   selftest-execution-a:
     name: Execution-reconciled self-tests A
     if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
@@ -1361,6 +1364,10 @@ jobs:
       - name: Child exit status observable (before any gate)
         shell: bash
         run: python3 -I -B opf/tools/_child_status.py
+
+      - name: Selftest-execution gate self-test
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --self-test
 
       - name: Orchestrator-integrity behaviour self-test (execution-reconciled)
         shell: bash
@@ -1437,6 +1444,10 @@ jobs:
       - name: Child exit status observable (before any gate)
         shell: bash
         run: python3 -I -B opf/tools/_child_status.py
+
+      - name: Selftest-execution gate self-test
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --self-test
 
       - name: Brief-capability self-test (execution-reconciled)
         shell: bash
