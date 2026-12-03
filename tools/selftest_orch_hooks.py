@@ -68,6 +68,7 @@ import threading
 import time
 import datetime
 import hashlib
+import inspect
 import unicodedata
 import zlib
 from fractions import Fraction
@@ -13211,7 +13212,7 @@ _CITECHK_COST_OVER = 16 * 1024 * 1024  # the length the shapes are timed at over
 # a reference lifted alone by the others, so a lifted reference lends no room to a hook over in every run.
 # At the bound, where the reference is the hook itself and so rises with any slowdown of the hook's own
 # per-character work, the least hook time must also be at most _CITECHK_COST_CAP times the least time of a
-# fixed Python work loop (_CITECHK_COST_WORK_SOURCE, _CITECHK_COST_WORK passes) timed in the same process,
+# fixed Python work loop (_citecheck_cost_work, _CITECHK_COST_WORK passes) timed in the same process,
 # once beside each reference: a cap in units of the host's own speed, not a fixed CPU time, so a slower
 # or busier host lifts the cap with the hook, while a hook slower in every run fails however its reference
 # reads. Every measure must be a finite number above 0, else the cost is unjudged and the command fails.
@@ -13228,17 +13229,22 @@ _CITECHK_COST_SCALE = 8
 _CITECHK_COST_PASSES = {"at-bound": None, "over": 1}
 _CITECHK_COST_RATIO = {"at-bound": Fraction(20), "over": Fraction(4)}
 # The fixed work loop the cap is counted in: _CITECHK_COST_WORK passes in Python over a fixed text of
-# 1,048,576 characters, the same kind of per-character loop as the reference over the bound, and the same
-# source in the timed process and in this one (_citecheck_cost_unit). Its work does not depend on the
-# command or the host; its time does, as the hook's does.
-_CITECHK_COST_WORK_SOURCE = (
-    "def work(count):\n"
-    "    text, seen = 'a;' * 524288, 0\n"
-    "    for _ in range(count):\n"
-    "        for char in text:\n"
-    "            if char == ';':\n"
-    "                seen += 1\n"
-    "    return 0 if seen >= 0 else 1\n")
+# 1,048,576 characters, the same kind of per-character loop as the reference over the bound. It is defined
+# once, as the ordinary function below: this process calls that function (_citecheck_cost_unit), and the
+# timed process runs that function's own source text, read from this file by inspect.getsource
+# (_CITECHK_COST_WORK_SOURCE, spliced into _CITECHK_COST_LAUNCH), so the unit and the timed process run the
+# same work from one definition, and this process runs no exec, eval or compile to get it. Its work does
+# not depend on the command or the host; its time does, as the hook's does.
+def _citecheck_cost_work(count):
+    text, seen = 'a;' * 524288, 0
+    for _ in range(count):
+        for char in text:
+            if char == ';':
+                seen += 1
+    return 0 if seen >= 0 else 1
+
+
+_CITECHK_COST_WORK_SOURCE = inspect.getsource(_citecheck_cost_work)
 _CITECHK_COST_WORK = 4
 # The cap on the least hook CPU time per side, in units of the least time of that work loop in the same
 # process (None: no cap and no loop). At the bound it was set, on the host and runs the hook manifest's
@@ -13329,7 +13335,7 @@ _CITECHK_COST_LAUNCH = (
     "    else:\n"
     "        timed('reference', passes, given['hook'], given['passes'])\n"
     "    if given['work'] is not None:\n"
-    "        timed('work', work, given['work'])\n"
+    "        timed('work', _citecheck_cost_work, given['work'])\n"
     "data, measures, outs = json.loads(given['hook']), [], []\n"
     "reference()\n"
     "for session in given['sessions']:\n"
@@ -13352,14 +13358,13 @@ def _citecheck_cost_command(head, unit, tail, size):
 
 
 def _citecheck_cost_unit():
-    """The least of three CPU times of the work loop (_CITECHK_COST_WORK_SOURCE, _CITECHK_COST_WORK passes)
-    timed in this process, each alone: the unit a stopped timed process's CPU time is judged in."""
-    space = {}
-    exec(_CITECHK_COST_WORK_SOURCE, space)
+    """The least of three CPU times of the work loop (_citecheck_cost_work, the function whose source the
+    timed process runs, _CITECHK_COST_WORK passes) timed in this process, each alone: the unit a stopped
+    timed process's CPU time is judged in."""
     spans = []
     for _ in range(3):
         began = time.process_time()
-        space["work"](_CITECHK_COST_WORK)
+        _citecheck_cost_work(_CITECHK_COST_WORK)
         spans.append(time.process_time() - began)
     return min(spans)
 
