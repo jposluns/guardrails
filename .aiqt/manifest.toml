@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "156253fd28dba1db36b2e1637a11547bdc7f749ddfc733cbfbcc465245d5db67"
+tree-sha256 = "e8d881bc50046e972c5129729002fe6d0755f46315f6fbc640ce953cf95f9cb5"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -97,8 +97,8 @@ sha256 = "696f37dae7763c1fb3246c3e55dcd5ef78c1ce19287bec44381f0028ed493f91"
 
 [[sources]]
 path = ".aiqt/core/hooks/manifest.toml"
-bytes = 725678
-sha256 = "a0aec0326b514d24034a2aa6ccf4b9894f7e4b98a6a85c7453d17994e926ff5f"
+bytes = 728884
+sha256 = "5d2aa3536ee992ed00c90b4de2c6ed9866773e40ead6cbe897b643eed426dfef"
 
 [[sources]]
 path = ".aiqt/core/hooks/preview.toml"
@@ -842,8 +842,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1587919
-sha256 = "189409d6aa391b722087854f42f65ef667ced2d8ee9a2dd368277fb80a2055b2"
+bytes = 1594331
+sha256 = "8785509ff31e1e280e876683e92159ce256ae826a5315ab1a22ec04e8c5ccc4d"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -2462,8 +2462,8 @@ sha256 = "9a674a5a647e22ec2f6db67fa6f7de16a34a1030e9761fcbf70bb087aee086fb"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 901411
-sha256 = "8ebe5dd3e52235ffd6c93004bad15480facd74bc6d31675caf50c8021b689d2c"
+bytes = 904617
+sha256 = "5099e98d539b3d7b1a28fb8f0a80beb974aa57b15f93139e2cb48e5dcfa39da9"
 
 [[sources]]
 path = "GEMINI.md"
@@ -3662,8 +3662,8 @@ sha256 = "dd0e5f2a6402329e70ad8e81e5cd63557683e24044cd3eb16686a60eaf81cae6"
 
 [[sources]]
 path = "site/enforcement.html"
-bytes = 970698
-sha256 = "78c89a3f2505629a63d07d55c531ce88963531dbda308e0595ae7d928c29dc60"
+bytes = 973904
+sha256 = "cddf6793fc94ec0227f90580aa676677999efba3fbabc949579e212e49fa5cd2"
 
 [[sources]]
 path = "site/evidence.html"
@@ -4482,8 +4482,8 @@ sha256 = "214663def7b706dca28182628e5fa57efc902f94726e5cdd60026027a7d6f3c8"
 
 [[sources]]
 path = "tools/selftest_orch_hooks.py"
-bytes = 1846843
-sha256 = "2fb6280d70a9dcefe873b2864cb96ff625eb2099bf7ce58eea6f45ba557c855b"
+bytes = 1850201
+sha256 = "deb9dc828970b049cccedf34f70f393af7d6a2c8f1b3a39a26ccceacab473e82"
 
 [[sources]]
 path = "tools/selftest_orch_round_gate.py"
