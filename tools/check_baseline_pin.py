@@ -17,8 +17,7 @@
 Each pin records, in the package README's format, the baseline version (`version = "X.Y.Z"`) and a [files]
 table from each copied file's repository path to its SHA-256. Every path in a pin lies under one copy root, a
 directory whose last 2 components are assets/baseline. PINS registers every pin with the 1 copy root it is
-bound to (.baseline/pin.toml for site/draft/assets/baseline, .baseline/opfiles-pin.toml for
-opf/site/draft/assets/baseline while staging); a pin that names any other root, and a registry that repeats
+bound to (.baseline/pin.toml for site/draft/assets/baseline); a pin that names any other root, and a registry that repeats
 a pin or a root, are cannot-evaluate, so 2 pins can never validate the same copy and leave the other one
 unchecked. For each registered pair the gate hashes every pinned file under the copy root and reports a
 file whose bytes differ, a
@@ -158,7 +157,6 @@ ROOT = Path(__file__).resolve().parents[1]
 # Every pin and the 1 copy root it is bound to, in check order; both columns are unique.
 PINS = (
     (".baseline/pin.toml", "site/draft/assets/baseline"),
-    (".baseline/opfiles-pin.toml", "opf/site/draft/assets/baseline"),
 )
 PIN_REL = PINS[0][0]
 MAX_PIN_BYTES = 1 << 20
@@ -968,10 +966,11 @@ def check(name, ok, detail=""):
 
 FIXTURE_ROOT = "site/draft/assets/baseline"
 FIXTURE_FILES = {"baseline.css": b"body{}\n", "fonts/a.woff2": b"wOF2\x00\x01", "marks/NOTICE.md": b"# n\n"}
-# The single-pair registry most cases use, and the 2-pair registry the live tree uses.
+# The single-pair registry the live tree and most cases use, and a 2-pair fixture registry that keeps the
+# multi-pin rules (unique columns, one version across pins, a defect reported against its own root) tested.
 FIXTURE_PINS = ((PIN_REL, FIXTURE_ROOT),)
-SECOND_PIN = PINS[1][0]
-SECOND_ROOT = PINS[1][1]
+SECOND_PIN = ".baseline/second-pin.toml"
+SECOND_ROOT = "second/draft/assets/baseline"
 TWO_PINS = ((PIN_REL, FIXTURE_ROOT), (SECOND_PIN, SECOND_ROOT))
 # The build tool a fixture pins outside its copy root, at the registered path.
 TOOL_REL = BUILD_TOOLS[0]
@@ -2375,12 +2374,11 @@ def _self_test():
         check(name, got == refused and len(body.encode("utf-8")) == len(good.encode("utf-8")) + extra,
               (len(body), got))
 
-    # The registry: every pin is bound to its own copy root. Both pairs pass together; a defect in the
-    # second copy is reported against the second root and pin; a pin naming another root (so 2 pins would
-    # validate 1 copy) and a registry repeating a pin or a root are cannot-evaluate.
-    check("registry/live-pairs", PINS == ((".baseline/pin.toml", "site/draft/assets/baseline"),
-                                          (".baseline/opfiles-pin.toml", "opf/site/draft/assets/baseline")),
-          PINS)
+    # The registry: every pin is bound to its own copy root. The live registry holds 1 pair; on a 2-pair
+    # fixture registry both pairs pass together; a defect in the second copy is reported against the second
+    # root and pin; a pin naming another root (so 2 pins would validate 1 copy) and a registry repeating a
+    # pin or a root are cannot-evaluate.
+    check("registry/live-pairs", PINS == ((".baseline/pin.toml", "site/draft/assets/baseline"),), PINS)
     findings, errors = _scan_case(pins=TWO_PINS, second=(None, None))
     check("registry/two-pairs-pass", findings == [] and errors == [], (findings, errors))
 

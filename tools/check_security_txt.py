@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Offline gate for the published security.txt files (RFC 9116) of aiqt.ai and opfiles.ai.
+"""Offline gate for the published security.txt file (RFC 9116) of aiqt.ai.
 
   check_security_txt.py              exit 0 clean, 1 finding, 2 cannot evaluate
   check_security_txt.py --self-test  assert every refusal and a pass over tempdir fixtures
   check_security_txt.py [--self-test] --execution-report ABS_PATH
   any other argument list is refused with exit 2
 
-Each site root (site/ for aiqt.ai, opf/site/ for opfiles.ai) must carry .well-known/security.txt as a
+Each site root (SITE_ROOTS: site/ for aiqt.ai) must carry .well-known/security.txt as a
 regular file whose lines are exactly the owner's 6 fields, in order, each once, with the owner's values
 and the Canonical URL of that root's own domain. A missing file, a non-regular file (a directory, a
 symlink, a FIFO), a missing, duplicated, unknown or out-of-order field, a wrong value and a wrong
@@ -49,8 +49,10 @@ COMMON_FIELDS = (
 )
 SITE_ROOTS = (
     ("site", "https://aiqt.ai/.well-known/security.txt"),
-    ("opf/site", "https://opfiles.ai/.well-known/security.txt"),
 )
+# The self-test runs over two fixture roots, so the per-root loop and a wrong Canonical on each root stay
+# exercised; the live gate has one root.
+FIXTURE_ROOTS = SITE_ROOTS + (("fixture/site", "https://fixture.example/.well-known/security.txt"),)
 FIELD_RE = re.compile(r"([A-Za-z][A-Za-z-]*): (\S(?:.*\S)?)")
 
 
@@ -198,9 +200,10 @@ def _scan_case(bodies):
         return scan(_fixture(tmp, bodies))
 
 
-def _self_test():
-    aiqt, opf = (canonical for _site, canonical in SITE_ROOTS)
-    good = (_good_body(aiqt), _good_body(opf))
+def _fixture_cases():
+    """The self-test's cases on the fixture roots; _self_test sets SITE_ROOTS to FIXTURE_ROOTS around them."""
+    aiqt, other = (canonical for _site, canonical in SITE_ROOTS)
+    good = (_good_body(aiqt), _good_body(other))
 
     findings, errors = _scan_case(good)
     check("pass/both-roots-exact", findings == [] and errors == [], (findings, errors))
@@ -313,6 +316,15 @@ def _self_test():
             got = True
         check(name, got == refused, (len(body), got))
 
+
+def _self_test():
+    global SITE_ROOTS
+    # The fixture cases run on FIXTURE_ROOTS; the live roots are restored even when a case raises.
+    live_roots, SITE_ROOTS = SITE_ROOTS, FIXTURE_ROOTS
+    try:
+        _fixture_cases()
+    finally:
+        SITE_ROOTS = live_roots
     got = run_gate(ROOT)
     check("live/real-tree-passes", got == 0, got)
 

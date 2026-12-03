@@ -230,7 +230,7 @@ the authority, and the summary further down this page only points to it.
 
 ## Also in the pack's plugin
 
-Since plugin version 0.6.0, the pack's Claude Code plugin, `aiqt-guardrails-hooks`, carries the control of
+Since plugin version 0.6.0, the pack's Claude Code hooks plugin, now `aiqt-hooks`, carries the control of
 `future-stamp-write.py` as a handler of its own hook dispatcher, `future_stamp_write` in
 `.aiqt/core/hooks/scripts/aiqt_hooks.py`. The file here stays published, and it behaves
 differently from the plugin's handler:

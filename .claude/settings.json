@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py gensrc_guard",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py gensrc_guard",
             "timeout": 10
           }
         ]

@@ -224,6 +224,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -888,7 +889,7 @@ _STOP_FIELD_CLAIM_RES = tuple(re.compile(p, re.IGNORECASE) for p in (
 # preview hooks, and the residue renderings generated from the manifest.
 _STOP_FIELD_CLAIM_FILES = (
     ".aiqt/core/hooks/scripts/aiqt_hooks.py",
-    "plugin/aiqt-guardrails-hooks/hooks/scripts/aiqt_hooks.py",
+    "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py",
     ".aiqt/core/hooks/manifest.toml",
     ".aiqt/core/hooks/preview.toml",
     ".aiqt/core/hooks/ORCHESTRATION.md",
@@ -22756,6 +22757,459 @@ def _heredoc_text_mark_failures():
     return out
 
 
+# (scn-*) skill_copy_notice, the SessionStart notice naming a standalone aiqt skill copy. Each row builds its
+# own tree under a fresh row directory {r} and pins HOME, CLAUDE_CONFIG_DIR, CLAUDE_PROJECT_DIR and
+# CLAUDE_PLUGIN_ROOT (None unsets one). A row is (label, layout, env, cwd, want): layout maps a path under {r}
+# to file text (str), file bytes, _SCN_DIR (a directory) or ("symlink", target); want is None for no output
+# at all, else (needles, absent): every needle must be in the one systemMessage line and no absent text may be.
+_SCN_DIR = object()
+_SCN_ENV_KEYS = ("HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_ROOT")
+_SCN_BODY = "---\nname: aiqt\ndescription: x\n---\n\n# AIQT\n\nVersion: {}  \nAuthor: x  \n"
+_SCN_FRONT = "---\nname: aiqt\nversion: {}\n---\n\n# AIQT\n"
+_SCN_META = "---\nname: aiqt\nmetadata:\n  author: x\n  version: {}\n---\n\n# AIQT\n"
+_SCN_NONE = "---\nname: aiqt\n---\n\n# AIQT\n\nNo version here.\n"
+# The hooks plugin's plugin.json carries a version that is not the skill's (0.7.0 beside skill 1.0.6, as on main
+# before the 1.1.1 cut), so a row that read it instead of the shipped skill's version line would fail.
+_SCN_PLUGIN = "{\"name\": \"aiqt-hooks\", \"version\": \"0.7.0\"}\n"
+# The aiqt plugin's own skill, beside the hooks plugin root {r}/plug (_skill_copy_shipped_paths).
+_SCN_SHIPPED_REL = "aiqt/skills/aiqt/SKILL.md"
+_SCN_SHIPPED_PATH = "{r}/" + _SCN_SHIPPED_REL
+_SCN_SHIPPED = _SCN_BODY.format("1.0.6")
+_SCN_BASE_ENV = {"HOME": "{r}/userhome", "CLAUDE_CONFIG_DIR": "{r}/cfg", "CLAUDE_PROJECT_DIR": None,
+                 "CLAUDE_PLUGIN_ROOT": "{r}/plug"}
+
+
+def _scn_env(**changes):
+    env = dict(_SCN_BASE_ENV)
+    env.update(changes)
+    return env
+
+
+def _scn_layout(extra=None, shipped=_SCN_SHIPPED):
+    layout = {"userhome": _SCN_DIR, "cfg": _SCN_DIR, "proj": _SCN_DIR, "plug/.claude-plugin/plugin.json": _SCN_PLUGIN}
+    if shipped is not None:
+        layout[_SCN_SHIPPED_REL] = shipped
+    layout.update(extra or {})
+    return layout
+
+
+_SCN_CFG = "cfg/skills/aiqt/SKILL.md"
+_SCN_CFG_PATH = "{r}/cfg/skills/aiqt"
+_SCN_OK = "cfg/aiqt-skill-copy-ok.txt"
+_SCN_ROWS = (
+    ("(scn-none) no copy anywhere prints nothing", _scn_layout(), _scn_env(), "{r}/proj", None),
+    ("(scn-config-env) a copy under CLAUDE_CONFIG_DIR is named with its version, the plugin skill version and "
+     "the newer one", _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _scn_env(), "{r}/proj",
+     (("{r}/cfg/skills/aiqt is version 1.0.5 (plugin newer)", "plugin skill version 1.0.6",
+       "loads in addition to the aiqt plugin's aiqt skill"), ("Could not check", "aiqt-hooks plugin's own"))),
+    ("(scn-shipped-not-plugin-json) an identical copy is the same version as the shipped skill's version line, "
+     "whatever the hooks plugin.json says (0.7.0)", _scn_layout({_SCN_CFG: _SCN_SHIPPED}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.6 (same version)", "plugin skill version 1.0.6"),
+      ("0.7.0", "copy newer", "Could not check"))),
+    ("(scn-shipped-cache-layout) under a plugin cache root aiqt-hooks/NAME the shipped skill is read from aiqt/NAME",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.1.0"),
+                  "cache/aiqt/aiqt/1.1.1/skills/aiqt/SKILL.md": _SCN_FRONT.format("1.1.1"),
+                  "cache/aiqt/aiqt-hooks/1.1.1/.claude-plugin/plugin.json": _SCN_PLUGIN}, shipped=None),
+     _scn_env(CLAUDE_PLUGIN_ROOT="{r}/cache/aiqt/aiqt-hooks/1.1.1"), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.1.0 (plugin newer)", "plugin skill version 1.1.1"), ("Could not check",))),
+    ("(scn-shipped-missing) with no shipped SKILL.md the comparison cannot tell, and the path looked at is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=None), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin skill version unknown",
+       "the aiqt plugin's own skill (" + _SCN_SHIPPED_PATH + ": no such file)"), ())),
+    ("(scn-home) with CLAUDE_CONFIG_DIR unset the home .claude directory is read",
+     _scn_layout({"userhome/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
+     _scn_env(CLAUDE_CONFIG_DIR=None), "{r}/proj", (("{r}/userhome/.claude/skills/aiqt is version 1.0.5",), ())),
+    ("(scn-home-config-empty) an empty CLAUDE_CONFIG_DIR reads the home .claude directory",
+     _scn_layout({"userhome/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
+     _scn_env(CLAUDE_CONFIG_DIR=""), "{r}/proj", (("{r}/userhome/.claude/skills/aiqt is version 1.0.5",), ())),
+    ("(scn-config-replaces-home) a set CLAUDE_CONFIG_DIR replaces the home .claude directory, so a copy only "
+     "there prints nothing", _scn_layout({"userhome/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}),
+     _scn_env(), "{r}/proj", None),
+    ("(scn-project-env) a copy under CLAUDE_PROJECT_DIR is named",
+     _scn_layout({"proj2/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.6")}),
+     _scn_env(CLAUDE_PROJECT_DIR="{r}/proj2"), "{r}/proj",
+     (("{r}/proj2/.claude/skills/aiqt is version 1.0.6 (same version)",), ())),
+    ("(scn-project-cwd) with CLAUDE_PROJECT_DIR unset a copy under the payload cwd is named",
+     _scn_layout({"proj/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.6")}), _scn_env(), "{r}/proj",
+     (("{r}/proj/.claude/skills/aiqt is version 1.0.6 (same version)",), ())),
+    ("(scn-project-env-wins) a set CLAUDE_PROJECT_DIR replaces the payload cwd, so a copy only there prints "
+     "nothing", _scn_layout({"proj/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.6"), "proj2": _SCN_DIR}),
+     _scn_env(CLAUDE_PROJECT_DIR="{r}/proj2"), "{r}/proj", None),
+    ("(scn-synced) every organization-synced copy is named, and a synced skill of another name is not",
+     _scn_layout({"cfg/skills/synced/org-b/aiqt/SKILL.md": _SCN_BODY.format("1.0.6"),
+                  "cfg/skills/synced/org-a/aiqt/SKILL.md": _SCN_FRONT.format("1.0.7"),
+                  "cfg/skills/synced/org-c/other/SKILL.md": _SCN_BODY.format("1.0.1")}), _scn_env(), "{r}/proj",
+     (("{r}/cfg/skills/synced/org-a/aiqt is version 1.0.7 (copy newer); "
+       "{r}/cfg/skills/synced/org-b/aiqt is version 1.0.6 (same version)",), ("org-c", "1.0.1"))),
+    ("(scn-symlink) a symlink to a skill directory is a copy",
+     _scn_layout({"elsewhere/SKILL.md": _SCN_BODY.format("1.0.5"), "cfg/skills/aiqt": ("symlink", "{r}/elsewhere")}),
+     _scn_env(), "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5",), ())),
+    ("(scn-file-not-dir) a regular file named aiqt is no copy, so nothing prints",
+     _scn_layout({"cfg/skills/aiqt": "not a skill\n"}), _scn_env(), "{r}/proj", None),
+    ("(scn-version-front) a version line in the frontmatter is read",
+     _scn_layout({_SCN_CFG: _SCN_FRONT.format("1.0.7")}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.7 (copy newer)",), ())),
+    ("(scn-version-meta) an indented metadata version is read",
+     _scn_layout({_SCN_CFG: _SCN_META.format("1.0.6")}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.6 (same version)",), ())),
+    ("(scn-version-meta-deeper) a version two levels under metadata is not the metadata version",
+     _scn_layout({_SCN_CFG: "---\nname: aiqt\nmetadata:\n  info:\n    version: 9.9.9\n---\n"}), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version unknown (cannot tell)",), ("9.9.9",))),
+    ("(scn-version-front-over-body) the frontmatter metadata version wins over a body Version line",
+     _scn_layout({_SCN_CFG: _SCN_META.format("1.0.6") + "\nVersion: 1.0.4\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.6 (same version)",), ("1.0.4",))),
+    ("(scn-version-front-top-over-meta) a frontmatter top-level version wins over its metadata version",
+     _scn_layout({_SCN_CFG: "---\nname: aiqt\nmetadata:\n  version: 1.0.4\nversion: 1.0.7\n---\n"}), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.7 (copy newer)",), ("1.0.4",))),
+    ("(scn-version-code-block-ignored) a version line in a body code block is not read when the frontmatter "
+     "metadata declares one", _scn_layout({_SCN_CFG: _SCN_META.format("1.1.1")
+                                           + "\n```yaml\nversion: 0.0.1\n```\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.1.1 (copy newer)",), ("0.0.1",))),
+    ("(scn-version-body-after-fence) with no frontmatter version the body Version line after a code block is "
+     "read, never the one inside it", _scn_layout({_SCN_CFG: "---\nname: aiqt\n---\n\n```\nversion: 0.0.1\n```\n"
+                                                   "\nVersion: 1.0.5\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (plugin newer)",), ("0.0.1",))),
+    ("(scn-version-tilde-fence) a tilde fence closes only at a tilde fence at least as long",
+     _scn_layout({_SCN_CFG: "# AIQT\n\n~~~~\nVersion: 0.0.1\n```\n~~~\nVersion: 0.0.2\n~~~~\nVersion: 1.0.5\n"}),
+     _scn_env(), "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5 (plugin newer)",), ("0.0.1", "0.0.2"))),
+    ("(scn-version-fence-only) a version line only inside a code block leaves the version unknown",
+     _scn_layout({_SCN_CFG: "---\nname: aiqt\n---\n\n```\nVersion: 1.0.5\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown (cannot tell)",), ("1.0.5",))),
+    ("(scn-version-unknown) a SKILL.md with no version line is unknown and cannot tell, with nothing unread",
+     _scn_layout({_SCN_CFG: _SCN_NONE}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown (cannot tell)",), ("Could not check",))),
+    ("(scn-version-quoted) a quoted frontmatter version is read without its quotes",
+     _scn_layout({_SCN_CFG: _SCN_FRONT.format("\"1.0.6\"")}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.6 (same version)",), ())),
+    ("(scn-order-numeric) versions compare numerically, so 1.0.10 is newer than 1.0.9",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.10")}, shipped=_SCN_BODY.format("1.0.9")), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.10 (copy newer)",), ())),
+    ("(scn-order-ascii-digits) a version with a non-ASCII digit is not X.Y.Z, so which is newer cannot tell",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.٥")}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.٥ (cannot tell)",), ("plugin newer",))),
+    ("(scn-order-prerelease-copy) a prerelease copy is older than the plugin's release",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.6-dev")}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.6-dev (plugin newer)",), ())),
+    ("(scn-order-prerelease-plugin) a release copy is newer than the plugin skill's prerelease",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.6")}, shipped=_SCN_BODY.format("1.0.6-dev")), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.6 (copy newer)", "plugin skill version 1.0.6-dev"), ())),
+    ("(scn-optout-match) an opt-out line with the copy's exact version and path prints nothing",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"),
+                  _SCN_OK: "# deliberate copies\n\n1.0.5 " + _SCN_CFG_PATH + "\n"}), _scn_env(), "{r}/proj", None),
+    ("(scn-optout-space-path) an opt-out path holding spaces, with trailing whitespace, matches",
+     _scn_layout({"my cfg/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5"),
+                  "my cfg/aiqt-skill-copy-ok.txt": "1.0.5   {r}/my cfg/skills/aiqt  \t\n"}),
+     _scn_env(CLAUDE_CONFIG_DIR="{r}/my cfg"), "{r}/proj", None),
+    ("(scn-optout-unknown) an opt-out line for an unknown version uses the literal unknown",
+     _scn_layout({_SCN_CFG: _SCN_NONE, _SCN_OK: "unknown " + _SCN_CFG_PATH + "\n"}), _scn_env(), "{r}/proj", None),
+    ("(scn-optout-path-differs) an opt-out line whose path differs silences nothing",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.5 " + _SCN_CFG_PATH + "/\n"}), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5",), ("Could not check",))),
+    ("(scn-optout-version-differs) an opt-out line whose version differs silences nothing",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.4 " + _SCN_CFG_PATH + "\n"}), _scn_env(),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5",), ("Could not check",))),
+    ("(scn-optout-one-of-two) an opt-out line silences only its own copy",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.5 " + _SCN_CFG_PATH + "\n",
+                  "proj/.claude/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.6")}), _scn_env(), "{r}/proj",
+     (("{r}/proj/.claude/skills/aiqt is version 1.0.6",), (_SCN_CFG_PATH + " is",))),
+    ("(scn-optout-malformed) an opt-out file with a line that does not parse silences nothing and is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.5 " + _SCN_CFG_PATH + "\nbadline\n"}),
+     _scn_env(), "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5", "Could not check: the opt-out file "
+                               "{r}/cfg/aiqt-skill-copy-ok.txt (line 2 is not"), ())),
+    ("(scn-optout-non-utf8) an opt-out file that is not UTF-8 silences nothing and is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: b"1.0.5 {r}/cfg/skills/aiqt\n\xff\n"}),
+     _scn_env(), "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5", "aiqt-skill-copy-ok.txt (not UTF-8)"), ())),
+    ("(scn-optout-dir) an opt-out path that is a directory silences nothing and is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: _SCN_DIR}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5", "aiqt-skill-copy-ok.txt (not a regular file)"), ())),
+    ("(scn-skill-non-utf8) a SKILL.md that is not UTF-8 leaves the copy named, version unknown, and is named",
+     _scn_layout({_SCN_CFG: b"Version: 1.0.5\n\xff\n"}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown (cannot tell)",
+       "Could not check: the SKILL.md of " + _SCN_CFG_PATH + " (not UTF-8)"), ())),
+    ("(scn-skill-dir) a SKILL.md that is a directory leaves the copy named and is named",
+     _scn_layout({_SCN_CFG: _SCN_DIR}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown", "SKILL.md of " + _SCN_CFG_PATH + " (not a regular file)"), ())),
+    ("(scn-skill-missing) a copy with no SKILL.md is named and the missing file is named",
+     _scn_layout({"cfg/skills/aiqt": _SCN_DIR}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown", "SKILL.md of " + _SCN_CFG_PATH + " (no such file)"), ())),
+    ("(scn-skill-over-bound) a SKILL.md over the read bound is not read, and is named",
+     _scn_layout({_SCN_CFG: "Version: 1.0.5\n" + "x" * 262144}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version unknown", "(over the 262144-byte bound)"), ())),
+    ("(scn-skill-loop) a skill path that cannot be examined is named as not checked",
+     _scn_layout({"cfg/skills/aiqt": ("symlink", "{r}/cfg/skills/aiqt")}), _scn_env(), "{r}/proj",
+     (("AIQT notice: could not check for a standalone aiqt skill copy: " + _SCN_CFG_PATH + " (OSError",), ())),
+    ("(scn-synced-loop) a synced directory that cannot be listed is named, and a copy found elsewhere still is",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"),
+                  "cfg/skills/synced": ("symlink", "{r}/cfg/skills/synced")}), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5", "Could not check: the synced skills directory "
+                                             "{r}/cfg/skills/synced (OSError"), ())),
+    ("(scn-shipped-no-version) a shipped SKILL.md with no version line leaves the comparison unknown, and is "
+     "named", _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=_SCN_NONE), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", "plugin skill version unknown",
+       "the SKILL.md of the aiqt plugin's own skill " + _SCN_SHIPPED_PATH + " (no version line)"), ())),
+    ("(scn-shipped-non-utf8) a shipped SKILL.md that is not UTF-8 is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=b"Version: 1.0.6\n\xff\n"), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", _SCN_SHIPPED_PATH + " (not UTF-8)"), ())),
+    ("(scn-shipped-dir) a shipped SKILL.md that is a directory is named",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}, shipped=_SCN_DIR), _scn_env(), "{r}/proj",
+     ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", _SCN_SHIPPED_PATH + " (not a regular file)"), ())),
+    ("(scn-project-missing) a CLAUDE_PROJECT_DIR that does not exist holds no copy and is not named as unchecked",
+     _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _scn_env(CLAUDE_PROJECT_DIR="{r}/no-such-project"),
+     "{r}/proj", ((_SCN_CFG_PATH + " is version 1.0.5",), ("no-such-project", "Could not check"))),
+    ("(scn-project-missing-alone) with no copy, a CLAUDE_PROJECT_DIR that does not exist prints nothing",
+     _scn_layout(), _scn_env(CLAUDE_PROJECT_DIR="{r}/no-such-project"), "{r}/proj", None),
+    ("(scn-newline-path) a control character in a path is escaped, so the notice stays one line",
+     _scn_layout({"c\nf/skills/aiqt/SKILL.md": _SCN_BODY.format("1.0.5")}), _scn_env(CLAUDE_CONFIG_DIR="{r}/c\nf"),
+     "{r}/proj", (("{r}/c\\x0af/skills/aiqt is version 1.0.5",), ())),
+)
+
+
+def _scn_build(root, layout):
+    for rel, value in sorted(layout.items(), key=lambda item: isinstance(item[1], tuple)):
+        path = os.path.join(root, rel)
+        if value is _SCN_DIR:
+            os.makedirs(path, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(value, tuple):
+            os.symlink(value[1].replace("{r}", root), path)
+        elif isinstance(value, bytes):
+            with open(path, "wb") as fh:
+                fh.write(value.replace(b"{r}", os.fsencode(root)))
+        else:
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(value.replace("{r}", root))
+
+
+def _scn_call(env, root, cwd, handler=None):
+    """skill_copy_notice (or handler) on a SessionStart payload, with the four variables pinned to env (each
+    {r} replaced by root; None unsets) and every one put back afterwards."""
+    saved = {key: os.environ.get(key) for key in _SCN_ENV_KEYS}
+    try:
+        for key in _SCN_ENV_KEYS:
+            if env.get(key) is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = env[key].replace("{r}", root)
+        payload = {"hook_event_name": "SessionStart", "session_id": "scn", "source": "startup"}
+        if cwd is not None:
+            payload["cwd"] = cwd.replace("{r}", root)
+        return (handler or aiqt_hooks.skill_copy_notice)(payload)
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def _scn_judge(label, result, want, root):
+    """The failures of one result against want (None: no output; else (needles, absent)), plus the checks
+    every notice must pass: exit 0, no stderr, one systemMessage line, and no word asking for the copy to go."""
+    code, obj, err = result
+    if want is None:
+        return [] if result == (0, None, None) else ["{}: expected no output, got {!r}".format(label, result)]
+    if code != 0 or err is not None or not isinstance(obj, dict) or set(obj) != {"systemMessage"}:
+        return ["{}: expected exit 0 with one systemMessage, got {!r}".format(label, result)]
+    message = obj["systemMessage"]
+    out = []
+    for needle in want[0]:
+        if needle.replace("{r}", root) not in message:
+            out.append("{}: the notice lacks {!r}: {!r}".format(label, needle.replace("{r}", root), message))
+    for text in want[1]:
+        if text.replace("{r}", root) in message:
+            out.append("{}: the notice must not hold {!r}: {!r}".format(label, text.replace("{r}", root), message))
+    bare = message.replace(root, "<r>")
+    if "\n" in message or "\r" in message or re.search(r"delet|remov", bare, re.IGNORECASE):
+        out.append("{}: the notice must be one line and never ask for the copy to go: {!r}".format(label, message))
+    return out
+
+
+def _scn_listing(top):
+    """Every path under top with its kind, size, mtime, mode, link target and file digest, for a before and
+    after comparison."""
+    rows = []
+    for base, dirs, files in os.walk(top):
+        for name in sorted(dirs + files):
+            path = os.path.join(base, name)
+            st = os.lstat(path)
+            digest = None
+            if stat.S_ISREG(st.st_mode) and os.access(path, os.R_OK):
+                with open(path, "rb") as fh:
+                    digest = hashlib.sha256(fh.read()).hexdigest()
+            rows.append((path, stat.S_IFMT(st.st_mode), st.st_size, st.st_mtime_ns, st.st_mode,
+                         os.readlink(path) if stat.S_ISLNK(st.st_mode) else None, digest))
+    return sorted(rows)
+
+
+def _skill_copy_notice_failures():
+    """(scn-*) skill_copy_notice: the _SCN_ROWS table in-process; the chmod rows where chmod denies this user
+    (skipped, with a note, where it does not); an unexpected exception inside it; the plugin root derivation;
+    the dispatcher wiring and main() on a found copy, on none and on a malformed payload; and a run that
+    writes nothing (the fixture tree, its state directory included, listed the same before and after)."""
+    out = []
+    for mode in ("skill_copy_notice",):
+        if (aiqt_hooks.HANDLERS.get(mode) is not getattr(aiqt_hooks, mode, None)
+                or aiqt_hooks.HANDLER_EVENT.get(mode) != "SessionStart"
+                or mode not in aiqt_hooks.FLOOR_FAIL_OPEN_MODES):
+            out.append("(scn-wiring) skill_copy_notice must be a HANDLERS entry bound to SessionStart in "
+                       "HANDLER_EVENT and named in FLOOR_FAIL_OPEN_MODES")
+    try:
+        tmp = _fixture_tmpdir("aiqt-scn-")
+    except OSError as exc:
+        return out + ["(scn-setup) no temporary directory: {}".format(exc)]
+    try:
+        for number, (label, layout, env, cwd, want) in enumerate(_SCN_ROWS):
+            root = str(tmp / "row{}".format(number))
+            try:
+                _scn_build(root, layout)
+            except OSError as exc:
+                out.append("{}: could not build the fixture: {}".format(label, exc))
+                continue
+            out.extend(_scn_judge(label, _scn_call(env, root, cwd), want, root))
+        # chmod rows: only where mode 000 denies this user a read (never as root).
+        chmod_rows = (
+            ("(scn-skill-chmod) an unreadable SKILL.md leaves the copy named and is named",
+             _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _SCN_CFG,
+             ((_SCN_CFG_PATH + " is version unknown", "SKILL.md of " + _SCN_CFG_PATH + " (PermissionError"), ())),
+            ("(scn-synced-chmod) a synced directory this user cannot list is named",
+             _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), "cfg/skills/synced/org/aiqt": _SCN_DIR}),
+             "cfg/skills/synced", ((_SCN_CFG_PATH + " is version 1.0.5",
+                                    "the synced skills directory {r}/cfg/skills/synced (PermissionError"), ())),
+            ("(scn-shipped-chmod) an unreadable shipped SKILL.md is named",
+             _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}), _SCN_SHIPPED_REL,
+             ((_SCN_CFG_PATH + " is version 1.0.5 (cannot tell)", _SCN_SHIPPED_PATH + " (PermissionError"), ())),
+            ("(scn-optout-chmod) an unreadable opt-out file silences nothing and is named",
+             _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.5 " + _SCN_CFG_PATH + "\n"}), _SCN_OK,
+             ((_SCN_CFG_PATH + " is version 1.0.5", "aiqt-skill-copy-ok.txt (PermissionError"), ())))
+        skipped = []
+        for number, (label, layout, locked, want) in enumerate(chmod_rows):
+            root = str(tmp / "chmod{}".format(number))
+            target = os.path.join(root, locked)
+            try:
+                _scn_build(root, layout)
+                os.chmod(target, 0)
+            except OSError as exc:
+                out.append("{}: could not build the fixture: {}".format(label, exc))
+                continue
+            try:
+                if os.access(target, os.R_OK):
+                    skipped.append(label.split(")", 1)[0] + ")")
+                    continue
+                out.extend(_scn_judge(label, _scn_call(_scn_env(), root, "{r}/proj"), want, root))
+            finally:
+                os.chmod(target, 0o700)
+        if skipped:
+            print("(scn) NOTE: chmod 000 does not deny this user a read, so these rows did not run (the non-UTF-8 "
+                  "and directory rows cover those reads): " + ", ".join(skipped))
+        # an unexpected exception inside the version read leaves the copy named and the error named
+        root = str(tmp / "unexpected")
+        _scn_build(root, _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5")}))
+        saved_version = aiqt_hooks._skill_copy_version
+
+        def broken(_text):
+            raise RuntimeError("injected")
+        aiqt_hooks._skill_copy_version = broken
+        try:
+            got = _scn_call(_scn_env(), root, "{r}/proj")
+        finally:
+            aiqt_hooks._skill_copy_version = saved_version
+        out.extend(_scn_judge("(scn-unexpected) an unexpected exception leaves the copy named and is named", got,
+                              ((_SCN_CFG_PATH + " is version unknown",
+                                "the version of " + _SCN_CFG_PATH + " (unexpected RuntimeError: injected)"), ()), root))
+        # no payload cwd and no CLAUDE_PROJECT_DIR: the project location is named as not checked
+        out.extend(_scn_judge("(scn-no-project) a payload with no cwd and CLAUDE_PROJECT_DIR unset is named",
+                              _scn_call(_scn_env(), root, None),
+                              ((_SCN_CFG_PATH + " is version 1.0.5", "the project skill (CLAUDE_PROJECT_DIR is "
+                                                                     "unset"), ()), root))
+        # the plugin root: an absolute CLAUDE_PLUGIN_ROOT, else three levels above the script
+        script = os.path.join(root, "p", "hooks", "scripts", "aiqt_hooks.py")
+        for env, want in (({"CLAUDE_PLUGIN_ROOT": "/abs/plugin"}, "/abs/plugin"),
+                          ({"CLAUDE_PLUGIN_ROOT": "rel/plugin"}, os.path.join(root, "p")),
+                          ({}, os.path.join(root, "p"))):
+            got = aiqt_hooks._skill_copy_plugin_root(env, script)
+            if got != want:
+                out.append("(scn-plugin-root) with {!r} the plugin root must be {!r}, got {!r}".format(env, want, got))
+        derived = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
+            aiqt_hooks.__file__))))), "aiqt", "skills", "aiqt", "SKILL.md")
+        got = _scn_call(_scn_env(CLAUDE_PLUGIN_ROOT=None), root, "{r}/proj")
+        if os.path.exists(derived):
+            out.append("(scn-plugin-derived-fixture) the derived shipped SKILL.md {} exists, so the row cannot tell "
+                       "the derivation apart".format(derived))
+        else:
+            out.extend(_scn_judge("(scn-plugin-derived) with CLAUDE_PLUGIN_ROOT unset the shipped skill is looked for "
+                                  "beside the plugin root above the script", got,
+                                  (("the aiqt plugin's own skill (" + derived + ": no such file)",), ()), root))
+        # the shipped skill paths: beside the hooks plugin root, then, under a cache root aiqt-hooks/NAME, aiqt/NAME
+        for plugin_root, want in (
+                ("/m/plugin/aiqt-hooks", ["/m/plugin/aiqt/skills/aiqt/SKILL.md"]),
+                ("/c/aiqt/aiqt-hooks/1.1.1/", ["/c/aiqt/aiqt-hooks/aiqt/skills/aiqt/SKILL.md",
+                                                "/c/aiqt/aiqt/1.1.1/skills/aiqt/SKILL.md"])):
+            got = aiqt_hooks._skill_copy_shipped_paths({"CLAUDE_PLUGIN_ROOT": plugin_root})
+            if got != want:
+                out.append("(scn-shipped-paths) with plugin root {!r} the shipped skill paths must be {!r}, got "
+                           "{!r}".format(plugin_root, want, got))
+        # main(): a found copy prints one JSON line, none prints nothing, a malformed payload warns on exit 0
+        for label, rel, stdin_text, kind in (
+                ("(scn-dispatch-found) main() prints the notice as one JSON line on exit 0", _SCN_CFG, None, "found"),
+                ("(scn-dispatch-none) main() prints nothing on exit 0 with no copy", "cfg/other/SKILL.md", None,
+                 "none"),
+                ("(scn-dispatch-malformed) main() warns on exit 0 for a payload that does not parse", _SCN_CFG, "}{",
+                 "warn")):
+            droot = str(tmp / ("dispatch-" + kind))
+            _scn_build(droot, _scn_layout({rel: _SCN_BODY.format("1.0.5")}))
+            printed = io.StringIO()
+
+            def run_main(_payload, printed=printed):
+                with contextlib.redirect_stdout(printed):
+                    return aiqt_hooks.main(["skill_copy_notice"])
+            saved_stdin = sys.stdin
+            try:
+                sys.stdin = io.StringIO(stdin_text if stdin_text is not None else json.dumps(
+                    {"hook_event_name": "SessionStart", "cwd": droot + "/proj"}))
+                code = _scn_call(_scn_env(), droot, None, handler=run_main)
+            finally:
+                sys.stdin = saved_stdin
+            text = printed.getvalue()
+            try:
+                obj = json.loads(text) if text else None
+            except ValueError:
+                obj = "unparsed"
+            if kind == "found":
+                ok = (text.count("\n") == 1 and isinstance(obj, dict) and set(obj) == {"systemMessage"}
+                      and droot + "/cfg/skills/aiqt is version 1.0.5" in obj["systemMessage"])
+            elif kind == "none":
+                ok = text == ""
+            else:
+                ok = isinstance(obj, dict) and "unreadable payload" in str(obj.get("systemMessage"))
+            if code != 0 or not ok:
+                out.append("{}: got exit {!r} and stdout {!r}".format(label, code, text))
+        # writes nothing: a populated tree, its state directory included, lists the same before and after
+        wroot = str(tmp / "writes")
+        _scn_build(wroot, _scn_layout({_SCN_CFG: _SCN_BODY.format("1.0.5"), _SCN_OK: "1.0.4 x\nbad\n",
+                                       "proj/.claude/skills/aiqt/SKILL.md": _SCN_META.format("1.0.6"),
+                                       "cfg/skills/synced/org/aiqt/SKILL.md": b"\xff", "state": _SCN_DIR}))
+        saved_state = os.environ.get("XDG_STATE_HOME")
+        os.environ["XDG_STATE_HOME"] = os.path.join(wroot, "state")
+        try:
+            before = _scn_listing(wroot)
+            got = _scn_call(_scn_env(), wroot, "{r}/proj")
+            after = _scn_listing(wroot)
+        finally:
+            if saved_state is None:
+                os.environ.pop("XDG_STATE_HOME", None)
+            else:
+                os.environ["XDG_STATE_HOME"] = saved_state
+        out.extend(_scn_judge("(scn-writes-nothing) a run naming three copies and two unreadable inputs", got,
+                              (("is version 1.0.5", "is version 1.0.6", "is version unknown"), ()), wroot))
+        if before != after:
+            out.append("(scn-writes-nothing-tree) the fixture tree changed during the run: {!r}".format(
+                sorted(set(before) ^ set(after))))
+    finally:
+        shutil.rmtree(str(tmp), ignore_errors=True)
+    return out
+
+
 def main():
     # The lifecycle applies the git fixture scrub itself after saving the caller's environment; a
     # scrub before it would make it save, and so restore, the already scrubbed values.
@@ -24847,7 +25301,7 @@ def _main_isolated(monitor):
         _rmo_dead = ("_DISCARD_OPTOUT_RE", "_DISCARD_FALSY", "_segment_has_optout", "_OPTOUT_PRISTINE",
                      "_OPTOUT_REISSUE")
         _rmo_copies = (Path(aiqt_hooks.__file__),
-                       repo_root() / "plugin" / "aiqt-guardrails-hooks" / "hooks" / "scripts" / "aiqt_hooks.py")
+                       repo_root() / "plugin" / "aiqt-hooks" / "hooks" / "scripts" / "aiqt_hooks.py")
         for _copy in _rmo_copies:
             _bound = set()
             for _node in ast.parse(_copy.read_text(encoding="utf-8")).body:
@@ -28842,7 +29296,7 @@ def _main_isolated(monitor):
                 "allow", cwd=plf, certificate=("A", "refs/heads/other"))
 
         # Exercise the generated entry point named by hooks.json, including its actual exit/JSON shape.
-        _pl239_plugin = repo_root() / "plugin" / "aiqt-guardrails-hooks"
+        _pl239_plugin = repo_root() / "plugin" / "aiqt-hooks"
         _pl239_hooks = json.loads((_pl239_plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         _pl239_entries = [
             hook for group in _pl239_hooks["hooks"]["PreToolUse"]
@@ -42563,7 +43017,7 @@ def _main_isolated(monitor):
             _gb_hook = [h for h in load_toml(repo_root() / ".aiqt" / "core" / "hooks" / "manifest.toml")["hook"]
                         if h.get("id") == "gensrc-edit-guard"][0]
             _gb_settings = json.loads((repo_root() / ".claude" / "settings.json").read_text(encoding="utf-8"))
-            _gb_plugin = json.loads((repo_root() / "plugin" / "aiqt-guardrails-hooks" / "hooks" / "hooks.json")
+            _gb_plugin = json.loads((repo_root() / "plugin" / "aiqt-hooks" / "hooks" / "hooks.json")
                                     .read_text(encoding="utf-8"))
             _gb_matchers = {g.get("matcher") for g in _gb_plugin["hooks"]["PreToolUse"]
                             if any("gensrc_guard" in json.dumps(x) for x in g.get("hooks", []))}
@@ -45188,7 +45642,8 @@ def _main_isolated(monitor):
     # `return <constructor>(...)` site in the hook source ran at least once above, and
     # (label-unique) no case label names two cases, and (stop-field-claim) a bounded regression check:
     # no hook prose carries one of the absence phrasings about stop_hook_active (or the loop bound) that
-    # this repository carried.
+    # this repository carried. The skill copy notice rows run first, so its note sites count.
+    failures.extend(_skill_copy_notice_failures())
     failures.extend(_note_constructor_shape_failures())
     failures.extend(_note_site_coverage_failures(monitor))
     failures.extend(_ask_label_failures())

@@ -54,7 +54,7 @@ Two kinds of target are checked:
    fragment, or a source shaped other than its generator reads, is malformed: exit 2. An href key
    elsewhere in a source is not rendered and is not read. The host picks the site tree that serves it
    (SITE_ROOTS, the same host model as tools/check_site.py: aiqt.ai and www.aiqt.ai, or the
-   AIQT_SITE_HOST host and its www., serve site/; opfiles.ai and www.opfiles.ai serve opf/site/; a host
+   AIQT_SITE_HOST host and its www., serve site/; any other host is external and not checked; a host
    written with its trailing root-label dot, such as aiqt.ai., is the same host, and a percent-encoded
    host such as %61iqt.ai is decoded first, as a browser decodes it), and the URL path must reach a page
    of that tree. The path is first read as a browser sends it: dot segments (. and .., or a spelling
@@ -197,13 +197,12 @@ _DEFINITION = re.compile(r"^ {0,3}\[((?:[^\[\]\\]|\\.){1,999})\]:(.*)$")
 
 # The hosts this project's sites are served at, each mapped to the tree that serves it. The site/ host
 # follows tools/check_site.py (AIQT_SITE_HOST, default and empty-value fallback aiqt.ai, lowercased); the
-# canonical and og:url tags of site/ name aiqt.ai and those of opf/site/ name opfiles.ai.
+# canonical and og:url tags of site/ name aiqt.ai. A host not listed here is external, so its links are
+# not checked.
 _SITE_HOST = (os.environ.get("AIQT_SITE_HOST", "aiqt.ai") or "aiqt.ai").lower()
 SITE_ROOTS = {
     _SITE_HOST: "site",
     "www." + _SITE_HOST: "site",
-    "opfiles.ai": "opf/site",
-    "www.opfiles.ai": "opf/site",
 }
 
 # _redirects statuses (Cloudflare Pages): a rule with no status is a 302.
@@ -1084,10 +1083,8 @@ SELF_TEST_VECTORS = (
     ("external/not-checked", {**_SITE, "README.md": "[a](https://example.com/missing) "
      "[b](https://notaiqt.ai/missing) [c](https://aiqt.ai.example.com/missing) [d](mailto:x@example.com) "
      "<https://example.com/missing> https://example.com/missing <x@example.com>\n"}, 0, ()),
-    ("opfiles/served-by-opf-site-only-fails", {**_SITE, "site/model.html": "m", "opf/site/index.html": "i",
-     "README.md": "[a](https://opfiles.ai/model)\n"}, 1, ("no page for /model under opf/site/",)),
-    ("opfiles/present-in-opf-site-passes", {**_SITE, "opf/site/model/index.html": "m", "README.md":
-     "[a](https://opfiles.ai/model/) [b](https://www.opfiles.ai/model)\n"}, 0, ()),
+    ("opfiles/external-not-checked", {**_SITE, "opf/site/index.html": "i", "README.md":
+     "[a](https://opfiles.ai/missing) [b](https://www.opfiles.ai/missing/)\n"}, 0, ()),
     ("tree-absent/not-checked", {"README.md": "[a](https://aiqt.ai/missing) [b](https://opfiles.ai/x)\n"},
      0, ()),
     # (1) a destination is read as CommonMark reads it: balanced parentheses, <...>, escapes and a title.
@@ -1106,10 +1103,10 @@ SELF_TEST_VECTORS = (
      "README.md": "[a](https://aiqt.ai/old) [b](https://aiqt.ai/blog/x/y) [c](https://aiqt.ai/u/7) "
      "[d](https://aiqt.ai/r) [e](https://aiqt.ai/two) [f](https://aiqt.ai/ext) [g](https://aiqt.ai/plain) "
      "[h](https://aiqt.ai/frag) [i](https://aiqt.ai/abs)\n"}, 0, ()),
-    ("redirects/rewrite-to-absolute-own-site-fails", {**_SITE, "opf/site/model.html": "m", "site/_redirects":
-     "/m https://opfiles.ai/model 200\n/n https://aiqt.ai/index.html 200\n", "README.md":
+    ("redirects/rewrite-to-absolute-own-site-fails", {**_SITE, "site/model.html": "m", "site/_redirects":
+     "/m https://www.aiqt.ai/model 200\n/n https://aiqt.ai/index.html 200\n", "README.md":
      "[a](https://aiqt.ai/m) [b](https://aiqt.ai/n)\n"}, 1,
-     ("(/m https://opfiles.ai/model 200) rewrites to an absolute URL",
+     ("(/m https://www.aiqt.ai/model 200) rewrites to an absolute URL",
       "(/n https://aiqt.ai/index.html 200) rewrites to an absolute URL", "FAIL: 2 broken link(s)")),
     ("redirects/dangling-symlink-cannot-evaluate", {**_SITE, "site/_redirects": ("symlink", "nowhere"),
      "README.md": "[a](https://aiqt.ai/)\n"}, 2, ("_redirects is not a regular file", "fail-closed")),
@@ -1191,10 +1188,10 @@ SELF_TEST_VECTORS = (
       "FAIL: 2 broken link(s)")),
     # (10) a protocol-relative redirect destination names a host: an own-site one is checked.
     ("redirects/protocol-relative-destination-missing-fails", {**_SITE, "site/_redirects":
-     "/r //aiqt.ai/missing 301\n/s //opfiles.ai/gone 302\n", "opf/site/index.html": "i", "README.md":
+     "/r //aiqt.ai/missing 301\n/s //www.aiqt.ai/gone 302\n", "README.md":
      "[r](https://aiqt.ai/r) [s](https://aiqt.ai/s)\n"}, 1,
      ("(/r //aiqt.ai/missing 301) leads to //aiqt.ai/missing, which is missing",
-      "(/s //opfiles.ai/gone 302) leads to //opfiles.ai/gone, which is missing", "FAIL: 2 broken link(s)")),
+      "(/s //www.aiqt.ai/gone 302) leads to //www.aiqt.ai/gone, which is missing", "FAIL: 2 broken link(s)")),
     ("redirects/protocol-relative-destination-present-passes", {**_SITE, "site/present.html": "p",
      "site/_redirects": "/r //aiqt.ai/present 301\n/x //example.com/y 301\n", "README.md":
      "[r](https://aiqt.ai/r) [x](https://aiqt.ai/x)\n"}, 0, ()),
@@ -1351,12 +1348,12 @@ SELF_TEST_VECTORS = (
      1, ("-> https://aiqt.ai/pre&#115;ent (no page for /pre& under", "-> https://aiqt.ai/pre&#115ent (",
          "-> https://aiqt.ai/pre&nosuch; (", "FAIL: 3 broken link(s)")),
     # (6) an a element's href and an img element's src in raw HTML are read; only an own-site URL is checked.
-    ("html/missing-fails", {**_SITE, "opf/site/index.html": "i", "README.md":
+    ("html/missing-fails", {**_SITE, "README.md":
      "<a href=\"https://aiqt.ai/nope\">x</a> <img alt='i' src='https://aiqt.ai/nope.png'>\n"
-     "<A CLASS=x HREF=https://opfiles.ai/gone>y</A> <a href=\"https://aiqt&#46;ai/enc\">z</a>\n"}, 1,
+     "<A CLASS=x HREF=https://www.aiqt.ai/gone>y</A> <a href=\"https://aiqt&#46;ai/enc\">z</a>\n"}, 1,
      ("README.md:1: broken own-site link -> https://aiqt.ai/nope (",
       "README.md:1: broken own-site link -> https://aiqt.ai/nope.png (",
-      "README.md:2: broken own-site link -> https://opfiles.ai/gone (",
+      "README.md:2: broken own-site link -> https://www.aiqt.ai/gone (",
       "README.md:2: broken own-site link -> https://aiqt.ai/enc (", "FAIL: 4 broken link(s)")),
     ("html/present-passes", {**_SITE, "site/present.html": "p", "site/i.png": "i", "site/a&b.html": "a",
      "README.md": "<a class=\"btn\" href=\"https://aiqt.ai/present\">p</a> <img alt=\"i\" src=\"https://aiqt.ai/i.png\" />"
@@ -1418,6 +1415,61 @@ SELF_TEST_VECTORS = (
      ("PASS: all internal Markdown links and own-site links resolve",), _FIXTURE_ALLOWLIST),
 )
 
+# Host routing across more than one site tree, held to a fixture second tree: the live SITE_ROOTS serves one
+# tree, so these cases call scan() in the self-test's own process with FIXTURE_SITE_ROOTS, which routes
+# fixture.example (and its www host) to fixture/site beside site/. Each case is (name, README.md text, the
+# findings scan() must return, exactly). A host resolves against its own tree only, and a redirect on one
+# tree to the other tree's host is followed into that tree.
+FIXTURE_SITE_ROOTS = {"aiqt.ai": "site", "www.aiqt.ai": "site",
+                      "fixture.example": "fixture/site", "www.fixture.example": "fixture/site"}
+_ROUTING_FILES = {**_SITE, "site/only-site.html": "s",
+                  "site/_redirects": "/moved https://fixture.example/only-fixture 301\n"
+                                     "/gone https://fixture.example/absent 301\n",
+                  "fixture/site/index.html": "i", "fixture/site/only-fixture.html": "f"}
+ROUTING_CASES = (
+    ("routing/second-tree-present-passes",
+     "[a](https://fixture.example/only-fixture) [b](https://www.fixture.example/) [c](https://aiqt.ai/only-site)\n",
+     []),
+    ("routing/second-tree-missing-fails", "[a](https://fixture.example/missing)\n",
+     ["README.md:1: broken own-site link -> https://fixture.example/missing (no page for /missing under "
+      "fixture/site/: no file, no .html, no index.html, no _redirects rule)"]),
+    ("routing/host-resolves-against-its-own-tree-only",
+     "[a](https://fixture.example/only-site) [b](https://aiqt.ai/only-fixture)\n",
+     ["README.md:1: broken own-site link -> https://fixture.example/only-site (no page for /only-site under "
+      "fixture/site/: no file, no .html, no index.html, no _redirects rule)",
+      "README.md:1: broken own-site link -> https://aiqt.ai/only-fixture (no page for /only-fixture under "
+      "site/: no file, no .html, no index.html, no _redirects rule)"]),
+    ("routing/redirect-into-second-tree-followed", "[a](https://aiqt.ai/moved)\n", []),
+    ("routing/redirect-into-second-tree-missing-fails", "[a](https://aiqt.ai/gone)\n", None),
+)
+
+
+def _routing_failures():
+    """Every ROUTING_CASES case whose scan() findings (with FIXTURE_SITE_ROOTS, no sources and no
+    allowlist, in a temporary tree) differ from its expected findings. An expected value of None asks for
+    exactly 1 finding, on that link, under site/."""
+    import tempfile
+    failures = []
+    for name, readme, want in ROUTING_CASES:
+        with tempfile.TemporaryDirectory(prefix="check_links_routing_") as tmp:
+            root = Path(tmp)
+            for rel, content in {**_ROUTING_FILES, "README.md": readme}.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(content, encoding="utf-8")
+            try:
+                got = scan(root, FIXTURE_SITE_ROOTS, {}, {})
+            except (OSError, ScanError) as exc:
+                failures.append("{}: cannot scan the fixture tree ({})".format(name, exc))
+                continue
+        if want is None:
+            ok = got[1] == [] and len(got[0]) == 1 and got[0][0].startswith(
+                "README.md:1: broken own-site link -> https://aiqt.ai/gone (no page for /gone under site/")
+        else:
+            ok = got == (want, [])
+        if not ok:
+            failures.append("{}: expected findings {!r}, got {!r}".format(name, want, got))
+    return failures
+
 
 def self_test(script=None):
     """Run SELF_TEST_VECTORS against script (default: this file). Returns the process exit code."""
@@ -1461,6 +1513,7 @@ def self_test(script=None):
             if proc.returncode != want_exit or missing:
                 failures.append("{}: expected exit {} got {}; missing {}; output {!r}".format(
                     name, want_exit, proc.returncode, missing, out))
+    failures.extend(_routing_failures())
     if PENDING_DECISION_ALLOWLIST != {}:
         failures.append("allowlist/pinned: PENDING_DECISION_ALLOWLIST changed without updating the self-test")
     if failures:
@@ -1468,7 +1521,8 @@ def self_test(script=None):
         for failure in failures:
             print("  " + failure)
         return 1
-    print("PASS: check_links self-test ({} fixture vectors)".format(len(SELF_TEST_VECTORS)))
+    print("PASS: check_links self-test ({} fixture vectors, {} host routing cases)".format(
+        len(SELF_TEST_VECTORS), len(ROUTING_CASES)))
     return 0
 
 

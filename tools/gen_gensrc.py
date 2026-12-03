@@ -1124,17 +1124,19 @@ def self_test_main():
         failures.extend(linked_dir_failures(tmp, "aiqt", lambda base: _build_from(
             base, "gen_selftestgood.py", _FAKE_GOOD), run, ".aiqt", REGISTRY_REL))
 
-        # (u) The shipped LICENSE and NOTICE copies (tools/gen_hooks.py AUTHORING_SCOPED_REL), which gen_hooks
-        #     generates only in the authoring tree: the REAL registry built from this repository scopes each
-        #     "authoring", and none is on the never-ship AUTHORING_ONLY_REL roster (they ship). An adopter-shaped
-        #     tree (this registry and the four copies, no authoring marker) does not treat any copy as generated:
+        # (u) The shipped LICENSE and NOTICE copies, the skill plugin manifest and the marketplace file
+        #     (tools/gen_hooks.py AUTHORING_SCOPED_REL), which gen_hooks generates only in the authoring tree: the
+        #     REAL registry built from this repository scopes each "authoring", and none is on the never-ship
+        #     AUTHORING_ONLY_REL roster (they ship). An adopter-shaped
+        #     tree (this registry and those files, no authoring marker) does not treat any as generated:
         #     gensrc_guard's own registry loader and matcher (the shipped aiqt_hooks.py) find no entry for it, and
         #     neither do the Bash channel's _gensrc_holds (the copy's directory) and _gensrc_mentions (a command
         #     naming the copy). The twin adds the exact authoring marker, and then each copy matches its own scoped
         #     entry in all three.
         real_root = Path(__file__).resolve().parent.parent
-        copy_rels = (".aiqt/LICENSE", ".aiqt/NOTICE", "plugin/aiqt-guardrails-hooks/LICENSE",
-                     "plugin/aiqt-guardrails-hooks/NOTICE")
+        copy_rels = (".aiqt/LICENSE", ".aiqt/NOTICE", "plugin/aiqt-hooks/LICENSE",
+                     "plugin/aiqt-hooks/NOTICE", "plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE",
+                     "plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
         try:
             real_registry = build_registry(real_root)
             real_scopes = {e["target"]: e.get("scope", "no scope key")
@@ -1229,13 +1231,18 @@ def self_test_main():
                                         "match its scoped entry, got {!r} and {!r}".format(label, rel, held, named))
                     # The full shipped registry in the adopter-shaped tree: _gensrc_mentions bounds an entry's name
                     # only by characters that cannot continue a path word, and '/' is not one of them, so the name
-                    # of the unscoped root NOTICE entry matches the basename of either NOTICE copy in a command,
+                    # of the unscoped root NOTICE entry matches the basename of a NOTICE copy in a command,
                     # which still matches that entry (a fail-safe over-denial: an uncleared write naming it is
-                    # denied). No unscoped entry is named LICENSE, so a command naming either LICENSE copy
-                    # matches none (the twin). A change to either outcome fails here.
+                    # denied). Likewise the basename aiqt of the unscoped tree entry .claude/rules/aiqt/ matches
+                    # the aiqt component of any path under the skill plugin root plugin/aiqt/, and that entry
+                    # comes first in the registry, so a command naming any file there matches it (the same
+                    # fail-safe over-denial). No unscoped entry is named LICENSE or marketplace.json, so a command
+                    # naming a LICENSE copy outside plugin/aiqt/ or the marketplace file matches none (the twins).
+                    # A change to any outcome fails here.
                     if marker is None:
                         full = guard._gensrc_mentions(loaded, "cp x {}".format(rel), root_c)
-                        want_full = "NOTICE" if rel.endswith("/NOTICE") else None
+                        want_full = (".claude/rules/aiqt/" if rel.startswith("plugin/aiqt/")
+                                     else "NOTICE" if rel.endswith("/NOTICE") else None)
                         if (None if full is None else full[0]) != want_full:
                             failures.append("licence copies: {} with the full registry: a command naming {} "
                                             "must match {!r}, got {!r}".format(label, rel, want_full, full))
@@ -1272,12 +1279,14 @@ def self_test_main():
           "MemoryError into the byte parse alone) fails closed (exit 2) naming its cause; and a target with a "
           ".working component (an OPF store path) fails closed (exit 2); the AUTHORING_SCOPED_REL roster scopes "
           "its declared entry \"authoring\" and an undeclared, tree-covered or rebound one fails closed (exit 2); "
-          "and the real registry scopes the four shipped LICENSE and NOTICE copies \"authoring\" (off the "
-          "never-ship roster), so gensrc_guard's file matcher treats none as generated in an adopter-shaped "
-          "tree and matches each in the authoring tree, as do _gensrc_holds and _gensrc_mentions given each "
-          "copy's own entry; with the full registry in the adopter-shaped tree, _gensrc_mentions still matches "
-          "a command naming either NOTICE copy to the unscoped root NOTICE entry, whose name is that copy's "
-          "basename (a fail-safe over-denial), and matches none for either LICENSE copy"
+          "and the real registry scopes the six shipped LICENSE and NOTICE copies, the skill plugin manifest "
+          "and the marketplace file \"authoring\" (off the never-ship roster), so gensrc_guard's file matcher "
+          "treats none as generated in an adopter-shaped tree and matches each in the authoring tree, as do "
+          "_gensrc_holds and _gensrc_mentions given each file's own entry; with the full registry in the "
+          "adopter-shaped tree, _gensrc_mentions still matches a command naming the .aiqt or hooks plugin "
+          "NOTICE copy to the unscoped root NOTICE entry and a command naming any file under plugin/aiqt/ to "
+          "the unscoped .claude/rules/aiqt/ entry (fail-safe over-denials), and matches none for the .aiqt or "
+          "hooks plugin LICENSE copy or the marketplace file"
           + note)
     return 0
 

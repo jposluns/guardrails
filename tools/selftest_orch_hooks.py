@@ -20461,6 +20461,420 @@ def _record_surface_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
         check(cid, (len(want), got[1] == got[0], got[2] == got[0]), (len(starts), True, True))
 
 
+def _decided_steps_cases(tmp, hooks=aiqt_hooks, hooks_file=None):
+    """The decided-steps record (record.decided_steps): each step of a recorded maintainer decision not
+    marked done is an open backlog item for the Stop, TeammateIdle, yield-tool and attended-ask guards, held
+    only by a hold on the one open, maintainer-granted pending-decisions row for that id in an operator-owned
+    record, never by text the assistant writes, and a held step stays actionable as well; the record decides an id the enumeration also lists, a disagreement being a
+    cannot-evaluate; a record the reader refuses is a cannot-evaluate; and the resume audit (and the doctor sharing its probes) fails closed on the same
+    record. hooks and hooks_file let a mutated copy of the hook script be checked in place of the real one."""
+    hooks_file = hooks_file or hooks.__file__
+    bound = hooks._ORCH_BARRIER_MAX_BYTES
+    base = tmp / "decided-steps"
+    base.mkdir()
+
+    def fixture(name, steps=None, items=()):
+        # a stop fixture whose registry declares record.decided_steps (steps None leaves the file absent)
+        f = Fixture(base, name)
+        f.steps = f.root / "decided-steps.md"
+        if steps is not None:
+            f.steps.write_bytes(steps)
+        reg_path = f.root / ".aiqt" / "orchestration.local.json"
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+        reg["record"]["decided_steps"] = str(f.steps)
+        reg_path.write_text(json.dumps(reg), encoding="utf-8")
+        f.reg = reg
+        f.set_items(list(items))
+        return f
+
+    def stop(f, event="Stop"):
+        f.set_turn_state({})
+        handler = hooks.orch_stop_guard if event == "Stop" else hooks.orch_teammate_idle
+        result = handler(f.payload(event))
+        return _verdict(result), result[2] or ""
+
+    def held(f):
+        # the cannot-evaluate ids of the stop context, built without a checkpoint write
+        ctx = hooks._orch_build_ctx(f.reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)[0]
+        return sorted(i for i, _c, _p in ctx["cannot_evaluate"])
+
+    f = fixture("undone", b"open: D-1.1 ship the decided change\n")
+    verdict, reason = stop(f)
+    check("decided/undone-step-denies-stop", (verdict, "D-1.1" in reason), ("block2", True))
+    f = fixture("done", b"done: D-1.1 ship the decided change\n")
+    check("decided/done-step-allows", stop(f)[0], "allow")
+
+    def as_operator(f, mode=0o100644, nlink=1, seam=None):
+        # (stop verdict, held ids) with the hold's ownership seam standing in a pending-decisions record owned
+        # by another uid (this host has one uid, so a real one cannot be made here); mode and nlink are its
+        # st_mode and st_nlink, and seam, when given, replaces the stand-in whole. An exception is returned
+        # as its type name, so a reverted leg that raises reads as a red row, not a stopped family.
+        saved_stat = hooks._orch_pending_owner_stat
+        hooks._orch_pending_owner_stat = seam or (lambda _fd: type("St", (), {
+            "st_mode": mode, "st_nlink": nlink, "st_uid": os.geteuid() + 1})())
+        try:
+            return (stop(f)[0], held(f))
+        except Exception as exc:  # noqa: BLE001 - a red row, not a stopped family
+            return type(exc).__name__
+        finally:
+            hooks._orch_pending_owner_stat = saved_stat
+    granted_row = "D-9: open granted: maintainer\n"
+    f = fixture("hold-row", b"open: D-1.1 ship the decided change hold: D-9\n")
+    f.pending.write_text(granted_row, encoding="utf-8")
+    check("decided/hold-granted-blocks", as_operator(f), ("allow", []))
+    # A hold counts only from a pending-decisions record that passes the escape sentinel's acceptance test:
+    # the fixture's real record is owned by this (the guard's) uid, so its granted row is the assistant's own
+    # text and the hold is a cannot-evaluate; a record another uid owns but the group can write is too (each
+    # allowed the stop when the ownership test was skipped).
+    check("decided/hold-actor-owned-record-held", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    check("decided/hold-operator-owned-writable-held", as_operator(f, 0o100664), ("block2", ["D-1.1"]))
+    # The other ownership legs, each on a stand-in that passes every leg but its own: a second hard link,
+    # a directory, and a descriptor the seam cannot stat (each allowed the stop with its leg removed, the
+    # last by raising).
+    check("decided/hold-operator-owned-hard-linked-held", as_operator(f, nlink=2), ("block2", ["D-1.1"]))
+    check("decided/hold-operator-owned-not-regular-held", as_operator(f, 0o040755), ("block2", ["D-1.1"]))
+    check("decided/hold-operator-owned-unopenable-held", as_operator(f, seam=lambda _fd: None),
+          ("block2", ["D-1.1"]))
+    # The record's path passes the escape sentinel's path legs with the repository root as the anchor: a
+    # record reached through a symlinked directory, one outside the root, and one named with a '..'
+    # component are each refused, though the stand-in stat says operator-owned (each allowed the stop
+    # with its leg gone; the first two at 19d297e0, which checked only the final component).
+    (f.root / "real").mkdir()
+    (f.root / "real" / "pending.md").write_text(granted_row, encoding="utf-8")
+    os.symlink(str(f.root / "real"), str(f.root / "link"))
+    outside = base / "hold-row-outside"
+    outside.mkdir()
+    (outside / "pending.md").write_text(granted_row, encoding="utf-8")
+    for cid, value in (("decided/hold-record-through-symlinked-dir-held", str(f.root / "link" / "pending.md")),
+                       ("decided/hold-record-outside-root-held", str(outside / "pending.md")),
+                       ("decided/hold-record-dotdot-path-held", str(f.root / "real" / ".." / "real" / "pending.md")),
+                       ("decided/hold-record-in-root-subdir-blocks", str(f.root / "real" / "pending.md"))):
+        f.reg["record"]["pending_decisions"] = value
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        check(cid, as_operator(f), ("allow", []) if cid.endswith("-blocks") else ("block2", ["D-1.1"]))
+    # The row is read from the descriptor the ownership test stats: here the seam replaces the record with
+    # an operator-owned one holding no granted row the moment it is asked, so a row read from the inode
+    # first opened is the assistant's own and the stat of that inode refuses it (a read from a second open,
+    # before or after the stat, paired the assistant's row with the operator's stat and allowed the stop).
+    f = fixture("hold-swap", b"open: D-1.1 ship hold: D-9\n")
+    f.pending.write_text(granted_row, encoding="utf-8")
+    swap = f.root / "operator-pending.md"
+    swap.write_text("D-9: resolved 2026-11-01, chose A\n", encoding="utf-8")
+    operator_inode = (os.stat(swap).st_dev, os.stat(swap).st_ino)
+
+    def swap_seam(arg):
+        if swap.exists():
+            os.replace(str(swap), str(f.pending))
+        real = os.fstat(arg) if isinstance(arg, int) else os.stat(arg, follow_symlinks=False)
+        if (real.st_dev, real.st_ino) != operator_inode:
+            return real
+        return type("St", (), {"st_mode": 0o100644, "st_nlink": 1, "st_uid": os.geteuid() + 1})()
+    check("decided/hold-row-read-from-stat-descriptor", as_operator(f, seam=swap_seam), ("block2", ["D-1.1"]))
+    # The other order: the record is the operator's when it is stat'ed, and the seam puts the assistant's
+    # granted row in its place right after the stat, so a row read from a second open after the stat (rather
+    # than from the stat'ed descriptor) allowed the stop.
+    f = fixture("hold-swap-after", b"open: D-1.1 ship hold: D-9\n")
+    f.pending.write_text("D-9: resolved 2026-11-01, chose A\n", encoding="utf-8")
+    actor = f.root / "actor-pending.md"
+    actor.write_text(granted_row, encoding="utf-8")
+    operator_inode = (os.stat(f.pending).st_dev, os.stat(f.pending).st_ino)
+
+    def swap_after_seam(arg):
+        real = os.fstat(arg) if isinstance(arg, int) else os.stat(arg, follow_symlinks=False)
+        if actor.exists():
+            os.replace(str(actor), str(f.pending))
+        if (real.st_dev, real.st_ino) != operator_inode:
+            return real
+        return type("St", (), {"st_mode": 0o100644, "st_nlink": 1, "st_uid": os.geteuid() + 1})()
+    check("decided/hold-row-not-read-from-second-open", as_operator(f, seam=swap_after_seam),
+          ("block2", ["D-1.1"]))
+    f = fixture("hold-no-row", b"open: D-1.1 ship the decided change hold: D-9\n")
+    check("decided/hold-without-row-cannot-evaluate", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    # A hold counts only when the named pending-decisions row is the one row for that id, written exactly as
+    # open and maintainer-granted with nothing after it, and the decision is not one whose own steps the
+    # record lists; every other hold is held as a cannot-evaluate on the step. These run on an
+    # operator-owned record so each pins its own condition: each allowed the stop with that condition gone
+    # (a trailing text, a row written with a look-alike hyphen, or a row after a U+2028 that the row-id
+    # match does not read as a line start, the last read through splitlines).
+    for cid, steps, pending in (
+            ("decided/hold-resolved-row-held", b"open: D-1.1 ship hold: D-9\n",
+             "D-9: resolved 2026-11-01, the maintainer chose option A\n"),
+            ("decided/hold-ungranted-row-held", b"open: D-1.1 ship hold: D-9\n",
+             "D-9: open the assistant proposes holding this step\n"),
+            ("decided/hold-duplicate-row-held", b"open: D-1.1 ship hold: D-9\n", granted_row + granted_row),
+            ("decided/hold-own-decision-held", b"open: D-9.1 ship hold: D-9\n", granted_row),
+            ("decided/hold-row-trailing-text-held", b"open: D-1.1 ship hold: D-9\n",
+             "D-9: open granted: maintainer resolved 2026-11-01, chose A\n"),
+            ("decided/hold-lookalike-hyphen-row-held", b"open: D-1.1 ship hold: D-9\n",
+             granted_row + "D\u20119: resolved 2026-11-01, chose A\n"),
+            ("decided/hold-row-after-line-separator-held", b"open: D-1.1 ship hold: D-9\n",
+             "D-8: other\u2028" + granted_row)):
+        f = fixture(cid.split("/")[1], steps)
+        f.pending.write_text(pending, encoding="utf-8")
+        check(cid, as_operator(f), ("block2", [steps.split()[1].decode("ascii")]))
+    f = fixture("reason", b"open: D-1.1 held, waiting for review before the merge\n")
+    check("decided/assistant-reason-no-hold", stop(f)[0], "block2")
+    # The record decides an id the enumeration also lists: an enumerated twin that says anything else (an
+    # external, not-before, proposed or ungranted item for an open step, or an open item for a done step) is
+    # held as a cannot-evaluate, never blocked, proposed or closed. Each twin row allowed the stop (or, for
+    # the done step, read actionable) when the enumeration's item was kept.
+    for cid, steps, twin in (
+            ("decided/twin-external-held", b"open: D-1.1 ship\n",
+             item("D-1.1", blocker={"kind": "external", "ref": "review",
+                                    "evidence": "assistant says waiting on review", "observed_at_utc": now_iso(0)})),
+            ("decided/twin-not-before-held", b"open: D-1.1 ship\n",
+             item("D-1.1", blocker={"kind": "not-before", "ref": now_iso(-24 * 365)})),
+            ("decided/twin-proposed-held", b"open: D-1.1 ship\n", item("D-1.1", state="proposed")),
+            ("decided/twin-ungranted-held", b"open: D-1.1 ship\n", item("D-1.1", granted=False)),
+            ("decided/twin-open-for-done-held", b"done: D-1.1 ship\n", item("D-1.1"))):
+        f = fixture(cid.split("/")[1], steps, items=[twin])
+        check(cid, (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    # A twin that agrees with the record is classified as the record's item: open is actionable, and the
+    # same granted hold blocks.
+    f = fixture("twin-agrees", b"open: D-1.1 ship\n", items=[item("D-1.1")])
+    verdict, reason = stop(f)
+    check("decided/twin-agrees-actionable", (verdict, "D-1.1" in reason, held(f)), ("block2", True, []))
+    f = fixture("twin-same-hold", b"open: D-1.1 ship hold: D-9\n",
+                items=[item("D-1.1", blocker={"kind": "human-decision", "ref": "D-9"})])
+    f.pending.write_text(granted_row, encoding="utf-8")
+    check("decided/twin-same-hold-blocks", as_operator(f), ("allow", []))
+    # Every line break str.splitlines knows ends a line, so an open step after one is seen, not swallowed by
+    # a done line's title (each allowed the stop when only LF, CR and CRLF ended a line); a CR alone ends a
+    # line too, and any other C0 or C1 control character puts the line outside the grammar.
+    for check_id, name, brk in (("decided/line-break-cr-splits", "cr", b"\r"),
+                                ("decided/line-break-line-separator-splits", "line-separator", b"\xe2\x80\xa8"),
+                                ("decided/line-break-paragraph-separator-splits", "paragraph-separator",
+                                 b"\xe2\x80\xa9"),
+                                ("decided/line-break-nel-splits", "nel", "\x85".encode("utf-8")),
+                                ("decided/line-break-vt-splits", "vt", b"\x0b"),
+                                ("decided/line-break-ff-splits", "ff", b"\x0c"),
+                                ("decided/line-break-record-separator-splits", "record-separator", b"\x1e")):
+        f = fixture("break-" + name, b"done: D-1.1 a" + brk + b"open: D-1.2 b" + brk)
+        verdict, reason = stop(f)
+        check(check_id, (verdict, "D-1.2" in reason), ("block2", True))
+    f = fixture("control", b"open: D-1.1 ship\x1b[0m\n")
+    check("decided/control-character-malformed", held(f), ["record:decided_steps"])
+    f = fixture("hold-on-done", b"done: D-1.1 ship hold: D-9\n")
+    f.pending.write_text(granted_row, encoding="utf-8")
+    check("decided/hold-on-done-malformed", held(f), ["record:decided_steps"])
+    f = fixture("hold-word", b"open: D-1.1 ship hold: later\n")
+    check("decided/hold-word-in-title-malformed", held(f), ["record:decided_steps"])
+    # An open: or done: word inside a title is outside the grammar too, so a title cannot carry a second
+    # step a reader would take for one (each allowed the stop with D-1.2 never seen while only hold: was
+    # refused there).
+    f = fixture("open-word", b"done: D-1.1 a open: D-1.2 b\n")
+    check("decided/open-word-in-title-malformed", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    f = fixture("done-word", b"done: D-1.1 a Done: D-1.2 b\n")
+    check("decided/done-word-in-title-malformed", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    f = fixture("missing")
+    check("decided/unreadable-cannot-evaluate", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    # A FIFO with no writer runs in a child under a timeout and a memory limit, so a blocking open is a red
+    # row rather than a hung run.
+    f = fixture("fifo")
+    os.mkfifo(str(f.steps))
+    timed_out, code, lines = _record_surface_child(hooks_file, f.root, f.reg, mode="hold")
+    check("decided/fifo-not-read",
+          (timed_out, code, json.loads(lines[-1]) if (code == 0 and lines) else lines[-1:]),
+          (False, 0, ["DENY", [["cannot_evaluate", "record:decided_steps", "cannot-evaluate",
+                                "declared decided-steps record unreadable (not a regular file)"]]]))
+    # One byte over the bound: the first bound bytes hold only a done step and a comment, so a truncated
+    # read would parse clean; the whole record is held instead.
+    head = b"done: D-1.1 ship the decided change\n#"
+    f = fixture("over", head + b"#" * (bound + 1 - len(head)))
+    check("decided/over-bound", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    f = fixture("malformed", b"done: D-1.1 ship the decided change\nthe next step is still to come\n")
+    check("decided/malformed-line", (stop(f)[0], held(f)), ("block2", ["record:decided_steps"]))
+    f = fixture("duplicate", b"open: D-1.1 ship the decided change\ndone: D-1.1 ship the decided change\n")
+    check("decided/duplicate-id", held(f), ["record:decided_steps"])
+    f = fixture("conflict", b"open: D-1.1 ship the decided change\n", items=[item("D-1.1", state="closed")])
+    check("decided/enumerated-closed-conflict", (stop(f)[0], held(f)), ("block2", ["D-1.1"]))
+    # A step that leaves the record with no done mark between two windows is held by the anti-shrinkage
+    # checkpoint, which therefore has to see the merged steps.
+    f = fixture("vanish", b"open: D-1.1 ship the decided change\n")
+    first = stop(f)[0]
+    f.steps.write_bytes(b"")
+    check("decided/vanished-step-held", (first, stop(f)[0], held(f)), ("block2", "block2", ["D-1.1"]))
+    f = fixture("idle", b"open: D-1.1 ship the decided change\n")
+    verdict, reason = stop(f, event="TeammateIdle")
+    check("decided/teammate-idle-parity", (verdict, "D-1.1" in reason), ("block2", True))
+    # The yield-tool and attended-ask bindings read the same record (ctx kinds schedule_idle and ask), so an
+    # undone step with an empty enumeration denies the scheduled idle and the attended question, naming it.
+
+    def deny_reason(result):
+        _c, obj, _e = result
+        if isinstance(obj, dict) and isinstance(obj.get("hookSpecificOutput"), dict):
+            return obj["hookSpecificOutput"].get("permissionDecisionReason", "")
+        return ""
+    f = fixture("yield", b"open: D-1.1 ship the decided change\n")
+    f.set_turn_state({})
+    result = hooks.orch_yield_tool(f.payload("PreToolUse", "ScheduleWakeup", {"prompt": "recheck D-1.1"}))
+    check("decided/yield-tool-parity", (_verdict(result), "D-1.1" in deny_reason(result)), ("deny", True))
+    f = fixture("ask", b"open: D-1.1 ship the decided change\n")
+    f.mode.write_text("Operating-mode: attended-autonomous\n", encoding="utf-8")
+    f.set_turn_state({})
+    result = hooks.orch_ask_guard(f.payload("PreToolUse", "AskUserQuestion",
+                                            {"questions": [{"question": "pick"}]},
+                                            extra={"tool_use_id": "tu-decided"}))
+    check("decided/attended-ask-parity", (_verdict(result), "D-1.1" in deny_reason(result)), ("deny", True))
+    # A held decided step (a hold with no pending-decisions row, or an enumerated twin that disagrees) is
+    # classified as the record's own item with the hold removed and keeps its cannot-evaluate row, so the
+    # attended question stays under the actionable deny the ask cap never relieves: the fifth unchanged
+    # question is denied as the first (each turned to warn from the fourth when held steps were left out of
+    # classification). The deny leaves the decided step out of its record-as-blocked exit.
+
+    def ask_series(f, times=5):
+        f.mode.write_text("Operating-mode: attended-autonomous\n", encoding="utf-8")
+        f.set_turn_state({})
+        results = [hooks.orch_ask_guard(f.payload("PreToolUse", "AskUserQuestion",
+                                                  {"questions": [{"question": "pick"}]},
+                                                  extra={"tool_use_id": "tu-held-{}".format(n)}))
+                   for n in range(times)]
+        return [_verdict(r) for r in results], deny_reason(results[-1])
+    for cid, steps, twins in (
+            ("decided/ask-bogus-hold-never-relieved", b"open: D-1.1 ship hold: D-77\n", []),
+            ("decided/ask-disagreeing-twin-never-relieved", b"open: D-1.1 ship\n",
+             [item("D-1.1", granted=False)])):
+        f = fixture(cid.split("/")[1], steps, items=twins)
+        verdicts, reason = ask_series(f)
+        check(cid, (verdicts, held(f), "A decided step (D-1.1) is not released" in reason,
+                    "RECORD each item that is not a decided step as blocked" in reason),
+              (["deny"] * 5, ["D-1.1"], True, True))
+    # An enumerated item that is not a decided step keeps the record-as-blocked exit as written.
+    f = fixture("ask-enumerated", b"done: D-1.1 ship\n", items=[item("A-1")])
+    verdicts, reason = ask_series(f, times=1)
+    check("decided/ask-enumerated-item-keeps-record-exit",
+          (verdicts, "RECORD each as blocked by this decision" in reason, "decided step" in reason),
+          (["deny"], True, False))
+    # With no record.decided_steps the stop context and its basis are exactly those built with the merge
+    # skipped altogether.
+    f = Fixture(base, "undeclared")
+    f.set_items([item("A-1"), item("A-2", blocker={"kind": "human-decision", "ref": "D-9"})])
+    reg = json.loads((f.root / ".aiqt" / "orchestration.local.json").read_text(encoding="utf-8"))
+    got = hooks._orch_build_ctx(reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)
+    saved = hooks._orch_merge_decided_steps
+    hooks._orch_merge_decided_steps = lambda _reg, _root, payload: (payload, [], frozenset())
+    try:
+        skipped = hooks._orch_build_ctx(reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)
+    finally:
+        hooks._orch_merge_decided_steps = saved
+    check("decided/undeclared-byte-identical", (got[0], got[2]), (skipped[0], skipped[2]))
+    # A record.decided_steps key that is present with a value _orch_path refuses (null, a number, an empty
+    # string) never reads as declaring nothing: with an empty enumeration the stop is held on the one
+    # record:decided_steps row, whose detail names the value's kind. Each allowed the stop with the present
+    # key read as undeclared (null beside the sentinel, every non-string, or the detail made (None, None)).
+    for cid, value, kind in (("decided/value-null-held", None, "null"),
+                             ("decided/value-number-held", 7, "a number"),
+                             ("decided/value-empty-string-held", "", "an empty string")):
+        f = fixture(cid.split("/")[1])
+        f.reg["record"]["decided_steps"] = value
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        verdict, reason = stop(f)
+        ctx = hooks._orch_build_ctx(f.reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)[0]
+        check(cid, (verdict, "record:decided_steps" in reason, ctx["cannot_evaluate"]),
+              ("block2", True, [("record:decided_steps", "cannot-evaluate",
+                                 "the registry declares record.decided_steps with an unusable value "
+                                 "({})".format(kind))]))
+    # A record block that is present but not a table (an empty list, a list holding a decided_steps table,
+    # a string, a number, null, a boolean) is a registry the guard cannot read, never one that declares
+    # nothing: with an empty enumeration the Stop, TeammateIdle, yield-tool and attended-ask guards are each
+    # held on the one record:decided_steps row, whose detail is the resume audit's record-block finding word
+    # for word. Each allowed all four with the block read as an empty table. An absent record block still
+    # declares nothing. A record.decided_steps value that is a list, an object or a boolean holds all four
+    # the same way, on the unusable-value detail; each allowed all four with the value read as undeclared.
+
+    def stop_family(f):
+        # (verdict, reason) of each stop-family guard, then the stop context's cannot-evaluate rows
+        f.set_turn_state({})
+        stop_res = hooks.orch_stop_guard(f.payload("Stop"))
+        f.set_turn_state({})
+        idle_res = hooks.orch_teammate_idle(f.payload("TeammateIdle"))
+        f.set_turn_state({})
+        yield_res = hooks.orch_yield_tool(f.payload("PreToolUse", "ScheduleWakeup", {"prompt": "recheck"}))
+        f.mode.write_text("Operating-mode: attended-autonomous\n", encoding="utf-8")
+        f.set_turn_state({})
+        ask_res = hooks.orch_ask_guard(f.payload("PreToolUse", "AskUserQuestion",
+                                                 {"questions": [{"question": "pick"}]},
+                                                 extra={"tool_use_id": "tu-record-block"}))
+        ctx = hooks._orch_build_ctx(f.reg, str(f.root), "stop", f.payload("Stop"), record_checkpoint=False)[0]
+        return ((_verdict(stop_res), stop_res[2] or ""), (_verdict(idle_res), idle_res[2] or ""),
+                (_verdict(yield_res), deny_reason(yield_res)), (_verdict(ask_res), deny_reason(ask_res)),
+                ctx["cannot_evaluate"])
+    stop_held = ("cntdef: 1 open item(s) have an unreadable proof source (cannot-evaluate): "
+                 "record:decided_steps. An unconfirmable blocker cannot license a stop (ignorance refuses the "
+                 "wind-down). Fix the source; the operator-owned escape sentinel is the release for a genuine "
+                 "block.")
+
+    def family_held(detail):
+        # what stop_family gives when the one record:decided_steps row carries detail
+        return (("block2", stop_held), ("block2", stop_held),
+                ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
+                         "record:decided_steps. Missing evidence never licenses a new idle or wake. Fix the "
+                         "source, or release through the operator-owned escape sentinel."),
+                ("deny", "a proof source for 1 open item(s) is unreadable (cannot-evaluate): "
+                         "record:decided_steps. Missing evidence never licenses parking the run on a blocking "
+                         "question. Fix the source, or release through the operator-owned escape sentinel, "
+                         "then re-issue the question."),
+                [("record:decided_steps", "cannot-evaluate", detail)])
+    for cid, block, kind in (("decided/record-block-empty-list-held", [], "a list"),
+                             ("decided/record-block-list-of-table-held", [{"decided_steps": "x"}], "a list"),
+                             ("decided/record-block-string-held", "x", "a string"),
+                             ("decided/record-block-number-held", 7, "a number"),
+                             ("decided/record-block-null-held", None, "null"),
+                             ("decided/record-block-boolean-held", True, "a boolean")):
+        f = fixture(cid.split("/")[1])
+        f.reg["record"] = block
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        check(cid, stop_family(f),
+              family_held("the registry declares the record block as {}, not a table, so no record surface "
+                          "can be probed: cannot-evaluate".format(kind)))
+    for cid, value, kind in (("decided/value-list-held", ["x"], "a list"),
+                             ("decided/value-object-held", {"path": "x"}, "an object"),
+                             ("decided/value-boolean-held", True, "a boolean")):
+        f = fixture(cid.split("/")[1])
+        f.reg["record"]["decided_steps"] = value
+        (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+        check(cid, stop_family(f),
+              family_held("the registry declares record.decided_steps with an unusable value ({})".format(kind)))
+    f = fixture("record-block-absent")
+    del f.reg["record"]
+    (f.root / ".aiqt" / "orchestration.local.json").write_text(json.dumps(f.reg), encoding="utf-8")
+    check("decided/record-block-absent-allows", stop_family(f),
+          (("allow", ""), ("allow", ""), ("allow", ""), ("allow", ""), []))
+    # The resume audit probes the record and parses it.
+    f = fixture("resume-missing")
+    found = hooks._orch_resume_probes(f.reg, str(f.root))
+    check("resume/decided-steps-unreadable",
+          [fi.startswith("declared record surface decided_steps unreadable (") for fi in found], [True])
+    f = fixture("resume-value", b"")
+    f.reg["record"]["decided_steps"] = ""
+    check("resume/decided-steps-unusable-value", hooks._orch_resume_probes(f.reg, str(f.root)),
+          ["the registry declares record.decided_steps with an unusable value (an empty string), not a "
+           "non-empty path string: cannot-evaluate"])
+    f = fixture("resume-malformed", b"open: D-1.1 ship the decided change\nnot a step line\n")
+    check("resume/decided-steps-malformed", hooks._orch_resume_probes(f.reg, str(f.root)),
+          ["declared record surface decided_steps refused (decided-steps line 2 is outside the record's "
+           "grammar): cannot-evaluate"])
+    # An armed resume barrier surfaces a write to the decided-steps record (the maintainer's record, so not
+    # on the record-surface allowlist) and allows one to the pending-decisions record.
+    f = fixture("barrier", b"open: D-1.1 ship the decided change\n")
+    sd = Path(aiqt_hooks._orch_state_dir_for_root(str(f.root)))
+    sd.mkdir(parents=True, exist_ok=True)
+    got = []
+    for target in (f.steps, f.pending):
+        (sd / "resume-barrier.json").write_text(json.dumps({"active": True, "findings": ["drift"]}),
+                                                encoding="utf-8")
+        got.append(_verdict(hooks.orch_resume_barrier(
+            f.payload("PreToolUse", tool="Write", tool_input={"file_path": str(target), "content": "x"}))))
+    check("resume/barrier-warns-on-decided-steps-write", got, ["warn", "allow"])
+    # The doctor's --resume-audit shares the probes, so it reports the same refusal and exits 1.
+    f = fixture("doctor", b"open: D-1.1 ship the decided change\nnot a step line\n")
+    timed_out, code, lines = _record_surface_child(hooks_file, f.root, f.reg, mode="doctor")
+    check("doctor/decided-steps-parity",
+          (timed_out, code, lines[-1:] == ["1"],
+           any("declared record surface decided_steps refused (decided-steps line 2" in ln for ln in lines)),
+          (False, 0, True, True))
+
+
 # Enumerator-supplied text in the stop-family reasons: each named id, title and reason field is one line and
 # cut to its fixed maximum with a visible mark, so a reason stays bounded however long or however many lines
 # that text has. Every row below fails with aiqt_hooks._orch_clip replaced by plain str.
@@ -21124,6 +21538,7 @@ def _main_isolated(report_path=None):
     try:
         aiqt_hooks._orch_dirfd_has_registry = _registry_ceiling(tmp, saved_probe)
         _record_surface_cases(tmp)
+        _decided_steps_cases(tmp)
         _stop_unreadable_input_cases(tmp)
         _stop_state_and_lease_hold_cases(tmp)
         # ---------- component 1: the stop guard ----------

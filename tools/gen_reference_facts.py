@@ -54,7 +54,7 @@ LANDING_REL = Path("README.md")
 # the hooks manifest that are not opt-in. registration_disagreement holds that count to the committed plugin
 # hooks.json (what an installed plugin actually registers), handler by handler.
 HOOKS_MANIFEST_REL = Path(".aiqt") / "core" / "hooks" / "manifest.toml"
-HOOKS_JSON_REL = Path("plugin") / "aiqt-guardrails-hooks" / "hooks" / "hooks.json"
+HOOKS_JSON_REL = Path("plugin") / "aiqt-hooks" / "hooks" / "hooks.json"
 MARKER = "ROSTER"
 # The landing page's two generated blocks: the bold proof line and the "What is inside" table.
 PROOF_MARKER = "COUNTS-PROOF"
