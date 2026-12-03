@@ -31,7 +31,10 @@ share (shell, component or inline), an element with more than 1 id attribute or 
 such as `$BASE$BASE/`, is refused as an inline HTML value). That last refusal is deliberate and also
 covers the literal fields, which have no escape for the token: code text, a code file label, a label's text and the page
 title, among others, cannot carry the literal text `$BASE/` (a character reference there is shown as
-typed), so such content is refused rather than shipped with a token that was meant to expand. The baseline
+typed), so such content is refused rather than shipped with a token that was meant to expand. Any other
+text of the token form ("$" and an upper case name) left in any field of a built page is refused the same
+way, as is a page whose text carries the reference CLI status note (its "Reference CLI status." prefix,
+character references decoded), which is written only to the STATUS_LINES files. The baseline
 files under assets/baseline/ are a pinned copy, not generated here (tools/check_baseline_pin.py).
 
 Writing: each changed page is written to a temporary file beside its target (.<name>.<pid>.tmp, opened
@@ -43,8 +46,8 @@ a read-only target (mode 0444) is now replaced and keeps its mode, where the ear
 failed on it; this is deliberate. A temporary file left in a page folder (a run killed between its write
 and its replace) is reported as stray output by --check and by a normal run.
 
-Content model: each page is 1 TOML data file under its site's data directory (site/draft-src/ for aiqt.ai,
-opf/site/draft-src/ for opfiles.ai), discovered by listing that directory, so a page lands or changes as
+Content model: each page is 1 TOML data file under its site's data directory (site/draft-src/ for aiqt.ai),
+discovered by listing that directory, so a page lands or changes as
 data; each site renders only its own pages, with its own chrome, into its own draft root. A data file names the page's output path, title and kind (landing or
 document) and a body of components (specification section 7); the generator refuses an unknown component,
 an unknown or missing key, a wrong type, a duplicate output path, and a data directory it cannot list
@@ -52,7 +55,11 @@ an unknown or missing key, a wrong type, a duplicate output path, and a data dir
 renders, select.js where the install selector renders, and rail.js where the rail lists in-page sections
 (section 7.6); no rail link carries a static aria-current. In an inline HTML value the token `$BASE/`
 renders as the base path, so content survives promotion unchanged, and the token `$HOOK_COUNT` renders as
-the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count. The document control strip reads its
+the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count. Each text
+of the token form ("$" and an upper case name) in an inline HTML value is checked as a whole name before
+either is expanded (a name ends only where no letter or digit of any script, or underscore, follows), and any
+other name (such as `$HOOK_COUNT_UNKNOWN` or `$HOOK_COUNTs`) is refused (exit 2), so a token this
+generator does not render is neither expanded in part nor published as literal text. The document control strip reads its
 Version from the repository's VERSION file and its Status from changelog.toml: "Published" with the date of
 the release VERSION names on a cut or tag tree, and, on a development tree (VERSION X.Y.Z-dev, which must
 match the [unreleased] table), "Unreleased" with the latest release and its date.
@@ -144,15 +151,16 @@ SCHEME_BUTTON = (
 
 # The registry declaration (read statically by tools/gen_gensrc.py). Each page's sources are the inputs its
 # bytes derive from: the generator and the page's data file, plus VERSION and changelog.toml for a page whose
-# data renders the document control strip (_c_control), STATUS_SOURCE for a page whose data carries the
-# $OPF_STATUS token, and HOOKS_SOURCE for a page whose data carries the $HOOK_COUNT token. The kind "block"
-# entries are the STATUS_LINES files, of which this generator owns only the status line; page_targets() keeps
-# them out of the page set. Two STATUS_LINES files have no entry (_STATUS_LINES_UNREGISTERED). The mappings
+# data renders the document control strip (_c_control), and HOOKS_SOURCE for a page whose data carries the
+# $HOOK_COUNT token. A kind "block" entry names a file of which this generator owns only one line;
+# page_targets() keeps it out of the page set.
+# The STATUS_LINES files have no entry (_STATUS_LINES_UNREGISTERED), so this declaration holds no block entry;
+# the self-test holds the block rules to a fixture entry (_LINES_FIXTURE_ENTRY). The mappings
 # page also declares the modules whose functions render its bodies (_mappings_data and the _mappings_by_*
 # renderers): tools/gen_mappings.py (rows, registry and wording), tools/gen_rules.py (the rule corpus loader),
 # tools/_standards.py (the manifest loader) and tools/gen_agents.py (the rule order), with the 2 data folders
 # they read (_MAPPINGS_SOURCES). The self-test rows under "gensrc/" hold these sources to the built pages
-# (VERSION, changelog.toml and STATUS_SOURCE through the rendered text a page carries; HOOKS_SOURCE and
+# (VERSION and changelog.toml through the rendered text a page carries; HOOKS_SOURCE and
 # _MAPPINGS_SOURCES through the pages whose data carries the token or the mappings component, _data_carriers,
 # each set held to the pages whose bytes change with that input, and _MAPPINGS_SOURCES itself to the inputs
 # _mappings_inputs derives from the renderers' code) and to STATUS_LINES. Not declared, a disclosed
@@ -200,36 +208,6 @@ GENSRC_OUTPUTS = (
     {"target": "site/teams/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/teams.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/home.toml", "opf/tools/opf.py"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/404.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/404.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/adopt/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/adopt.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/core-files/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/core-files.toml", "opf/tools/opf.py"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/draft/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/draft.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/disclosure/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/disclosure.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/license/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/license.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/model/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/model.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/standard/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "opf/site/draft-src/standard.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "opf/site/llms.txt", "kind": "block",
-     "sources": ("tools/gen_draft_site.py", "opf/tools/opf.py"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
 )
 
 
@@ -267,22 +245,18 @@ KEPT_LIVE_PATHS = (
     "/tracker-labels",
 )
 
-# The opfiles.ai kept live paths: its machine-readable entry point and its adoption guide, each of which
-# exists under opf/site/ today and keeps its path at promotion.
-OPF_KEPT_LIVE_PATHS = (
-    "/adopt.md",
-    "/llms.txt",
-)
-
-# The per-site context; aiqt.ai first. Each site has its own page data directory ("src", 1 TOML file per
+# The per-site context. Each site has its own page data directory ("src", 1 TOML file per
 # page, discovered by listing it), its output root, its live root (where its kept live paths must exist),
-# its base path ("/draft/" while staging, "/" at its own promotion; both sites are promoted), its asset
+# its base path ("/draft/" while staging, "/" at its own promotion; every site here is promoted), its asset
 # base (the URL folder holding assets/baseline/, kept at "/draft/" where the files are served), its key and name, its logo alt text,
 # its kept live paths and its nav. Nav items are the site's own pages, then GitHub last; Disclosure and
 # Licence are not in the bar (the home page's About region links them). An internal nav item is emitted
 # only once its page's data file is registered, so every nav link resolves while the pages land one at a
 # time. Only a site with "control" set renders the document control strip (template specification 7.7:
-# aiqt.ai only), so no other site's page can carry the AIQT VERSION as its own release.
+# aiqt.ai only), so no other site's page can carry the AIQT VERSION as its own release. An optional
+# "fs_root" key names the absolute directory a site's "src" and "live" paths are read from (its page data,
+# kept live paths, asset folder and _redirects file); without it they are read from the repository (or from
+# the tree or root a function is given). No entry here carries it: only the self-test's fixture site does.
 SITES = (
     {"key": "aiqt", "name": "AIQT", "src": "site/draft-src", "root": "site", "live": "site",
      "base": "/", "assets": DRAFT_BASE, "control": True,
@@ -291,13 +265,6 @@ SITES = (
      "kept": KEPT_LIVE_PATHS,
      "nav": (("install/", "Install"), ("standard/", "The standard"), ("rules/", "The 5 rules"),
              ("mappings/", "Mappings"))},
-    {"key": "opfiles", "name": "OPFiles", "src": "opf/site/draft-src", "root": "opf/site",
-     "live": "opf/site", "base": "/", "assets": DRAFT_BASE, "control": False,
-     "logo-alt": "A machine-written source record and its generated view, joined by a drift gate",
-     "github": "https://github.com/jposluns/guardrails/tree/main/opf",
-     "kept": OPF_KEPT_LIVE_PATHS,
-     "nav": (("model/", "The model"), ("standard/", "The standard"), ("core-files/", "Technical details"),
-             ("adopt/", "Adopt"))},
 )
 
 
@@ -535,22 +502,45 @@ def _any_link(site, href, text, where):
 
 
 def _inline(site, value, cell=False):
-    """An inline HTML value with the $BASE/ token rendered as the site's base path, the $OPF_STATUS
-    token rendered as the reference CLI status note (status_note) and the $HOOK_COUNT token rendered as
-    the Claude Code hook count (hook_count) of the site's "tree" (the tree build() is given; ROOT when the site
-    names none), and the https scheme of each link attribute written in lower case (_inline_https, D15).
+    """An inline HTML value with the $BASE/ token rendered as the site's base path and the $HOOK_COUNT
+    token rendered as the Claude Code hook count (hook_count) of the site's "tree" (the tree build() is
+    given; ROOT when the site names none), and the https scheme of each link attribute written in lower
+    case (_inline_https, D15).
     `cell` true is a table's raw cell (a whole td element), which may also use td. A value that still
     carries a $BASE/ token once expanded (such as $BASE$BASE//x) is refused here, so the refusal names an
-    inline HTML value as its source."""
-    if "$OPF_STATUS" in value:
-        value = value.replace("$OPF_STATUS", status_note())
+    inline HTML value as its source. Every text of the page-token form (PAGE_TOKEN_RE: "$", an upper case
+    ASCII letter, and a name that ends only where no letter or digit of any script, or underscore, follows) is
+    checked as a whole name before any token is expanded, and refused unless the name is one of
+    PAGE_TOKEN_NAMES, so a longer name that starts with a known one (such as $HOOK_COUNT_UNKNOWN or
+    $HOOK_COUNTs) is refused rather than expanded in part, and a token this generator does not render is
+    never published as literal text. A bare $BASE (not followed by "/") passes that check, is left as is by
+    the expansion, and is refused by the leftover check that follows it ("unknown page token $BASE left in
+    an inline HTML value once expanded")."""
+    for match in PAGE_TOKEN_RE.finditer(value):
+        if match.group(0) not in PAGE_TOKEN_NAMES:
+            raise RefusedPage("unknown page token {} in an inline HTML value: {!r}".format(match.group(0), value))
     if "$HOOK_COUNT" in value:
         value = value.replace("$HOOK_COUNT", str(hook_count(site.get("tree", ROOT))))
     expanded = value.replace("$BASE/", site["base"])
     if "$BASE/" in expanded:
         raise RefusedPage("unexpanded $BASE/ token left in an inline HTML value once expanded: {!r}".format(
             value))
+    leftover = PAGE_TOKEN_RE.search(expanded)
+    if leftover:
+        raise RefusedPage("unknown page token {} left in an inline HTML value once expanded: {!r}".format(
+            leftover.group(0), value))
     return _inline_https(expanded, cell)
+
+
+# The page-token form: "$", an upper case ASCII letter, and a name that ends only where no name character
+# follows. A name character is any character \w matches in a str pattern: a letter or digit of any script (as
+# str.isalnum accepts it) or an underscore. So $HOOK_COUNTs is the whole name $HOOK_COUNTs, not $HOOK_COUNT and
+# "s", and $HOOK_COUNT followed by a non-ASCII letter is likewise one whole unknown name.
+# $BASE/ and $HOOK_COUNT are the tokens _inline renders (PAGE_TOKEN_NAMES holds their whole names); _inline
+# refuses any other name of this form before it expands anything, and _model_findings refuses any text of
+# this form left anywhere in a built page.
+PAGE_TOKEN_RE = re.compile(r"\$[A-Z]\w*")
+PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT"))
 
 
 # The Claude Code hook count the pages state: the [[hook]] entries of the hooks manifest whose platform is
@@ -624,21 +614,18 @@ def hook_count(root=ROOT):
 
 
 # The reference CLI status note: generated from VERB_STATUS in opf/tools/opf.py, read as a literal from the
-# file's syntax tree (the module is never imported or run), and rendered wherever the $OPF_STATUS token
-# appears, on the opf/README.md and opf/spec/OPF-SPEC.md lines that start with its prefix, and on the Adopt
-# line of opf/site/llms.txt.
+# file's syntax tree (the module is never imported or run), and rendered on the opf/README.md and
+# opf/spec/OPF-SPEC.md lines that start with its prefix.
 STATUS_SOURCE = "opf/tools/opf.py"
 STATUS_PREFIX = "Reference CLI status. "
 _STATUS_KINDS = ("available", "partial", "in progress")
-# The lines this generator owns outside the pages: (file, the prefix that names the line, the text before
-# the note). Exactly 1 line of each file starts with its prefix; the generator rewrites only that line.
-_LLMS_ADOPT = ("- [Adopt](/adopt/): installing or adopting OPFiles is at /adopt/. Adopt with your AI development "
-               "assistant through the `opf adopt` flow (investigate, propose one plan, take one approval, apply, "
-               "verify), or create the plain-TOML store and wire its checks by hand. ")
+# The lines this generator owns outside the pages: (file, the prefix that names the line). Exactly 1 line of
+# each file starts with its prefix; the generator rewrites only that line, to the note, so the prefix is one
+# the note starts with (the self-test's status/lines-codes row turns red on any other, whose rewritten line
+# no longer starts with it).
 STATUS_LINES = (
-    ("opf/README.md", STATUS_PREFIX, ""),
-    ("opf/spec/OPF-SPEC.md", STATUS_PREFIX, ""),
-    ("opf/site/llms.txt", "- [Adopt](/adopt/): ", _LLMS_ADOPT),
+    ("opf/README.md", STATUS_PREFIX),
+    ("opf/spec/OPF-SPEC.md", STATUS_PREFIX),
 )
 
 
@@ -697,7 +684,7 @@ def status_lines(root, check, table=None):
         print("error: refused: {}".format(exc), file=sys.stderr)
         return 2
     planned = []
-    for rel, prefix, lead in STATUS_LINES:
+    for rel, prefix in STATUS_LINES:
         path = Path(root) / rel
         try:
             data = _existing(path)
@@ -713,7 +700,7 @@ def status_lines(root, check, table=None):
             print("error: {}: {} lines start with {!r}, not 1; fail-closed".format(rel, len(hits), prefix),
                   file=sys.stderr)
             return 2
-        lines[hits[0]] = lead + note
+        lines[hits[0]] = note
         planned.append((rel, path, data, "\n".join(lines).encode("utf-8")))
     pending = [(rel, path, fresh) for rel, path, data, fresh in planned if fresh != data]
     if check:
@@ -2083,9 +2070,12 @@ def _model_findings(html):
     """Every page-model finding on a built page: an id that 2 elements share, whoever wrote them (the
     shell's main-content and copy-status, a component's id or family, or an id inside an inline HTML
     value; _page_from_doc sees only the component ids), an element with more than 1 id attribute, an
-    element whose id is empty (or a bare id attribute), and a $BASE/ token left in the page, which only a
+    element whose id is empty (or a bare id attribute), a $BASE/ token left in the page, which only a
     field outside _inline can carry, since _inline expands every one and refuses a value that still carries
-    one once expanded. An element's id is its first id
+    one once expanded, any other text of the page-token form (PAGE_TOKEN_RE) left in the page, in any field,
+    and the reference CLI status note: a page whose text, with character references decoded and whitespace
+    runs folded, contains STATUS_PREFIX (which every rendered note starts with, whatever VERB_STATUS holds)
+    is refused, so no page carries the note at all. An element's id is its first id
     attribute, the one a browser keeps, so only that value is compared across elements."""
     parser = _Ids()
     parser.feed(html)
@@ -2108,18 +2098,26 @@ def _model_findings(html):
         seen.add(values[0])
     if "$BASE/" in html:
         found.append("unexpanded $BASE/ token in a field that is not an inline HTML value")
+    for match in PAGE_TOKEN_RE.finditer(html):
+        if match.group(0) == "$BASE" and html.startswith("/", match.end()):
+            continue
+        add("unrendered page token {} in a field that is not an inline HTML value".format(match.group(0)))
+    if STATUS_PREFIX.rstrip() in " ".join(_html.unescape(html).split()):
+        found.append("the reference CLI status note text ({!r}) on a page".format(STATUS_PREFIX.rstrip()))
     return found
 
 
 def _kept_live_missing(site):
-    """Every kept live path of the site with no target under its live root: the path as-is for a file
-    target, or the path plus ".html" for an extensionless page, matching how the live site serves it."""
+    """Every kept live path of the site with no target under its live root (in the site's fs_root directory
+    when it has one, else in the repository): the path as-is for a file target, or the path plus ".html" for
+    an extensionless page, matching how the live site serves it."""
+    live = Path(site.get("fs_root", ROOT)) / site["live"]
     missing = []
     for path in site["kept"]:
         rel = path.lstrip("/")
-        candidates = [ROOT / site["live"] / rel]
+        candidates = [live / rel]
         if "." not in rel.rsplit("/", 1)[-1]:
-            candidates.append(ROOT / site["live"] / (rel + ".html"))
+            candidates.append(live / (rel + ".html"))
         if not any(candidate.is_file() for candidate in candidates):
             missing.append(path)
     return missing
@@ -2136,6 +2134,296 @@ def staged_sites(sites=SITES):
     return tuple(dict(site, base=DRAFT_BASE, root=site["live"] + "/draft") for site in sites)
 
 
+# A fixture second site for the self-tests: a site of its own key (FAMILY gives its footer slice, logos and
+# origin) whose page data and kept live files fixture_second_site() writes into a temporary directory, never
+# into the repository. Its root keeps the name "opf/site": that is only an output-key prefix and a path inside
+# the temporary directory. fixture_build() drops any SITES entry with the same root, so the two never collide.
+_FIXTURE_SECOND_SITE = {
+    "key": "opfiles", "name": "OPFiles", "src": "fixture-src", "root": "opf/site", "live": "opf/site",
+    "base": "/", "assets": DRAFT_BASE, "control": False,
+    "logo-alt": "A fixture logo",
+    "github": "https://github.com/jposluns/guardrails/tree/main/opf",
+    "kept": ("/adopt.md", "/llms.txt"),
+    "nav": (("model/", "The model"), ("standard/", "The standard"), ("core-files/", "Technical details"),
+            ("adopt/", "Adopt")),
+}
+
+# The fixture site's pages as (data file name, TOML text): every page path the second site builds, each with
+# a minimal body; the model page carries a figure and a source view, and the standard, adopt and core files
+# pages carry the components and links the self-test checks on them.
+_FIXTURE_SECOND_PAGES = (
+    ("404.toml", r"""path = "404.html"
+title = "Page not found"
+kind = "document"
+label = "404"
+heading = "That page is not here."
+description = "This fixture page does not exist."
+
+[[body]]
+component = "lead"
+html = "The top bar links to the fixture pages."
+
+[[body]]
+component = "next"
+text = "Home"
+href = ""
+"""),
+    ("adopt.toml", r"""path = "adopt/index.html"
+title = "Adopt"
+kind = "document"
+label = "Adopt"
+heading = "Adopt the fixture"
+meta = "A fixture adoption page."
+
+[[body]]
+component = "label"
+text = "Copy this prompt"
+
+[[body]]
+component = "code"
+id = "adopt-prompt"
+variant = "prompt-block"
+text = "Read the fixture entry point and the fixture guide, then propose a plan."
+note = "A fixture prompt note."
+
+[[body]]
+component = "steps"
+items = [
+  '''Read the entry point, <a href="/llms.txt"><code>/llms.txt</code></a>, and the guide, <a href="/adopt.md"><code>/adopt.md</code></a>.''',
+  "Review the fixture plan.",
+]
+
+[[body]]
+component = "next"
+text = "Home"
+href = ""
+"""),
+    ("core-files.toml", r"""path = "core-files/index.html"
+title = "Core files"
+kind = "document"
+label = "Core files"
+heading = "The fixture core files"
+meta = "A fixture core files page."
+
+[[body]]
+component = "section"
+lbl = "manifest.toml"
+id = "manifest"
+heading = "A fixture manifest"
+
+[[body]]
+component = "code"
+id = "manifest-toml"
+file = ".working/toml/manifest.toml"
+text = '''[fixture]
+key = "value"'''
+
+[[body]]
+component = "pullquote"
+html = "A fixture thesis."
+
+[[body]]
+component = "record"
+
+[[body.items]]
+term = "Declares"
+html = "<code>[fixture]</code>"
+
+[[body]]
+component = "subhead"
+id = "done"
+heading = "Fixture receipts"
+
+[[body]]
+component = "prose"
+html = "<p>A fixture page.</p>"
+
+[[body]]
+component = "next"
+text = "Adopt"
+href = "adopt/"
+"""),
+    ("disclosure.toml", r"""path = "disclosure/index.html"
+title = "Disclosure"
+kind = "document"
+label = "Disclosure"
+heading = "Fixture disclosure"
+meta = "A fixture disclosure page."
+
+[[body]]
+component = "prose"
+html = "<p>A fixture page.</p>"
+
+[[body]]
+component = "next"
+text = "Home"
+href = ""
+"""),
+    ("draft.toml", r"""path = "draft/index.html"
+title = "Draft"
+kind = "document"
+label = "Draft"
+heading = "The draft is now the site."
+description = "The fixture draft has moved to the site root."
+
+[[body]]
+component = "lead"
+html = "Start from the <a href=\"$BASE/\">home page</a>."
+
+[[body]]
+component = "next"
+text = "Home"
+href = ""
+"""),
+    ("home.toml", r"""path = "index.html"
+title = "Home"
+kind = "landing"
+description = "A fixture home page."
+
+[[body]]
+component = "value"
+html = "A fixture site. Read <a href=\"$BASE/model/\">the model</a>."
+
+[[body]]
+component = "about"
+"""),
+    ("license.toml", r"""path = "license/index.html"
+title = "Licence"
+kind = "document"
+label = "Licence"
+heading = "Apache License 2.0"
+meta = "A fixture licence page."
+
+[[body]]
+component = "prose"
+html = "<p>A fixture page.</p>"
+
+[[body]]
+component = "next"
+text = "Home"
+href = ""
+"""),
+    ("model.toml", r"""path = "model/index.html"
+title = "The model"
+kind = "document"
+label = "The model"
+heading = "Source, view, and drift gate"
+meta = "A fixture model page."
+
+[[body]]
+component = "label"
+text = "Model"
+
+[[body]]
+component = "figure"
+id = "fig-1"
+caption = "Figure 1. A fixture figure."
+under = "a fixture caption"
+
+[[body.items]]
+t = "Source"
+m = "record.toml"
+s = "fixture source"
+edge = "generate"
+
+[[body.items]]
+t = "View"
+m = "RECORD.md"
+s = "fixture view"
+edge = "compare"
+
+[[body.items]]
+t = "Drift gate"
+m = "render --check"
+s = "fixture gate"
+
+[[body]]
+component = "section"
+lbl = "In 1 file"
+heading = "A fixture source and view"
+
+[[body]]
+component = "srcview"
+id = "fixture-source"
+source_label = "record.toml"
+view_label = "RECORD.md"
+gen = "Generated from <code>record.toml</code>."
+heading = "RECORD"
+text = '''schema = 1
+[[record]]
+id = "R-1"'''
+note = "A fixture excerpt."
+
+[[body.items]]
+html = "<code>R-1</code><span class=\"tag\">active</span>"
+
+[[body]]
+component = "next"
+text = "The core files"
+href = "core-files/"
+"""),
+    ("standard.toml", r"""path = "standard/index.html"
+title = "The standard"
+kind = "document"
+label = "The standard"
+heading = "The fixture standard"
+meta = "A fixture standard page."
+
+[[body]]
+component = "prose"
+html = "<p>A fixture page.</p>"
+
+[[body]]
+component = "list"
+variant = "three"
+items = ["Store layout and naming", "A fixture item", "Another fixture item"]
+
+[[body]]
+component = "next"
+text = "Home"
+href = ""
+"""),
+)
+
+
+def fixture_second_site(tmp, assets=False):
+    """The fixture second site, its files written under the directory `tmp` (absolute, outside the
+    repository): its page data to tmp/fixture-src/ and its kept live files to tmp/opf/site/. With `assets`,
+    the template asset folder is copied to the site's asset folder too, so its asset links resolve. Returns
+    the site with fs_root set to `tmp`; nothing is written under the repository.
+    Fail-closed: ValueError, with nothing written, when `tmp` resolves inside the repository. The self-tests
+    that build the fixture (this file's, and those of tools/check_footer.py and tools/check_site.py through
+    fixture_build) take `tmp` from the tempfile module, so they depend on where the temporary directory is:
+    with TMPDIR (or the platform default) inside the repository, each stops with that ValueError uncaught
+    (a traceback and a nonzero exit, never a pass). Point TMPDIR outside the repository to run them."""
+    tmp = Path(tmp).absolute()
+    if tmp.resolve().is_relative_to(ROOT.resolve()):
+        raise ValueError("{}: the fixture site must be written outside the repository".format(tmp))
+    site = dict(_FIXTURE_SECOND_SITE, fs_root=str(tmp))
+    src = tmp / site["src"]
+    live = tmp / site["live"]
+    src.mkdir(parents=True)
+    live.mkdir(parents=True, exist_ok=True)
+    for name, text in _FIXTURE_SECOND_PAGES:
+        (src / name).write_bytes(text.encode("utf-8"))
+    for path in site["kept"]:
+        (live / path.lstrip("/")).write_bytes(b"A fixture kept live file.\n")
+    if assets:
+        shutil.copytree(ROOT / "site" / "draft" / ASSETS, tmp / _asset_folder(site))
+    return site
+
+
+def fixture_build(promoted, sites=SITES):
+    """{target path: text} for `sites` with the fixture second site in place of any entry sharing its root,
+    built in its promoted form (promoted true) or its staged form, without the declaration match. The fixture
+    files live in a temporary directory removed before this returns; ValueError when that directory resolves
+    inside the repository (fixture_second_site, fail-closed)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        second = fixture_second_site(tmp)
+        chosen = tuple(site for site in sites if site["root"] != second["root"]) + (second,)
+        return build(sites=(promoted_sites if promoted else staged_sites)(chosen), registered=False)
+
+
 def build(pages=None, sites=SITES, registered=True, tree=ROOT):
     """{target path: text} for every registered output. Each site is loaded from its own data directory
     and rendered with its own context; with the default page sets, the built set must match the
@@ -2144,7 +2432,8 @@ def build(pages=None, sites=SITES, registered=True, tree=ROOT):
     exist under its live root before anything renders, and no 2 sites may build the same output path.
     `registered` false skips the declaration match, for a fixture build of the declared pages at another
     base (promoted_sites). `tree` is the repository tree whose hooks manifest gives the $HOOK_COUNT value
-    (run() passes the root it is given)."""
+    (run() passes the root it is given). A site with an fs_root key loads its page data from that directory
+    instead of the repository."""
     declared = pages is None
     outputs = {}
     for site in sites:
@@ -2152,7 +2441,8 @@ def build(pages=None, sites=SITES, registered=True, tree=ROOT):
         if missing:
             raise RefusedPage("kept live path(s) with no target under {}/: {}".format(
                 site["live"], ", ".join(missing)))
-        site_pages = _load_pages(ROOT / site["src"], site["src"]) if declared else pages
+        src = Path(site.get("fs_root", ROOT)) / site["src"]
+        site_pages = _load_pages(src, site["src"]) if declared else pages
         for page in site_pages:
             target = "{}/{}".format(site["root"], page["rel"])
             if target in outputs:
@@ -2218,15 +2508,17 @@ def unresolved_links(outputs, sites=SITES, tree=ROOT):
     source of a rule in its live root's _redirects file. The path is compared without its #fragment or
     ?query, so it holds at any base: the generated page URLs, the asset folder and the redirects all follow
     the site's own base and root. A value with leading or trailing whitespace is refused, as is an asset path
-    that is absolute, has an empty or dot segment, or resolves outside the asset folder (_asset_file)."""
+    that is absolute, has an empty or dot segment, or resolves outside the asset folder (_asset_file). A
+    site with an fs_root key has its asset folder and _redirects file read from that directory, not `tree`."""
     found = []
     for site in sites:
         prefix = site["root"] + "/"
         rels = sorted(target[len(prefix):] for target in outputs if target.startswith(prefix))
         pages = {_page_url(site, rel) for rel in rels}
         asset_url = site["assets"] + ASSETS
-        asset_dir = Path(tree) / _asset_folder(site)
-        redirects = _redirect_sources(Path(tree) / site["live"] / "_redirects")
+        site_tree = Path(site.get("fs_root", tree))
+        asset_dir = site_tree / _asset_folder(site)
+        redirects = _redirect_sources(site_tree / site["live"] / "_redirects")
         for rel in rels:
             parser = _RootLinks()
             parser.feed(outputs[prefix + rel])
@@ -2492,7 +2784,6 @@ def run(root, check, outputs=None):
 # hook count and the mappings bodies, what its data carries), and each STATUS_LINES file has its own entry.
 # Each row id is a key of the dict _register_findings returns.
 _FOOTER_ROW = "gensrc/footer-pages-declare-version-and-changelog"
-_NOTE_ROW = "gensrc/status-note-pages-declare-status-source"
 _LINES_ROW = "gensrc/status-lines-registered"
 _BUILT_ROW = "gensrc/page-entries-built"
 _HOOKS_ROW = "gensrc/hook-count-pages-declare-hooks-source"
@@ -2529,38 +2820,33 @@ _OWN_STEM = "gen_draft_site"
 _STATUS_LINES_UNREGISTERED = ("opf/README.md", "opf/spec/OPF-SPEC.md")
 # Each flip: (the row it must turn red, alone; the text it replaces inside the GENSRC_OUTPUTS literal, which
 # must occur there exactly once; its replacement). In order: a page that carries the rendered text loses a
-# source (under-declaration); a page that does not carry it gains one (over-declaration); the block entry
-# goes, or loses one of the 2 sources it must name; opf/README.md, on _STATUS_LINES_UNREGISTERED, gains an
-# entry; a page entry names a target the build does not produce; the block entry is declared twice (the upper
-# bound of exactly 1); the block entry's kind becomes "tree", a registry kind the build does not treat as a
-# page, so only the kind guard fires; a footer page loses changelog.toml alone, and a page without the footer
-# gains changelog.toml alone, so each of the 2 footer sources is held in both directions;
-# opf/spec/OPF-SPEC.md, the other file on _STATUS_LINES_UNREGISTERED, gains an entry; the install details and
-# home entries each lose HOOKS_SOURCE, and the mappings entry loses tools/gen_mappings.py (under-declaration);
-# and a page whose data carries neither the $HOOK_COUNT token nor a mappings component gains HOOKS_SOURCE, or
-# tools/gen_mappings.py (over-declaration).
-_LLMS_ENTRY = ('\n    {"target": "opf/site/llms.txt", "kind": "block",\n'
-               '     "sources": ("tools/gen_draft_site.py", "opf/tools/opf.py"),\n'
-               '     "regenerate": "python3 tools/gen_draft_site.py"},')
+# source (under-declaration); a page that does not carry it gains one (over-declaration); a page entry names a
+# target the build does not produce; a footer page loses changelog.toml alone, and a page without the footer
+# gains changelog.toml alone, so each of the 2 footer sources is held in both directions; the install details
+# and home entries each lose HOOKS_SOURCE, and the mappings entry loses tools/gen_mappings.py
+# (under-declaration); and a page whose data carries neither the $HOOK_COUNT token nor a mappings component
+# gains HOOKS_SOURCE, or tools/gen_mappings.py (over-declaration). The status-lines row is held to a fixture
+# row instead (_LINES_FIXTURE_ROW), since every live STATUS_LINES file is on _STATUS_LINES_UNREGISTERED.
+# The unbuilt page entry is added after the site/teams/ entry, which _TEAMS_ENTRY spells as it stands in the
+# literal.
+_TEAMS_ENTRY = ('\n    {"target": "site/teams/index.html", "kind": "file",\n'
+                '     "sources": ("tools/gen_draft_site.py", "site/draft-src/teams.toml"),\n'
+                '     "regenerate": "python3 tools/gen_draft_site.py"},')
+# A registered status-line file for the self-test alone, with its block entry: the rule for a STATUS_LINES file
+# that is not on _STATUS_LINES_UNREGISTERED (exactly 1 block entry naming this generator and STATUS_SOURCE) is
+# held to this row, and an entry for a file on that list is added beside it.
+_LINES_FIXTURE_ROW = ("fixture/status.txt", STATUS_PREFIX)
+_LINES_FIXTURE_ENTRY = {"target": "fixture/status.txt", "kind": "block",
+                        "sources": ("tools/gen_draft_site.py", STATUS_SOURCE),
+                        "regenerate": "python3 tools/gen_draft_site.py"}
 _REGISTER_FLIPS = (
     (_FOOTER_ROW, 'site/draft-src/rules.toml", "VERSION", ', 'site/draft-src/rules.toml", '),
-    (_NOTE_ROW, 'opf/site/draft-src/core-files.toml", "opf/tools/opf.py"', 'opf/site/draft-src/core-files.toml"'),
     (_FOOTER_ROW, '"site/draft-src/license.toml")', '"site/draft-src/license.toml", "VERSION")'),
-    (_NOTE_ROW, '"opf/site/draft-src/license.toml")', '"opf/site/draft-src/license.toml", "opf/tools/opf.py")'),
-    (_LINES_ROW, _LLMS_ENTRY, ''),
-    (_LINES_ROW, '"sources": ("tools/gen_draft_site.py", "opf/tools/opf.py"),\n     "regenerate"',
-     '"sources": ("tools/gen_draft_site.py",),\n     "regenerate"'),
-    (_LINES_ROW, '"sources": ("tools/gen_draft_site.py", "opf/tools/opf.py"),\n     "regenerate"',
-     '"sources": ("opf/tools/opf.py",),\n     "regenerate"'),
-    (_LINES_ROW, _LLMS_ENTRY, _LLMS_ENTRY + _LLMS_ENTRY.replace('"opf/site/llms.txt"', '"opf/README.md"')),
-    (_BUILT_ROW, _LLMS_ENTRY, _LLMS_ENTRY + '\n    {"target": "site/unbuilt/index.html", "kind": "file",\n'
-                              '     "sources": ("tools/gen_draft_site.py",),\n'
-                              '     "regenerate": "python3 tools/gen_draft_site.py"},'),
-    (_LINES_ROW, _LLMS_ENTRY, _LLMS_ENTRY + _LLMS_ENTRY),
-    (_LINES_ROW, '"opf/site/llms.txt", "kind": "block"', '"opf/site/llms.txt", "kind": "tree"'),
+    (_BUILT_ROW, _TEAMS_ENTRY, _TEAMS_ENTRY + '\n    {"target": "site/unbuilt/index.html", "kind": "file",\n'
+                               '     "sources": ("tools/gen_draft_site.py",),\n'
+                               '     "regenerate": "python3 tools/gen_draft_site.py"},'),
     (_FOOTER_ROW, 'site/draft-src/rules.toml", "VERSION", "changelog.toml"', 'site/draft-src/rules.toml", "VERSION"'),
     (_FOOTER_ROW, '"site/draft-src/license.toml")', '"site/draft-src/license.toml", "changelog.toml")'),
-    (_LINES_ROW, _LLMS_ENTRY, _LLMS_ENTRY + _LLMS_ENTRY.replace('"opf/site/llms.txt"', '"opf/spec/OPF-SPEC.md"')),
     (_HOOKS_ROW, '".aiqt/core/hooks/manifest.toml", "VERSION"', '"VERSION"'),
     (_HOOKS_ROW, '"site/draft-src/home.toml", ".aiqt/core/hooks/manifest.toml")', '"site/draft-src/home.toml")'),
     (_MAPPINGS_ROW, '"tools/gen_mappings.py", ', ''),
@@ -2613,21 +2899,20 @@ def _page_strings(page):
 def _data_carriers(sites=SITES, root=ROOT):
     """{row id: frozenset of page targets}, found from the page models _load_pages returns (its bounded read
     and TOML parse; no data file is read again): _FOOTER_ROW maps to the pages with a body component
-    "control", _NOTE_ROW to the pages with a decoded value carrying the $OPF_STATUS token, _HOOKS_ROW to the
-    pages with a decoded value carrying the $HOOK_COUNT token, and _MAPPINGS_ROW to the pages with a body
-    component "mappings". The register rows hold the last 2 from these sets (a hook count renders as a bare
-    number, a mappings body has no fixed marker). A token is looked for in the decoded values, so a TOML
-    comment naming it is no carrier and an escaped spelling is one; a token in a value that renders as
-    escaped text rather than through _inline counts too, and the self-test's -found rows then turn red, so
-    the sets fail closed rather than miss a page."""
-    found = {_FOOTER_ROW: set(), _NOTE_ROW: set(), _HOOKS_ROW: set(), _MAPPINGS_ROW: set()}
+    "control", _HOOKS_ROW to the pages with a decoded value carrying the $HOOK_COUNT token, and
+    _MAPPINGS_ROW to the pages with a body component "mappings". The register rows hold the last 2 from these
+    sets (a hook count renders as a bare number, a mappings body has no fixed marker). The token is looked
+    for in the decoded values, so a TOML comment naming it is no carrier and an escaped spelling is one; a
+    token in a value that renders as escaped text rather than through _inline counts too, and the self-test's
+    -found rows then turn red, so the sets fail closed rather than miss a page. A site with an fs_root key has
+    its page data read from that directory, not `root`."""
+    found = {_FOOTER_ROW: set(), _HOOKS_ROW: set(), _MAPPINGS_ROW: set()}
     for site in sites:
-        for page in _load_pages(Path(root) / site["src"], site["src"]):
+        for page in _load_pages(Path(site.get("fs_root", root)) / site["src"], site["src"]):
             target = "{}/{}".format(site["root"], page["rel"])
             names = {component["component"] for component in page["body"]}
             strings = _page_strings(page)
             for row, carries in ((_FOOTER_ROW, "control" in names),
-                                 (_NOTE_ROW, any("$OPF_STATUS" in value for value in strings)),
                                  (_HOOKS_ROW, any("$HOOK_COUNT" in value for value in strings)),
                                  (_MAPPINGS_ROW, "mappings" in names)):
                 if carries:
@@ -3093,11 +3378,10 @@ def _other_declarations(root=ROOT):
     return others + [(gen_gensrc.SELF, gen_gensrc.OWN_OUTPUTS)]
 
 
-def _register_findings(entries, outputs, footer, note, others, carriers):
+def _register_findings(entries, outputs, footer, others, carriers, lines=STATUS_LINES):
     """{row id: findings} for a declaration `entries` against the built pages `outputs` ({target: text}).
-    `footer` is the control strip's Version and Status markup and `note` the status note, each as rendered.
-    A page entry whose page carries `footer` must declare VERSION and changelog.toml, and one whose page
-    carries `note` must declare STATUS_SOURCE; a page entry declaring either set while its page does not
+    `footer` is the control strip's Version and Status markup as rendered. A page entry whose page carries
+    `footer` must declare VERSION and changelog.toml; a page entry declaring either while its page does not
     carry the text is a finding too. `carriers` is _data_carriers() of the live data: a page entry among
     its _HOOKS_ROW pages must declare HOOKS_SOURCE, and one among its _MAPPINGS_ROW pages every source of
     _MAPPINGS_SOURCES; a page entry outside those pages declaring any of them is a finding too. A page entry
@@ -3107,8 +3391,9 @@ def _register_findings(entries, outputs, footer, note, others, carriers):
     other generator of the registry (_other_declarations); a STATUS_LINES file named by an entry there, by
     its exact target or by an ancestor tree target, is a finding, and so is one under an ancestor tree
     target of `entries`, because each such entry would claim the whole file where this generator owns only
-    its status line, or claim a file kept off the register."""
-    rows = {_FOOTER_ROW: [], _NOTE_ROW: [], _LINES_ROW: [], _BUILT_ROW: [], _HOOKS_ROW: [], _MAPPINGS_ROW: []}
+    its status line, or claim a file kept off the register. `lines` stands in for STATUS_LINES, so the
+    self-test can hold the rule for a registered status-line file to a fixture row."""
+    rows = {_FOOTER_ROW: [], _LINES_ROW: [], _BUILT_ROW: [], _HOOKS_ROW: [], _MAPPINGS_ROW: []}
     for entry in entries:
         if entry["kind"] != "file":
             continue
@@ -3118,7 +3403,6 @@ def _register_findings(entries, outputs, footer, note, others, carriers):
             continue
         for row, carries, wanted, holder, thing in (
                 (_FOOTER_ROW, footer in outputs[target], set(_FOOTER_SOURCES), "its page", "the rendered text"),
-                (_NOTE_ROW, note in outputs[target], {STATUS_SOURCE}, "its page", "the rendered text"),
                 (_HOOKS_ROW, target in carriers[_HOOKS_ROW], {HOOKS_SOURCE}, "its data", "the $HOOK_COUNT token"),
                 (_MAPPINGS_ROW, target in carriers[_MAPPINGS_ROW], set(_MAPPINGS_SOURCES), "its data",
                  "a mappings component")):
@@ -3129,7 +3413,7 @@ def _register_findings(entries, outputs, footer, note, others, carriers):
             elif declared and not carries:
                 rows[row].append("{}: its sources name {} but {} does not carry {}".format(
                     target, ", ".join(sorted(declared)), holder, thing))
-    for rel, _prefix, _lead in STATUS_LINES:
+    for rel, _prefix in lines:
         matches = [entry for entry in entries if entry["target"] == rel]
         if rel in _STATUS_LINES_UNREGISTERED:
             if matches:
@@ -3183,6 +3467,13 @@ def _load_register_mutant(source, directory, tag):
 
 
 def _self_test():
+    """The self-test cases, with the fixture second site written to a temporary directory that lasts for
+    the whole run."""
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-fixture-") as fixture_root:
+        return _self_test_cases(fixture_root)
+
+
+def _self_test_cases(fixture_root):
     failures = []
 
     def expect(name, ok, detail=""):
@@ -3207,19 +3498,88 @@ def _self_test():
             return ""
 
     # The declared build is the promoted one (base "/", pages at each live root); most fixtures below are
-    # the same pages built in their staged form (staged_sites), so the staging rules keep their cases.
-    # A refusal in either build (a start tag the guard cannot re-read, say) fails a named row and ends the
-    # self-test there with its report, rather than a traceback before any row runs: every row below reads
-    # these outputs.
+    # the same pages built in their staged form (staged_sites), so the staging rules keep their cases. The
+    # second site in those fixtures is the fixture second site (fixture_second_site, with its asset folder),
+    # in place of any declared entry sharing its root; fx_live is that set of sites in its promoted form.
+    # A refusal in any of these builds (a start tag the guard cannot re-read, say) fails a named row and
+    # ends the self-test there with its report, rather than a traceback before any row runs: every row
+    # below reads these outputs.
     live_outputs = accepted("build/declared-pages-render", build)
-    staged_ = staged_sites()
+    fixture_site = fixture_second_site(fixture_root, assets=True)
+    fixture_sites = tuple(s for s in SITES if s["root"] != fixture_site["root"]) + (fixture_site,)
+    staged_ = staged_sites(fixture_sites)
     site = staged_[0]
     outputs = accepted("build/staged-pages-render", build, None, staged_, False)
-    if not live_outputs or not outputs:
+    fx_live = accepted("build/fixture-promoted-pages-render", build, None, promoted_sites(fixture_sites), False)
+    if not live_outputs or not outputs or not fx_live:
         print("SELF-TEST FAIL: gen_draft_site {} failure(s)".format(len(failures)))
         for failure in failures:
             print("  - " + failure)
         return 1
+    # The fixture second site (fixture_second_site): its 9 pages build in both forms beside the other sites,
+    # its kept live paths and links resolve in its own temporary directory, and the declared sites never
+    # read it.
+    fixture_rels = ("404.html", "adopt/index.html", "core-files/index.html", "disclosure/index.html",
+                    "draft/index.html", "index.html", "license/index.html", "model/index.html",
+                    "standard/index.html")
+    for form_name, promoted, prefix, baseline in (("staged", False, "opf/site/draft/", outputs),
+                                                  ("promoted", True, "opf/site/", live_outputs)):
+        name = "fixture/second-site-builds-" + form_name
+        fixture_out = accepted(name, fixture_build, promoted) or {}
+        expect(name, sorted(t for t in fixture_out if t.startswith(prefix))
+               == sorted(prefix + rel for rel in fixture_rels), sorted(fixture_out))
+        expect(name + " (other sites unchanged)",
+               {t: v for t, v in fixture_out.items() if not t.startswith("opf/site/")}
+               == {t: v for t, v in baseline.items() if not t.startswith("opf/site/")})
+    with tempfile.TemporaryDirectory() as fixture_tmp:
+        second = fixture_second_site(fixture_tmp)
+        expect("fixture/second-site-kept-paths-exist", second["kept"] == ("/adopt.md", "/llms.txt")
+               and _kept_live_missing(second) == [], _kept_live_missing(second))
+        # The carrier scan reads its page data from fs_root too: the fixture pages carry no control strip,
+        # hook count or mappings body, and the repository has no fixture-src directory to read.
+        carriers = accepted("fixture/second-site-builds-staged (carriers read from fs_root)",
+                            _data_carriers, (second,)) or {}
+        expect("fixture/second-site-builds-staged (carriers read from fs_root)",
+               bool(carriers) and not any(carriers.values()), carriers)
+        (Path(fixture_tmp) / second["live"] / "llms.txt").unlink()
+        expect("fixture/second-site-kept-paths-exist (a removed kept file is missing)",
+               _kept_live_missing(second) == ["/llms.txt"], _kept_live_missing(second))
+    for assets in (True, False):
+        with tempfile.TemporaryDirectory() as fixture_tmp:
+            second = fixture_second_site(fixture_tmp, assets=assets)
+            chosen = tuple(s for s in SITES if s["root"] != second["root"]) + (second,)
+            for form in (staged_sites, promoted_sites):
+                fx_sites = form(chosen)
+                fx_out = accepted("fixture/second-site-links-resolve", build, None, fx_sites, False) or {}
+                fx_found = [f for f in unresolved_links(fx_out, fx_sites) if f.startswith("opf/site/")]
+                if assets:
+                    expect("fixture/second-site-links-resolve " + form.__name__,
+                           bool(fx_out) and fx_found == [], fx_found)
+                else:
+                    # Without the copied assets its asset links stay unresolved: the folder is read from
+                    # fs_root, not from the repository's own opf/site/.
+                    expect("fixture/second-site-links-resolve " + form.__name__ + " (no assets red)",
+                           bool(fx_out) and any(ASSETS in f for f in fx_found), fx_found)
+    # The declared sites carry no fs_root, in either form, and the declared build loads page data only from
+    # each SITES entry's own source directory in the repository, never a fixture directory.
+    expect("fixture/sites-default-unchanged",
+           not any("fs_root" in s for s in SITES + staged_sites() + promoted_sites()))
+    loaded = []
+    real_load_pages = _load_pages
+
+    def recording_load_pages(src, label=None):
+        loaded.append(Path(src))
+        return real_load_pages(src, label)
+
+    globals()["_load_pages"] = recording_load_pages
+    try:
+        default_outputs = accepted("fixture/sites-default-unchanged", build)
+    finally:
+        globals()["_load_pages"] = real_load_pages
+    expect("fixture/sites-default-unchanged (sources read)",
+           loaded == [ROOT / s["src"] for s in SITES]
+           and not any(_FIXTURE_SECOND_SITE["src"] in p.parts for p in loaded), loaded)
+    expect("fixture/sites-default-unchanged (outputs)", default_outputs == live_outputs)
     page = outputs["site/draft/index.html"]
     expect("shell/html-class", '<html lang="en" class="site-aiqt">' in page)
     expect("shell/title", "<title>Home | AIQT.ai</title>" in page)
@@ -3248,7 +3608,7 @@ def _self_test():
                   '<link rel="stylesheet" ', '<script src="')
     described = {}
     for built_site in staged_:
-        for model_page in _load_pages(ROOT / built_site["src"]):
+        for model_page in _load_pages(Path(built_site.get("fs_root", ROOT)) / built_site["src"]):
             described[built_site["root"] + "/" + model_page["rel"]] = _description(built_site, model_page)
     expect("meta/description-every-page", sorted(described) == sorted(outputs), sorted(described))
     expect("meta/description-every-page-has-one", all(described.values()), described)
@@ -3265,9 +3625,12 @@ def _self_test():
                    all(lines.count(meta) == 1 and built.count(meta) == 1 for meta in metas), lines)
         else:
             expect("meta/description-absent " + target, "description" not in built.split("</head>", 1)[0])
-    # Every page of both sites, staged and promoted: each card meta once, naming the page's absolute URL on
-    # its own site's domain, the page title and the site's card image.
-    for built_outputs, built_sites in ((outputs, staged_), (live_outputs, SITES)):
+    # Every page of both sites, staged and promoted (the fixture second site's promoted pages from fx_live,
+    # as fx_promoted): each card meta once, naming the page's absolute URL on its own site's domain, the
+    # page title and the site's card image.
+    fx_promoted = {t: v for t, v in fx_live.items() if t.startswith(fixture_site["root"] + "/")}
+    for built_outputs, built_sites in ((outputs, staged_), (live_outputs, SITES),
+                                       (fx_promoted, promoted_sites((fixture_site,)))):
         for target, built in sorted(built_outputs.items()):
             built_site = next(s for s in built_sites if target.startswith(s["root"] + "/"))
             rel = target[len(built_site["root"]) + 1:]
@@ -3288,7 +3651,7 @@ def _self_test():
             head = built.split("</head>", 1)[0].split("\n")
             expect("meta/card-metas " + target, all(head.count(meta) == 1 for meta in wanted), head)
     expect("meta/card-url-home", '<meta property="og:url" content="https://opfiles.ai/">'
-           in live_outputs["opf/site/index.html"], live_outputs["opf/site/index.html"][:2000])
+           in fx_live["opf/site/index.html"], fx_live["opf/site/index.html"][:2000])
     expect("meta/card-url-staged", '<meta property="og:url" content="https://aiqt.ai/draft/install/">'
            in outputs["site/draft/install/index.html"])
     mappings_head = outputs["site/draft/mappings/index.html"].split("</head>", 1)[0]
@@ -4398,10 +4761,11 @@ def _self_test():
             expect(name, got and refused_run == over, (len(body), refused_run))
         os.unlink(src / "home.toml")
 
-    # Every kept live path has its target under site/ today; a kept entry with no target refuses the
-    # build before anything renders.
-    expect("kept/all-targets-exist", all(_kept_live_missing(each) == [] for each in SITES),
-           [_kept_live_missing(each) for each in SITES])
+    # Every kept live path has its target under its live root today (the fixture second site's in its
+    # temporary directory); a kept entry with no target refuses the build before anything renders.
+    kept_sites = SITES + (fixture_site,)
+    expect("kept/all-targets-exist", all(_kept_live_missing(each) == [] for each in kept_sites),
+           [_kept_live_missing(each) for each in kept_sites])
     absent = dict(site, kept=site["kept"] + ("/absent-page",))
     expect("kept/missing-detected", _kept_live_missing(absent) == ["/absent-page"], _kept_live_missing(absent))
     try:
@@ -4424,13 +4788,13 @@ def _self_test():
     still = promoted_set["opf/site/draft/index.html"]
     expect("base/other-site-stays-draft", still == outputs["opf/site/draft/index.html"]
            and 'href="/draft/assets/baseline/fonts.css"' in still and "noindex" in still)
-    # The declared build: both sites at "/", their pages at the live roots, the asset URLs still under
-    # /draft/assets/baseline/ (the asset base stays where the files are served), the robots meta gone from
-    # every page but the /draft/ placeholder.
+    # The declared build, and the fixture second site's promoted pages (fx_promoted): each site at "/", its
+    # pages at its live root, the asset URLs still under /draft/assets/baseline/ (the asset base stays where
+    # the files are served), the robots meta gone from every page but the /draft/ placeholder.
     expect("base/live-targets-at-root", sorted(live_outputs) == sorted(page_targets())
            and all("/draft/" not in rel or rel.endswith("/draft/index.html") for rel in live_outputs),
            sorted(live_outputs))
-    for rel, text in sorted(live_outputs.items()):
+    for rel, text in sorted(live_outputs.items()) + sorted(fx_promoted.items()):
         placeholder = rel.endswith("/draft/index.html")
         expect("base/live-robots " + rel, ("noindex" in text) == placeholder)
         expect("base/live-assets-stay " + rel, '<link rel="stylesheet" href="/draft/assets/baseline/fonts.css">'
@@ -4448,9 +4812,10 @@ def _self_test():
                                             if ("noindex" in text) != rel.endswith("/draft/index.html")]
            == ["site/draft/index.html", "site/install/index.html"])
     expect("base/live-placeholder-home-link", '<a href="/">home page</a>' in live_outputs["site/draft/index.html"]
-           and '<a href="/">home page</a>' in live_outputs["opf/site/draft/index.html"])
+           and '<a href="/">home page</a>' in fx_live["opf/site/draft/index.html"])
 
-    # opfiles.ai: its own page set, chrome, footer cycle and nav, with no control strip.
+    # The second site (the fixture second site, keyed opfiles): its own page set, chrome, footer cycle and nav,
+    # with no control strip.
     opf = staged_[1]
     home = outputs["opf/site/draft/index.html"]
     expect("opfiles/outputs", sorted(rel for rel in outputs if rel.startswith("opf/site/draft/")) == [
@@ -4824,8 +5189,13 @@ def _self_test():
            unresolved_links(outputs, staged_))
     promoted_sites_ = promoted_sites(staged_)
     promoted = build(sites=promoted_sites_, registered=False)
-    expect("links/promoted-targets-at-live-root", sorted(promoted) == sorted(page_targets())
-           and promoted == live_outputs, sorted(promoted))
+    # The declared targets, and the fixture second site's at its live root (it has no declared entry).
+    expect("links/promoted-targets-at-live-root", sorted(promoted) == sorted(
+               page_targets() | {t for t in fx_live if t.startswith("opf/site/")})
+           and {t: v for t, v in promoted.items() if not t.startswith("opf/site/")}
+           == {t: v for t, v in live_outputs.items() if not t.startswith("opf/site/")}
+           and {t: v for t, v in promoted.items() if t.startswith("opf/site/")}
+           == {t: v for t, v in fx_live.items() if t.startswith("opf/site/")}, sorted(promoted))
     expect("links/resolve-live-clean", unresolved_links(live_outputs) == [], unresolved_links(live_outputs))
     staged_home, opf_home = "site/draft/index.html", "opf/site/draft/index.html"
 
@@ -4930,13 +5300,16 @@ def _self_test():
         Path(named_tree, "site", "marketplace.json").write_text("{}\n", encoding="utf-8")
         got = named_path_findings(one, (SITES[0],), named_tree)
         expect("named/catalog-after-cut-passes", got == [], got)
+    # The asset folders and _redirects files are copied for the sites read from the repository; the fixture
+    # second site reads its own from its fs_root directory.
+    repo_sites = tuple(site_ for site_ in promoted_sites_ if "fs_root" not in site_)
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-bare-") as bare:
-        for site_ in SITES:
+        for site_ in repo_sites:
             os.makedirs(Path(bare) / site_["live"])
             shutil.copyfile(ROOT / site_["live"] / "_redirects", Path(bare) / site_["live"] / "_redirects")
         expect("links/promoted-without-assets-flagged", unresolved_links(promoted, promoted_sites_, bare) != [])
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-promoted-") as tmp:
-        for site_ in SITES:
+        for site_ in repo_sites:
             shutil.copytree(ROOT / _asset_folder(site_), Path(tmp) / _asset_folder(site_))
             shutil.copyfile(ROOT / site_["live"] / "_redirects", Path(tmp) / site_["live"] / "_redirects")
         found = unresolved_links(promoted, promoted_sites_, tmp)
@@ -5028,7 +5401,7 @@ def _self_test():
         codes.append(run(tmp, check=True, outputs=live_outputs))
     expect("check/unresolved-link-refused", codes == [2, 2, 1] and written == [], (codes, written))
 
-    # The status note: rendered from a table, held to the live table, and its lines written and drift-checked.
+    # The status note: rendered from a table, its live wording checked, and its lines written and drift-checked.
     fixture_table = (("a", "available", ""), ("b", "partial", "x, y"), ("c", "in progress", ""),
                      ("d", "in progress", ""))
     expect("status/note-text", status_note(fixture_table) == (
@@ -5037,12 +5410,10 @@ def _self_test():
     expect("status/note-one-pending", status_note(fixture_table[:3]).endswith("In progress: c; it exits 2 in "
                                                                               "this build."))
     live_note = status_note()
-    expect("status/live-note-on-pages", live_note in live_outputs["opf/site/index.html"]
-           and live_note in live_outputs["opf/site/core-files/index.html"], live_note)
     expect("status/live-note-wording", not any(word in live_note.lower() for word in (
         "not ready", "cannot", "not yet", "of 10", "10 command", "sorry")), live_note)
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-status-") as tmp:
-        for rel, prefix, _lead in STATUS_LINES:
+        for rel, prefix in STATUS_LINES:
             os.makedirs((Path(tmp) / rel).parent, exist_ok=True)
             with open(Path(tmp) / rel, "w", encoding="utf-8") as handle:
                 handle.write("# T\n\n{}old\nkept\n".format(prefix))
@@ -5051,7 +5422,7 @@ def _self_test():
         with open(Path(tmp) / "opf/README.md", encoding="utf-8") as handle:
             readme = handle.read()
         codes.append(status_lines(tmp, True, fixture_table[:3]))
-        with open(Path(tmp) / "opf/site/llms.txt", "a", encoding="utf-8") as handle:
+        with open(Path(tmp) / STATUS_LINES[-1][0], "a", encoding="utf-8") as handle:
             handle.write(STATUS_LINES[-1][1] + "twice\n")
         codes.append(status_lines(tmp, False, fixture_table))
         with open(Path(tmp) / "opf/README.md", encoding="utf-8") as handle:
@@ -5062,7 +5433,7 @@ def _self_test():
     # A temporary file that cannot be written (its name already taken by a directory) refuses the run at
     # exit 2 with every status line file as it was: no file is replaced until every temporary file is written.
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-status-atomic-") as tmp:
-        for rel, prefix, _lead in STATUS_LINES:
+        for rel, prefix in STATUS_LINES:
             os.makedirs((Path(tmp) / rel).parent, exist_ok=True)
             with open(Path(tmp) / rel, "w", encoding="utf-8") as handle:
                 handle.write("# T\n\n{}old\nkept\n".format(prefix))
@@ -5070,10 +5441,10 @@ def _self_test():
         os.mkdir(last.with_name(".{}.{}.tmp".format(last.name, os.getpid())))
         code = status_lines(tmp, False, fixture_table)
         kept = []
-        for rel, prefix, _lead in STATUS_LINES:
+        for rel, prefix in STATUS_LINES:
             with open(Path(tmp) / rel, encoding="utf-8") as handle:
                 kept.append(handle.read() == "# T\n\n{}old\nkept\n".format(prefix))
-        leftovers = sorted(name for rel, _p, _l in STATUS_LINES for name in os.listdir((Path(tmp) / rel).parent)
+        leftovers = sorted(name for rel, _p in STATUS_LINES for name in os.listdir((Path(tmp) / rel).parent)
                            if name.endswith(".tmp") and name != last.with_name(".{}.{}.tmp".format(
                                last.name, os.getpid())).name)
     expect("status/write-all-or-nothing", code == 2 and all(kept) and not leftovers, (code, kept, leftovers))
@@ -5099,14 +5470,14 @@ def _self_test():
            others and "gen_gensrc" in {stem for stem, _decl in others}
            and len({stem for stem, _decl in others}) > 1 and _OWN_STEM not in {stem for stem, _decl in others},
            [stem for stem, _decl in others])
-    for row, found in sorted(_register_findings(GENSRC_OUTPUTS, live_outputs, footer, live_note, others,
+    for row, found in sorted(_register_findings(GENSRC_OUTPUTS, live_outputs, footer, others,
                                                 carriers).items()):
         expect(row, found == [], found)
     with open(__file__, encoding="utf-8") as handle:
         own = handle.read()
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-register-") as tmp:
         control = _load_register_mutant(own, tmp, "control")
-        got = control._register_findings(control.GENSRC_OUTPUTS, live_outputs, footer, live_note, others, carriers)
+        got = control._register_findings(control.GENSRC_OUTPUTS, live_outputs, footer, others, carriers)
         expect("gensrc/flip-control-clean", not any(got.values()), got)
         for position, (row, old, new) in enumerate(_REGISTER_FLIPS):
             name = "{}/flip{}-red".format(row, position)
@@ -5115,26 +5486,20 @@ def _self_test():
                 expect(name, False, "the flip's anchor is not in GENSRC_OUTPUTS exactly once")
                 continue
             mutant = _load_register_mutant(mutated, tmp, "flip{}".format(position))
-            got = mutant._register_findings(mutant.GENSRC_OUTPUTS, live_outputs, footer, live_note, others,
-                                            carriers)
+            got = mutant._register_findings(mutant.GENSRC_OUTPUTS, live_outputs, footer, others, carriers)
             expect(name, sorted(key for key, found in got.items() if found) == [row], got)
 
     def red_rows(entries, extra_others=()):
-        got = _register_findings(entries, live_outputs, footer, live_note, list(others) + list(extra_others),
-                                 carriers)
+        got = _register_findings(entries, live_outputs, footer, list(others) + list(extra_others), carriers)
         return sorted(key for key, found in got.items() if found)
 
-    # The pages that carry the control strip and the status note, found from the data files on their own
-    # (_data_carriers: a body component "control"; the $OPF_STATUS token in a decoded value), must be the
-    # pages whose built text carries the rendered strip and note, and neither set is empty, so the rows below
-    # are never vacuous.
-    control_pages, note_pages = carriers[_FOOTER_ROW], carriers[_NOTE_ROW]
+    # The pages that carry the control strip, found from the data files on their own (_data_carriers: a body
+    # component "control"), must be the pages whose built text carries the rendered strip, and the set is not
+    # empty, so the rows below are never vacuous.
+    control_pages = carriers[_FOOTER_ROW]
     footer_carriers = {target for target, text in live_outputs.items() if footer in text}
-    note_carriers = {target for target, text in live_outputs.items() if live_note in text}
     expect("gensrc/control-pages-found", control_pages and control_pages == footer_carriers,
            (sorted(control_pages), sorted(footer_carriers)))
-    expect("gensrc/status-note-pages-found", note_pages and note_pages == note_carriers,
-           (sorted(note_pages), sorted(note_carriers)))
     # The hooks and mappings carriers (found from the data files) must be the pages whose built bytes change
     # with that input: the hooks manifest of the built tree giving another count, and the mappings rows and
     # registry emptied. Neither set is empty, so the rows below are never vacuous.
@@ -5162,7 +5527,6 @@ def _self_test():
     for name, row, source, pages in (
             ("gensrc/control-pages-drop-version-red", _FOOTER_ROW, "VERSION", footer_carriers),
             ("gensrc/control-pages-drop-changelog-red", _FOOTER_ROW, "changelog.toml", footer_carriers),
-            ("gensrc/status-note-pages-drop-status-source-red", _NOTE_ROW, STATUS_SOURCE, note_carriers),
             ("gensrc/hook-count-pages-drop-hooks-source-red", _HOOKS_ROW, HOOKS_SOURCE, hook_pages)) + tuple(
             ("gensrc/mappings-pages-drop-{}-red".format(source), _MAPPINGS_ROW, source, mappings_pages)
             for source in _MAPPINGS_SOURCES):
@@ -5408,30 +5772,32 @@ def _self_test():
         reading('pass  # ROOT / ".aiqt" / "core" / "hooks"; import gen_hooks; r = ROOT; open("x")'),
         reading("pass", extra=unused))]
     expect("gensrc/mappings-sources-unread-forms-clean", own.count(anchor) == 1 and got == [[]] * 5, got)
-    # The carriers come from decoded values: in a synthetic data folder, a TOML comment naming both tokens
-    # (a.toml) and a literal string spelling \u0024 (c.toml) carry neither token, while a basic string spelling
-    # each token as the escape \u0024 (b.toml) and a plain token in a body value (d.toml) carry it.
+    # The carriers come from decoded values: in a synthetic data folder, a TOML comment naming the token
+    # (a.toml) and a literal string spelling \u0024 (c.toml) do not carry it, while a basic string spelling
+    # the token as the escape \u0024 (b.toml) and a plain token in a body value (d.toml) carry it.
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-carriers-") as tmp:
         os.makedirs(Path(tmp) / "draft-src")
         head = 'path = "{}/index.html"\ntitle = "T"\nkind = "document"\nlabel = "L"\nheading = "H"\n'
         for name, text in (
-                ("a", "# $HOOK_COUNT $OPF_STATUS\n[[body]]\ncomponent = \"prose\"\nhtml = \"<p>P</p>\"\n"),
-                ("b", "[[body]]\ncomponent = \"prose\"\nhtml = \"<p>\\u0024HOOK_COUNT \\u0024OPF_STATUS</p>\"\n"),
-                ("c", "[[body]]\ncomponent = \"prose\"\nhtml = '<p>\\u0024HOOK_COUNT \\u0024OPF_STATUS</p>'\n"),
+                ("a", "# $HOOK_COUNT\n[[body]]\ncomponent = \"prose\"\nhtml = \"<p>P</p>\"\n"),
+                ("b", "[[body]]\ncomponent = \"prose\"\nhtml = \"<p>\\u0024HOOK_COUNT</p>\"\n"),
+                ("c", "[[body]]\ncomponent = \"prose\"\nhtml = '<p>\\u0024HOOK_COUNT</p>'\n"),
                 ("d", "[[body]]\ncomponent = \"prose\"\nhtml = \"<p>$HOOK_COUNT</p>\"\n")):
             with open(Path(tmp) / "draft-src" / (name + ".toml"), "w", encoding="utf-8") as handle:
                 handle.write(head.format(name) + text)
         got = _data_carriers(({"src": "draft-src", "root": "x"},), tmp)
     expect("gensrc/data-carriers-skip-comments-and-literals",
-           not {"x/a/index.html", "x/c/index.html"} & (got[_HOOKS_ROW] | got[_NOTE_ROW]), got)
-    expect("gensrc/data-carriers-decode-escapes",
-           got[_HOOKS_ROW] == {"x/b/index.html", "x/d/index.html"} and got[_NOTE_ROW] == {"x/b/index.html"}, got)
+           not {"x/a/index.html", "x/c/index.html"} & got[_HOOKS_ROW], got)
+    expect("gensrc/data-carriers-decode-escapes", got[_HOOKS_ROW] == {"x/b/index.html", "x/d/index.html"}, got)
     # A block entry is never a page: page_targets() leaves it out, and the template pages the site gates read
     # (tools/_template_pages.py) are exactly the page targets, so a block entry neither becomes a template page
-    # nor moves a site's template base.
+    # nor moves a site's template base. The live declaration holds no block entry, so the fixture entry
+    # (_LINES_FIXTURE_ENTRY) is added beside it here.
     import _template_pages
-    blocks = {entry["target"] for entry in GENSRC_OUTPUTS if entry["kind"] == "block"}
-    expect("gensrc/block-entries-not-pages", blocks and not blocks & page_targets()
+    with_block = GENSRC_OUTPUTS + (_LINES_FIXTURE_ENTRY,)
+    blocks = {entry["target"] for entry in with_block if entry["kind"] == "block"}
+    expect("gensrc/block-entries-not-pages", blocks and not blocks & page_targets(with_block)
+           and page_targets(with_block) == page_targets()
            and _template_pages.template_targets(ROOT) == page_targets(), sorted(blocks))
 
     # A STATUS_LINES file named outside this generator's own exact entries: by an exact target or an ancestor
@@ -5456,18 +5822,50 @@ def _self_test():
              other(("opf/spec/OPF-SPEC.md", "block")), [_LINES_ROW]),
             ("gensrc/unregistered-ancestor-tree-in-other-generator-red", GENSRC_OUTPUTS,
              other(("opf/spec/", "tree")), [_LINES_ROW]),
-            ("gensrc/registered-ancestor-tree-in-other-generator-red", GENSRC_OUTPUTS,
-             other(("opf/site/", "tree")), [_LINES_ROW]),
             ("gensrc/unregistered-ancestor-tree-in-own-declaration-red", own_tree, (), [_LINES_ROW]),
             ("gensrc/sibling-files-in-other-generator-allowed", GENSRC_OUTPUTS,
              other(("opf/README.mdx", "file"), ("opf/README", "file"), ("opf/spec/OPF-SPEC.md.bak", "block")), []),
             ("gensrc/sibling-trees-in-other-generator-allowed", GENSRC_OUTPUTS,
-             other(("opf/spe/", "tree"), ("opf/spec/OPF-SPEC/", "tree"), ("opf/site/llms/", "tree")), []),
+             other(("opf/spe/", "tree"), ("opf/spec/OPF-SPEC/", "tree"), ("opf/README/", "tree")), []),
             ("gensrc/sibling-tree-in-own-declaration-allowed", own_sibling_tree, (), [])):
         expect(name, red_rows(entries, extra) == want, (red_rows(entries, extra), want))
         if extra and want:
-            expect(name, _register_findings(entries, live_outputs, footer, live_note, (), carriers)[_LINES_ROW] == [],
+            expect(name, _register_findings(entries, live_outputs, footer, (), carriers)[_LINES_ROW] == [],
                    "found without the other declarations")
+
+    # The rule for a registered status-line file, held to the fixture row: the fixture entry beside the live
+    # declaration is clean; dropping it, dropping either source it must name, declaring it twice, declaring it
+    # as a tree, and an entry for either file on _STATUS_LINES_UNREGISTERED each turn the status-lines row
+    # (alone) red; and an ancestor tree target in another generator's declaration turns it red, and is clean
+    # when the other declarations are left out.
+    fixture_lines = STATUS_LINES + (_LINES_FIXTURE_ROW,)
+    fixture_entries = GENSRC_OUTPUTS + (_LINES_FIXTURE_ENTRY,)
+
+    def fixture_red(entries, extra_others=(), with_others=True):
+        got = _register_findings(entries, live_outputs, footer,
+                                 (list(others) if with_others else []) + list(extra_others), carriers,
+                                 fixture_lines)
+        return sorted(key for key, found in got.items() if found)
+
+    def fixture_entry(**changes):
+        return dict(_LINES_FIXTURE_ENTRY, **changes)
+
+    expect("gensrc/lines-fixture-control-clean", fixture_red(fixture_entries) == [], fixture_red(fixture_entries))
+    for name, entries in (
+            ("gensrc/lines-fixture-entry-dropped-red", GENSRC_OUTPUTS),
+            ("gensrc/lines-fixture-status-source-dropped-red",
+             GENSRC_OUTPUTS + (fixture_entry(sources=("tools/gen_draft_site.py",)),)),
+            ("gensrc/lines-fixture-generator-dropped-red", GENSRC_OUTPUTS + (fixture_entry(sources=(STATUS_SOURCE,)),)),
+            ("gensrc/lines-fixture-entry-twice-red", fixture_entries + (_LINES_FIXTURE_ENTRY,)),
+            ("gensrc/lines-fixture-kind-tree-red", GENSRC_OUTPUTS + (fixture_entry(kind="tree"),)),
+            ("gensrc/lines-fixture-readme-registered-red", fixture_entries + (fixture_entry(target="opf/README.md"),)),
+            ("gensrc/lines-fixture-spec-registered-red",
+             fixture_entries + (fixture_entry(target="opf/spec/OPF-SPEC.md"),))):
+        expect(name, fixture_red(entries) == [_LINES_ROW], fixture_red(entries))
+    expect("gensrc/lines-fixture-ancestor-tree-in-other-generator-red",
+           fixture_red(fixture_entries, other(("fixture/", "tree"))) == [_LINES_ROW]
+           and fixture_red(fixture_entries, (), False) == [],
+           (fixture_red(fixture_entries, other(("fixture/", "tree"))), fixture_red(fixture_entries, (), False)))
 
     # The hook count: read from the hooks manifest, rendered for the $HOOK_COUNT token, and the only form the
     # pages state it in.
@@ -5516,15 +5914,19 @@ def _self_test():
             ("hooks/typed-count-no-number-not-matched", "the pack's tools and hooks", False)):
         found = typed_counts(text)
         expect(name, bool(found) == want, (text, found))
+    # The data files of every site the fixtures build: the fixture second site's are read from its fs_root.
     hook_data_files = []
-    for data_site in SITES:
-        with os.scandir(ROOT / data_site["src"]) as entries:
+    data_roots = {}
+    for data_site in staged_:
+        with os.scandir(Path(data_site.get("fs_root", ROOT)) / data_site["src"]) as entries:
             hook_data_files.extend("{}/{}".format(data_site["src"], entry.name) for entry in entries
                                    if entry.name.endswith(".toml"))
-    expect("hooks/data-files-every-site", any(rel.startswith("opf/site/draft-src/") for rel in hook_data_files)
+        data_roots[data_site["src"]] = Path(data_site.get("fs_root", ROOT))
+    expect("hooks/data-files-every-site",
+           any(rel.startswith(fixture_site["src"] + "/") for rel in hook_data_files)
            and "site/draft-src/home.toml" in hook_data_files, hook_data_files)
     for rel in sorted(hook_data_files):
-        with open(ROOT / rel, encoding="utf-8") as handle:
+        with open(data_roots[rel.rsplit("/", 1)[0]] / rel, encoding="utf-8") as handle:
             data_text = handle.read()
         typed = typed_counts(data_text)
         carries = "$HOOK_COUNT" in data_text or rel not in ("site/draft-src/home.toml",
@@ -5866,6 +6268,62 @@ def _self_test():
     expect("refuse/base-token-left-in-inline-value",
            "unexpanded $BASE/ token left in an inline HTML value once expanded: '<a href=\"$BASE$BASE//x\">x</a>'"
            in message and "not an inline HTML value" not in message, message)
+    # Any other text of the page-token form in an inline HTML value (a token this generator does not
+    # render) is refused rather than published as literal text; a "$" not followed by an upper case name
+    # renders as typed.
+    inline_unknown = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "<p>See $UNKNOWN_TOKEN here.</p>"\n')
+    message = refused("refuse/unknown-page-token-in-inline-value", render_page, site, [inline_unknown],
+                      inline_unknown)
+    expect("refuse/unknown-page-token-in-inline-value",
+           "unknown page token $UNKNOWN_TOKEN in an inline HTML value" in message, message)
+    # Each token is checked as a whole name before any is expanded: a longer name that starts with
+    # $HOOK_COUNT is refused, not rendered as the count followed by the rest of the name.
+    inline_suffix = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "<p>$HOOK_COUNT_UNKNOWN</p>"\n')
+    message = refused("refuse/hook-count-prefixed-token-in-inline-value", render_page, site, [inline_suffix],
+                      inline_suffix)
+    expect("refuse/hook-count-prefixed-token-in-inline-value",
+           "unknown page token $HOOK_COUNT_UNKNOWN in an inline HTML value" in message, message)
+    # A name ends only where no letter or digit of any script, or underscore, follows, so a known name
+    # followed by lower case or a non-ASCII letter ($HOOK_COUNTs, $HOOK_COUNT and U+00E9, $BASEline/) is
+    # refused as that whole unknown name, not rendered as the count followed by the rest or expanded in part.
+    for name, html, token in (
+            ("refuse/hook-count-lowercase-suffix-in-inline-value", "<p>$HOOK_COUNTs hooks</p>", "$HOOK_COUNTs"),
+            ("refuse/hook-count-non-ascii-suffix-in-inline-value", "<p>$HOOK_COUNT\u00e9 hooks</p>",
+             "$HOOK_COUNT\u00e9"),
+            ("refuse/base-lowercase-suffix-in-inline-value", '<a href=\\"$BASEline/x\\">x</a>', "$BASEline")):
+        suffix_page = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "' + html + '"\n')
+        message = refused(name, render_page, site, [suffix_page], suffix_page)
+        expect(name, "unknown page token {} in an inline HTML value: ".format(token) in message, message)
+    # A text of the page-token form in a field outside _inline (the page title, a label's text) is refused
+    # in the built page, whatever its name, not published as literal text.
+    unknown_title = model('path = "index.html"\ntitle = "$OPF_STATUS"\nkind = "document"\nlabel = "Draft"\n'
+                          'heading = "H"\n[[body]]\ncomponent = "prose"\nhtml = "<p>P</p>"\n')
+    unknown_label = fixture_page('[[body]]\ncomponent = "label"\ntext = "See $HOOK_COUNT here"\n')
+    suffix_label = fixture_page('[[body]]\ncomponent = "label"\ntext = "See $HOOK_COUNTs here"\n')
+    for name, token_page, token in (("refuse/page-token-outside-inline-title", unknown_title, "$OPF_STATUS"),
+                                    ("refuse/page-token-outside-inline-label", unknown_label, "$HOOK_COUNT"),
+                                    ("refuse/page-token-lowercase-suffix-outside-inline-label", suffix_label,
+                                     "$HOOK_COUNTs")):
+        message = refused(name, render_page, site, [token_page], token_page)
+        expect(name, "unrendered page token {} in a field that is not an inline HTML value".format(token)
+               in message, message)
+    # The reference CLI status note is written only to the STATUS_LINES files: a built page whose text
+    # carries it, verbatim or spelled with character references, is refused, and the same page without
+    # the note renders.
+    note_html = _html.escape(status_note(), quote=False).replace("\\", "\\\\").replace('"', '\\"')
+    for name, note_text in (("refuse/status-note-on-page", note_html),
+                            ("refuse/status-note-on-page-character-references",
+                             note_html.replace(" CLI ", "&#32;CLI&nbsp;", 1))):
+        note_page = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "<p>' + note_text + '</p>"\n')
+        message = refused(name, render_page, site, [note_page], note_page)
+        expect(name, "the reference CLI status note text" in message, message)
+    note_free = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "<p>Reference CLI notes.</p>"\n')
+    note_free_html = accepted("status/note-free-page-renders", render_page, site, [note_free], note_free)
+    expect("status/note-free-page-renders", "<p>Reference CLI notes.</p>" in note_free_html,
+           note_free_html[-400:])
+    inline_dollar = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "<p>US$5 and $lower.</p>"\n')
+    dollar_html = accepted("base/inline-dollar-not-token-kept", render_page, site, [inline_dollar], inline_dollar)
+    expect("base/inline-dollar-not-token-kept", "<p>US$5 and $lower.</p>" in dollar_html, dollar_html[-400:])
     inline_base = fixture_page('[[body]]\ncomponent = "prose"\nhtml = "<a href=\\"$BASE/install/\\">x</a>"\n')
     try:
         inline_html = render_page(site, [inline_base], inline_base)
@@ -5991,17 +6449,19 @@ def _self_test():
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
           "a symbolically linked parent directory there refused, each layer of the read driven on its "
-          "own, and its descriptor closed once), no draft-src data file of either site typing a number (digits or a number word) "
+          "own, and its descriptor closed once), no page data file of either site typing a number (digits or a number word) "
           "with at most 4 words before \"hooks\" once TOML escapes and HTML character references are "
           "decoded, --check exit codes, the register rows with their flips, each source dropped from every "
-          "control-strip, status-note, hook-count and mappings page entry, the carriers read from decoded "
+          "control-strip, hook-count and mappings page entry, the carriers read from decoded "
           "data values, _MAPPINGS_SOURCES held to the inputs derived from the mappings renderers, status "
           "lines named by an exact or ancestor tree target in any generator's declaration, an explicit empty "
           "defaulted label refused while an optional key "
           "accepts empty, a duplicate shell, component or inline id refused, 1 element repeating its id "
           "attribute and bare or empty id attributes refused with their own messages, only an element's first "
           "id compared across elements, a $BASE/ token outside an inline HTML value refused, an inline HTML "
-          "value left with a $BASE/ token refused as one, a failed page write leaving the previous bytes and no "
+          "value left with a $BASE/ token refused as one, an unknown page token in an inline HTML value "
+          "refused by its whole name before expansion, a page token in a field outside one refused, a page "
+          "carrying the reference CLI status note refused, a failed page write leaving the previous bytes and no "
           "temporary file, a file already at the temporary name kept while the next name is used, every "
           "temporary name taken refused, and a leftover temporary page file, only by its whole name, reported "
           "as stray)")

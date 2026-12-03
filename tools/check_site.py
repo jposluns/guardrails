@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Site-integrity gate for site/*.html: en/em dashes, link/anchor resolution, and basic HTML validity.
 
-Link classification uses urlsplit: an absolute URL on the scanned root's own host (aiqt.ai for site/,
-opfiles.ai for opf/site/; ROOT_HOSTS) is internal, so a link to the other site is external; every
+Link classification uses urlsplit: an absolute URL on the scanned root's own host (aiqt.ai for site/;
+ROOT_HOSTS) is internal, so a link to another site is external; every
 other scheme (http/https elsewhere, mailto, tel, ftp, javascript, data, ...) and protocol-relative
 //host links are external and skipped. An internal path resolves to an existing file under site/ by
 trying the path as-is, path + ".html", and path + "/index.html"; "/" resolves to index.html; a path
@@ -78,6 +78,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
     os._exit(2)
 
 import collections
+import functools
 import hashlib
 import os
 import re
@@ -97,7 +98,8 @@ EN, EM = "–", "—"
 _SITE_HOST = (os.environ.get("AIQT_SITE_HOST", "aiqt.ai") or "aiqt.ai").lower()
 SITE_HOSTS = {_SITE_HOST, "www." + _SITE_HOST}
 # The own-host set of each coverage root: an absolute URL on the root's own host is internal to that
-# root, and a link to the other site is external. site/ keeps SITE_HOSTS; opf/site/ is opfiles.ai.
+# root, and a link to the other site is external. site/ keeps SITE_HOSTS; the opf/site entry serves the
+# self-test's second fixture root (FIXTURE_COVERAGE_ROOTS) only.
 ROOT_HOSTS = {"site": SITE_HOSTS, "opf/site": {"opfiles.ai", "www.opfiles.ai"}}
 
 # Tags that never take an end tag; never pushed on the open-tag stack.
@@ -523,10 +525,10 @@ _RAW_TAG_RE = re.compile(r"<[A-Za-z]")
 _SECOND_SLASH = ("/", "\\", "\t", "\n", "\r")
 
 # The 404-page structural allowlist, fail closed: every element and attribute name raw_tags finds on a 404 page
-# must be listed here. Derived by running raw_tags over the two live 404 pages (site/404.html and
-# opf/site/404.html) and taking exactly the names, meta attributes, onclick values, SVG presentation values
-# and no-src script bodies (sha256 of the UTF-8 text between the start tag and its end tag) they use; a name
-# or value is added only when a live 404 page starts using it.
+# must be listed here. Derived by running raw_tags over the live 404 pages (site/404.html and the second
+# site's 404 page it then had) and taking exactly the names, meta attributes, onclick values, SVG
+# presentation values and no-src script bodies (sha256 of the UTF-8 text between the start tag and its end
+# tag) they use; a name or value is added only when a live 404 page starts using it.
 NOT_FOUND_ELEMENTS = frozenset((
     "a", "body", "button", "div", "footer", "h1", "h4", "head", "header", "html", "link", "main", "meta",
     "nav", "p", "script", "section", "span", "svg", "text", "title",
@@ -566,8 +568,8 @@ NOT_FOUND_INLINE_SCRIPT_SHA256 = frozenset((
 # The draft 404 pages (the 404.html directly under each root's top-level draft/, served at any missing /draft/
 # URL) are
 # built from the site template, not from the live pages, so they are held to their own structural allowlist,
-# fail closed in the same way. Derived by running raw_tags over the two draft 404 pages (site/draft/404.html
-# and opf/site/draft/404.html, rendered by tools/gen_draft_site.py) and taking exactly the names, meta
+# fail closed in the same way. Derived by running raw_tags over the draft 404 pages tools/gen_draft_site.py
+# rendered (site/draft/404.html and the second site's) and taking exactly the names, meta
 # attributes, onclick values, SVG presentation values and no-src script bodies they use (no onclick and no
 # inline script); a name or value is added only when a draft 404 page starts using it.
 NOT_FOUND_DRAFT_ELEMENTS = frozenset((
@@ -582,8 +584,8 @@ NOT_FOUND_DRAFT_ATTRIBUTES = frozenset((
 ))
 # "property" is the og:description meta the generator writes from each page's description.
 NOT_FOUND_DRAFT_META_ATTRIBUTES = frozenset(("charset", "content", "name", "property"))
-# The meta values the generated 404 pages write (site/404.html and opf/site/404.html, and in the staged form
-# site/draft/404.html and opf/site/draft/404.html): the charset, the viewport and description names, the
+# The meta values the generated 404 pages write (site/404.html, and in the staged form site/draft/404.html;
+# the self-test's fixture second site writes the same): the charset, the viewport and description names, the
 # robots name (the noindex meta the generator writes on a page under the draft base or folder, so the staged
 # 404 pages carry it), and the link-preview card names and properties (_social_metas).
 NOT_FOUND_DRAFT_META_VALUES = {
@@ -818,6 +820,16 @@ def not_found_structure_findings(label, text, draft=False):
 
 
 def _self_test():
+    """Run the self-test cases over FIXTURE_COVERAGE_ROOTS, restoring the live COVERAGE_ROOTS after."""
+    global COVERAGE_ROOTS
+    COVERAGE_ROOTS = FIXTURE_COVERAGE_ROOTS
+    try:
+        return _self_test_cases()
+    finally:
+        COVERAGE_ROOTS = LIVE_COVERAGE_ROOTS
+
+
+def _self_test_cases():
     _use_staged_declaration(True)
     good = '<a class="logo" href="/">L</a>'
     bad = '<a class="logo" href="/">L&trade;</a>'
@@ -1083,7 +1095,7 @@ def _self_test():
     # The real declaration is the promoted one: the root's 404.html is a template page, a nested draft/ page
     # is not, and turning the staged default back on flips both (fails on purpose).
     real = _template_pages.template_targets()
-    check("declaration/real-is-promoted", "site/404.html" in real and "opf/site/404.html" in real
+    check("declaration/real-is-promoted", "site/404.html" in real
           and "site/draft/404.html" not in real and "site/draft/index.html" in real, sorted(real))
     _use_staged_declaration(True)
     flipped = _template_pages.template_targets()
@@ -1230,11 +1242,13 @@ def _entry_self_test():
 _REAL_TEMPLATE_TARGETS = _template_pages.template_targets
 
 
+@functools.lru_cache(maxsize=None)
 def _staged_targets():
     """The page targets tools/gen_draft_site.py builds in the staged form (each site's pages under its root's
-    draft/ folder, base "/draft/"), the form before promotion."""
+    draft/ folder, base "/draft/"), the form before promotion. The second site is the generator's fixture
+    second site (fixture_build), so no repository page data is read."""
     import gen_draft_site
-    return frozenset(gen_draft_site.build(sites=gen_draft_site.staged_sites(), registered=False))
+    return frozenset(gen_draft_site.fixture_build(False))
 
 
 def _use_staged_declaration(on):
@@ -1251,11 +1265,13 @@ def _use_staged_declaration(on):
         _template_pages.template_targets = _REAL_TEMPLATE_TARGETS
 
 
+@functools.lru_cache(maxsize=None)
 def _promoted_targets():
     """The page targets tools/gen_draft_site.py builds at base "/" (each site's pages at its own root): the
-    promoted state the self-tests hold each template-page rule to, beside today's staged declaration."""
+    promoted state the self-tests hold each template-page rule to, beside today's staged declaration. The
+    second site is the generator's fixture second site (fixture_build), so no repository page data is read."""
     import gen_draft_site
-    return frozenset(gen_draft_site.build(sites=gen_draft_site.promoted_sites(), registered=False))
+    return frozenset(gen_draft_site.fixture_build(True))
 
 
 # The registered execution-suite identity (tools/selftest_checks.toml) and the executed-check-id record
@@ -1626,10 +1642,11 @@ def _element_allowlist_self_test():
     check("page/attribute-escaped-lt-passes", page.tag_findings == [], page.tag_findings)
     page = read(shell.format('<p><span title="a<b">t</span></p>'), template=False)
     check("page/live-page-not-held-to-attribute-literal", page.tag_findings == [], page.tag_findings)
-    # Every generated template page in the tree is within the allowlist.
+    # Every generated template page in the tree is within the allowlist: the pages the repository's own
+    # declaration names (_REAL_TEMPLATE_TARGETS), not the staged fixture targets this self-test may have on.
     root = Path(__file__).resolve().parents[1]
     problems, pages = [], 0
-    for target in sorted(_template_pages.template_targets()):
+    for target in sorted(_REAL_TEMPLATE_TARGETS()):
         path = root / target
         if not path.is_file():
             continue
@@ -1643,6 +1660,7 @@ def _touch_icon_self_test(quiet):
     """The touch-icon check: a live page passes only with a link naming an existing file under its root;
     a generated template page is exempt (staged under draft/ or promoted to the root), any other page under
     draft/ or merely named draft is not, and the scan and the live tree agree."""
+    global COVERAGE_ROOTS
     import tempfile
     staged = _template_pages.template_targets()
     promoted = _promoted_targets()
@@ -1737,8 +1755,14 @@ def _touch_icon_self_test(quiet):
             encoding="utf-8")
         check("touch-icon/scan-passes-when-linked", quiet(_scan_root, base, "site") == 0, None)
 
+    # The real tree is scanned over the live coverage roots, as a live run scans it: the self-test's
+    # fixture root is never read from the repository.
     _use_staged_declaration(False)
-    got = quiet(main)
+    saved_roots, COVERAGE_ROOTS = COVERAGE_ROOTS, LIVE_COVERAGE_ROOTS
+    try:
+        got = quiet(main)
+    finally:
+        COVERAGE_ROOTS = saved_roots
     _use_staged_declaration(True)
     check("live/real-tree-passes", got == 0, got)
 
@@ -2080,11 +2104,12 @@ def _not_found_links_self_test():
         got = not_found_structure_findings("404.html", '<meta charset="UTF-8">', draft=True)
         check("404-structure/draft-meta-charset-upper-case-passes", got == [], got)
         # The 404 pages the generator builds in the staged form (staged_sites: base /draft/, each page under its
-        # root's draft/ folder, with the robots noindex meta) pass the draft allowlist with no finding, and
-        # the same pages with the robots name changed to one the generator does not write draw exactly 1 meta
-        # finding each.
+        # root's draft/ folder, with the robots noindex meta; the second site is the generator's fixture second
+        # site, fixture_build, so no repository page data is read) pass the draft allowlist with no finding,
+        # and the same pages with the robots name changed to one the generator does not write draw exactly 1
+        # meta finding each.
         import gen_draft_site
-        staged_build = gen_draft_site.build(sites=gen_draft_site.staged_sites(), registered=False)
+        staged_build = gen_draft_site.fixture_build(False)
         staged_404 = sorted((target, text) for target, text in staged_build.items()
                             if target.endswith("/draft/" + NOT_FOUND_PAGE))
         robots = '<meta name="robots" content="noindex, nofollow">'
@@ -2117,12 +2142,16 @@ def _not_found_links_self_test():
               and "attribute ping on <b> is not in the 404-page attribute allowlist" in got[1], got)
 
 
-# Coverage roots: site/ (aiqt.ai) and opf/site/ (opfiles.ai: the served site pages). Matching this gate's
-# existing site/ idiom, each root is OPTIONAL: an absent root is skipped (not fail-closed), so a vendored
-# pack with neither still passes; a present root is scanned, and an unreadable present root fails closed.
-# Each root is its own link-containment boundary, so a page's relative links (./manifest, ./disclosure)
-# resolve within opf/site and never escape.
-COVERAGE_ROOTS = ("site", "opf/site")
+# Coverage roots: site/ (aiqt.ai). Matching this gate's existing site/ idiom, each root is OPTIONAL: an
+# absent root is skipped (not fail-closed), so a vendored pack without one still passes; a present root is
+# scanned, and an unreadable present root fails closed. Each root is its own link-containment boundary.
+COVERAGE_ROOTS = ("site",)
+LIVE_COVERAGE_ROOTS = COVERAGE_ROOTS
+# The self-test adds a second root with its own host set (ROOT_HOSTS), so per-root link containment and
+# host classification stay exercised. It is named opf/site because the generator's fixture second site
+# (tools/gen_draft_site.py fixture_build, whose page targets the self-test reads) lists its pages there; no
+# live run reads it.
+FIXTURE_COVERAGE_ROOTS = COVERAGE_ROOTS + ("opf/site",)
 
 
 def run(root):
@@ -2130,7 +2159,7 @@ def run(root):
     optional (absent is skipped), a present root is scanned, and an unreadable present root fails closed."""
     present = [sub for sub in COVERAGE_ROOTS if (root / sub).is_dir()]
     if not present:
-        print("PASS: no site/ or opf/site/ directory")
+        print("PASS: no coverage root directory ({})".format(", ".join(sub + "/" for sub in COVERAGE_ROOTS)))
         return 0
     worst = 0
     for sub in present:

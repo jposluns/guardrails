@@ -35,7 +35,6 @@ MAX_BYTES = 1 << 20
 # (composition under tools/og-cards/, card path under the repository root)
 CARDS = (
     ("aiqt-og.html", "site/assets/aiqt-og.png"),
-    ("opfiles-og.html", "opf/site/assets/opfiles-og.png"),
 )
 
 

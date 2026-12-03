@@ -16,15 +16,13 @@ token whose version is outside that set is a finding. A development token `AIQT 
 cut or tag tree) no development token is valid, so a development label left behind after a cut is a finding.
 
 Two rules share the one scan:
-  - CURRENCY (blocking). Every bare or qualified token under site/**/*.html, opf/site/**/*.html and the
-    declared public Markdown files (PUBLIC_TEXT_FILES) names a currently valid version. opf/site/ keeps the
-    currency coverage it had; reading the qualified form there too only widens it (no qualified token
-    exists there today).
+  - CURRENCY (blocking). Every bare or qualified token under site/**/*.html (COVERAGE_ROOTS) and the
+    declared public Markdown files (PUBLIC_TEXT_FILES) names a currently valid version.
   - QUALIFICATION (the maintainer's pack-version naming decision). In guardrails public text every
     mention of the pack version reads `AIQT pack X.Y.Z`, so a bare `AIQT X.Y.Z` there is a qualification
     finding. Guardrails
-    public text here is site/**/*.html (QUALIFIED_ROOTS) plus PUBLIC_TEXT_FILES. opf/site/ is OPF's public
-    text and is outside this rule (OPF wording is handed to OPF). The rule lands REPORT-ONLY behind the one
+    public text here is site/**/*.html (QUALIFIED_ROOTS) plus PUBLIC_TEXT_FILES; a coverage root outside
+    QUALIFIED_ROOTS keeps currency coverage only. The rule lands REPORT-ONLY behind the one
     constant QUALIFICATION_ENFORCED: while it is False the findings and their count are printed and do not
     change the exit code; the public text is reworded at the 1.1.1 cut, and flipping the constant to True
     is part of that cut, after which a bare token in guardrails public text exits 1.
@@ -120,12 +118,14 @@ del _saved_sys_path
 SKIP_DIRS = set()  # scan the whole of site/ (matching check_newtab); skipping no content directory means a
 # page under a node_modules/, __pycache__/, or similar cannot escape the currency check.
 
-# Coverage roots: site/ (aiqt.ai) and opf/site/ (opfiles.ai: the index.html placeholder plus the
-# opf/site/draft staging tree). Each is a REQUIRED input; the version-currency rule is identical on both.
-COVERAGE_ROOTS = ("site", "opf/site")
+# Coverage roots: site/ (aiqt.ai). Each is a REQUIRED input; the version-currency rule is identical on all.
+COVERAGE_ROOTS = ("site",)
+# The self-test adds a second required root, so the per-root loop, a second root's finding, an absent
+# second root and a covered root outside QUALIFIED_ROOTS stay exercised.
+FIXTURE_COVERAGE_ROOTS = ("site", "fixture/site")
 
-# The coverage roots holding guardrails public text, where the qualification rule applies. opf/site/ is
-# OPF's public text: its wording is handed to OPF, so it keeps currency coverage only.
+# The coverage roots holding guardrails public text, where the qualification rule applies. A coverage root
+# outside this tuple keeps currency coverage only.
 QUALIFIED_ROOTS = ("site",)
 
 # Declared guardrails public Markdown files (repository-relative). Each is a REQUIRED input for both rules:
@@ -395,6 +395,16 @@ def _report_qualification(bare):
 
 
 def _self_test():
+    """Run the fixture cases over FIXTURE_COVERAGE_ROOTS, restoring the live COVERAGE_ROOTS after."""
+    global COVERAGE_ROOTS
+    live_roots, COVERAGE_ROOTS = COVERAGE_ROOTS, FIXTURE_COVERAGE_ROOTS
+    try:
+        return _self_test_cases()
+    finally:
+        COVERAGE_ROOTS = live_roots
+
+
+def _self_test_cases():
     """Hermetic fixture cases in a TemporaryDirectory: build a tiny changelog.toml + site tree + declared
     public Markdown files, run run() against it, and assert its exit code (and, for the report-only case, its
     printed findings). The fixture changelog names 1.0.0 as its current release; the module constant
@@ -426,12 +436,12 @@ def _self_test():
         site.mkdir()
         for pname, content in pages.items():
             write(site / pname, content)
-        # opf/site is a second required coverage root. Give it one benign, version-token-free page so the
-        # existing site/-driven cases exercise the two-root run() without opf/site contributing a verdict;
-        # the opf/site-specific behaviour is covered by its own legs below.
-        opf_site = root / "opf" / "site"
-        opf_site.mkdir(parents=True)
-        (opf_site / "index.html").write_text("<p>coming soon</p>", encoding="utf-8")
+        # The self-test adds fixture/site as a second required coverage root (FIXTURE_COVERAGE_ROOTS). Give it
+        # one benign, version-token-free page so the site/-driven cases exercise a two-root run() without the
+        # second root contributing a verdict; its own behaviour is covered by its own legs below.
+        second = root / "fixture" / "site"
+        second.mkdir(parents=True)
+        (second / "index.html").write_text("<p>coming soon</p>", encoding="utf-8")
         # The declared public Markdown files are required inputs: a benign token-free copy of each, unless
         # `files` overrides it (str/bytes content) or omits it (None).
         files = dict(files or {})
@@ -439,7 +449,7 @@ def _self_test():
             content = files.pop(rel, "# doc\n")
             if content is not None:
                 write(root / rel, content)
-        for rel, content in files.items():  # any other fixture path (e.g. an opf/site page)
+        for rel, content in files.items():  # any other fixture path (e.g. a fixture/site page)
             if content is None:
                 # An omitted path that is not declared: nothing to write. A case that omits a declared file
                 # then fails by its own assertion (and the declared-set pin below), never by a TypeError.
@@ -559,8 +569,8 @@ def _self_test():
          {"i.html": "<p>ok</p>"}, {"README.md": "AIQT 9.9.9\n"}, False, 1),
         ("qh: qualified pre-release/4-segment forms stay out of scope (not read as bare) when enforcing",
          {"i.html": "<p>AIQT pack 1.0.0-rc1 and AIQT pack 1.0.0.0</p>"}, None, True, 0),
-        ("qi: a bare token in opf/site (OPF's text) is not a qualification finding when enforcing",
-         {"i.html": "<p>ok</p>"}, {"opf/site/o.html": "<p>AIQT 1.0.0</p>"}, True, 0),
+        ("qi: a bare token in a coverage root outside QUALIFIED_ROOTS is not a qualification finding when enforcing",
+         {"i.html": "<p>ok</p>"}, {"fixture/site/o.html": "<p>AIQT 1.0.0</p>"}, True, 0),
         ("qj: a missing declared Markdown file cannot be evaluated", {"i.html": "<p>ok</p>"},
          {"ROADMAP.md": None}, False, 2),
         ("qk: a non-UTF-8 declared Markdown file cannot be evaluated", {"i.html": "<p>ok</p>"},
@@ -668,23 +678,23 @@ def _self_test():
         except (OSError, NotImplementedError):
             pass
 
-    # opf/site is a second required coverage root: a stale token in an opf/site page is a finding, and an
-    # absent opf/site root fails closed.
+    # fixture/site is a second required coverage root here: a stale token in a page under it is a finding,
+    # and an absent second root fails closed.
     with tempfile.TemporaryDirectory() as tmp:
         root = build(tmp, good_toml, {"i.html": "<p>AIQT 1.0.0</p>"})
-        (root / "opf" / "site" / "draft").mkdir(parents=True)
-        (root / "opf" / "site" / "draft" / "stale.html").write_text("<p>AIQT 9.9.9</p>", encoding="utf-8")
+        (root / "fixture" / "site" / "draft").mkdir(parents=True)
+        (root / "fixture" / "site" / "draft" / "stale.html").write_text("<p>AIQT 9.9.9</p>", encoding="utf-8")
         if run_quiet(root)[0] != 1:
-            failures.append("bb: a stale token in an opf/site page expected exit 1")
+            failures.append("bb: a stale token in a second coverage root's page expected exit 1")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "changelog.toml").write_bytes(good_toml)
         (root / "site").mkdir()
-        (root / "site" / "i.html").write_text("<p>AIQT 1.0.0</p>", encoding="utf-8")  # no opf/site
+        (root / "site" / "i.html").write_text("<p>AIQT 1.0.0</p>", encoding="utf-8")  # no fixture/site
         for rel in PUBLIC_TEXT_FILES:
             (root / rel).write_text("# doc\n", encoding="utf-8")
         if run_quiet(root)[0] != 2:
-            failures.append("cc: an absent opf/site coverage root expected exit 2 (fail-closed)")
+            failures.append("cc: an absent second coverage root expected exit 2 (fail-closed)")
 
     # a non-iterable in-development allowlist fails closed (guard-input-soundness), not a traceback.
     saved = IN_DEVELOPMENT_VERSIONS
@@ -708,7 +718,7 @@ def _self_test():
           "page, a page-less site/, and (where supported) a symlinked page or changelog all fail closed; "
           "qualification: bare 'AIQT X.Y.Z' in site/ or a declared Markdown file is a finding (report-only "
           "exits 0 and prints it with its count, enforcing exits 1), qualified current/in-dev pass, "
-          "qualified stale fails, opf/site is outside the rule, and a missing/non-regular/non-UTF-8/symlinked declared "
+          "qualified stale fails, a coverage root outside QUALIFIED_ROOTS is outside the rule, and a missing/non-regular/non-UTF-8/symlinked declared "
           "file or a non-bool mode cannot be evaluated; development tokens: 'AIQT X.Y.Z-dev' matching [unreleased] "
           "passes (bare form a qualification finding), any other or one after the cut is a finding, suffix "
           "continuations are out of scope, the bare [unreleased] version is valid, and a malformed or not-above "

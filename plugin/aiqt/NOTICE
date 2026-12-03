@@ -205,8 +205,8 @@ opf/tools/_vendor/licenses/marko-MIT.txt; provenance is recorded in
 opf/tools/_vendor/marko-2.2.4.provenance.toml.
 
 Shared site template (baseline package) (version 1.16.0)
-  Pinned copy of the site template's runtime and licence files, under site/draft/assets/baseline/
-  and opf/site/draft/assets/baseline/, with its palette gate at .baseline/check_palette.py
+  Pinned copy of the site template's runtime and licence files, under site/draft/assets/baseline/,
+  with its palette gate at .baseline/check_palette.py
 Licence: Apache License 2.0, except the fonts and marks named below
 (https://www.apache.org/licenses/LICENSE-2.0)
 Copyright 2026 Jeff Posluns

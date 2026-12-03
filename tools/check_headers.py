@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Offline gate for the Cloudflare Pages _headers files of aiqt.ai and opfiles.ai.
+"""Offline gate for the Cloudflare Pages _headers file of aiqt.ai.
 
   check_headers.py              exit 0 clean, 1 finding, 2 cannot evaluate
   check_headers.py --self-test  assert every refusal and a pass over tempdir fixtures
   check_headers.py [--self-test] --execution-report ABS_PATH
   any other argument list is refused with exit 2
 
-Each site root (site/ for aiqt.ai, opf/site/ for opfiles.ai) must carry _headers as a regular file holding
+Each site root (SITE_ROOTS: site/ for aiqt.ai) must carry _headers as a regular file holding
 exactly 2 rule blocks, in order. `/*` sets Content-Security-Policy (the site's live policy),
 X-Frame-Options: DENY, Permissions-Policy and Cross-Origin-Opener-Policy: same-origin. `/draft/*` removes
 the live policy with `! Content-Security-Policy`, then sets Content-Security-Policy to the shared draft
@@ -46,7 +46,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REL = "_headers"
 MAX_BYTES = 8192
-SITE_ROOTS = ("site", "opf/site")
+SITE_ROOTS = ("site",)
+# The self-test runs over two fixture roots, so the per-root loop, the worst-exit precedence and an error
+# on each root stay exercised; the live gate has one root.
+FIXTURE_ROOTS = ("site", "fixture/site")
 
 # Both strings are copied byte for byte from the shared site template, baseline 1.3.1, section 9
 # (Security headers baseline): the shared draft policy and the Permissions-Policy value.
@@ -339,7 +342,8 @@ def _one_finding(body, fragment):
     return errors == [] and len(findings) == 1 and fragment in findings[0], (findings, errors)
 
 
-def _self_test():
+def _fixture_cases():
+    """The self-test's cases on the fixture roots; _self_test sets SITE_ROOTS to FIXTURE_ROOTS around them."""
     good = _good_body()
     live_line = "  Content-Security-Policy: " + GOOD_LIVE_CSP + "\n"
     draft_line = "  Content-Security-Policy: " + DRAFT_CSP + "\n"
@@ -544,6 +548,15 @@ def _self_test():
             got = True
         check(name, got == refused, (len(body), got))
 
+
+def _self_test():
+    global SITE_ROOTS
+    # The fixture cases run on FIXTURE_ROOTS; the live roots are restored even when a case raises.
+    live_roots, SITE_ROOTS = SITE_ROOTS, FIXTURE_ROOTS
+    try:
+        _fixture_cases()
+    finally:
+        SITE_ROOTS = live_roots
     got = run_gate(ROOT)
     check("live/real-tree-passes", got == 0, got)
 
