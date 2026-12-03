@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Offline gate for the sitemap.xml and robots.txt Sitemap line of aiqt.ai and opfiles.ai.
+"""Offline gate for the sitemap.xml and robots.txt Sitemap line of aiqt.ai.
 
   check_sitemap.py              exit 0 clean, 1 finding, 2 cannot evaluate
   check_sitemap.py --self-test  assert every refusal and a pass over tempdir fixtures
   check_sitemap.py [--self-test] --execution-report ABS_PATH
   any other argument list is refused with exit 2
 
-For each site root (site/ for aiqt.ai, opf/site/ for opfiles.ai) the indexable pages are every *.html
+For each site root (SITE_ROOTS: site/ for aiqt.ai) the indexable pages are every *.html
 file under the root except a 404.html and anything under the root's draft/ or downloads/ directory;
 a page maps to its served URL (index.html to the directory, x.html to /x). The root's sitemap.xml must
 list each indexable page exactly once and nothing else, every <url> with a <loc> on the root's own
@@ -47,8 +47,10 @@ MAX_BYTES = 262144
 NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 SITE_ROOTS = (
     ("site", "aiqt.ai"),
-    ("opf/site", "opfiles.ai"),
 )
+# The self-test runs over two fixture roots, so the per-root loop, a wrong origin and an error on each root
+# stay exercised; the live gate has one root.
+FIXTURE_ROOTS = SITE_ROOTS + (("fixture/site", "fixture.example"),)
 # Top-level directories of a site root whose pages are never indexed: the staged draft and the downloads.
 UNINDEXED_DIRS = ("draft", "downloads")
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -292,7 +294,8 @@ def _one_finding(result, needle):
     return errors == [] and len(findings) == 1 and needle in findings[0]
 
 
-def _self_test():
+def _fixture_cases():
+    """The self-test's cases on the fixture roots; _self_test sets SITE_ROOTS to FIXTURE_ROOTS around them."""
     result = _scan_case()
     check("pass/both-roots-exact", result == ([], []), result)
 
@@ -361,9 +364,9 @@ def _self_test():
     result = _scan_case({"site/sitemap.xml": _sitemap("aiqt.ai", _ENTRIES + (("/about", "2026-01-01"),))})
     check("refuse/duplicate-url", _one_finding(result, "more than once"), result)
 
-    result = _scan_case({"opf/site/sitemap.xml": _sitemap("aiqt.ai", _ENTRIES)})
+    result = _scan_case({"fixture/site/sitemap.xml": _sitemap("aiqt.ai", _ENTRIES)})
     check("refuse/wrong-origin", result[1] == [] and len(result[0]) == 6
-          and all("not on https://opfiles.ai" in line or "is missing" in line for line in result[0]), result)
+          and all("not on https://fixture.example" in line or "is missing" in line for line in result[0]), result)
 
     # The date check at its ends: the last day of February 2026 passes; the next two do not exist.
     for name, value, ok in (("lastmod/2026-02-28", "2026-02-28", True),
@@ -385,8 +388,8 @@ def _self_test():
     result = _scan_case({"site/robots.txt": "User-agent: *\nDisallow:\n"})
     check("refuse/robots-lacks-sitemap", _one_finding(result, "site/robots.txt: lacks the line"), result)
 
-    result = _scan_case({"opf/site/robots.txt": _robots("aiqt.ai")})
-    check("refuse/robots-wrong-host", _one_finding(result, "opf/site/robots.txt: lacks the line"), result)
+    result = _scan_case({"fixture/site/robots.txt": _robots("aiqt.ai")})
+    check("refuse/robots-wrong-host", _one_finding(result, "fixture/site/robots.txt: lacks the line"), result)
 
     result = _scan_case({"site/robots.txt": _robots("aiqt.ai") + "Sitemap: https://aiqt.ai/sitemap.xml\n"})
     check("refuse/robots-duplicate-sitemap", _one_finding(result, "2 times"), result)
@@ -394,8 +397,8 @@ def _self_test():
     result = _scan_case({"site/sitemap.xml": None})
     check("refuse/sitemap-missing", _one_finding(result, "site/sitemap.xml: missing"), result)
 
-    result = _scan_case({"opf/site/robots.txt": None})
-    check("refuse/robots-missing", _one_finding(result, "opf/site/robots.txt: missing"), result)
+    result = _scan_case({"fixture/site/robots.txt": None})
+    check("refuse/robots-missing", _one_finding(result, "fixture/site/robots.txt: missing"), result)
 
     original = _read_bytes
 
@@ -455,6 +458,15 @@ def _self_test():
                                          ["--execution-report", "relative/report"])]
     check("refuse/unrecognized-argument", got == [2, 2, 2], got)
 
+
+def _self_test():
+    global SITE_ROOTS
+    # The fixture cases run on FIXTURE_ROOTS; the live roots are restored even when a case raises.
+    live_roots, SITE_ROOTS = SITE_ROOTS, FIXTURE_ROOTS
+    try:
+        _fixture_cases()
+    finally:
+        SITE_ROOTS = live_roots
     got = run_gate(ROOT)
     check("live/real-tree-passes", got == 0, got)
 

@@ -461,11 +461,9 @@ EXCLUDED_TREES = (".github/", "opf/tools/_vendor/", ".baseline/")
 SKIPPED_DIR_NAMES = {".git", "__pycache__", ".venv", "venv", "node_modules"}
 # The git index mode of a gitlink (a submodule's commit), as git ls-files -s prints it.
 GITLINK_MODE = b"160000"
-# The install and adopt pages are generated (tools/gen_draft_site.py), each an index.html under its
-# page directory.
+# The install page is generated (tools/gen_draft_site.py), an index.html under its page directory.
 DECLARATION_FILES = ("README.md", "docs/development.md", "site/development.html", "site/install/index.html",
-                     "opf/site/adopt.md", "opf/site/adopt/index.html", "opf/spec/OPF-QUICKSTART.md",
-                     ".preview/README.md")
+                     "opf/spec/OPF-QUICKSTART.md", ".preview/README.md")
 # How many times a declaration file states the floor phrase, where that is more than once: each copy is
 # counted, so changing or removing one of them is a finding.
 # .preview/README.md states it once and quotes it once in the hooks' refusal line.

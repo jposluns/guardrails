@@ -29,8 +29,7 @@ signing. The whole tamper-* family and any FORWARD promise about it are banned o
 is no future-tense exception; integrity is described only in plain validation language).
 
 THREE SURFACE COLLECTORS (VER-CORE 4.4c; replaces the former site-only scan):
-  1. the site HTML surfaces' *.html (SITE_HTML_ROOTS: site/ for aiqt.ai and opf/site/ for opfiles.ai,
-     the latter covering the opf/site/index.html placeholder plus the opf/site/draft staging tree):
+  1. the site HTML surfaces' *.html (SITE_HTML_ROOTS: site/ for aiqt.ai):
      visible-text + meta scanning, SITE_PATTERNS + RELEASE_PATTERNS. Each is a REQUIRED surface: an absent,
      unwalkable, or non-directory root is a fail-closed exit 2, never a silent PASS (the 4.4c correction of
      the old "no site/ directory -> PASS" shape). The enforcement register page (site/enforcement.html) is
@@ -1070,10 +1069,12 @@ def _scan_with(text, patterns):
     return findings
 
 
-# The site HTML marketing surfaces scanned by Collector 1 with SITE_PATTERNS. site/ is the aiqt.ai site;
-# opf/site is the opfiles.ai site (opf/site/index.html placeholder plus the opf/site/draft staging tree).
-# Both are required; the guarantee-flavoured deny-list applies identically to both public web copies.
-SITE_HTML_ROOTS = ("site", "opf/site")
+# The site HTML marketing surfaces scanned by Collector 1 with SITE_PATTERNS. site/ is the aiqt.ai site.
+# Each root is required; the guarantee-flavoured deny-list applies identically to every root.
+SITE_HTML_ROOTS = ("site",)
+# The collector self-test adds a second required root, so an absent second root and a finding on it stay
+# exercised.
+FIXTURE_SITE_HTML_ROOTS = ("site", "fixture/site")
 
 
 def scan(text, site=True):
@@ -1131,8 +1132,8 @@ def scan(text, site=True):
 # BODY text (scanned separately, the attribute analogue of the CSS+DOM composition residual). (An otherwise malformed RAWTEXT truncation is handled: a
 # complete-string quoted end-tag is asset-scanned, trailing text Collector-1 scanned, and an UNCLOSED body at
 # EOF is flushed+scanned at parser close().) This CSS content-injection asset scan is anchored to the
-# register page (HTML_REL) alone: a CSS content-injection overclaim on the other public pages (site/*.html,
-# opf/site/*.html) is visible-text scanned but not CSS-injection scanned.
+# register page (HTML_REL) alone: a CSS content-injection overclaim on the other public pages (site/*.html)
+# is visible-text scanned but not CSS-injection scanned.
 # Runtime-JS DOM text construction, an encoded payload buried in an arbitrary JS string whose location and
 # encoding are not statically declared, and a genuinely off-site (cross-origin) asset a static gate does not
 # fetch are out of static reach as well.
@@ -2159,8 +2160,8 @@ def _scan_asset_closure(root):
     handled: a quoted </style>/</script> that leaves a COMPLETE string is asset-scanned and any trailing text
     Collector-1 scanned, and an UNCLOSED body at end-of-input is FLUSHED and scanned at parser close(). SCOPE: this CSS
     content-injection asset scan is anchored to the register page (HTML_REL,
-    site/enforcement.html) ALONE; a CSS content-injection overclaim on the OTHER public pages (site/*.html,
-    opf/site/*.html) is scanned for VISIBLE TEXT by Collector 1 but NOT for CSS content injection. Also out of
+    site/enforcement.html) ALONE; a CSS content-injection overclaim on the OTHER public pages (site/*.html)
+    is scanned for VISIBLE TEXT by Collector 1 but NOT for CSS content injection. Also out of
     static reach: runtime-JS DOM construction of marketing text (theme.js building strings at run time); an
     ENCODED payload buried in an ARBITRARY JS string whose location and encoding are not statically declared
     (distinct from a data: URL, which IS decoded); and a genuinely off-site (cross-origin) asset a static
@@ -2275,9 +2276,9 @@ def _collect(root, registry, binary_set):
     findings = []
     scanned = set()
 
-    # Collector 1: the site HTML surfaces' visible text + meta (SITE_PATTERNS + RELEASE_PATTERNS). Both
-    # site/ (aiqt.ai) and opf/site/ (opfiles.ai: the index.html placeholder plus the opf/site/draft
-    # staging tree) are REQUIRED marketing surfaces, scanned with the same guarantee-flavoured deny-list.
+    # Collector 1: the site HTML surfaces' visible text + meta (SITE_PATTERNS + RELEASE_PATTERNS). Every
+    # SITE_HTML_ROOTS root is a REQUIRED marketing surface, scanned with the same guarantee-flavoured
+    # deny-list.
     for subdir in SITE_HTML_ROOTS:
         site = root / subdir
         if not site.is_dir():
@@ -2773,7 +2774,6 @@ def _single_descriptor_self_test():
         # (b) collector 1 opens each site page EXACTLY ONCE: identity and read are one descriptor, not two.
         r = tmp / "root"
         (r / "site").mkdir(parents=True)
-        (r / "opf" / "site").mkdir(parents=True)
         for f in REPO_PROSE_ROSTER:
             (r / f).parent.mkdir(parents=True, exist_ok=True)
             (r / f).write_text("clean prose.\n", encoding="utf-8")
@@ -2883,7 +2883,6 @@ def _self_closing_meta_self_test():
     try:
         r = tmp / "root"
         (r / "site").mkdir(parents=True)
-        (r / "opf" / "site").mkdir(parents=True)
         for f in REPO_PROSE_ROSTER:
             (r / f).parent.mkdir(parents=True, exist_ok=True)
             (r / f).write_text("clean prose.\n", encoding="utf-8")
@@ -2899,6 +2898,16 @@ def _self_closing_meta_self_test():
 
 
 def _collector_self_test():
+    """Run the collector cases over FIXTURE_SITE_HTML_ROOTS, restoring the live SITE_HTML_ROOTS after."""
+    global SITE_HTML_ROOTS
+    live_roots, SITE_HTML_ROOTS = SITE_HTML_ROOTS, FIXTURE_SITE_HTML_ROOTS
+    try:
+        return _collector_cases()
+    finally:
+        SITE_HTML_ROOTS = live_roots
+
+
+def _collector_cases():
     """Exercise the three surface collectors against synthetic trees, bypassing gen_gensrc (a synthetic
     registry is passed to _collect directly): a required absent surface fails closed (exit 2 via
     _FailClosed), a registered file / block / tree finding is reported, a binary target is skipped, and an
@@ -2912,13 +2921,13 @@ def _collector_self_test():
     except OSError as exc:
         return ["COLLECTOR: no writable temporary directory: {}".format(exc)]
 
-    def _make_root(name, with_site=True, with_opf_site=True, with_roster=True):
+    def _make_root(name, with_site=True, with_second_site=True, with_roster=True):
         r = tmp / name
         r.mkdir(parents=True)
         if with_site:
             (r / "site").mkdir(parents=True)
-        if with_opf_site:  # the second required site HTML surface (opfiles.ai); a dir suffices
-            (r / "opf" / "site").mkdir(parents=True)
+        if with_second_site:  # the fixture's second required site HTML surface; a dir suffices
+            (r / "fixture" / "site").mkdir(parents=True)
         if with_roster:
             for f in REPO_PROSE_ROSTER:
                 (r / f).parent.mkdir(parents=True, exist_ok=True)  # a roster path may be nested (e.g. .aiqt/core/gates/)
@@ -2934,22 +2943,22 @@ def _collector_self_test():
         except _FailClosed:
             pass
 
-        # (a2) opf/site absent -> _FailClosed (the second required site HTML surface).
-        r = _make_root("noopfsite", with_opf_site=False)
+        # (a2) a second required site HTML surface absent -> _FailClosed.
+        r = _make_root("nosecondsite", with_second_site=False)
         try:
             _collect(r, [], set())
-            failures.append("COLLECTOR: absent opf/site should fail closed (_FailClosed)")
+            failures.append("COLLECTOR: an absent second site root should fail closed (_FailClosed)")
         except _FailClosed:
             pass
 
-        # (a3) an overclaim on an opf/site page is a finding (SITE_PATTERNS cover opf/site too).
-        r = _make_root("opfoverclaim")
-        (r / "opf" / "site" / "draft").mkdir(parents=True)
-        (r / "opf" / "site" / "draft" / "x.html").write_text(
+        # (a3) an overclaim on a second site root's page is a finding (SITE_PATTERNS cover every root).
+        r = _make_root("secondoverclaim")
+        (r / "fixture" / "site" / "draft").mkdir(parents=True)
+        (r / "fixture" / "site" / "draft" / "x.html").write_text(
             "<p>This is unbreakable and guaranteed.</p>", encoding="utf-8")
         f = _collect(r, [], set())
-        if not any("opf/site/draft/x.html" in x for x in f):
-            failures.append("COLLECTOR: an overclaim on an opf/site page should be a finding")
+        if not any("fixture/site/draft/x.html" in x for x in f):
+            failures.append("COLLECTOR: an overclaim on a second site root's page should be a finding")
 
         # (b) a required roster surface absent -> _FailClosed.
         r = _make_root("noroster")

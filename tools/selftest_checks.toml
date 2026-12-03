@@ -2958,6 +2958,7 @@ expected-check-ids = [
   "decide/site-file-true",
   "decide/site-nested-true",
   "decide/opf-site-file-true",
+  "decide/retired-tree-false",
   "decide/regen-manifest-true",
   "decide/regen-root-true",
   "decide/regen-announce-true",

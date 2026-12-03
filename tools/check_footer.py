@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nav-coverage gate: every live site/ and opf/site/ page carries exactly one disclosure link INSIDE its <nav>.
+"""Nav-coverage gate: every live site/ page carries exactly one disclosure link INSIDE its <nav>.
 
 The disclosure matrix is the site's standing "what we claim, and what we do not" page; every live public
 page (every page that is not a generated template page) must point to it from its primary navigation so a reader is
@@ -18,14 +18,14 @@ rule covers them instead (stated beside check_draft_pages): exactly one link to 
 in the template landing page's "About this project" region, none required on the other template pages. The
 landing page and that link follow the root's template base: draft/index.html and /draft/disclosure/ while
 the pages are staged under draft/, index.html and /disclosure/ once promoted to the root. The same
-partition applies to opf/site/ (the opfiles.ai template pages): its live pages keep the ./disclosure nav rule.
+partition applies to every coverage root.
 
-Coverage spans TWO required roots: site/ (the aiqt.ai site, absolute /disclosure) and opf/site/ (the
-opfiles.ai site, served from opf/site as its own root, whose pages link ./disclosure relative so it
-resolves within opf/site). Neither root allowlists a page, so every page that is not a template page must
+Coverage spans the required roots in COVERAGE_ROOTS: site/ (the aiqt.ai site, absolute /disclosure). A
+root served as its own mount links ./disclosure relative so it resolves within that root; the self-test
+keeps that form exercised on a fixture root. No root allowlists a page, so every page that is not a template page must
 carry its nav link (a page under draft/ that the generator does not list included); the template pages are
-exempt from the nav rule and are held to the draft rule instead (the same absolute href on both roots). A
-live 404 page (any page named 404.html that is not a template page, in either root) is the one exception to the per-root form: it is served
+exempt from the nav rule and are held to the draft rule instead (the same absolute href on every root). A
+live 404 page (any page named 404.html that is not a template page, in any root) is the one exception to the per-root form: it is served
 at whatever missing URL was requested, so a relative link would resolve against that URL, and it must carry
 the root-absolute /disclosure instead; a relative ./disclosure on a 404 page is a missing link. Each tree is a REQUIRED
 coverage input: if a root is absent, unreadable, or carries no .html pages, the gate fails closed (exit 2) rather than reporting a clean pass over nothing. A page must be a REGULAR
@@ -40,7 +40,7 @@ git-tracking are gen_manifest's concern). Those are out of a trusted-input cover
 no live page is exempt (the template pages are partitioned out by the draft rule, not allowlisted). It stays an EXPLICIT mechanism, not a silent skip:
 an allowlisted page that is missing, or that starts carrying the link, is allowlist drift and fails.
 
-  check_footer.py             scan every .html page under site/ and opf/site/
+  check_footer.py             scan every .html page under each coverage root (site/)
   check_footer.py --self-test  assert the present/missing/drift and fail-closed paths each resolve
 
 Exit 0 clean, 1 on any coverage finding, 2 on a missing/unreadable/empty required input (fail-closed) and on
@@ -60,6 +60,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
         pass
     os._exit(2)
 
+import functools
 import os
 import stat
 from html.parser import HTMLParser
@@ -74,18 +75,20 @@ DISCLOSURE_HREF = "/disclosure"
 # that is not a template page, which the draft rule below covers instead) carries the nav.
 ALLOWLIST = frozenset()
 
-# Coverage roots, each (subdir, disclosure_href, allowlist). Both are REQUIRED inputs (an absent,
+# Coverage roots, each (subdir, disclosure_href, allowlist). Each is a REQUIRED input (an absent,
 # unreadable, or page-less root is fail-closed exit 2, never a clean pass over nothing). site/ is the
 # aiqt.ai site, served at root, so its nav disclosure link is the absolute /disclosure/ (the disclosure page
-# is the folder page site/disclosure/index.html). A live 404 page still carries DISCLOSURE_HREF. opf/site is the
-# opfiles.ai site, served from opf/site as its own root (Cloudflare Pages builds opf/site), so its pages
-# link the disclosure page RELATIVE (./disclosure): a relative link resolves within opf/site whatever the
-# mount point. Every live opf/site page (every page that is not a template page, which the draft rule below
-# covers instead) carries the nav, so the allowlist is empty (like site/).
+# is the folder page site/disclosure/index.html). A live 404 page still carries DISCLOSURE_HREF.
 COVERAGE_ROOTS = (
     ("site", "/disclosure/", frozenset()),
-    ("opf/site", "./disclosure", frozenset()),
 )
+# The self-test's run() legs add a second root served as its own mount, whose pages link the disclosure
+# page RELATIVE (./disclosure), so the relative-href engine, the 404 rule on a relative root, an absent
+# second root and a second root's template pages stay exercised. It is named opf/site because the
+# generator's fixture second site (tools/gen_draft_site.py fixture_build, whose page targets the self-test
+# reads) lists its pages there; no live run reads it.
+FIXTURE_COVERAGE_ROOTS = COVERAGE_ROOTS + (("opf/site", "./disclosure", frozenset()),)
+LIVE_COVERAGE_ROOTS = COVERAGE_ROOTS
 # A 404 page is served at any missing URL, however deep, so its links must not depend on the request
 # path: on a page with this file name the root-absolute DISCLOSURE_HREF replaces the root's own form.
 NOT_FOUND_PAGE = "404.html"
@@ -104,8 +107,9 @@ def required_href(name, href):
 # template disclosure page inside the About region of the template landing page, and none required
 # elsewhere. Both follow the root's template base (_template_pages.template_base): draft/index.html and
 # /draft/disclosure/ while the pages are staged under draft/, index.html and /disclosure/ once promoted, so
-# the draft rule replaces the live rule for those pages at promotion with no change here. The opfiles.ai
-# template pages take the same partition: its live pages keep the relative ./disclosure nav rule.
+# the draft rule replaces the live rule for those pages at promotion with no change here. The self-test's
+# second root (the generator's fixture second site) takes the same partition: its live pages keep the
+# relative ./disclosure nav rule.
 
 
 class _Anchors(HTMLParser):
@@ -328,7 +332,7 @@ def check_draft_pages(pages, template_base="draft/"):
 
 
 def check_site_pages(pages, allowlist, href=DISCLOSURE_HREF, subdir="site", targets=None):
-    """One coverage root (`subdir`, site/ or opf/site/): the live rule (check_pages, with the root's own
+    """One coverage root (`subdir`, such as site/): the live rule (check_pages, with the root's own
     href) over every page that is not a template page and the draft rule (check_draft_pages) over the
     template pages. `targets` (a fixture's GENSRC_OUTPUTS targets) defaults to the generator's declaration;
     OSError or ValueError when it cannot be read."""
@@ -343,7 +347,8 @@ def check_site_pages(pages, allowlist, href=DISCLOSURE_HREF, subdir="site", targ
 
 def disclosure_link_count(text, href=DISCLOSURE_HREF):
     """Number of <a href="{href}"> links nested inside a <nav> in one page's HTML. The href is
-    tree-appropriate: absolute /disclosure for site/, relative ./disclosure for the opf/site tree."""
+    tree-appropriate: absolute /disclosure for site/, relative ./disclosure for a root served as its own
+    mount (the self-test's second root)."""
     parser = _Anchors()
     parser.feed(text)
     return sum(1 for h in parser.hrefs if h == href)
@@ -455,8 +460,8 @@ def _run_one(root, subdir, href, allowlist):
             print("error: cannot load {} ({}); a symlink, non-regular, unreadable, or undecodable page is "
                   "fail-closed".format(f.relative_to(root), exc), file=sys.stderr)
             return 2
-    # The live/template partition applies to every coverage root: the template pages of site/ (aiqt.ai) and
-    # opf/site/ (opfiles.ai) both follow the shared site template, and each root's live pages keep their href.
+    # The live/template partition applies to every coverage root: the template pages of each root follow the
+    # shared site template, and each root's live pages keep their href.
     try:
         targets = _template_pages.template_targets()
     except (OSError, ValueError) as exc:
@@ -485,7 +490,7 @@ def _run_one(root, subdir, href, allowlist):
 
 
 def run(root):
-    """Scan every coverage root (site/ and opf/site/). Return the worst per-root exit code: 0 clean, 1 a
+    """Scan every coverage root (COVERAGE_ROOTS). Return the worst per-root exit code: 0 clean, 1 a
     coverage finding, 2 a missing/unreadable/empty required input (fail-closed). Each root is required."""
     worst = 0
     for subdir, href, allowlist in COVERAGE_ROOTS:
@@ -864,18 +869,22 @@ def _close_guard_vectors(base):
 _REAL_TEMPLATE_TARGETS = _template_pages.template_targets
 
 
+@functools.lru_cache(maxsize=None)
 def _staged_targets():
     """The page targets tools/gen_draft_site.py builds in the staged form (each site's pages under its root's
-    draft/ folder, base "/draft/"), the form before promotion."""
+    draft/ folder, base "/draft/"), the form before promotion. The second site is the generator's fixture
+    second site (fixture_build), so no repository page data is read."""
     import gen_draft_site
-    return frozenset(gen_draft_site.build(sites=gen_draft_site.staged_sites(), registered=False))
+    return frozenset(gen_draft_site.fixture_build(False))
 
 
+@functools.lru_cache(maxsize=None)
 def _promoted_targets():
     """The page targets tools/gen_draft_site.py builds at base "/" (each site's pages at its own root, the
-    /draft/ placeholder included): the promoted state."""
+    /draft/ placeholder included): the promoted state. The second site is the generator's fixture second
+    site (fixture_build), so no repository page data is read."""
     import gen_draft_site
-    return frozenset(gen_draft_site.build(sites=gen_draft_site.promoted_sites(), registered=False))
+    return frozenset(gen_draft_site.fixture_build(True))
 
 
 def _use_declaration(targets):
@@ -892,10 +901,13 @@ def _use_declaration(targets):
 
 
 def _self_test():
+    global COVERAGE_ROOTS
+    COVERAGE_ROOTS = FIXTURE_COVERAGE_ROOTS
     try:
         return _self_test_cases()
     finally:
         _use_declaration(None)
+        COVERAGE_ROOTS = LIVE_COVERAGE_ROOTS
 
 
 def _self_test_cases():
@@ -1227,12 +1239,13 @@ def _self_test_cases():
         got = check_site_pages(pages, frozenset(), root_href, subdir, promoted)
         if got != sorted(expected):
             failures.append("{}: expected {} got {}".format(label, sorted(expected), got))
-    # The template pages as the generator builds them, staged (the declared build) and promoted (the same
-    # pages at base "/" in each site's live root): the draft rule follows the template base, and a page
-    # under draft/ that the generator does not list is a live page in either state.
+    # The template pages as the generator builds them, staged and promoted (the same pages at base "/" in
+    # each site's live root), with the generator's fixture second site in place of the declared one, so no
+    # repository page data is read: the draft rule follows the template base, and a page under draft/ that
+    # the generator does not list is a live page in either state.
     import gen_draft_site
-    staged_out = gen_draft_site.build(sites=gen_draft_site.staged_sites(), registered=False)
-    promoted_out = gen_draft_site.build(sites=gen_draft_site.promoted_sites(), registered=False)
+    staged_out = gen_draft_site.fixture_build(False)
+    promoted_out = gen_draft_site.fixture_build(True)
     s_home, s_inner = staged_out["site/draft/index.html"], staged_out["site/draft/install/index.html"]
     p_home, p_inner = promoted_out["site/index.html"], promoted_out["site/install/index.html"]
     o_home, o_inner = promoted_out["opf/site/index.html"], promoted_out["opf/site/model/index.html"]
@@ -1342,9 +1355,11 @@ def _self_test_cases():
         os.symlink(str(root3 / "realsite"), str(root3 / "site"))  # site/ itself a symlink -> rejected
         if quiet_one(root3) != 2:
             failures.append("a symlinked site/ root did not fail closed (expected exit 2)")
-    # opf/site coverage: the relative ./disclosure nav link is tree-appropriate (opf/site is served as its
-    # own root), every live page carries the nav (empty allowlist), a page missing the link is a finding, and an
-    # absent opf/site root fails closed. run() requires BOTH roots, so it is exercised over a two-root tree.
+    # The fixture second root's coverage (FIXTURE_COVERAGE_ROOTS, which _self_test sets for these cases; it
+    # is named opf/site only inside the temporary trees): the relative ./disclosure nav link is
+    # tree-appropriate (that root is served as its own mount), every page carries the nav (empty allowlist), a
+    # page missing the link is a finding, and an absent second root fails closed. Under the fixture roots
+    # run() requires both roots, so it is exercised over a two-root tree; the live COVERAGE_ROOTS is site/ alone.
     rel_nav = '<nav><a href="./disclosure">Disclosure</a></nav>'
     # run() holds each site/ page to the site/ root's own href in COVERAGE_ROOTS.
     site_nav = '<nav><a href="{}">Disclosure</a></nav>'.format(dict((s, h) for s, h, _a in COVERAGE_ROOTS)["site"])
@@ -1420,7 +1435,11 @@ def _self_test_cases():
             failures.append("the placeholder's text at an unlisted promoted draft/ path was not reported (expected 1)")
     # The real tree under the real declaration (promoted) passes.
     _use_declaration(None)
-    got = quiet_run(Path(__file__).resolve().parents[1])
+    globals()["COVERAGE_ROOTS"] = LIVE_COVERAGE_ROOTS
+    try:
+        got = quiet_run(Path(__file__).resolve().parents[1])
+    finally:
+        globals()["COVERAGE_ROOTS"] = FIXTURE_COVERAGE_ROOTS
     if got != 0:
         failures.append("the real tree under the real declaration did not pass (expected exit 0, got {})".format(got))
     # A malformed GENSRC_OUTPUTS entry fails closed with exit 2 (a named reason), never a crash with exit 1;
