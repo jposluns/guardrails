@@ -1576,7 +1576,7 @@ def _quote_pieces(text, start, end, spans, where):
 
 def _quote_html(site, spec, where, root=None):
     """The quote component's markup for the clause ids `spec` names (see _QUOTE_BLOB above)."""
-    rows, assignments, _vocabulary, _text_unused = _quote_data(root)
+    rows, assignments, vocabulary, _text_unused = _quote_data(root)
     base = ROOT if root is None else Path(root)
     ids = spec.get("clauses")
     if not isinstance(ids, list) or not ids or not all(isinstance(cid, str) for cid in ids) \
@@ -1654,11 +1654,17 @@ def _quote_html(site, spec, where, root=None):
         chosen.append((index, first, last, start, end, [(spans[cid], cid) for cid in inside]))
     if sum(len([cid for _span, cid in item[5]]) for item in chosen) != len(ids):
         raise RefusedPage("{}: a named clause lies outside the rule body of {}".format(where, rel))
+    # The frontmatter is parsed from the bytes read above (the ones the digest was checked on), never from a
+    # second read of the file.
     try:
-        fm = gen_rules.parse_source(base / rel)
+        fm = gen_rules.parse_source_text(gen_rules.decode_rule_source(raw, Path(rel).name), Path(rel).name)
     except ValueError as exc:
         raise RefusedPage("{}: {} has malformed frontmatter ({})".format(where, rel, exc)) from exc
     corpus_id = str(fm.get("corpus-id"))
+    for cid in ids:
+        if rows[cid]["corpus-id"] != corpus_id:
+            raise RefusedPage("{}: {} corpus-id {!r} is not the corpus-id {!r} of {}".format(
+                where, cid, rows[cid]["corpus-id"], corpus_id, rel))
     if "facet" in spec:
         facet = _text(spec, where, "facet")
         if facet not in _QUOTE_FACETS:
@@ -1668,6 +1674,11 @@ def _quote_html(site, spec, where, root=None):
     tags = assignments.get(corpus_id)
     if not isinstance(tags, list) or not tags or not all(isinstance(tag, str) for tag in tags):
         raise RefusedPage("{}: {} has no tags in .aiqt/core/applies.toml".format(where, corpus_id))
+    declared = _declared_slugs(vocabulary)
+    for tag in tags:
+        if tag not in declared:
+            raise RefusedPage("{}: {} has tag {!r}, which is not a condition in .aiqt/core/applicability.toml"
+                              .format(where, corpus_id, tag))
     rows_html = []
     for _index, _first, _last, start, end, held in chosen:
         for labels, piece in _quote_pieces(text, start, end, held, where):
@@ -1692,9 +1703,21 @@ def _c_quote(site, doc, where):
     return _quote_html(site, spec, where)
 
 
+def _declared_slugs(vocabulary):
+    """The string slugs of the conditions .aiqt/core/applicability.toml declares (an empty set when its
+    condition key is not an array of tables; _conditions_html refuses that shape)."""
+    conditions = vocabulary.get("condition")
+    if not isinstance(conditions, list):
+        return set()
+    return {condition.get("slug") for condition in conditions
+            if isinstance(condition, dict) and isinstance(condition.get("slug"), str)}
+
+
 def _conditions_html(site, spec, where, root=None):
     """The applicability key: the union line and every condition's question, quoted from
-    .aiqt/core/applicability.toml, and each profile's conditions as that file lists them."""
+    .aiqt/core/applicability.toml, and each profile's conditions as that file lists them. A slug, question or
+    profile name must be a non-empty string, and a profile's conditions a non-empty list of declared condition
+    slugs (strings), so no value is rendered through str()."""
     _rows, _assignments, vocabulary, vocab_text = _quote_data(root)
     if vocab_text.count(_QUOTE_UNION_LINE) != 1:
         raise RefusedPage("{}: applicability.toml no longer says {!r}".format(where, _QUOTE_UNION_LINE))
@@ -1702,13 +1725,16 @@ def _conditions_html(site, spec, where, root=None):
     profiles = vocabulary.get("profile")
     if not isinstance(conditions, list) or not conditions or not isinstance(profiles, list) or not profiles:
         raise RefusedPage("{}: applicability.toml lacks conditions or profiles".format(where))
-    items = []
+    items, declared = [], set()
     for condition in conditions:
         if not isinstance(condition, dict):
             raise RefusedPage("{}: a condition in applicability.toml is malformed".format(where))
         slug, question = condition.get("slug"), condition.get("question")
-        if not isinstance(slug, str) or ID_RE.fullmatch("cond-" + slug) is None or not isinstance(question, str):
+        # "cond-" + slug always starts with a letter, so ID_RE alone would pass an empty slug.
+        if not isinstance(slug, str) or not slug or ID_RE.fullmatch("cond-" + slug) is None \
+                or not isinstance(question, str) or not question.strip():
             raise RefusedPage("{}: a condition in applicability.toml is malformed".format(where))
+        declared.add(slug)
         items.append('<li id="cond-{}"><span class="n">{}</span><div><p>{}</p></div></li>'.format(
             _attr(slug), _t(slug), _t(question)))
     listed = []
@@ -1716,9 +1742,16 @@ def _conditions_html(site, spec, where, root=None):
         if not isinstance(profile, dict):
             raise RefusedPage("{}: a profile in applicability.toml is malformed".format(where))
         name, names = profile.get("name"), profile.get("conditions")
-        if not isinstance(name, str) or not isinstance(names, list):
+        if not isinstance(name, str) or not name.strip() or not isinstance(names, list) or not names:
             raise RefusedPage("{}: a profile in applicability.toml is malformed".format(where))
-        listed.append("<li>{}: {}</li>".format(_t(name), _t(", ".join(str(value) for value in names))))
+        for value in names:
+            if not isinstance(value, str):
+                raise RefusedPage("{}: profile {!r} in applicability.toml lists a condition that is not a "
+                                  "string".format(where, name))
+            if value not in declared:
+                raise RefusedPage("{}: profile {!r} in applicability.toml lists {!r}, which is not a declared "
+                                  "condition".format(where, name, value))
+        listed.append("<li>{}: {}</li>".format(_t(name), _t(", ".join(names))))
     return ('<p>{}</p>\n<ol class="clauses">{}</ol>\n<p>Profiles:</p>\n<ul>{}</ul>\n'
             '<p class="code-note">Quoted from {}.</p>').format(
                 _t(_QUOTE_UNION_LINE), "".join(items), "".join(listed),
@@ -3939,6 +3972,12 @@ def _quote_self_test(expect, accepted):
         ("quote/tags-not-a-list", {"applies": '[assignments]\nfxrule = "always"\n'}, ids, None, no_tags),
         ("quote/tags-empty", {"applies": "[assignments]\nfxrule = []\n"}, ids, None, no_tags),
         ("quote/tags-not-text", {"applies": "[assignments]\nfxrule = [1]\n"}, ids, None, no_tags),
+        ("quote/tags-undeclared", {"applies": '[assignments]\nfxrule = ["no-such-condition"]\n'}, ids, None,
+         "fx: fxrule has tag 'no-such-condition', which is not a condition in .aiqt/core/applicability.toml"),
+        # The register row names another rule than the frontmatter does; the tags are still found through
+        # the frontmatter's corpus-id, so only the corpus-id comparison refuses it.
+        ("quote/corpus-id-mismatch", {"rows": [first + ({"corpus-id": '"zzzzzz"'},), second, third]}, ids, None,
+         "fx: fxrule.1 corpus-id 'zzzzzz' is not the corpus-id 'fxrule' of " + rel),
         ("quote/overlap", {"rows": [first, ("fxrule.2", 12, 13, "here. Second\nclause `x` here"), third]},
          ids, None, "fx: clauses fxrule.2 overlap another clause"),
         # A clause that ends inside a word: the pieces, joined with spaces, split that word.
@@ -3979,6 +4018,20 @@ def _quote_self_test(expect, accepted):
         ("quote/profile-name-missing", vocabulary.replace('name = "Chat"\n', ""), bad_profile),
         ("quote/profile-conditions-not-a-list",
          vocabulary.replace('conditions = ["always"]', 'conditions = "always"'), bad_profile),
+        # An empty slug: "cond-" alone matches ID_RE, so only the non-empty check refuses it.
+        ("quote/condition-slug-empty", vocabulary.replace('slug = "always"', 'slug = ""'), bad_condition),
+        ("quote/condition-question-empty", vocabulary.replace('question = "Q?"', 'question = " "'),
+         bad_condition),
+        ("quote/profile-name-empty", vocabulary.replace('name = "Chat"', 'name = ""'), bad_profile),
+        ("quote/profile-conditions-empty", vocabulary.replace('conditions = ["always"]', "conditions = []"),
+         bad_profile),
+        # A profile's conditions item that is not a string; 1 is hashable, so with this check gone the
+        # declared-slug check refuses it with its own message and the row still fails.
+        ("quote/profile-condition-not-text", vocabulary.replace('conditions = ["always"]', "conditions = [1]"),
+         "fx: profile 'Chat' in applicability.toml lists a condition that is not a string"),
+        ("quote/profile-condition-undeclared",
+         vocabulary.replace('conditions = ["always"]', 'conditions = ["always", "no-such-slug"]'),
+         "fx: profile 'Chat' in applicability.toml lists 'no-such-slug', which is not a declared condition"),
     )
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-quote-") as tmp:
         root = _quote_fixture(Path(tmp) / "ok")
