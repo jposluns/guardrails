@@ -1,8 +1,8 @@
 +++
-title = "AIQT evidence and assurance: the proof behind the claims"
+title = "AIQT evidence and assurance: the evidence and how to check it"
 description = "The evidence behind AIQT: the release and its source, the known limitations, platform test status, documented cases from the GRC Library, and the change history. Facts not yet published are marked pending."
 canonical = "https://aiqt.ai/evidence"
-og-title = "AIQT evidence and assurance: the proof behind the claims"
+og-title = "AIQT evidence and assurance: the evidence and how to check it"
 og-description = "The evidence behind AIQT: the release and its source, the known limitations, platform test status, documented cases from the GRC Library, and the change history. Facts not yet published are marked pending."
 og-url = "https://aiqt.ai/evidence"
 sidebar-active = "evidence"
@@ -10,7 +10,7 @@ sidebar-active = "evidence"
 
 <div class="wrap pagehead">
   <p class="eyebrow">Evidence and assurance</p>
-  <h1>The proof behind the claims.</h1>
+  <h1>The evidence, and how to check it.</h1>
   <p class="lead">AIQT asks your assistant to back a claim with evidence, so this page holds AIQT
     to the same rule. Here is what is available now, what has been tested, and what is
     documented. Where a fact is not yet published, it is marked pending rather than implied.</p>
