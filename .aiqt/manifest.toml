@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "eed26fe1465bacbef9c11300d52e51342da4a61cb5cd89fa7982329d388f26e3"
+tree-sha256 = "ff7c06bcf1b4c693f2895ad72d1787e2562337eadee8b232a9eb1ae8f0c02234"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2547,8 +2547,8 @@ sha256 = "2ec973b2d55be8e79832d41c436d132381597612ca875e7d5fb1ca9a63823aeb"
 
 [[sources]]
 path = "docs/evidence.md"
-bytes = 5394
-sha256 = "078f99515f07b0c521d07122393a0b562e9e064e153bafa2325ca5cd98363fe1"
+bytes = 5416
+sha256 = "dc78aec25c4fdae5246c7e9a8b8d9c241cbeeafedea32f193a0fe57208a95e1b"
 
 [[sources]]
 path = "docs/tracker-labels.md"
@@ -3342,13 +3342,13 @@ sha256 = "906b590ba617ac93417a4cdf61541fa40a8297b9dc4b59a73570615690b8de5b"
 
 [[sources]]
 path = "site/draft-src/install-details.toml"
-bytes = 11519
-sha256 = "ad0c333004864df5d7420ab8cd34ff060caabdadb2df0ce8fa0d197b99a32eae"
+bytes = 11676
+sha256 = "9d265deb862c65ea3cf8914b3a8ca5e8a7c29e945255b61665e3fe5a9c2ff8c2"
 
 [[sources]]
 path = "site/draft-src/install.toml"
-bytes = 7060
-sha256 = "8c14b8ceeab5f900ce1852eadae9ae28544bf190f745048ffaf164a66b83d41e"
+bytes = 7153
+sha256 = "fb030cb5fe7e7dabb24c7a345a54fc8abc07fdb03bde1871af551eb897a4e036"
 
 [[sources]]
 path = "site/draft-src/license.toml"
@@ -3667,8 +3667,8 @@ sha256 = "1a1aefe548a2549b6da3dbc349affaa3641827f447d50c8ada280aac4ebc4f9b"
 
 [[sources]]
 path = "site/evidence.html"
-bytes = 9125
-sha256 = "d8ef6d34943dd6545b378393d2906a0aa314bf532325554e2551401e68c2eb55"
+bytes = 9147
+sha256 = "bb870ef0cec9262a788eefc949b71b2f2c5ca54683878fee20d90db9fcd2ac87"
 
 [[sources]]
 path = "site/favicon.svg"
@@ -3687,13 +3687,13 @@ sha256 = "033c3b34b7c0adc16bbf15adc0870025b42c97288950fcb388e8344925667125"
 
 [[sources]]
 path = "site/install/details/index.html"
-bytes = 18994
-sha256 = "a853ee5cf6262b8f308c75c07ecf732de50f0f071bdc0b09f89bc1f7be681742"
+bytes = 19108
+sha256 = "0f8abaa353680d7eb27eba39d6e5db3bcee7fee1cec1fa282f12eeac6ad4889a"
 
 [[sources]]
 path = "site/install/index.html"
-bytes = 12508
-sha256 = "7b46f9d4bd29378edd342dcdf165e8cc91698eebfbde9010d20857a5c9925422"
+bytes = 12601
+sha256 = "3837f7c6981789b400b58cabf17935a07679501b3eea20328c7558c5d6518387"
 
 [[sources]]
 path = "site/license/index.html"

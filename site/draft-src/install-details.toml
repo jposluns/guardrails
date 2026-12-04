@@ -1,5 +1,6 @@
 # The aiqt.ai draft install page (template specification sections 7.7, 7.11, 7.12 and 7.14). The
-# downloads and the evidence page link to the live site, which the draft has no copy of.
+# downloads, the evidence page and the enforcement register (/enforcement) link to the live site, which the
+# draft has no copy of.
 path = "install/details/index.html"
 title = "Install the skill"
 kind = "document"
@@ -15,7 +16,7 @@ source_href = "https://github.com/jposluns/guardrails"
 
 [[body]]
 component = "scope"
-html = '''Both shipped files are prose instructions and reference material only. They hold no executable code and make no network calls. Results still depend on the platform and the model, and you stay in charge.'''
+html = '''The skill zip and the instruction files are prose instructions and reference material only. They hold no executable code and make no network calls. Results still depend on the platform and the model, and you stay in charge.'''
 
 [[body]]
 component = "prose"
@@ -194,7 +195,7 @@ html = '''<p>Claude Code is a coding assistant. A plugin is an add-on that Claud
 <p>Each hook has written limits on what it catches. Its entry in <a href="/enforcement">the enforcement register</a> gives its technical limits.</p>
 <p>One more hook, <code>console-prefix-pretool</code>, also ships in the hooks plugin. It is not in that count, and installing the plugin does not turn it on. Once on, it checks that the assistant's recent text starts with a pattern you set. By default it only adds a note and does not block.</p>
 <p>Turning it on is not a switch: you edit a Claude Code settings file by hand. <a href="/enforcement#mechanism-hook-console-prefix-pretool">Its entry in the enforcement register</a> says exactly what to add, and gives its technical limits.</p>
-<p>Using either plugin, and also have the skill installed on its own? Claude Code loads both copies, and you will see the skill twice. You can remove the standalone copy, or keep it if you want it.</p>'''
+<p>Using either plugin, and also have the skill installed on its own? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. You can remove the standalone copy, or keep it if you want it.</p>'''
 
 [[body]]
 component = "section"

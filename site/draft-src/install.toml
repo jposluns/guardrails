@@ -72,7 +72,7 @@ text = """# Add the marketplace from the GitHub repository
 
 [[body]]
 component = "prose"
-html = '''<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. You can remove the standalone copy, or keep it if you want it.</p>'''
+html = '''<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. You can remove the standalone copy, or keep it if you want it.</p>'''
 
 [[body]]
 component = "section"
