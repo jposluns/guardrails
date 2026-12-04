@@ -1633,7 +1633,9 @@ def _quote_html(site, spec, where, root=None):
     corpus_id = str(fm.get("corpus-id"))
     if "facet" in spec:
         facet = _text(spec, where, "facet")
-        if facet not in _QUOTE_FACETS or str(fm.get("facet")) != facet:
+        if facet not in _QUOTE_FACETS:
+            raise RefusedPage("{}: facet {!r} is not one of {}".format(where, facet, ", ".join(_QUOTE_FACETS)))
+        if str(fm.get("facet")) != facet:
             raise RefusedPage("{}: {} names facet {!r}, not {!r}".format(where, rel, fm.get("facet"), facet))
     tags = assignments.get(corpus_id)
     if not isinstance(tags, list) or not tags or not all(isinstance(tag, str) for tag in tags):
@@ -3719,72 +3721,196 @@ _QUOTE_FIXTURE_RULE = ("---\ncorpus-id: fxrule\norigin: pack\nfamily: aiqt\ntier
                        " third clause.\n\nLater paragraph.\n")
 
 
-def _quote_fixture(tmp, rule=_QUOTE_FIXTURE_RULE, rows=None, detail=()):
+_QUOTE_FIXTURE_ROWS = [("fxrule.1", 12, 12, "First clause here."),
+                       ("fxrule.2", 12, 13, "Second\nclause `x` here"),
+                       ("fxrule.3", 13, 13, "third clause.")]
+_QUOTE_FIXTURE_APPLIES = '[assignments]\nfxrule = ["always"]\n'
+_QUOTE_FIXTURE_VOCABULARY = ("# " + _QUOTE_UNION_LINE + '\nversion = 1\n\n[[condition]]\nslug = "always"\n'
+                             'question = "Q?"\n\n[[profile]]\nname = "Chat"\nconditions = ["always"]\n')
+
+
+def _quote_fixture(tmp, rule=_QUOTE_FIXTURE_RULE, rows=None, detail=(), digest_of=_QUOTE_FIXTURE_RULE,
+                   files=None, register=None, applies=_QUOTE_FIXTURE_APPLIES,
+                   vocabulary=_QUOTE_FIXTURE_VOCABULARY):
     """A fixture root under `tmp` for the quote component: one rule file, its register rows, its tags and a
-    vocabulary. `rows` is [(clause id, start line, end line, canonical text)]; the digest is that of
-    _QUOTE_FIXTURE_RULE, so a changed `rule` no longer matches it. A clause id in `detail` gets
-    layer = "detail"; every other row is core."""
+    vocabulary. `rows` is [(clause id, start line, end line, canonical text)], each optionally followed by a
+    dict of raw TOML values that replace that row's fields (None drops the field). The digest is that of
+    `digest_of` (_QUOTE_FIXTURE_RULE by default), so a changed `rule` no longer matches it unless
+    `digest_of` changes with it. A clause id in `detail` gets layer = "detail"; every other row is core.
+    `files` maps further root-relative paths to their text; `register`, `applies` and `vocabulary` replace
+    the text of clauses.toml, applies.toml and applicability.toml."""
     core = Path(tmp) / ".aiqt" / "core"
     (core / "rules").mkdir(parents=True)
     (core / "rules" / "accur-fixture.md").write_text(rule, encoding="utf-8")
-    digest = hashlib.sha256(_QUOTE_FIXTURE_RULE.encode("utf-8")).hexdigest()
-    rows = rows if rows is not None else [("fxrule.1", 12, 12, "First clause here."),
-                                          ("fxrule.2", 12, 13, "Second\nclause `x` here"),
-                                          ("fxrule.3", 13, 13, "third clause.")]
-    register = "".join(
-        '[[clause]]\nclause-id = "{}"\ncorpus-id = "fxrule"\nsource-path = ".aiqt/core/rules/accur-fixture.md"\n'
-        'start-line = {}\nend-line = {}\ncanonical-text = {}\nsource-digest = "{}"\nlayer = "{}"\n\n'.format(
-            cid, first, last, json.dumps(text), digest, "detail" if cid in detail else "core")
-        for cid, first, last, text in rows)
+    for rel, content in (files or {}).items():
+        (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+        (Path(tmp) / rel).write_text(content, encoding="utf-8")
+    digest = hashlib.sha256(digest_of.encode("utf-8")).hexdigest()
+    if register is None:
+        register = ""
+        for row in (rows if rows is not None else _QUOTE_FIXTURE_ROWS):
+            cid, first, last, text = row[:4]
+            fields = {"clause-id": json.dumps(cid), "corpus-id": '"fxrule"',
+                      "source-path": '".aiqt/core/rules/accur-fixture.md"', "start-line": str(first),
+                      "end-line": str(last), "canonical-text": json.dumps(text),
+                      "source-digest": json.dumps(digest),
+                      "layer": '"detail"' if cid in detail else '"core"'}
+            fields.update(row[4] if len(row) > 4 else {})
+            register += "[[clause]]\n" + "".join("{} = {}\n".format(key, value) for key, value in fields.items()
+                                                 if value is not None) + "\n"
     (core / "clauses.toml").write_text(register, encoding="utf-8")
-    (core / "applies.toml").write_text('[assignments]\nfxrule = ["always"]\n', encoding="utf-8")
-    (core / "applicability.toml").write_text(
-        "# " + _QUOTE_UNION_LINE + '\nversion = 1\n\n[[condition]]\nslug = "always"\nquestion = "Q?"\n\n'
-        '[[profile]]\nname = "Chat"\nconditions = ["always"]\n', encoding="utf-8")
+    (core / "applies.toml").write_text(applies, encoding="utf-8")
+    (core / "applicability.toml").write_text(vocabulary, encoding="utf-8")
     return Path(tmp)
 
 
-def _quote_self_test(expect, refused, accepted):
-    """Rows for the quote and conditions components against fixture roots (never the live register)."""
+def _quote_self_test(expect, accepted):
+    """Rows for the quote and conditions components against fixture roots (never the live register; the two
+    key rows at the end are refused before any register is read)."""
     ids = ["fxrule.1", "fxrule.2", "fxrule.3"]
+    rel = ".aiqt/core/rules/accur-fixture.md"
+    first, second, third = _QUOTE_FIXTURE_ROWS
+    outside = ".aiqt/core/rules/../../../outside.md"
+    bogus = _QUOTE_FIXTURE_RULE.replace("facet: ACCUR", "facet: BOGUS")
+    listed = "fx: clauses must be a non-empty list of distinct clause ids"
+    window = "fx: fxrule.1 has a line window outside " + rel
+    no_tags = "fx: fxrule has no tags in .aiqt/core/applies.toml"
+    lacks = ("quote data: a clauses.toml row lacks one of clause-id, corpus-id, source-path, start-line, "
+             "end-line, canonical-text, source-digest, layer")
+
+    def refused(name, callable_, *args, reason):
+        """callable_(*args) must raise RefusedPage whose whole message is `reason`. Another message, another
+        exception or no refusal fails the row named `name`, and the rows after it still run, so each row
+        tests its own check: with that check gone, a later check's refusal or a crash fails the row."""
+        try:
+            callable_(*args)
+        except RefusedPage as exc:
+            expect(name, str(exc) == reason, "expected the refusal {!r}, got {!r}".format(reason, str(exc)))
+            return
+        except Exception as exc:  # a crash with the check gone fails this row, not the whole self-test
+            expect(name, False, "expected the refusal {!r}, got {}: {}".format(reason, type(exc).__name__, exc))
+            return
+        expect(name, False, "expected the refusal {!r}, got none".format(reason))
+
+    # One refusal row per check in _quote_data and _quote_html: (row, _quote_fixture keywords, clauses, facet
+    # or None, the exact refusal). Each input passes every other check, so the row fails when its own check
+    # is removed.
+    cases = (
+        ("quote/clauses-not-a-list", {}, "fxrule.1", None, listed),
+        ("quote/clauses-empty", {}, [], None, listed),
+        ("quote/clauses-not-text", {}, [1], None, listed),
+        ("quote/clauses-repeated", {}, ids + ["fxrule.1"], None, listed),
+        ("quote/unknown-id", {}, ["fxrule.9"], None, "fx: 'fxrule.9' is not in .aiqt/core/clauses.toml"),
+        ("quote/non-core", {"detail": ("fxrule.3",)}, ids, None, "fx: 'fxrule.3' is not a core clause"),
+        ("quote/two-files", {"rows": [first, second, third, ("fxrule.4", 15, 15, "Later paragraph.", {
+            "source-path": json.dumps(".aiqt/core/rules/accur-other.md")})],
+            "files": {".aiqt/core/rules/accur-other.md": _QUOTE_FIXTURE_RULE}},
+         ["fxrule.1", "fxrule.4"], None, "fx: one quote names clauses of one rule file"),
+        # The file exists outside the rules folder and matches its rows, so only the path check refuses it.
+        ("quote/path-outside-rules", {"rows": [row + ({"source-path": json.dumps(outside)},)
+                                               for row in _QUOTE_FIXTURE_ROWS],
+                                      "files": {"outside.md": _QUOTE_FIXTURE_RULE}},
+         ids, None, "fx: {!r} is not a rule file path".format(outside)),
+        # The edit is outside every clause text, so only the digest check can refuse this root.
+        ("quote/digest-mismatch",
+         {"rule": _QUOTE_FIXTURE_RULE.replace("Later paragraph.", "Later paragraph, edited.")},
+         ids, None, "fx: fxrule.1 source-digest does not match " + rel),
+        ("quote/window-start-zero", {"rows": [("fxrule.1", 0, 12, first[3]), second, third]}, ids, None, window),
+        ("quote/window-past-end", {"rows": [("fxrule.1", 12, 99, first[3]), second, third]}, ids, None, window),
+        ("quote/window-reversed", {"rows": [("fxrule.1", 13, 12, first[3]), second, third]}, ids, None, window),
+        ("quote/window-not-a-number", {"rows": [first + ({"start-line": '"12"'},), second, third]}, ids, None,
+         window),
+        ("quote/canonical-absent", {"rows": [("fxrule.1", 12, 12, "Absent text."), second, third]}, ids, None,
+         "fx: fxrule.1 canonical-text is not once in lines 12 to 12 of " + rel),
+        ("quote/canonical-twice", {"rows": [("fxrule.1", 12, 13, "here"), second, third]}, ids, None,
+         "fx: fxrule.1 canonical-text is not once in lines 12 to 13 of " + rel),
+        ("quote/crosses-paragraphs", {"rows": [first, second, ("fxrule.3", 13, 15, "third clause.\n\nLater "
+                                                                "paragraph.")]},
+         ids, None, "fx: a clause crosses a paragraph boundary in " + rel),
+        ("quote/unlisted-clause", {}, ids[:2], None,
+         "fx: the quoted paragraph also holds fxrule.3; list them or quote another paragraph"),
+        ("quote/outside-body", {"rows": list(_QUOTE_FIXTURE_ROWS) + [("fxrule.4", 10, 10, "Fixture rule")]},
+         ids + ["fxrule.4"], None, "fx: a named clause lies outside the rule body of " + rel),
+        # The rule file itself names the unknown facet, so only the facet list refuses it.
+        ("quote/facet-unknown", {"rule": bogus, "digest_of": bogus}, ids, "BOGUS",
+         "fx: facet 'BOGUS' is not one of ACCUR, INTEG, QUALI, TRUST, COST"),
+        ("quote/facet-mismatch", {}, ids, "TRUST", "fx: {} names facet 'ACCUR', not 'TRUST'".format(rel)),
+        ("quote/tags-missing", {"applies": '[assignments]\nother = ["always"]\n'}, ids, None, no_tags),
+        ("quote/tags-not-a-list", {"applies": '[assignments]\nfxrule = "always"\n'}, ids, None, no_tags),
+        ("quote/tags-empty", {"applies": "[assignments]\nfxrule = []\n"}, ids, None, no_tags),
+        ("quote/tags-not-text", {"applies": "[assignments]\nfxrule = [1]\n"}, ids, None, no_tags),
+        ("quote/overlap", {"rows": [first, ("fxrule.2", 12, 13, "here. Second\nclause `x` here"), third]},
+         ids, None, "fx: clauses fxrule.2 overlap another clause"),
+        # A clause that ends inside a word: the pieces, joined with spaces, split that word.
+        ("quote/pieces-rejoin", {"rows": [("fxrule.1", 12, 12, "First cla"), second, third]}, ids, None,
+         "fx: the quoted pieces do not give back the paragraph"),
+        ("quote/register-row-field", {"rows": [first, second, third + ({"layer": None},)]}, ids, None, lacks),
+        ("quote/register-row-not-a-table", {"register": "clause = [1]\n"}, ids, None, lacks),
+        ("quote/no-assignments", {"applies": "version = 1\n"}, ids, None,
+         "quote data: applies.toml has no [assignments] table"),
+    )
+    vocabulary = _QUOTE_FIXTURE_VOCABULARY
+    condition = '[[condition]]\nslug = "always"\nquestion = "Q?"\n\n'
+    profile = '[[profile]]\nname = "Chat"\nconditions = ["always"]\n'
+    union = "fx: applicability.toml no longer says {!r}".format(_QUOTE_UNION_LINE)
+    lists = "fx: applicability.toml lacks conditions or profiles"
+    bad_condition = "fx: a condition in applicability.toml is malformed"
+    bad_profile = "fx: a profile in applicability.toml is malformed"
+    # One refusal row per check in _conditions_html: (row, applicability.toml text, the exact refusal).
+    vocabulary_cases = (
+        ("quote/conditions-union-absent", vocabulary.replace("# " + _QUOTE_UNION_LINE + "\n", ""), union),
+        ("quote/conditions-union-twice", "# " + _QUOTE_UNION_LINE + "\n" + vocabulary, union),
+        ("quote/conditions-none", vocabulary.replace(condition, ""), lists),
+        ("quote/conditions-empty", vocabulary.replace(condition, "condition = []\n\n"), lists),
+        ("quote/profiles-none", vocabulary.replace(profile, ""), lists),
+        ("quote/profiles-empty", vocabulary.replace(profile, "").replace("version = 1\n",
+                                                                         "version = 1\nprofile = []\n"), lists),
+        ("quote/condition-slug-not-text", vocabulary.replace('slug = "always"', "slug = 3"), bad_condition),
+        ("quote/condition-slug-not-an-id", vocabulary.replace('slug = "always"', 'slug = "two words"'),
+         bad_condition),
+        ("quote/condition-question-missing", vocabulary.replace('question = "Q?"\n', ""), bad_condition),
+        ("quote/profile-name-missing", vocabulary.replace('name = "Chat"\n', ""), bad_profile),
+        ("quote/profile-conditions-not-a-list",
+         vocabulary.replace('conditions = ["always"]', 'conditions = "always"'), bad_profile),
+    )
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-quote-") as tmp:
         root = _quote_fixture(Path(tmp) / "ok")
         out = accepted("quote/renders", _quote_html, None, {"clauses": ids, "facet": "ACCUR"}, "fx", root)
         expect("quote/word-for-word", "<p>Second clause <code>x</code> here;</p>" in out
                and "<p>third clause.</p>" in out and "Later paragraph" not in out, out)
         expect("quote/footer", "lines 12 to 13, paragraph 1 of 2" in out and 'href="#cond-always"' in out, out)
-        # Each refusal row names the message of its own check (reason=), so the row fails when that check is
-        # gone, even if a later check refuses the same input.
-        refused("quote/unknown-id", _quote_html, None, {"clauses": ["fxrule.9"]}, "fx", root,
-                reason="'fxrule.9' is not in .aiqt/core/clauses.toml")
-        refused("quote/unlisted-clause", _quote_html, None, {"clauses": ids[:2]}, "fx", root,
-                reason="the quoted paragraph also holds fxrule.3;")
-        refused("quote/facet-mismatch", _quote_html, None, {"clauses": ids, "facet": "TRUST"}, "fx", root,
-                reason="names facet 'ACCUR', not 'TRUST'")
         cond = accepted("quote/conditions", _conditions_html, None, {}, "fx", root)
         expect("quote/conditions-quoted", _QUOTE_UNION_LINE in cond and '<li id="cond-always">' in cond, cond)
-        # The edit is outside every clause text, so only the digest check can refuse this root.
-        edited = _quote_fixture(Path(tmp) / "edited",
-                                rule=_QUOTE_FIXTURE_RULE.replace("Later paragraph.", "Later paragraph, edited."))
-        refused("quote/digest-mismatch", _quote_html, None, {"clauses": ids}, "fx", edited,
-                reason="fxrule.1 source-digest does not match")
-        noncore = _quote_fixture(Path(tmp) / "noncore", detail=("fxrule.3",))
-        refused("quote/non-core", _quote_html, None, {"clauses": ids}, "fx", noncore,
-                reason="'fxrule.3' is not a core clause")
+        for number, (name, keywords, clauses, facet, reason) in enumerate(cases):
+            spec = {"clauses": clauses} if facet is None else {"clauses": clauses, "facet": facet}
+            refused(name, _quote_html, None, spec, "fx", _quote_fixture(Path(tmp) / "case-{}".format(number),
+                                                                       **keywords), reason=reason)
+        for number, (name, text, reason) in enumerate(vocabulary_cases):
+            refused(name, _conditions_html, None, {}, "fx",
+                    _quote_fixture(Path(tmp) / "vocabulary-{}".format(number), vocabulary=text), reason=reason)
         gap = _quote_fixture(Path(tmp) / "gap", rows=[("fxrule.1", 12, 12, "First clause"),
                                                        ("fxrule.2", 12, 13, "Second\nclause `x` here"),
                                                        ("fxrule.3", 13, 13, "third clause.")])
         gap_out = accepted("quote/gap-kept", _quote_html, None, {"clauses": ids}, "fx", gap)
         expect("quote/gap-kept-unlabelled", '<span class="n"></span><div><p>here.</p>' in gap_out, gap_out)
-    # The Markdown screen refuses exactly what _quote_inline says; other marks stay plain text.
-    marks = 'holds "*", "[" or "](", or an odd number of backticks'
+    # The Markdown screen refuses each mark _quote_inline names, one row per mark (the "[" row holds no "](",
+    # and the "](" row no "["); other marks stay plain text, and the text is escaped inside and outside <code>.
+    marks = 'fx: quoted text holds "*", "[" or "](", or an odd number of backticks'
     refused("quote/markdown-star", _quote_inline, "an *emphasis* word", "fx", reason=marks)
     refused("quote/markdown-link", _quote_inline, "a [link](x) here", "fx", reason=marks)
+    refused("quote/markdown-bracket", _quote_inline, "a [b] c", "fx", reason=marks)
+    refused("quote/markdown-link-close", _quote_inline, "a ](x) c", "fx", reason=marks)
     refused("quote/markdown-odd-backtick", _quote_inline, "a `code span", "fx", reason=marks)
     plain = accepted("quote/markdown-other-plain", _quote_inline, "a _b_ c\n# d", "fx")
     expect("quote/markdown-other-plain-text", plain == "a _b_ c # d", plain)
+    escaped = accepted("quote/escaped-text", _quote_inline, "a <b> & c", "fx")
+    expect("quote/escaped-text", escaped == "a &lt;b&gt; &amp; c", escaped)
+    escaped_code = accepted("quote/escaped-code", _quote_inline, "`<c> & d`", "fx")
+    expect("quote/escaped-code", escaped_code == "<code>&lt;c&gt; &amp; d</code>", escaped_code)
     refused("quote/no-html-key", COMPONENTS["quote"], None,
-            {"component": "quote", "clauses": ids, "html": "<p>x</p>"}, "fx")
+            {"component": "quote", "clauses": ids, "html": "<p>x</p>"}, "fx", reason="fx: unknown key(s) html")
+    refused("quote/missing-clauses-key", COMPONENTS["quote"], None, {"component": "quote"}, "fx",
+            reason="fx: missing key(s) clauses")
 
 
 def _self_test():
@@ -3823,7 +3949,7 @@ def _self_test_cases(fixture_root):
             failures.append("{}: expected no refusal, got {}".format(name, exc))
             return ""
 
-    _quote_self_test(expect, refused, accepted)
+    _quote_self_test(expect, accepted)
 
     # The declared build is the promoted one (base "/", pages at each live root); most fixtures below are
     # the same pages built in their staged form (staged_sites), so the staging rules keep their cases. The
