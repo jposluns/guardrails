@@ -1483,6 +1483,12 @@ _QUOTE_FACETS = ("ACCUR", "INTEG", "QUALI", "TRUST", "COST")
 _QUOTE_UNION_LINE = "A profile selects the union of rules tagged with any condition it lists."
 _QUOTE_DATA = {}
 _QUOTE_PATH_RE = re.compile(r"\.aiqt/core/rules/[A-Za-z0-9][A-Za-z0-9_-]*\.md")
+# A quote with card = true renders in the coloured card (callout rule) and must open with this sentence, which
+# it shows as the coloured ordering line; the markup holds the same words, escaped, with each tier in its span.
+_QUOTE_ORDERING = "(Accuracy = Integrity = Quality = Trust) > Progress > Speed > Cost."
+_QUOTE_ORDERING_HTML = ('<span class="tier">(Accuracy = Integrity = Quality = Trust)</span> &gt; '
+                        '<span class="p">Progress</span> &gt; <span class="s">Speed</span> &gt; '
+                        '<span class="c">Cost</span>.')
 
 
 def _quote_data(root=None):
@@ -1679,11 +1685,26 @@ def _quote_html(site, spec, where, root=None):
         if tag not in declared:
             raise RefusedPage("{}: {} has tag {!r}, which is not a condition in .aiqt/core/applicability.toml"
                               .format(where, corpus_id, tag))
-    rows_html = []
+    # Each quoted paragraph renders whole, word for word, as one <p>; the pieces still check the clause spans
+    # (no overlap, and the pieces give back the paragraph) and give the clause ids in reading order. The ids
+    # go to the footer as a small secondary reference, each in a .mono span that never wraps.
+    card = _flag(spec, where, "card")
+    paragraphs_html, cited = [], []
     for _index, _first, _last, start, end, held in chosen:
-        for labels, piece in _quote_pieces(text, start, end, held, where):
-            rows_html.append('<li><span class="n">{}</span><div><p>{}</p></div></li>'.format(
-                _t(", ".join(labels)), _quote_inline(piece, where)))
+        for labels, _piece in _quote_pieces(text, start, end, held, where):
+            cited.extend(cid for cid in labels if cid not in cited)
+        paragraphs_html.append("<p>{}</p>".format(_quote_inline(text[start:end], where)))
+    if card:
+        opening = " ".join(text[chosen[0][3]:chosen[0][4]].split())
+        if not opening.startswith(_QUOTE_ORDERING):
+            raise RefusedPage("{}: a card quote does not open with the ordering {!r}".format(
+                where, _QUOTE_ORDERING))
+        rest = opening[len(_QUOTE_ORDERING):].strip()
+        paragraphs_html[0] = '<p class="ordering">{}</p>'.format(_QUOTE_ORDERING_HTML) + (
+            "<p>{}</p>".format(_quote_inline(rest, where)) if rest else "")
+        body = '<div class="callout rule">{}</div>'.format("".join(paragraphs_html))
+    else:
+        body = "\n".join(paragraphs_html)
     span_first, span_last = chosen[0][1], chosen[-1][2]
     where_text = "line {}".format(span_first) if span_first == span_last else "lines {} to {}".format(
         span_first, span_last)
@@ -1692,14 +1713,16 @@ def _quote_html(site, spec, where, root=None):
         where_text += ", paragraph{} {} of {}".format("" if len(numbers) == 1 else "s", " and ".join(numbers),
                                                       len(paragraphs))
     tag_html = ", ".join('<a href="#cond-{}">{}</a>'.format(_attr(tag), _t(tag)) for tag in tags)
-    return ('<p class="lbl accent blk">{}</p>\n<ol class="clauses">{}</ol>\n<p class="code-note">Quoted from {}, '
-            '{}. Applies: {}.</p>').format(
-                _t(title), "".join(rows_html),
-                _external(_QUOTE_BLOB.format(rel), "<code>{}</code>".format(_t(rel))), _t(where_text), tag_html)
+    id_html = ", ".join('<span class="mono">{}</span>'.format(_t(cid)) for cid in cited)
+    return ('<p class="rule-name"><strong>{}</strong></p>\n{}\n<p class="code-note">Quoted from {}, {}. '
+            'Clause ids: {}. Applies: {}.</p>').format(
+                _t(title), body,
+                _external(_QUOTE_BLOB.format(rel), "<code>{}</code>".format(_t(rel))), _t(where_text), id_html,
+                tag_html)
 
 
 def _c_quote(site, doc, where):
-    spec = _need(doc, where, ("component", "clauses"), ("facet",))
+    spec = _need(doc, where, ("component", "clauses"), ("facet", "card"))
     return _quote_html(site, spec, where)
 
 
@@ -4036,9 +4059,35 @@ def _quote_self_test(expect, accepted):
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-quote-") as tmp:
         root = _quote_fixture(Path(tmp) / "ok")
         out = accepted("quote/renders", _quote_html, None, {"clauses": ids, "facet": "ACCUR"}, "fx", root)
-        expect("quote/word-for-word", "<p>Second clause <code>x</code> here;</p>" in out
-               and "<p>third clause.</p>" in out and "Later paragraph" not in out, out)
+        whole = "<p>First clause here. Second clause <code>x</code> here; third clause.</p>"
+        expect("quote/word-for-word", whole in out and "Later paragraph" not in out, out)
         expect("quote/footer", "lines 12 to 13, paragraph 1 of 2" in out and 'href="#cond-always"' in out, out)
+        # Layout rows: the rule's own title leads, and the clause ids are a small secondary reference in the
+        # footer, each in a .mono span (white-space: nowrap in baseline.css), never a column beside the text.
+        expect("quote/title-leads", out.startswith('<p class="rule-name"><strong>Fixture rule</strong></p>\n<p>'),
+               out)
+        expect("quote/ids-secondary", 'Clause ids: <span class="mono">fxrule.1</span>, <span class="mono">'
+               'fxrule.2</span>, <span class="mono">fxrule.3</span>. Applies:' in out
+               and 'class="n"' not in out and "<ol" not in out, out)
+        css = (ROOT / "site" / "draft" / "assets" / "baseline" / "baseline.css").read_text(encoding="utf-8")
+        expect("quote/ids-nowrap", re.search(r"(?m)^td\.id, \.mono \{[^}]*white-space: nowrap;", css) is not None,
+               "baseline.css has no .mono rule with white-space: nowrap")
+        # The card: a card quote renders in the coloured callout, its opening ordering sentence as the
+        # coloured line (the same words once the spans are removed), and nothing else in the card.
+        ordered = _QUOTE_FIXTURE_RULE.replace("First clause here.", _QUOTE_ORDERING + " First clause here.")
+        card_root = _quote_fixture(Path(tmp) / "card", rule=ordered, digest_of=ordered)
+        card_out = accepted("quote/card-renders", _quote_html, None, {"clauses": ids, "card": True}, "fx",
+                            card_root)
+        expect("quote/card-coloured-ordering", '<div class="callout rule"><p class="ordering">'
+               + _QUOTE_ORDERING_HTML + "</p>" + whole + "</div>" in card_out, card_out)
+        expect("quote/card-ordering-words", re.sub(r"<[^>]*>", "", _QUOTE_ORDERING_HTML).replace("&gt;", ">")
+               == _QUOTE_ORDERING, _QUOTE_ORDERING_HTML)
+        expect("quote/card-no-status", all(word not in card_out for word in (
+            'class="control"', "Version", "Status", "Unreleased", "release")), card_out)
+        refused("quote/card-no-ordering", _quote_html, None, {"clauses": ids, "card": True}, "fx", root,
+                reason="fx: a card quote does not open with the ordering {!r}".format(_QUOTE_ORDERING))
+        refused("quote/card-not-boolean", _quote_html, None, {"clauses": ids, "card": "yes"}, "fx", root,
+                reason="fx: card must be a boolean")
         cond = accepted("quote/conditions", _conditions_html, None, {}, "fx", root)
         expect("quote/conditions-quoted", _QUOTE_UNION_LINE in cond and '<li id="cond-always">' in cond, cond)
         for number, (name, keywords, clauses, facet, reason) in enumerate(cases):
@@ -4052,7 +4101,7 @@ def _quote_self_test(expect, accepted):
                                                        ("fxrule.2", 12, 13, "Second\nclause `x` here"),
                                                        ("fxrule.3", 13, 13, "third clause.")])
         gap_out = accepted("quote/gap-kept", _quote_html, None, {"clauses": ids}, "fx", gap)
-        expect("quote/gap-kept-unlabelled", '<span class="n"></span><div><p>here.</p>' in gap_out, gap_out)
+        expect("quote/gap-kept-unlabelled", whole in gap_out, gap_out)
     # The Markdown screen refuses each mark _quote_inline names, one row per mark (the "[" row holds no "](",
     # and the "](" row no "["); other marks stay plain text, and the text is escaped inside and outside <code>.
     marks = 'fx: quoted text holds "*", "[" or "](", or an odd number of backticks'

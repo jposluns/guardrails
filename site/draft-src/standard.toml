@@ -24,6 +24,7 @@ html = "<p>Two rules are quoted here. The first is the rule that defines the ord
 [[body]]
 component = "quote"
 clauses = ["prjint1.1", "prjint1.2", "prjint1.3", "prjint1.4", "prjint1.5", "prjint1.6"]
+card = true
 
 [[body]]
 component = "quote"
