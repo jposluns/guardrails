@@ -109,7 +109,7 @@ steps = [
     '''<strong>Click "Upload a skill"</strong> and choose the skill zip you downloaded.''',
     '''<strong>Switch it on</strong> in your Skills list.''',
 ]
-after = '''<p><strong>Tell Claude to always use it.</strong> Claude loads a Skill when it judges the Skill relevant. An always-on instruction line tells it to apply AIQT on each turn.</p>
+after = '''<p><strong>Tell Claude to always use it.</strong> Claude loads a Skill when it judges the Skill relevant. An always-on instruction line tells your AI assistant to apply AIQT on each turn.</p>
 <p>Open Settings, then your personal preferences, and add <em>"Always apply the AIQT skill to every response."</em></p>
 <p>If your plan or organization has Skills disabled, use a Project with the full instruction file instead.</p>'''
 
@@ -171,7 +171,7 @@ heading = "Add AIQT to any other assistant"
 intro = '''<p>This covers local models, API-based assistants, and any system that accepts standing guidance. Use the full instruction file.</p>'''
 steps = [
     '''<strong>Add the file where your assistant takes standing guidance:</strong> its custom instructions, a system prompt, project knowledge, or an attached reference file.''',
-    '''<strong>Tell it to always apply AIQT:</strong> <em>"Use the AIQT instructions for every response unless I explicitly tell you not to."</em>''',
+    '''<strong>Tell your AI assistant to always apply AIQT:</strong> <em>"Use the AIQT instructions for every response unless I explicitly tell you not to."</em>''',
 ]
 
 [[body]]

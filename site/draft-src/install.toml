@@ -25,7 +25,7 @@ html = '''<p>Using Gemini CLI or Antigravity CLI (<code>agy</code>)? Which one y
 
 [[body]]
 component = "prose"
-html = '''<p>An example of what AIQT asks of your assistant: once AIQT is installed, ask it <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If it does not know which library your team uses, an assistant applying AIQT should say so rather than invent a number. An assistant without AIQT may answer the same way, so this is not proof.</p>'''
+html = '''<p>AIQT requires your AI assistant to say what it does not know instead of guessing. Try it once AIQT is installed: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If your AI assistant does not know which library your team uses, it should tell you it needs to know before it gives a number.</p>'''
 
 [[body]]
 component = "section"
