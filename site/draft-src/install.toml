@@ -21,10 +21,6 @@ note = "Paste it into Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, C
 
 [[body]]
 component = "prose"
-html = '''<p>Using Gemini CLI or Antigravity CLI (<code>agy</code>)? Which one you can use depends on your Google plan or key. Paste the prompt into the one yours supports (sources: <a href="https://github.com/google-gemini/gemini-cli/discussions/27274" target="_blank" rel="noopener noreferrer">Gemini CLI notice<span class="vh"> (opens in a new tab)</span></a> and <a href="https://antigravity.google/docs/skills" target="_blank" rel="noopener noreferrer">Antigravity skills<span class="vh"> (opens in a new tab)</span></a>).</p>'''
-
-[[body]]
-component = "prose"
 html = '''<p>AIQT requires your AI assistant to say what it does not know instead of guessing. Try it once AIQT is installed: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If your AI assistant does not know which library your team uses, it should tell you it needs to know before it gives a number.</p>'''
 
 [[body]]

@@ -205,7 +205,7 @@ id = "verify"
 [[body]]
 component = "prose"
 html = '''<p>In a new chat, ask <em>"Which standard are you applying, and what does it require of you?"</em> A set-up assistant should name AIQT and sum up its order of priorities: accuracy, integrity, quality, and trust come before progress, speed, and cost. This shows the text loaded; it is not proof the assistant will follow it.</p>
-<p>Then a behaviour check, with a question it cannot answer without knowing your team's software: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If it does not know which library your team uses, an assistant applying AIQT should say so rather than invent a number. An assistant without AIQT may answer the same way, so this is not proof either.</p>'''
+<p>Then a behaviour check, with a question it cannot answer without knowing your team's software: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If it does not know which library your team uses, an assistant applying AIQT should say so rather than invent a number. That is what AIQT requires of your AI assistant: to say what it does not know instead of guessing.</p>'''
 
 [[body]]
 component = "next"
