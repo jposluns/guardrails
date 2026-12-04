@@ -75,7 +75,7 @@ heading = "Everyday moments, both ways"
 
 [[body]]
 component = "prose"
-html = "<p>You do not need to write code to feel these. Each one is an ordinary moment with a chat assistant, shown twice: once the frustrating way, once with the standard holding.</p>"
+html = "<p>You do not need to write code to feel these: ordinary moments with a chat assistant.</p>"
 
 [[body]]
 component = "clauses"
@@ -103,7 +103,7 @@ heading = "The wasted afternoon, both ways"
 
 [[body]]
 component = "prose"
-html = "<p>Anyone who has paired with a coding assistant knows these four. Each shows the same moment twice: once with the plausible shortcut taken, once with the guardrail holding.</p>"
+html = "<p>Four moments anyone who has paired with a coding assistant will recognize.</p>"
 
 [[body]]
 component = "clauses"
@@ -131,7 +131,7 @@ heading = "Where AIQT was built, used, and tested on itself"
 
 [[body]]
 component = "prose"
-html = "<p>These five are drawn from the GRC Library's own history, the project that built AIQT and held itself to it first. They name the tension, then show the same moment resolved twice: once with the shortcut taken, once with the standard applied.</p>"
+html = "<p>Five calls from the GRC Library, the project that built AIQT and held itself to it first. Each names the two values in tension.</p>"
 
 [[body]]
 component = "clauses"
@@ -150,7 +150,7 @@ html = "<p><strong>Speed vs Trust</strong></p><p><em>Without AIQT.</em> The requ
 
 [[body.items]]
 n = "3.12"
-html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check treats \"the file exists\" as \"the delivery is complete\", and a half-written file passes. The cheap fix is to patch that one check and move on. The same shape of gap survives in every other check that trusts an input unable to answer its question, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> The instance is fixed with an explicit end-of-delivery marker, its limits stated plainly, and the lesson becomes a standing guardrail: every consequential check must ask whether its input can, even in principle, answer the question asked of it. The class is closed, not only the case. Paying once for the guardrail is cheaper than paying per defect.</p>"
+html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check treats \"the file exists\" as \"the delivery is complete\", and a half-written file passes. The cheap fix is to patch that one check and move on. The same shape of gap survives in every other check that trusts an input unable to answer its question, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> The instance is fixed with an explicit end-of-delivery marker (a line written at the end of a finished delivery, so a check can tell \"complete\" from \"cut off\"), its limits stated plainly, and the lesson becomes a standing guardrail: every consequential check must ask whether its input can, even in principle, answer the question asked of it. The class is closed, not only the case. Paying once for the guardrail is cheaper than paying per defect.</p>"
 
 [[body.items]]
 n = "3.13"

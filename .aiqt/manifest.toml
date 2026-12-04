@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "86d117d68751cbec5cd16d0bb305b577a248619f705318f9edee1e27a9a8f6b3"
+tree-sha256 = "8e47a40ae2ba842f9e4a9e1eb999d92da31ab6c9b4422ddb53549d2c13edff53"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3367,8 +3367,8 @@ sha256 = "2d42d232d872eda17463889371672aeed1f1a92dcd155ff4c51b1716989b5ffe"
 
 [[sources]]
 path = "site/draft-src/standard.toml"
-bytes = 12645
-sha256 = "d08ba7eec579f657aad35de096f3d4129206754cc0e5c3a8a2a65179e8bb4a95"
+bytes = 12453
+sha256 = "f47b77c83f2657196cea41ee1e4980a139eba961e9d0d25678afa8cfc17ca564"
 
 [[sources]]
 path = "site/draft-src/teams.toml"
@@ -3727,8 +3727,8 @@ sha256 = "c0402bd8eefbdea30d79a35f2aa4390732fd505033ec65ea2b9733e8176bb377"
 
 [[sources]]
 path = "site/standard/index.html"
-bytes = 19573
-sha256 = "97e0d9797d62e03d77e5619aa33fffc4730729b36d22f4ea6f79b45af83f52e7"
+bytes = 19377
+sha256 = "157a48d50eec24be5fc52062307087794583b02e04a07a7778fde533d28af052"
 
 [[sources]]
 path = "site/styles.css"
