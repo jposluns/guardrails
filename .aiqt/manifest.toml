@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "4d70752e74938e53de1300c8d91f49d1aa8f718d48df83ce3114d9cf56cd811b"
+tree-sha256 = "71d52346d74a1c9b233c228972646ceba667a339ca2cdf9bdb6a71192fa8904f"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3337,8 +3337,8 @@ sha256 = "b9fcfa65c4b47a6ca28adaf744e7400715b7fc9d5ab93fe665161bfb4d8cab53"
 
 [[sources]]
 path = "site/draft-src/home.toml"
-bytes = 4598
-sha256 = "4fb88e6f34007dcb46dd8a5ef221cddadf9c108a58f340d8053155a49945f16c"
+bytes = 4883
+sha256 = "26f9c04d7e418dedfbc4821c11e5b02f97739c004f4f234d4d7122619caf5985"
 
 [[sources]]
 path = "site/draft-src/install-details.toml"
@@ -3682,8 +3682,8 @@ sha256 = "3f2bd5a3e72701135a9b9e74ad2805b211b26bbf1705d814debbd0ab2ae01053"
 
 [[sources]]
 path = "site/index.html"
-bytes = 11692
-sha256 = "63567ef486de814b73a70d9a80d9d0fdf22ae9ab63663fec91c7a503158f856c"
+bytes = 11977
+sha256 = "10ea151ecd275ac06147e2280e2f11985e53fa638a28e91adc27a5afb312d4df"
 
 [[sources]]
 path = "site/install/details/index.html"
