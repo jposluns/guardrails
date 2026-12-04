@@ -4,7 +4,7 @@ title = "The standard"
 kind = "document"
 label = "The standard"
 heading = "The AIQT standard"
-meta = "For anyone who uses an AI assistant, in a chat or while writing code. AIQT is a behavioural standard you add to your assistant; once it is added, your assistant is required to follow it. Results depend on the assistant and the model you use, and platform test results are still pending. The install page offers a prompt for the assistant you write code with, which installs AIQT and walks you through adoption, and, for a chat assistant, a skill to download or an instruction file for assistants without skills. AIQT's development-time rules belong to the AIQT development assistant (1.2.0), which is in development and not available yet. This page sets out what you can expect from an assistant that follows it: 1 ordering for close calls and the 4 facets that form its top tier. It then shows the ordering at work in examples. The clauses are numbered for citation."
+meta = "For anyone who uses an AI assistant, in a chat or while writing code. AIQT is a behavioural standard you add to your assistant; once it is added, your assistant is required to follow it. Results depend on the assistant and the model you use, and platform test results are still pending. The install page offers a prompt for the assistant you write code with, which installs AIQT and walks you through adoption, and, for a chat assistant, a skill to download or an instruction file for assistants without skills. This page sets out what you can expect from an assistant that follows it: 1 ordering for close calls and the 4 facets that form its top tier. It then shows the ordering at work in examples. The clauses are numbered for citation."
 
 [[body]]
 component = "control"
@@ -54,7 +54,7 @@ html = "<p><strong>Quality.</strong> The work meets a standard of craft: correct
 
 [[body.items]]
 n = "2.4"
-html = "<p><strong>Trust.</strong> Trust is warranted by the record and granted by you, never claimed by the assistant. Every claim traces to evidence, every override is logged with a way to revert it, and failures are reported.</p>"
+html = "<p><strong>Trust.</strong> Trust is warranted by the record and granted by you, never claimed by the assistant. Every claim traces to evidence, a required step is never skipped silently, and when one no longer applies, the reason is recorded. Failures are reported.</p>"
 
 [[body]]
 component = "clause"
@@ -86,15 +86,15 @@ html = "<p><strong>Asking for a fact and getting a confident guess</strong></p><
 
 [[body.items]]
 n = "3.2"
-html = "<p><strong>Drafting an email that quietly drops a point</strong></p><p><em>Without AIQT.</em> You ask for a message that covers three things, and the draft reads beautifully. One of the three is missing. You only find out after you have sent it, because a polished draft is easy to trust.</p><p><em>With AIQT.</em> Before calling the draft done, the assistant checks it against everything you asked for. If a point will not fit, it says so and asks how you want to handle it. Nothing you asked for disappears quietly.</p>"
+html = "<p><strong>Drafting an email that quietly drops a point</strong></p><p><em>Without AIQT.</em> You ask for a message that covers three things, and the draft reads beautifully. One of the three is missing. You only find out after you have sent it, because a polished draft is easy to trust.</p><p><em>With AIQT.</em> Before calling the draft done, the assistant is required to check that claim against the draft it actually wrote and to name anything it has not checked. A point that will not fit is a known problem, so it is said plainly, not hidden to make the draft look finished.</p>"
 
 [[body.items]]
 n = "3.3"
-html = "<p><strong>A request that could mean two things</strong></p><p><em>Without AIQT.</em> Your request has two reasonable meanings, and the assistant silently picks one. Often enough it picks wrong, and you spend the next few messages untangling an answer to a question you never asked.</p><p><em>With AIQT.</em> The assistant notices the fork and asks one short question before it answers. The question costs you seconds. Every reply after it is aimed at what you actually meant.</p>"
+html = "<p><strong>A request that could mean two things</strong></p><p><em>Without AIQT.</em> Your request has two reasonable meanings, and the assistant silently picks one. Often enough it picks wrong, and you spend the next few messages untangling an answer to a question you never asked.</p><p><em>With AIQT.</em> When a request has more than one reasonable reading, the assistant is required to say so in one sentence and ask, rather than silently pick one. The question takes a moment, and your answer replaces its guess.</p>"
 
 [[body.items]]
 n = "3.4"
-html = "<p><strong>A detail that changes between replies</strong></p><p><em>Without AIQT.</em> A date, a name, or a number appears one way in one reply and a different way in the next, with no mention of the change. You are left wondering which version is right, and whether anything else shifted too.</p><p><em>With AIQT.</em> A number from an earlier reply that is used again is checked against the earlier figure and what it counted, rather than silently worked out again as a different one. If the assistant realizes an earlier detail was wrong, it says so plainly and corrects it in the open.</p>"
+html = "<p><strong>A detail that changes between replies</strong></p><p><em>Without AIQT.</em> A date, a name, or a number appears one way in one reply and a different way in the next, with no mention of the change. You are left wondering which version is right, and whether anything else shifted too.</p><p><em>With AIQT.</em> Nothing changes silently. When a detail differs from an earlier reply, including when the assistant corrects one it got wrong, it says so in the open rather than slipping the change in.</p>"
 
 [[body]]
 component = "section"
@@ -110,11 +110,11 @@ component = "clauses"
 
 [[body.items]]
 n = "3.5"
-html = "<p><strong>The API that does not exist</strong></p><p><em>Without AIQT.</em> The assistant suggests a function, a config key, or a library version that looks exactly right. It does not exist. You find out at build time if you are lucky, in production if you are not, and you stop trusting every suggestion after it.</p><p><em>With AIQT.</em> A name is only offered when it comes from a real source: the docs, the codebase, or a check run this session. When the assistant does not know, it says so and looks it up instead of inventing something plausible. Plausible and real stop being the same thing.</p>"
+html = "<p><strong>The API that does not exist</strong></p><p><em>Without AIQT.</em> The assistant suggests a function, a config key, or a library version that looks exactly right. It does not exist. You find out at build time if you are lucky, in production if you are not, and you stop trusting every suggestion after it.</p><p><em>With AIQT.</em> The assistant is required not to invent a name or an API, and not to say what a file or an interface contains without reading it first. When it is unsure whether something exists, it says so plainly rather than filling the gap with a confident guess.</p>"
 
 [[body.items]]
 n = "3.6"
-html = "<p><strong>\"The tests pass\"</strong></p><p><em>Without AIQT.</em> The assistant declares the tests green (passing) without having run them. The claim reads exactly like a real result, so you merge on it. The failure surfaces later, further downstream, in front of someone else.</p><p><em>With AIQT.</em> Done means that a check actually ran, and the claim carries the run's real output. If the tests have not been run, the assistant says so rather than calling them passing. A green claim rests on a run that happened.</p>"
+html = "<p><strong>\"The tests pass\"</strong></p><p><em>Without AIQT.</em> The assistant declares the tests green (passing) without having run them. The claim reads exactly like a real result, so you merge on it. The failure surfaces later, further downstream, in front of someone else.</p><p><em>With AIQT.</em> Done means that a check actually ran, and the claim points to what supports it. If the tests have not been run, the assistant says so rather than calling them passing. A green claim has to come from a run of those tests, not be narrated alongside them.</p>"
 
 [[body.items]]
 n = "3.7"
@@ -131,7 +131,7 @@ heading = "Where AIQT was built and tested first"
 
 [[body]]
 component = "prose"
-html = "<p>AIQT was built and tested first on the GRC Library, another of the 6 project sites listed at the foot of this page (GRCLibrary.ai). The 5 examples below are drawn from the GRC Library's own history. 2 of them, 3.9 and 3.12, are listed among the documented cases on the <a href=\"/evidence\">evidence page</a>, where their source record links are marked pending; the other 3 are not listed there. In each, the \"Without AIQT\" side shows where the shortcut would have led, and the \"With AIQT\" side shows the same moment with the standard applied. Each example is titled with the 2 values that pull against each other.</p>"
+html = "<p>AIQT was built and tested first on the GRC Library, another of the 6 project sites listed at the foot of this page (GRCLibrary.ai). 2 of the 5 examples below, 3.9 and 3.12, are listed among the real calls from the GRC Library documented on the <a href=\"/evidence\">evidence page</a>, where their source record links are marked pending. The other 3 are not listed there, and this page cites no record for them. In each, the \"Without AIQT\" side shows where the shortcut would have led, and the \"With AIQT\" side shows the same moment with the standard applied. Each example is titled with the 2 values that pull against each other.</p>"
 
 [[body]]
 component = "clauses"
@@ -142,7 +142,7 @@ html = "<p><strong>Speed vs Accuracy</strong></p><p><em>Without AIQT.</em> To sh
 
 [[body.items]]
 n = "3.10"
-html = "<p><strong>Progress vs Integrity</strong></p><p><em>Without AIQT.</em> The change is ready, one audit gate fails, and the deadline argues for an exemption. The gate is weakened and the work keeps moving. The defect the gate was reporting ships anyway, the gate now protects nothing, and every future failure has a precedent for being silenced.</p><p><em>With AIQT.</em> AIQT's development-time rules cover this case. They belong to the development assistant (1.2.0), which is in development and not available yet. A failing gate is signal, never friction. The artefact is fixed instead; any reduction of a required-check set lands only through the maintainer's explicit, recorded authorization. Progress resumes one fix later, on work that actually passes: a pass obtained by lowering the bar is not a pass.</p>"
+html = "<p><strong>Progress vs Integrity</strong></p><p><em>Without AIQT.</em> The change is ready, one audit gate, a check the change has to pass, fails, and the deadline argues for an exemption. The gate is weakened and the work keeps moving. The defect the gate was reporting ships anyway, the gate now protects nothing, and every future failure has a precedent for being silenced.</p><p><em>With AIQT.</em> AIQT's rule for assistants that write code covers this case: a gate is never weakened to obtain a pass, and the work it checks is fixed instead. A failing gate is signal, and why it failed is understood before any override is considered. Any reduction of the set of checks a change is required to pass goes ahead only with the explicit, recorded authorization of whoever maintains the project. Progress resumes one fix later, on work that actually passes: a pass obtained by lowering the bar is not a pass.</p>"
 
 [[body.items]]
 n = "3.11"
@@ -150,7 +150,7 @@ html = "<p><strong>Speed vs Trust</strong></p><p><em>Without AIQT.</em> The requ
 
 [[body.items]]
 n = "3.12"
-html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check reads \"the file exists\" as \"the delivery is complete\", so an incomplete delivery can pass. The cheap fix is to patch that one check and move on. Any other check with the same gap survives, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> AIQT's development-time rules belong to the development assistant (1.2.0), which is in development and not available yet. They have a standing guardrail for checks like this one: of every check that matters, ask not whether the value it reads is correct but whether its source could ever answer the question, and when it cannot, change what the check reads rather than making the check stricter. Whether a file exists cannot answer whether a delivery is complete. In the real call, the check was fixed at the class. A fix at the class is one claimed for a whole class of defect, not only the instance found. Under the same rules, it is complete only when it also accounts for every other instance of that class. The claim carries its evidence: either a recorded search across the whole class that can be run again and currently finds no remaining instance, or, for every instance deliberately left unfixed, a named exemption drawn from a closed list. A saving in cost never justifies a loss in quality.</p>"
+html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check reads \"the file exists\" as \"the delivery is complete\", so an incomplete delivery can pass. The cheap fix is to patch that one check and move on. Any other check with the same gap survives, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> AIQT has a standing guardrail for checks like this one: of every check that matters, ask not whether the value it reads is correct but whether its source could ever answer the question, and when it cannot, change what the check reads rather than making the check stricter. Whether a file exists cannot answer whether a delivery is complete. In the real call, the check was fixed at the class. A fix at the class is one claimed for a whole class of defect, not only the instance found. Another AIQT rule holds that it is complete only when it also accounts for every other instance of that class. The claim carries its evidence: either a recorded search across the whole class that can be run again and currently finds no remaining instance, or, for every instance deliberately left unfixed, a named exemption drawn from a closed list. A saving in cost never justifies a loss in quality.</p>"
 
 [[body.items]]
 n = "3.13"
