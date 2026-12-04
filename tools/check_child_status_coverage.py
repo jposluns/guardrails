@@ -401,7 +401,11 @@ DIRECT_LAUNCH_CHECK = False
 # entry leaves it except by gaining a guard, and stage 2 empties it; until then a NEW entry point that the
 # classification places here is added in the change that creates it, named in that change's review. Added
 # since the list was first computed: tools/build_plugin_release.py (packaging change 3; this gate places it here
-# through its imports, gen_skill among them).
+# through its imports, gen_skill among them); tools/check_delivery_figures.py (the delivery figure check: its
+# self-test reads a child's exit status in its bare-launch row and imports tools/orch_register.py, whose
+# closure reaches a spawn API). It does not take the child-status CLI-copy route instead because its check
+# mode starts no child at all: the only status it reads is the self-test's, which CI reaches through the
+# guarded execution gate, so a copy of the guard's CLI would guard no launch the check itself makes.
 DIRECT_LAUNCH_RESIDUAL = (
     ".github/check_cited_standards_contract.py",
     ".preview/char-policy-write.py",
@@ -466,6 +470,7 @@ DIRECT_LAUNCH_RESIDUAL = (
     "tools/check_ci_parity.py",
     "tools/check_clauses.py",
     "tools/check_crosswalk.py",
+    "tools/check_delivery_figures.py",
     "tools/check_entry_guard.py",
     "tools/check_footer.py",
     "tools/check_gensrc_failclose.py",

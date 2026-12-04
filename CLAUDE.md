@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.30** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.31** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -171,7 +171,12 @@ On a non-train or fork head the decision is also false, and there the heavy jobs
 their own `if:` and `Quality gates` FAILS: such a run is red, never a fast pass, and it does not
 run the full suite. A heavy job that is skipped, fails, is cancelled, or reports no result
 outside a true decision still fails `Quality gates`. Adding a NEW site file regenerates
-`.gitattributes`, which is outside the allowlist, so such a change takes the full suite. A push
+`.gitattributes`, which is outside the allowlist, so such a change takes the full suite. Likewise an
+edit to a link-preview card input (`site/draft/assets/baseline/palettes.css`, `fonts.css`, the fonts it
+loads, `logos/aiqt-card.svg`) fails `tools/render_og_cards.py --check` in the always-run `site` job
+until someone re-renders locally with Chrome (`python3 tools/render_og_cards.py`, which CI cannot run)
+and commits the card and `tools/og-cards/cards.sha256`; that record is outside the allowlist, so such a
+change takes the full suite too. A push
 to `main` NEVER takes the fast lane: on a push the scope job writes `site_only=false` without
 reading any diff, so a push runs everything, also after a site-only train merges; that holds only
 while the scope job itself succeeds, and a failed scope job turns the run red through `Quality

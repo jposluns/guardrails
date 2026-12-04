@@ -27267,7 +27267,8 @@ def _main_isolated(report_path=None):
         # repository so that root IS the fixture, exactly like an adopter's installed tool.
         fixture_tools = a.root / "tools"
         fixture_tools.mkdir()
-        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py"):
+        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py",
+                          "check_delivery_figures.py"):
             shutil.copy(str(repo_root() / "tools" / tool_name), str(fixture_tools / tool_name))
         regtool = str(fixture_tools / "orch_register.py")
 

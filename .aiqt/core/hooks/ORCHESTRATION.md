@@ -291,6 +291,7 @@ directory below, and a declaration there arms slice confinement.
                       "max_brief_bytes": 1048576},
   "mistakes_register": "path",
   "attestations": "path",
+  "delivery_root": "/abs/path",
   "staleness": {"external_hours": 24, "task_hours": 24},
   "escape": {"path": "path"},
   "companion_stores": ["/abs/path/to/a/store/repo/root"]
@@ -551,6 +552,69 @@ foreign-lease blocker as blocked only when its ref is covered by a fresh validat
 evidence-freshness check still applies). Undeclared means the free-text evidence path stands,
 byte-identical to prior behaviour; declared but with no readable fresh snapshot holds the affected
 items (cannot-evaluate), never blocked and never actionable.
+
+A declared `delivery_root` arms the delivery figure check (`tools/check_delivery_figures.py`) for
+appends to both declared registers, the `mistakes_register` and the `attestations` register. Its value
+is the one directory worker deliveries land in, written as an absolute, normalized path with no
+symbolic link in it (its `realpath` must equal it); any other value refuses every append with exit 2.
+Only the registry file the appender reads arms the check: `.aiqt/orchestration.local.json` takes
+precedence over `.aiqt/orchestration.json`, so when the file that is read lacks the key and the other
+file declares it, every append is refused with exit 2 naming that precedence. When the file that is
+read lacks the key and the other registry file is present but cannot be inspected or read (a FIFO, a
+directory, a dangling symbolic link or a permission error included), is not UTF-8 or not JSON, is
+nested too deeply for the JSON decoder or is not a JSON object, every append is refused with exit 2
+too, since that file may declare the key. The check is not armed only when the file that is read
+lacks the key and the other registry file is confirmed absent or is a readable JSON object without
+it: each append then prints one notice line on stderr naming the file read and proceeds as before,
+with its exit code unchanged.
+
+When armed, `tools/orch_register.py append` checks every text field before anything is written and
+refuses the append, nothing written, in exactly these cases (exit 1 anywhere in the text fields wins
+over exit 2):
+
+- Exit 1: a line of a field that names exactly one delivery basename (`name-NNNN.txt`, bare or under
+  the root) states a canonical figure (a lower-case key, `=` and a well-formed integer) that differs
+  from the integer field of the same name on line 1 of that delivery, or whose key line 1 does not
+  hold as an integer.
+- Exit 2, on any line that names a delivery, whether or not it states a figure or holds a digit: a
+  character outside printable ASCII (a tab, a CR, an accented letter, a curly quote, an en or em dash
+  and a non-ASCII digit included) or a markup character (a backtick, an asterisk, a tilde, an angle
+  bracket, an ampersand, a backslash, a dollar sign, a square bracket, or an underscore that is not a
+  single underscore between two ASCII letters or digits).
+- Exit 2, on a tied line (one that names a delivery and holds a `key=value` token, its key in either
+  letter case, or an ASCII digit outside its delivery names and canonical figures): two distinct
+  deliveries named; an absolute path whose directory is not the root; a root that does not open as a
+  directory; a named delivery that cannot be opened (an absent one included), is not a regular file,
+  is a symbolic link or cannot be read; a line 1 that is empty, longer than 1048576 bytes, not UTF-8,
+  outside the harness status-line grammar or repeats a key; a `key=value` token that holds an ASCII
+  digit but is not a canonical figure (a key written with a capital letter included); an integer
+  longer than 4300 digits; and any mention of an integer key of that line 1 outside a canonical
+  figure, prose included, even when no figure is wrong: the key's letters in order in any letter
+  case, with or without spaces or punctuation between them, no letter right before or after (an
+  underscore or a digit next to the key does not hide it) (`rc 1`, `rc: 1`, `rc is 1`, `r c 1`,
+  `rc1`, `1rc`, `rc_1`, `1_rc`, `k2_rc=1`, `quote_total_110`, `the rc field was 0`, `quote total`,
+  `quotetotal`, `quoteTotal`).
+- Exit 2 for a field that is not a string or does not encode as UTF-8.
+
+So ordinary register lines are refused too: for example a line that names an absent delivery and
+holds any digit, one that names two deliveries and holds any digit, one that cites a version such as
+`1.1.1-rc1` beside a delivery whose line 1 holds `rc`, and one with an en dash, a curly quote, a code
+span or a bracket. These pass unchecked: a figure on a line that names no delivery or in another
+field; a line whose delivery name is not recognized (another suffix, a relative path with a
+directory, or a name touched by an underscore, a letter, a digit or one of `. / = ? & -`, such as
+underscore emphasis around the name); prose and table forms that name no line-1 integer key
+(`110/112 verified`, a table row of bare numbers); number words; a key spelled with other letters,
+run into leading or trailing letters (`src`, `rcx`) or split across
+lines; a key line 1 does not hold as an integer, written in any form but a `key=value` token whose
+value holds a digit; counts from any other producer; a delivery edited by the same user; and a record
+edited after the append. PR bodies are checked only by the orchestrator: run
+`python3 -I -B tools/check_delivery_figures.py --text BODY_FILE --delivery-root DIR` on the body file
+before `gh pr create --body-file` or `gh pr edit --body-file`, and post only on exit 0. Not covered:
+nothing forces that run (there is no PreToolUse hook); commit messages, PR titles and a body the
+command was not given are not checked; `gh pr comment`, `gh pr merge --body` or `--subject`,
+`gh api -f body=`, `git merge -m` and `git tag -m` are not checked; a body gh composes itself
+(`--fill`, `-e`, `-w`) is never a file the command reads; and the `--text` file is read with a plain
+open, so a FIFO there blocks the command.
 
 ## The lease heartbeat
 

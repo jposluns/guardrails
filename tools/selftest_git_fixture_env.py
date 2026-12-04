@@ -764,6 +764,12 @@ CONFIG_EXCLUSIONS = {
             " the direct self-test launch CONFIG_DIRECT_SELFTESTS keeps, so each poisoned lane"
             " still enters that self-test's own entry point without any launcher sanitizing the"
             " environment first.",
+        ("tools/check_delivery_figures.py",):
+            "A bare launch is a usage error by design, not a self-test: with no arguments it prints"
+            " its usage and exits 2 (cannot evaluate) in every lane and under any configuration,"
+            " reading no input and running no git (its self-test pins that exit as"
+            " cli/no-arguments-exit-2); its self-test stays in this roster as the"
+            " delivery-figures-selftest suite step.",
     },
     "archive": {
         ("tools/check_release_build.py", "--self-test"):
@@ -818,6 +824,9 @@ CONFIG_SUITE_STEP_ONLY = {
         "Its only self-test entry is the hook-latency-selftest suite step: no registry launches"
         " it directly, and a bare launch is a real timing measurement, not a self-test (see its"
         " CONFIG_EXCLUSIONS['all'] reason).",
+    "tools/check_delivery_figures.py":
+        "Its only self-test entry is the delivery-figures-selftest suite step: no registry launches"
+        " it directly, and its self-test reads no git configuration.",
 }
 
 # Every registered suite reaches these lanes in one accounted form: its execution-gate step, plus
@@ -5543,69 +5552,87 @@ _SCAN_GIT_HEAD_NAMES = ("git", "GIT", "_GIT", "GIT_BIN")
 # unknown head, no visible argv, **-expanded keywords, executable= override), "git" (a
 # git-headed launch whose argv past the option region stays unresolved), "git-triggering" (a
 # RESOLVED maintenance-triggering git launch without effective pins - the red-leg probe only).
-# An entry that covers "dynamic" carries a fifth field, the exact number of dynamic sites (exec,
-# eval, and the dynamic launcher accesses) its justification audits in that function, stated per
-# entry; the scan counts that function's dynamic sites and reports a finding when the count
-# differs, so a planted extra exec in an allowlisted function is loud rather than absorbed by a
-# function-wide justification (a count above the sites left is a stale pin, reported the same way).
+# EVERY entry, whatever its kinds, carries a fifth field: the exact number of launch sites its
+# justification audits in that function (the sites the entry absorbs, of any kind it declares:
+# exec/eval and the dynamic launcher accesses for "dynamic", each cannot-evaluate launch for
+# "unresolved", each unpinned git launch for "git"/"git-triggering", and so on), stated per
+# entry. The scan counts the sites each entry absorbs and reports a finding when the count
+# differs from the pin, so a planted extra launch in an allowlisted function - an extra exec,
+# or an extra cannot-evaluate launch whose hidden head is git - is loud rather than absorbed by
+# a function-wide justification keyed by file and function alone (a count above the sites left
+# is a stale pin, reported the same way; an entry with no site left still reads stale).
 _SCAN_ALLOWED_UNPINNED = (
     ("tools/selftest_git_fixture_env.py", "_auto_maintenance_children", ("git-triggering",),
      "the F-367 probe's own traced commit: the green leg passes the pinned fixture env and the"
-     " red leg strips exactly the maintenance pins, so pinning this argv would blind both legs"),
+     " red leg strips exactly the maintenance pins, so pinning this argv would blind both legs",
+     1),
     ("tools/aiqt_corpus.py", "git", ("git",),
      "production read-only helper over the real repository (rev-parse/show/ls-files style"
      " reads); its callers never pass a maintenance-triggering subcommand, and production"
-     " launches stay unchanged by design"),
+     " launches stay unchanged by design",
+     1),
     ("tools/check_branch_root.py", "_git", ("git",),
      "production gate probe over the real checkout (rev-parse/merge-base family reads under"
-     " _git_env); read-only by design, and production launches stay unchanged"),
+     " _git_env); read-only by design, and production launches stay unchanged",
+     1),
     ("tools/check_msg_leaks.py", "_run_git", ("git",),
      "production gate read helper (log/rev-parse over the real repository); read-only by"
-     " design, and production launches stay unchanged"),
+     " design, and production launches stay unchanged",
+     1),
     ("tools/check_record_sections.py", "_git", ("git",),
      "shared gate/self-test funnel under _clean_env (GIT_* scrubbed, PATH kept):"
      " production callers pass graph reads only (rev-parse/show/ls-tree/merge-base/"
      " cat-file family), and the self-test's fixture init/config/add/commit calls are"
      " reachable only from the lifecycle-wrapped self-test entry, whose PATH-front"
-     " wrapper pins every bare git; production launches stay unchanged by design"),
+     " wrapper pins every bare git; production launches stay unchanged by design",
+     1),
     ("tools/check_release_build.py", "_git", ("git",),
      "production gate read funnel over the real checkout (rev-parse/cat-file/show/"
      " ls-tree/diff-tree/merge-base and `tag -l` listing reads); read-only by design,"
-     " and production launches stay unchanged"),
+     " and production launches stay unchanged",
+     1),
     ("tools/check_release_cut.py", "git", ("git",),
      "production gate read funnel under git_environment() and --no-replace-objects"
      " (rev-parse/cat-file/ls-tree/ls-files/symbolic-ref/check-ref-format/rev-list/"
-     " merge-base reads); read-only by design, and production launches stay unchanged"),
+     " merge-base reads); read-only by design, and production launches stay unchanged",
+     1),
     ("tools/check_release_delta.py", "_git", ("git",),
      "production gate read funnel (rev-parse/cat-file/ls-tree/show and `worktree list`"
-     " reads); read-only by design, and production launches stay unchanged"),
+     " reads); read-only by design, and production launches stay unchanged",
+     1),
     ("tools/check_release_delta.py", "_git_raw", ("git",),
      "production gate read funnel with replace refs and grafts disabled"
      " (--no-replace-objects plus GIT_GRAFT_FILE pinned to os.devnull; diff-tree and"
      " merge-base reads for the post-release revision binding, QA round-2); read-only by"
-     " design, and production launches stay unchanged"),
+     " design, and production launches stay unchanged",
+     1),
     ("tools/check_release_delta.py", "_stage1_git", ("git",),
      "stage-1 re-execution read funnel (a design decision): rev-parse and"
      " cat-file --batch reads only, with --no-replace-objects and -c core.commitGraph=false -c"
      " core.fsmonitor=false in option position plus an INLINE GIT_* scrub (GIT_NO_REPLACE_OBJECTS=1,"
      " GIT_GRAFT_FILE pinned to os.devnull); the env is built inline rather than through"
      " _substitution_free_env because stage 1 runs before that function is defined and may import"
-     " nothing from the checkout; read-only by design, never a maintenance-triggering subcommand"),
+     " nothing from the checkout; read-only by design, never a maintenance-triggering subcommand",
+     1),
     ("tools/check_release_delta.py", "_index_materialized_tree", ("git",),
      "throwaway-index staging funnel: the loop variable carries exactly `init -q` and"
      " `add --force -A` over a raw-materialized temp tree under a scrubbed env; neither"
-     " subcommand is maintenance-triggering and no commit is ever made there"),
+     " subcommand is maintenance-triggering and no commit is ever made there",
+     1),
     ("tools/check_version_monotonicity.py", "_git", ("git",),
      "production gate read funnel (rev-parse/cat-file/ls-tree/show/merge-base reads);"
-     " read-only by design, and production launches stay unchanged"),
+     " read-only by design, and production launches stay unchanged",
+     1),
     ("opf/tools/_opf_observe.py", "_run_git_config_discovery", ("git",),
      "production read-only config/index-discovery funnel under --no-pager (config reads,"
      " ls-files, and the no-lazy-fetch cat-file -e availability probe), never a"
-     " maintenance-triggering subcommand, and production launches stay unchanged by design"),
+     " maintenance-triggering subcommand, and production launches stay unchanged by design",
+     1),
     ("opf/tools/check_opf_init.py", "_suite_isolated.git_input", ("git",),
      "stdin-fed fixture plumbing (update-index --index-info style calls) under"
      " _opf_observe._scrubbed_env; its callers pass plumbing subcommands only, never a"
-     " maintenance-triggering one"),
+     " maintenance-triggering one",
+     1),
     # Cannot-evaluate launches (argv or head outside the resolver's bounds), each audited:
     ("tools/_entry_restore_selftest.py", "_launch_wrapper", ("unresolved",),
      "cannot-evaluate head: the function's one statement runs a git wrapper by its path with"
@@ -5613,7 +5640,8 @@ _SCAN_ALLOWED_UNPINNED = (
      " a mutant copy of it the wrapper check must refuse; the probe puts its own stand-in git"
      " first on the caller's PATH before the lifecycle, so either wrapper execs that stand-in, a"
      " script that records its arguments and environment and exits 0, never a real git, and"
-     " status is not maintenance-triggering either way"),
+     " status is not maintenance-triggering either way",
+     1),
     ("tools/_load_bound.py", "run", ("unresolved",),
      "cannot-evaluate argv and executable=: the shared load-tolerant runner spawns through"
      " _acquiring_popen(owned)(...), an ownership subclass of subprocess.Popen (the holder is"
@@ -5636,20 +5664,24 @@ _SCAN_ALLOWED_UNPINNED = (
      " registered hook command (python3) as the head, and git launched by the code those"
      " interpreters run (generators, self-tests) sits on those files' own subprocess calls,"
      " which this scan reads where they stand; its vectors include /usr/bin/env git, a"
-     " symlink alias and relative PATH entries"),
+     " symlink alias and relative PATH entries",
+     1),
     ("tools/check_git_option_table.py", "_git", ("unresolved",),
      "cannot-evaluate funnel: the argv tail is the caller's *args; every caller passes"
      " option-table introspection forms (init -q --template= of a scratch probe repo,"
      " --version, and per-subcommand -h / --git-completion-helper probes that exit inside"
-     " option parsing), never a real maintenance-triggering run"),
+     " option parsing), never a real maintenance-triggering run",
+     1),
     ("tools/check_newtab.py", "_self_test", ("unresolved",),
      "cannot-evaluate head: the launch iterates a literal command table whose heads are all"
-     " sys.executable (the copied-tools self-test children); no git launch"),
+     " sys.executable (the copied-tools self-test children); no git launch",
+     1),
     ("tools/check_brief_capability.py", "_child_import_outcomes", ("unresolved",),
      "cannot-evaluate head: a link to this interpreter (os.path.realpath(sys.executable)) in a"
      " minimal virtual environment the self-test builds in its scratch directory, running the"
      " parse child source under test beside stand-in parent modules; neither the child nor the"
-     " stand-ins spell a git command"),
+     " stand-ins spell a git command",
+     1),
     ("tools/check_release_build.py", "_materialized_check", ("unresolved",),
      "cannot-evaluate argv: replays the registry-enumerated gate commands (the generators'"
      " python3 --check forms and the manifest-integrity commands) inside a throwaway"
@@ -5657,68 +5689,82 @@ _SCAN_ALLOWED_UNPINNED = (
      " checkout's own staging launches beside it are resolved and enforced by this scan,"
      " never absorbed here: the maintenance-capable add and commit argvs carry the three"
      " F-367 pins as literal `-c` pairs in option position, and the bare `git init -q`"
-     " carries none (init is not maintenance-triggering)"),
+     " carries none (init is not maintenance-triggering)",
+     1),
     ("tools/measure_hook_latency.py", "_sample", ("unresolved",),
      "cannot-evaluate head: the timing funnel launches the command each hooks.json PreToolUse"
      " entry declares (python3 running the dispatcher, or the self-test's stub dispatcher)"
      " and that interpreter's -I -c version probe, never git; the dispatcher's own git"
      " calls run inside the launched script, and this tool's fixture git calls go through"
      " _git, whose argv carries gc.auto=0, gc.autoDetach=false and maintenance.auto=false"
-     " as literal `-c` pairs in option position"),
+     " as literal `-c` pairs in option position",
+     1),
     ("tools/selftest_git_fixture_env.py", "_start_member_group", ("unresolved",),
      "cannot-evaluate head: the bounded-run funnel (_run_bounded) receives its argv from its"
      " callers, and every caller passes a sys.executable head (_run_config_member's registered members,"
-     " the corpus leak lanes and the member-timeout controls' fixtures); no git launch"),
+     " the corpus leak lanes and the member-timeout controls' fixtures); no git launch",
+     1),
     ("opf/tools/_opf_adopt_hook.py", "self_test", ("unresolved",),
      "cannot-evaluate argv: the sandbox-mock seam canary calls subprocess.Popen(None)"
      " to prove the mock net denies the subprocess seam; with the mocks in place the"
      " deny stub raises before any launch reaches the seam, and with a REVERTED mock"
      " the real Popen raises TypeError at once (None is not a valid argv), so no"
-     " process is ever launched and no git run can occur"),
+     " process is ever launched and no git run can occur",
+     1),
     ("opf/tools/_opf_observe.py", "_capture_bounded", ("unresolved",),
      "cannot-evaluate funnel: the bounded-read launcher receives argv and env from its"
      " callers; every caller is a read-only observation (rev-parse/config/cat-file family),"
-     " and the lazy-fetch-enabled fixture caller passes the three pins via config_overrides"),
+     " and the lazy-fetch-enabled fixture caller passes the three pins via config_overrides",
+     1),
     ("opf/tools/_opf_pack_manifest.py", "_runner_check.run_shell", ("unresolved",),
      "cannot-evaluate head: a PATH-resolved bash running this self-test's planted"
-     " runner-script bodies; the bodies drive the manifest runner under test, not git"),
+     " runner-script bodies; the bodies drive the manifest runner under test, not git",
+     1),
     ("opf/tools/check_opf_init_p0.py", "runner_check.run_shell", ("unresolved",),
      "cannot-evaluate head: a PATH-resolved bash running this self-test's planted"
-     " runner-script bodies; the bodies drive the runner under test, not git"),
+     " runner-script bodies; the bodies drive the runner under test, not git",
+     1),
     ("opf/tools/selftest_commonmark_conformance.py", "_run_matrix", ("unresolved",),
      "cannot-evaluate head: re-spawns this conformance harness under each named PATH-resolved"
-     " python interpreter (an optional maintainer matrix); not a git launch"),
+     " python interpreter (an optional maintainer matrix); not a git launch",
+     1),
     ("opf/tools/_opf_adopt_observe.py", "_runner_check.run_shell", ("unresolved",),
      "cannot-evaluate head: a PATH-resolved bash running this self-test's interception probe"
      " and the real opf/tools/run_all_checks.sh text or a red-leg text mutant of it; every"
      " gate is a python3 run (the shimmed python3 fixture, a planted `exit 0` stub, or in"
      " the scrubbed-environment leg sys.executable under env -i on a planted recursion"
      " probe), the fixture's only real child is this module's own --vectors-only leg (its"
-     " git launches are scanned at their own sites), and no body spells a git command"),
+     " git launches are scanned at their own sites), and no body spells a git command",
+     1),
     ("opf/tools/_opf_adopt_observe.py", "_git_archive_fixture_isolated.git", ("unresolved",),
      "cannot-evaluate head: os.path.abspath of shutil.which(\"git\", path=os.defpath); the"
      " argv carries gc.auto=0, gc.autoDetach=false and maintenance.auto=false as literal"
      " `-c` pairs in option position ahead of the caller's *args, under a private"
      " HOME/XDG_CONFIG_HOME set by _git_archive_fixture, and the callers pass only"
      " init/hash-object/update-index/write-tree/commit-tree/archive (none"
-     " maintenance-triggering)"),
+     " maintenance-triggering)",
+     1),
     ("opf/tools/_opf_adopt_observe.py", "self_test", ("unresolved",),
      "cannot-evaluate head: os.path.abspath of shutil.which(\"openssl\", path=os.defpath),"
      " the `openssl req -x509` builder of the disposable fixture TLS key/certificate pairs"
-     " (env PATH=os.defpath, OPENSSL_CONF=os.devnull); not a git launch"),
+     " (env PATH=os.defpath, OPENSSL_CONF=os.devnull); not a git launch",
+     1),
     ("opf/tools/_opf_adopt_observe.py", "self_test.run_case.execute_mutant", ("os",),
      "cannot-evaluate os launch: the TG-15/no-process-execution red-leg mutant of _unpack"
      " calls os.system(\"true\"); it is patched in only for that case's mutated run, whose"
      " gather runs inside deny_effects with os.system replaced by a refusing stub, so it"
-     " raises before any launch, and unrefused it runs the shell no-op `true`, never git"),
+     " raises before any launch, and unrefused it runs the shell no-op `true`, never git",
+     1),
     ("opf/tools/_opf_pack_manifest.py", "_runner_red_checks.checked_environment", ("os",),
      "cannot-evaluate pass-through: the credential-red-check re-invokes the SAVED"
      " subprocess.Popen inside its patched side_effect after asserting the launch"
-     " environment; the argv is the runner check's own bash runner-script launch, not git"),
+     " environment; the argv is the runner check's own bash runner-script launch, not git",
+     1),
     ("opf/tools/check_opf_init_p0.py", "runner_red_checks.checked_environment", ("os",),
      "cannot-evaluate pass-through: the credential-red-check re-invokes the SAVED"
      " subprocess.Popen inside its patched side_effect after asserting the launch"
-     " environment; the argv is the runner check's own bash runner-script launch, not git"),
+     " environment; the argv is the runner check's own bash runner-script launch, not git",
+     1),
     ("opf/tools/_opf_emit.py", "_run_fixture_process.exec_subject", ("os",),
      "cannot-evaluate os launch: the fork()ed subject leg of the shared fixture tree owner"
      " rewires stdio onto the capture files and replaces the child image with os.execvpe"
@@ -5727,7 +5773,8 @@ _SCAN_ALLOWED_UNPINNED = (
      " run_status_owned, whose own argv head is sys.executable running the _fixture_main"
      " supervisor (the opf.py watchdog checks patch it only with wrappers that replay"
      " sys.executable argvs through the saved launcher), and the raw in-child replay runs"
-     " the fixture argvs its callers spell: sys.executable CLI/crash subjects throughout"),
+     " the fixture argvs its callers spell: sys.executable CLI/crash subjects throughout",
+     1),
     # In-process exec loaders and mutant builders (the dynamic tripwire), each audited: each
     # exec compiles THIS repo's own tracked source, an AST/text mutant of it, or a red-leg
     # candidate body spelled as a string literal in the self-test itself, into a module
@@ -7034,22 +7081,24 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
     for entry in _SCAN_ALLOWED_UNPINNED + tuple(planted_entries):
         rel, qualname, kinds = entry[:3]
         allowed[(rel, qualname)] = frozenset(kinds)
-        if "dynamic" in kinds:
-            # One rule for every dynamic entry: it pins its exact dynamic-site count.
-            if len(entry) == 5 and type(entry[4]) is int and entry[4] >= 1:
-                pinned[(rel, qualname)] = entry[4]
-            else:
-                findings.append("%s %s: _SCAN_ALLOWED_UNPINNED dynamic entry without its"
-                                " dynamic-site count (a fifth field, an int >= 1)"
-                                % (rel, qualname))
+        # One rule for EVERY entry, whatever its kinds: it pins the exact number of launch
+        # sites it absorbs, so a later launch added to the same function is never covered by
+        # a justification keyed by file and function alone.
+        if len(entry) == 5 and type(entry[4]) is int and entry[4] >= 1:
+            pinned[(rel, qualname)] = entry[4]
+        else:
+            findings.append("%s %s: _SCAN_ALLOWED_UNPINNED entry without its launch-site"
+                            " count (a fifth field, an int >= 1)" % (rel, qualname))
     used, scanned, scanned_bases = set(), set(), []
-    dynamic_sites = dict()
+    covered_sites = dict()
 
-    def absorbed(key, kind):
+    def absorbed(key, kind, lineno):
         # A justification covers ONLY the launch kinds its entry declares; a kind-mismatched
         # launch falls through to its loud finding (and the unused entry then reads stale).
+        # Every absorbed site is recorded against the entry's launch-site pin.
         if kind in allowed.get(key, frozenset()):
             used.add(key)
+            covered_sites.setdefault(key, []).append(lineno)
             return True
         return False
 
@@ -7100,7 +7149,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                 scope_lifecycle = life_module or any(
                     part in life_covered for part in parts)
                 if flavor == "os":
-                    if not absorbed(key, "os"):
+                    if not absorbed(key, "os", call.lineno):
                         findings.append(
                             "%s:%d %s: os-level process launch (%s) is outside this scan's"
                             " contract (cannot evaluate); use a direct subprocess list-argv"
@@ -7108,7 +7157,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                             % (rel, call.lineno, qualname, launcher))
                     continue
                 if flavor == "async":
-                    if not absorbed(key, "async"):
+                    if not absorbed(key, "async", call.lineno):
                         findings.append(
                             "%s:%d %s: asyncio launcher (%s) is outside this scan's contract"
                             " (cannot evaluate); use a direct subprocess list-argv launch or"
@@ -7116,8 +7165,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                             % (rel, call.lineno, qualname, launcher))
                     continue
                 if flavor == "dynamic":
-                    dynamic_sites.setdefault(key, []).append(call.lineno)
-                    if not absorbed(key, "dynamic"):
+                    if not absorbed(key, "dynamic", call.lineno):
                         findings.append(
                             "%s:%d %s: dynamic launcher access (%s) defeats the"
                             " maintenance-pin tripwire (cannot evaluate); spell launches as"
@@ -7138,7 +7186,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                     if keyword.arg == "executable":
                         executable_kw = True
                 if shell_mode:
-                    if not absorbed(key, "shell"):
+                    if not absorbed(key, "shell", call.lineno):
                         findings.append(
                             "%s:%d %s: shell-string launch (%s) is outside this scan's"
                             " contract (cannot evaluate the effective argv); use a direct"
@@ -7146,7 +7194,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                             % (rel, call.lineno, qualname, launcher))
                     continue
                 if expanded_kw:
-                    if not absorbed(key, "unresolved"):
+                    if not absorbed(key, "unresolved", call.lineno):
                         findings.append(
                             "%s:%d %s: launch with **-expanded keywords (cannot evaluate"
                             " shell=, env=, or executable=); pass the keywords literally or"
@@ -7154,7 +7202,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                             % (rel, call.lineno, qualname))
                     continue
                 if executable_kw:
-                    if not absorbed(key, "unresolved"):
+                    if not absorbed(key, "unresolved", call.lineno):
                         findings.append(
                             "%s:%d %s: launch whose executable= keyword overrides the"
                             " program behind the argv head (cannot evaluate); drop the"
@@ -7167,7 +7215,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                         if keyword.arg == "args":
                             argv = keyword.value
                 if argv is None:
-                    if not absorbed(key, "unresolved"):
+                    if not absorbed(key, "unresolved", call.lineno):
                         findings.append(
                             "%s:%d %s: launch without a visible argv (cannot evaluate); pass"
                             " the argv positionally or as args=, or justify it in"
@@ -7180,7 +7228,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                 if head == "non-git":
                     continue
                 if head == "unknown":
-                    if not absorbed(key, "unresolved"):
+                    if not absorbed(key, "unresolved", call.lineno):
                         findings.append(
                             "%s:%d %s: launch whose argv head this scan cannot resolve"
                             " (cannot evaluate whether it is git); resolve the head to a"
@@ -7200,7 +7248,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                     # git's last value wins and -c/--config-env outrank every
                     # environment-scope pin, so NO covered env, called scrub, or lifecycle
                     # wrapper below can protect a launch that re-sets a pin key.
-                    if not absorbed(key, "git-triggering"):
+                    if not absorbed(key, "git-triggering", call.lineno):
                         findings.append(
                             "%s:%d %s: git launch overrides an F-367 pin key in option"
                             " position (git's last value wins, and -c/--config-env outrank"
@@ -7220,7 +7268,7 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                     # scope (GIT_CONFIG_PARAMETERS) yet can drop or override it
                     # (git 2.53), so no argv pin, environment pin, scrub, or
                     # covered env is trusted to protect the launch.
-                    if not absorbed(key, "git"):
+                    if not absorbed(key, "git", call.lineno):
                         findings.append(
                             "%s:%d %s: git launch that defines an alias.* in its own"
                             " argv (or carries an option value that can define one: a"
@@ -7249,7 +7297,8 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                     continue
                 if not has_env and scope_scrubbed:
                     continue
-                if absorbed(key, "git-triggering" if status == "subcommand" else "git"):
+                if absorbed(key, "git-triggering" if status == "subcommand" else "git",
+                            call.lineno):
                     continue
                 if head == "bare-git" and scope_lifecycle and not (
                         has_env and _scan_env_defeats_wrapper(env_expr, scope_node,
@@ -7271,9 +7320,10 @@ def _maintenance_pin_scan(root, allow_missing_files=False, planted_entries=()):
                         " scrub, or justify it in _SCAN_ALLOWED_UNPINNED"
                         % (rel, call.lineno, qualname))
     for key, count in sorted(pinned.items()):
-        lines = dynamic_sites.get(key, [])
+        lines = covered_sites.get(key, [])
         if lines and len(lines) != count:
-            findings.append("%s %s: %d dynamic sites (lines %s), but its _SCAN_ALLOWED_UNPINNED"
+            findings.append("%s %s: %d covered launch sites (lines %s), but its"
+                            " _SCAN_ALLOWED_UNPINNED"
                             " entry pins %d; a site beyond the pin is not covered by the"
                             " audited justification (justify it and raise the pin, or remove"
                             " it), and a pin above the count is stale"
@@ -7429,7 +7479,7 @@ _SCAN_CONTRACT_CASES = (
          "def _recover_close_vectors(source, ns):",
          "    exec(compile(source, 'pin.py', 'exec'), ns)",
          "    exec(\"import os; os.system('git gc')\")", ""))),),
-     "2 dynamic sites"),
+     "2 covered launch sites"),
     ("dynamic-pin-exact",
      (("tools/pin.py", "\n".join((
          "def _recover_close_vectors(source, ns):",
@@ -7440,14 +7490,76 @@ _SCAN_CONTRACT_CASES = (
          "def _recover_close_vectors(source, ns):",
          "    return compile(source, 'pin.py', 'exec')", ""))),),
      "no matching"),
-    # A dynamic entry with no fifth field (its site count) is itself a finding, even when the
+    # tools/render_og_cards.py has no entry: its browser launch names the program as a pathlib
+    # join whose last component is the literal google-chrome, which this scan resolves as a
+    # head that is not git, so that form scans clean. The parameter head the helper launched
+    # before is a finding. Both are red under the former _launch_browser "unresolved" entry,
+    # which read the first as an entry with no matching launch and absorbed the second.
+    ("og-cards-browser-path-join",
+     (("tools/render_og_cards.py", "\n".join((
+         "import os", "import subprocess", "from pathlib import Path", "", "",
+         "def _launch_browser(chrome, profile, shot, uri):",
+         "    program = str(Path(os.path.dirname(chrome)) / 'google-chrome')",
+         "    command = [program, '--headless', '--user-data-dir=' + profile, uri]",
+         "    return subprocess.run(command, check=False, capture_output=True, timeout=120)",
+         ""))),),
+     None),
+    ("og-cards-browser-parameter-head",
+     (("tools/render_og_cards.py", "\n".join((
+         "import subprocess", "", "",
+         "def _launch_browser(chrome, profile, shot, uri):",
+         "    command = [chrome, '--headless', '--user-data-dir=' + profile, uri]",
+         "    return subprocess.run(command, check=False, capture_output=True, timeout=120)",
+         ""))),),
+     "tools/render_og_cards.py:6 _launch_browser: launch whose argv head this scan cannot"
+     " resolve"),
+    # An entry with no fifth field (its site count) is itself a finding, even when the
     # function it justifies holds exactly one site.
     ("dynamic-pin-missing-count",
      (("tools/planted.py", "\n".join((
          "def _seed(source, ns):",
          "    exec(compile(source, 'planted.py', 'exec'), ns)", ""))),),
-     "dynamic entry without its dynamic-site count",
+     "entry without its launch-site count",
      (("tools/planted.py", "_seed", ("dynamic",), "planted: an exec with no pinned count"),)),
+    # The same pin for EVERY kind, not only "dynamic": an "unresolved" entry (here the real
+    # tools/check_newtab.py _self_test, pinned at 1) once covered every later cannot-evaluate
+    # launch in its function, so a planted git commit behind a helper-returned head was
+    # silently absorbed; now the extra site is a finding, the function holding exactly its
+    # pinned site is clean, a pin above the sites left is a stale pin, and an unresolved entry
+    # with no count is a finding like a dynamic one.
+    ("unresolved-pin-extra-launch",
+     (("tools/check_newtab.py", "\n".join((
+         "import subprocess", "", "",
+         "def _self_test(commands, git_path):",
+         "    for command in commands:",
+         "        subprocess.run(command, check=True)",
+         "    subprocess.run([git_path(), 'commit', '--allow-empty', '-m', 'x'])", ""))),),
+     "2 covered launch sites"),
+    ("unresolved-pin-exact",
+     (("tools/check_newtab.py", "\n".join((
+         "import subprocess", "", "",
+         "def _self_test(commands):",
+         "    for command in commands:",
+         "        subprocess.run(command, check=True)", ""))),),
+     None),
+    ("unresolved-pin-stale-count",
+     (("tools/planted.py", "\n".join((
+         "import subprocess", "", "",
+         "def _seed(commands):",
+         "    for command in commands:",
+         "        subprocess.run(command, check=True)", ""))),),
+     "entry pins 2;",
+     (("tools/planted.py", "_seed", ("unresolved",),
+       "planted: one cannot-evaluate launch under a pin of two", 2),)),
+    ("unresolved-pin-missing-count",
+     (("tools/planted.py", "\n".join((
+         "import subprocess", "", "",
+         "def _seed(commands):",
+         "    for command in commands:",
+         "        subprocess.run(command, check=True)", ""))),),
+     "entry without its launch-site count",
+     (("tools/planted.py", "_seed", ("unresolved",),
+       "planted: a cannot-evaluate launch with no pinned count"),)),
     # Round-3 forms: git's LAST-VALUE-WINS config semantics, dynamic launcher access, and the
     # launch keywords, environments, and mutations round-3 review showed silently accepted
     # (each red without the round-3 parser and tripwire changes).
@@ -8132,7 +8244,7 @@ _SCAN_CONTRACT_CASES = (
      None,
      (("tools/planted.py", "_seed", ("unresolved",),
        "planted: the factory-call launch mirrors tools/_load_bound.py run (caller argv and"
-       " resolved executable=)"),)),
+       " resolved executable=)", 1),)),
 )
 
 

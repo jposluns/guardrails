@@ -478,6 +478,14 @@ jobs:
         shell: bash
         run: python3 -I -B .baseline/check_palette.py --site aiqt --palettes site/draft/assets/baseline/palettes.css
 
+      - name: Link-preview cards self-test
+        shell: bash
+        run: python3 -I -B tools/render_og_cards.py --self-test
+
+      - name: Link-preview cards drift
+        shell: bash
+        run: python3 -I -B tools/render_og_cards.py --check
+
       - name: Site security.txt self-test (execution-reconciled)
         shell: bash
         run: python3 -I -B tools/check_selftest_execution.py --suite security-txt-selftest
@@ -1461,6 +1469,9 @@ jobs:
       - name: Verifier delivery self-test (execution-reconciled)
         shell: bash
         run: python3 -I -B tools/check_selftest_execution.py --suite verifier-delivery-selftest
+      - name: Delivery figure self-test (execution-reconciled)
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --suite delivery-figures-selftest
 
       # The child-status probe's own vectors and the coverage gate that holds every probe placement, every
       # inline copy of the guard and every entry point's classification (execution-reconciled self-tests).

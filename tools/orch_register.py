@@ -221,6 +221,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_mistakes_register import (  # noqa: E402
     REGISTRY_FILES, CannotEvaluate, _absent_down_chain, _nonregular_name, _read_following,
     confirmed_root, entry_state, gate_root, update_anchor, verify_append_only, verify_lines)
+import check_delivery_figures  # noqa: E402
 
 ZERO = "0" * 64
 # how many times an append starts over because a cooperating appender replaced the register
@@ -278,7 +279,8 @@ def _gate_root():
 
 
 def _declared_family(root, path):
-    """The (registry key, id family) of the declaration that names this register path. Raises
+    """The (registry key, id family, parsed registry, relative name of the registry file read) of
+    the declaration that names this register path (the last two feed _delivery_root). Raises
     CannotEvaluate when there is no registry, the registry cannot be inspected or read
     (registry PRESENCE is an explicit lstat whose only absence answer is a confirmed ENOENT,
     so an
@@ -304,6 +306,7 @@ def _declared_family(root, path):
     refusal."""
     registry = None
     found = False
+    read_rel = None
     for rel in REGISTRY_FILES:
         candidate = Path(root) / rel
         try:
@@ -330,6 +333,7 @@ def _declared_family(root, path):
                                  "JSON decoder")
         except (OSError, ValueError) as exc:
             raise CannotEvaluate("the orchestration registry cannot be read ({})".format(exc))
+        read_rel = rel
         break
     if not found:
         raise CannotEvaluate("no orchestration registry declares this register (the gate "
@@ -380,9 +384,62 @@ def _declared_family(root, path):
                              "declared id family is ambiguous (fix the registry before "
                              "appending)")
     if matched is not None:
-        return matched
+        return matched + (registry, read_rel)
     raise CannotEvaluate("no registry declaration names this register path (the gate validates "
                          "the declared mistakes_register and attestations surfaces only)")
+
+
+def _delivery_root(root, registry, rel):
+    """(delivery root, None) when the registry file that was read (rel) declares a valid
+    delivery_root: the append is armed and every text field is checked by
+    check_delivery_figures.check_namespace. (None, notice) when it is not armed: rel has no
+    delivery_root and the other registry file is CONFIRMED absent (entry_state answers None) or
+    is read as a JSON object that has no delivery_root key. Raises CannotEvaluate when rel's
+    delivery_root is not a non-empty, absolute, canonical path string; when rel lacks the key
+    but the other registry file declares it (only the registry file that is read arms, so a
+    key that file would ignore is refused rather than silently left unarmed); and when rel
+    lacks the key and the other registry file is present but cannot be inspected, cannot be
+    read (not a regular file, a dangling symbolic link, a permission or other read error, not
+    UTF-8), is not JSON, is nested too deeply for the JSON decoder or is not a JSON object: a
+    registry file the appender cannot read may declare the key, so it is a refusal, never an
+    unarmed append. The other file is inspected with the shared entry_state lstat (presence is
+    any answer but a confirmed ENOENT) and read through the shared non-blocking
+    _read_following, so a FIFO there is named, never blocked on."""
+    if "delivery_root" in registry:
+        value = registry["delivery_root"]
+        problem = check_delivery_figures.root_problem(value)
+        if problem is not None:
+            raise CannotEvaluate("{}'s delivery_root is invalid: {}".format(rel, problem))
+        return value, None
+    unreadable = ("{} has no delivery_root and {} {}, so whether it declares delivery_root "
+                  "cannot be established; an unreadable registry file never leaves the append "
+                  "unarmed")
+    for other in REGISTRY_FILES:
+        if other == rel:
+            continue
+        candidate = Path(root) / other
+        try:
+            present = entry_state(candidate) is not None
+        except CannotEvaluate as exc:
+            raise CannotEvaluate(unreadable.format(
+                rel, other, "cannot be inspected ({})".format(exc)))
+        if not present:
+            continue
+        try:
+            data = json.loads(_read_following(candidate, "the orchestration registry")
+                              .decode("utf-8"))
+        except RecursionError:
+            raise CannotEvaluate(unreadable.format(
+                rel, other, "is nested too deeply for the JSON decoder"))
+        except (CannotEvaluate, OSError, ValueError) as exc:
+            raise CannotEvaluate(unreadable.format(rel, other, "cannot be read ({})".format(exc)))
+        if not isinstance(data, dict):
+            raise CannotEvaluate(unreadable.format(rel, other, "is not a JSON object"))
+        if "delivery_root" in data:
+            raise CannotEvaluate("delivery_root is declared only in {}, but {} is the registry "
+                                 "file read and takes precedence, so the key there would be "
+                                 "ignored; declare it in {}".format(other, rel, rel))
+    return None, "delivery figure check not armed: {} has no delivery_root".format(rel)
 
 
 def _fd_bytes(fd):
@@ -977,7 +1034,7 @@ def cmd_append(a, _waits=0):
               file=sys.stderr)
         return 2
     try:
-        key, family = _declared_family(root, path)
+        key, family, registry, registry_rel = _declared_family(root, path)
     except CannotEvaluate as exc:
         print("append: refused, cannot establish the register gate's context ({}); nothing "
               "written".format(exc), file=sys.stderr)
@@ -987,6 +1044,23 @@ def cmd_append(a, _waits=0):
               "this register, id family {}-); nothing written".format(a.prefix, key, family),
               file=sys.stderr)
         return 1
+    # The delivery figure check runs once per invocation: a starts-over attempt (_waits > 0)
+    # carries the same arguments, already checked (and the unarmed notice already printed).
+    if _waits == 0:
+        try:
+            delivery_root, notice = _delivery_root(root, registry, registry_rel)
+        except CannotEvaluate as exc:
+            print("append: refused, the delivery figure check cannot be armed ({}); nothing "
+                  "written".format(exc), file=sys.stderr)
+            return 2
+        if delivery_root is None:
+            print(notice, file=sys.stderr)
+        else:
+            code, findings = check_delivery_figures.check_namespace(a, delivery_root)
+            if code:
+                print("append: refused, the delivery figure check exits {} ({}); nothing "
+                      "written".format(code, "; ".join(findings)), file=sys.stderr)
+                return code
     fd = -1
     tmp_fd = -1
     created = False
@@ -1519,6 +1593,97 @@ def self_test():
                  check_ref="check.py")
         if len(reg.read_text(encoding="utf-8").splitlines()) != 5:
             failures.append("the clean appends should leave exactly five rows")
+        # The delivery figure check: only the registry file that is read arms it (delivery_root);
+        # an armed append whose text field disagrees with line 1 of the delivery it names is
+        # refused with the check's exit and nothing written, and an append that is not armed
+        # prints one notice naming why and lands as before.
+        droot = Path(os.path.realpath(str(tmp))) / "deliveries"
+        droot.mkdir()
+        (droot / "alpha-0001.txt").write_text(
+            check_delivery_figures.HEADER_TOKEN + ": PASS (account=a, rc=0, family=f, model=m, "
+            "effort=e)\n", encoding="utf-8")
+        figreg = repo / "figreg.jsonl"
+        other_registry = repo / ".aiqt" / "orchestration.json"
+        unarmed = "delivery figure check not armed: .aiqt/orchestration.local.json has no " \
+                  "delivery_root"
+        declare(mistakes_register="figreg.jsonl", delivery_root=str(droot))
+        accepted("delivery-figures/armed-first-row-lands", figreg, "MR-1", bootstrap=True)
+        refused("delivery-figures/armed-mismatch-refused", figreg, 1,
+                "the delivery figure check exits 1", "MR-2", evidence="alpha-0001.txt rc=1")
+        refused("delivery-figures/armed-absent-delivery-refused", figreg, 2,
+                "the delivery figure check exits 2", "MR-2", klass="zeta-0009.txt rc=0")
+        rc, err = append(figreg, "MR-2", evidence="alpha-0001.txt rc=0")
+        if rc != 0 or "not armed" in err or len(_lines(figreg)) != 2:
+            failures.append("delivery-figures/armed-agreeing-lands: want exit 0 with no notice "
+                            "and two rows, got exit {}: {}".format(rc, err.strip()))
+        declare(mistakes_register="figreg.jsonl")
+        rc, err = append(figreg, "MR-3", evidence="alpha-0001.txt rc=1")
+        if rc != 0 or err.count(unarmed) != 1 or len(_lines(figreg)) != 3:
+            failures.append("delivery-figures/unarmed-lands-with-notice: want exit 0, one notice "
+                            "and three rows, got exit {}: {}".format(rc, err.strip()))
+        declare(mistakes_register="figreg.jsonl", delivery_root=5)
+        refused("delivery-figures/non-string-root-refused", figreg, 2,
+                "delivery_root is invalid", "MR-4")
+        declare(mistakes_register="figreg.jsonl", delivery_root="deliveries")
+        refused("delivery-figures/relative-root-refused", figreg, 2,
+                "delivery_root is invalid", "MR-4")
+        declare(mistakes_register="figreg.jsonl")
+        other_registry.write_text(json.dumps({"version": 1, "delivery_root": str(droot)}),
+                                  encoding="utf-8")
+        refused("delivery-figures/key-only-in-other-file-refused", figreg, 2,
+                "takes precedence", "MR-4")
+        other_registry.unlink()
+        # The other registry file is present but the appender cannot read it: the append is
+        # refused with exit 2 naming why, never left unarmed (the BRIEF-PIN code appended each
+        # of these unarmed with exit 0). Mode 000 is not a row: a reader running as root reads it.
+        os.mkfifo(str(other_registry))
+        refused("delivery-figures/other-file-fifo-refused", figreg, 2,
+                "orchestration.json cannot be read (the orchestration registry names a FIFO",
+                "MR-4")
+        other_registry.unlink()
+        for name, body, reason in (
+                ("delivery-figures/other-file-not-json-refused", b"{not json",
+                 "orchestration.json cannot be read (Expecting"),
+                ("delivery-figures/other-file-not-utf8-refused", b"\xff{}",
+                 "orchestration.json cannot be read ('utf-8' codec"),
+                ("delivery-figures/other-file-not-object-refused", b"[1]",
+                 "orchestration.json is not a JSON object"),
+                ("delivery-figures/other-file-too-deep-refused", b"[" * 100000 + b"]" * 100000,
+                 "orchestration.json is nested too deeply for the JSON decoder")):
+            other_registry.write_bytes(body)
+            refused(name, figreg, 2, reason, "MR-4")
+            other_registry.unlink()
+        other_registry.mkdir()
+        refused("delivery-figures/other-file-directory-refused", figreg, 2,
+                "orchestration.json cannot be read (the orchestration registry names a directory",
+                "MR-4")
+        other_registry.rmdir()
+        os.symlink("no-such-registry.json", str(other_registry))
+        refused("delivery-figures/other-file-dangling-link-refused", figreg, 2,
+                "orchestration.json cannot be read (the orchestration registry names a dangling "
+                "symbolic link", "MR-4")
+        other_registry.unlink()
+        other_registry.write_text("{}", encoding="utf-8")
+        fig_entry_state = entry_state
+
+        def fig_failing_entry_state(candidate):
+            if Path(str(candidate)).name == "orchestration.json":
+                raise CannotEvaluate("injected lstat failure")
+            return fig_entry_state(candidate)
+
+        globals()["entry_state"] = fig_failing_entry_state
+        try:
+            refused("delivery-figures/other-file-uninspectable-refused", figreg, 2,
+                    "orchestration.json cannot be inspected (injected lstat failure)", "MR-4")
+        finally:
+            globals()["entry_state"] = fig_entry_state
+        # a readable other registry file that is a JSON object without the key is the one case
+        # besides confirmed absence that leaves the append unarmed: it lands with the notice
+        rc, err = append(figreg, "MR-4")
+        if rc != 0 or err.count(unarmed) != 1 or len(_lines(figreg)) != 4:
+            failures.append("delivery-figures/other-file-object-without-key-unarmed: want exit 0, "
+                            "one notice and four rows, got exit {}: {}".format(rc, err.strip()))
+        other_registry.unlink()
         # an ORDINARY append requires the anchor exactly as the gate without --update-anchor
         # does: on an untracked register with no anchor it is refused with exit 2 naming the
         # anchor, as a first row (the register stays absent) and on a register that already
@@ -2587,7 +2752,8 @@ def self_test():
         subprocess.run(["git", "init", "-q", str(inst_a)], check=True, capture_output=True,
                        timeout=30)
         src_tools = Path(__file__).resolve().parent
-        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py"):
+        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py",
+                          "check_delivery_figures.py"):
             shutil.copy(str(src_tools / tool_name), str(inst_a / "tools" / tool_name))
         (inst_a / ".aiqt").mkdir()
         (inst_a / ".aiqt" / "orchestration.local.json").write_text(json.dumps(
@@ -2643,7 +2809,8 @@ def self_test():
             "sys.exit(orch_register.main())\n", encoding="utf-8")
         outside_tools = tmp / "outside-tools"
         outside_tools.mkdir()
-        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py"):
+        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py",
+                          "check_delivery_figures.py"):
             shutil.copy(str(src_tools / tool_name), str(outside_tools / tool_name))
         declare(mistakes_register="cwd-probe.jsonl")
         proc = subprocess.run(
@@ -2685,7 +2852,7 @@ def self_test():
             else:
                 (bad_inst / ".git").mkdir()
             for tool_name in ("orch_register.py", "check_mistakes_register.py",
-                              "_gen_common.py"):
+                              "_gen_common.py", "check_delivery_figures.py"):
                 shutil.copy(str(src_tools / tool_name), str(bad_inst / "tools" / tool_name))
             (bad_inst / ".aiqt").mkdir()
             ext_reg = ext_regs / (marker_tag + "-reg.jsonl")
@@ -2735,7 +2902,8 @@ def self_test():
         subprocess.run(["git", "init", "-q", str(dangle_outer)], check=True,
                        capture_output=True, timeout=30)
         (dangle_outer / "w" / ".git").symlink_to("missing-git-target")
-        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py"):
+        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py",
+                          "check_delivery_figures.py"):
             shutil.copy(str(src_tools / tool_name),
                         str(dangle_outer / "w" / "tools" / tool_name))
         dangle_reg = ext_regs / "dangling-marker-reg.jsonl"
@@ -2767,7 +2935,8 @@ def self_test():
         subprocess.run(["git", "init", "-q", str(nested_marker)], check=True,
                        capture_output=True, timeout=30)
         (nested_marker / "x" / ".git").mkdir()
-        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py"):
+        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py",
+                          "check_delivery_figures.py"):
             shutil.copy(str(src_tools / tool_name),
                         str(nested_marker / "x" / "tools" / tool_name))
         (nested_marker / "x" / ".aiqt").mkdir()
@@ -2800,7 +2969,8 @@ def self_test():
         wt = tmp / "wt-linked"
         git(wt_main, "worktree", "add", "-q", str(wt))
         (wt / "tools").mkdir()
-        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py"):
+        for tool_name in ("orch_register.py", "check_mistakes_register.py", "_gen_common.py",
+                          "check_delivery_figures.py"):
             shutil.copy(str(src_tools / tool_name), str(wt / "tools" / tool_name))
         (wt / ".aiqt").mkdir()
         (wt / ".aiqt" / "orchestration.local.json").write_text(json.dumps(
@@ -3359,6 +3529,12 @@ def self_test():
             failures.append("lock-wait-starts-over: both rows should land in order with a "
                             "clean chain, got inner {!r}, outer exit {}: {} rows {}".format(
                                 wait["inner"], rc, err.strip(), wait_ids))
+        # the delivery figure check runs once per invocation: the starts-over attempt above
+        # prints the unarmed notice once, not once per attempt
+        if err.count("delivery figure check not armed") != 1:
+            failures.append("delivery-figures/starts-over-notice-once: want the unarmed notice "
+                            "exactly once, got {}".format(
+                                err.count("delivery figure check not armed")))
         # a close failure on the stale descriptor of a SUPERSEDED lock-wait attempt names
         # the superseded attempt and is never called refused: the retried call carries the
         # verdict, so when it RETURNED the message says that verdict was reported above
@@ -5371,9 +5547,10 @@ def self_test():
     return 0
 
 
-def main():
-    if sys.argv[1:] == ["--self-test"]:
-        return self_test()
+def build_parser():
+    """(the top-level parser, its append subparser): main() parses with the first, and
+    append_parser() hands the second to check_delivery_figures.py's self-test, so its parity row
+    reads the options the real append command takes."""
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p1 = sub.add_parser("append")
@@ -5389,7 +5566,17 @@ def main():
                          "--update-anchor would")
     p2 = sub.add_parser("project")
     p2.add_argument("--register", required=True)
-    a = ap.parse_args()
+    return ap, p1
+
+
+def append_parser():
+    return build_parser()[1]
+
+
+def main():
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
+    a = build_parser()[0].parse_args()
     return cmd_append(a) if a.cmd == "append" else cmd_project(a)
 
 

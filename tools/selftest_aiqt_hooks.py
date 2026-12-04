@@ -6635,6 +6635,679 @@ def _wait_loop_fallback_rows(failures, root):
                             "fallback-matched loop the row must go red, got {!r}".format(label, flipped))
 
 
+def _attdel_header(word=b"PASS", rest=b" (k1=v1, rc=0, family=x)"):
+    """A made-up harness worker-status header line (no LF), its separator spelled as a byte escape so no line
+    of this source is itself shaped like one."""
+    return b"WORKER_STATUS" + b"\x3a" + b" " + word + rest
+
+
+def _test_attested_delivery_guard(failures, tmp):
+    """(ad-*) attested_delivery_guard rows (_attdel_selftest_rows); the mode-000 fixtures are given their
+    modes back afterwards, so the temporary tree can be removed."""
+    try:
+        _attdel_selftest_rows(failures, tmp)
+    finally:
+        for spot, mode in ((tmp / "attdel" / "shut", 0o700), (tmp / "attdel" / "locked.out", 0o600)):
+            if spot.exists() or spot.is_symlink():
+                os.chmod(str(spot), mode)
+
+
+def _attdel_selftest_rows(failures, tmp):
+    """(ad-*) attested_delivery_guard (attint) rows. Fixtures are built here, never through tool calls: D is a
+    delivery (a header line, then a body), P a plain file. Every deny or note row of the rows table is also
+    run with the hook's change reverted (both legs replaced by the silent allow a tree without this hook
+    gives) and must go red there; the legs are flipped one by one too, each named row going red, so each leg
+    is pinned. The flips: _attdel_first_line (header_rows), _ATTDEL_PREFIX_RE, _ATTDEL_UNDECIDED_RE,
+    _attdel_probe, _attdel_scan_names (to None, red on every noted Bash row, and to a note on every command),
+    _attdel_scan_words (whole words only, each of its three views dropped, and a quoted stretch read whole
+    only), _ATTDEL_SCAN_WORD_RE (= , : { } $ splitting words again), _ATTDEL_SCAN_JOIN_RE (no part of a word
+    ending at a joining character), _ATTDEL_SCAN_DOLLAR_QUOTE_RE (a $ before a quote kept), _attdel_unescape,
+    _attdel_scan_name (normalized only, a limit or unreadable path passed over, absolute names passed over when
+    there is no cwd, ~ names passed over), _ATTDEL_SCAN_NAMES and _ATTDEL_SCAN_CHARS lifted,
+    _ATTDEL_PROC_LINK_RE (without task/TID, and never matching), _attdel_proc_link (normalized first, and
+    without the .. rule under /dev and /proc), _attdel_fold, _attdel_bytes, _attdel_has_control, _ATTDEL_NOTE,
+    the three _bash_write_effects flips and coproc re-added to _GENSRC_LEADING_RESERVED. Of the checks outside
+    the table, those only the two legs decide (ad-p4, ad-p15, ad-p16, ad-p17, ad-y7, ad-y7b, ad-w4, ad-k15) are
+    also run with both legs reverted (leg_checks); ad-y1, ad-y2 and ad-y6 are decided before either leg runs,
+    and ad-b39c, ad-b25 and ad-res are not run reverted; ad-b39c, ad-w4, ad-k15, ad-w-text, ad-res and ad-p17
+    go red under a flip of their own."""
+    handler = aiqt_hooks.attested_delivery_guard
+    fx = tmp / "attdel"
+    fx.mkdir(parents=True, exist_ok=True)
+    header = _attdel_header()
+    (fx / "d.out").write_bytes(header + b"\nbody\nline3\n")
+    (fx / "p.txt").write_bytes(b"draft\nline2\nline3\nline4\nline5\n")
+    (fx / "crlf.out").write_bytes(header + b"\r\nbody\n")
+    (fx / "bom.out").write_bytes(b"\xef\xbb\xbf" + header + b"\nbody\n")
+    (fx / "blank.out").write_bytes(header + b" \t\nbody\n")
+    (fx / "bare.out").write_bytes(header.split(b" (")[0] + b"\nbody\n")
+    (fx / "free.out").write_bytes(b"WORKER_STATUS" + b"\x3a" + b" anything at all here\n")
+    (fx / "nolf.out").write_bytes(header)
+    (fx / "long.out").write_bytes(b"WORKER_STATUS" + b"\x3a" + b" PASS (" + b"a=b, " * 200000)
+    (fx / "longx.txt").write_bytes(b"x" * 1048576)
+    (fx / "undecided.out").write_bytes(b"WORKER_STATUS" + b" " * 5000)
+    (fx / "line2.txt").write_bytes(b"draft\n" + header + b"\n")
+    (fx / "indent.txt").write_bytes(b" " + header + b"\n")
+    (fx / "lower.txt").write_bytes(header.replace(b"WORKER_STATUS", b"worker_status") + b"\n")
+    (fx / "other.txt").write_bytes(header.replace(b"WORKER_STATUS", b"EVIDENCE_STATUS") + b"\n")
+    (fx / "eq.txt").write_bytes(b"WORKER_STATUS=PASS\n")
+    (fx / "utf16.txt").write_bytes(b"\xff\xfe" + (header.decode("ascii") + "\n").encode("utf-16-le"))
+    (fx / "empty.txt").write_bytes(b"")
+    (fx / "glued.txt").write_bytes(b"X" + header + b"\n")
+    (fx / "wide.txt").write_bytes(b"y" * 100000 + b"\nrest\n")
+    (fx / "late.txt").write_bytes(b"head\n" + b"z" * 100000 + b"\ntail\n")
+    (fx / "crlf2.txt").write_bytes(b"draft\r\n" + header + b"\r\nbody\r\n")
+    (fx / "curly.txt").write_bytes("“draft”\nbody\n".encode("utf-8"))
+    (fx / "sub").mkdir(exist_ok=True)
+    (fx / "sub" / "d.out").write_bytes(header + b"\n")
+    (fx / "my dir").mkdir(exist_ok=True)
+    (fx / "my dir" / "r.out").write_bytes(header + b"\n")
+    (fx / "sub" / "inner").mkdir(exist_ok=True)
+    (fx / "sub" / "only.out").write_bytes(header + b"\n")
+    # deliveries whose literal names hold a character that joins a name to other text in one shell word
+    for joined in ("a:b.out", "x=y.out", "c,e.out", "e{f}.out", "k$.out"):
+        (fx / joined).write_bytes(header + b"\n")
+    for folder, leaf in (("t:1", "z.out"), ("w=2", "z2.out")):
+        (fx / folder).mkdir(exist_ok=True)
+        (fx / folder / leaf).write_bytes(header + b"\n")
+    if not (fx / "idir").is_symlink():
+        os.symlink(str(fx / "sub" / "inner"), str(fx / "idir"))
+    for kind in ("FAIL", "BLOCKED", "ERROR", "DEGRADED", "TIMEOUT"):
+        (fx / ("v-" + kind + ".out")).write_bytes(_attdel_header(kind.encode("ascii")) + b"\n")
+    if not (fx / "link.out").is_symlink():
+        os.symlink(str(fx / "d.out"), str(fx / "link.out"))
+    if not (fx / "hard.out").exists():
+        os.link(str(fx / "d.out"), str(fx / "hard.out"))
+    if not (fx / "dangling.txt").is_symlink():
+        os.symlink(str(fx / "nowhere" / "x.txt"), str(fx / "dangling.txt"))
+    if not (fx / "loop").is_symlink():
+        os.symlink(str(fx / "loop"), str(fx / "loop"))
+    if not (fx / "fifo").exists():
+        os.mkfifo(str(fx / "fifo"))
+    (fx / "locked.out").write_bytes(header + b"\n")
+    os.chmod(str(fx / "locked.out"), 0)
+    (fx / "shut").mkdir(exist_ok=True)
+    (fx / "shut" / "in.out").write_bytes(header + b"\n")
+    os.chmod(str(fx / "shut"), 0)
+    root_user = hasattr(os, "geteuid") and os.geteuid() == 0
+    D, P, cwd = str(fx / "d.out"), str(fx / "p.txt"), str(fx)
+    H = header.decode("ascii")
+
+    def call(tool, ti, event=aiqt_hooks.PRETOOL, where=cwd, name=True):
+        """(decision, text): text is the deny reason, or the systemMessage of an allow with a note."""
+        data = {"hook_event_name": event, "cwd": where, "tool_input": ti}
+        if name:
+            data["tool_name"] = tool
+        code, stdout_obj, _stderr = handler(data)
+        if code == 2:
+            return "exit2", ""
+        text = ""
+        if isinstance(stdout_obj, dict):
+            text = stdout_obj.get("hookSpecificOutput", {}).get("permissionDecisionReason", "") \
+                or stdout_obj.get("systemMessage", "")
+        return _reduce_result(code, stdout_obj), text
+
+    def w(path, content="x\n"):
+        return ("Write", {"file_path": path, "content": content})
+
+    def e(path, old, new, every=False):
+        return ("Edit", {"file_path": path, "old_string": old, "new_string": new, "replace_all": every})
+
+    def sh(command):
+        return ("Bash", {"command": command})
+
+    rows = [
+        # target leg
+        ("ad-t1", e(D, "body", "x"), "deny"), ("ad-t2", w(D), "deny"),
+        ("ad-t3", ("MultiEdit", {"file_path": D, "edits": [{"old_string": "body", "new_string": "x"}]}), "deny"),
+        ("ad-t4", ("NotebookEdit", {"notebook_path": D, "new_source": "x"}), "deny"),
+        ("ad-t5", e(D, "line3", "x"), "deny"),
+        ("ad-t6", w(str(fx / "crlf.out")), "deny"), ("ad-t7", w(str(fx / "bom.out")), "deny"),
+        ("ad-t8", w(str(fx / "blank.out")), "deny"),
+        ("ad-t9", w(str(fx / "v-FAIL.out")), "deny"), ("ad-t9b", w(str(fx / "v-BLOCKED.out")), "deny"),
+        ("ad-t9c", w(str(fx / "v-ERROR.out")), "deny"), ("ad-t9d", w(str(fx / "v-DEGRADED.out")), "deny"),
+        ("ad-t9e", w(str(fx / "v-TIMEOUT.out")), "deny"),
+        ("ad-t10", w(str(fx / "bare.out")), "deny"), ("ad-t11", w(str(fx / "free.out")), "deny"),
+        ("ad-t12", w(str(fx / "nolf.out")), "deny"), ("ad-t13", w(str(fx / "long.out")), "deny"),
+        ("ad-t14", w(str(fx / "longx.txt")), "allow"),
+        ("ad-t15", sh("echo x >> undecided.out"), "deny"),
+        # negatives
+        ("ad-n1", w(str(fx / "line2.txt")), "allow"), ("ad-n2", w(str(fx / "indent.txt")), "allow"),
+        ("ad-n3", w(str(fx / "lower.txt")), "allow"), ("ad-n4", w(str(fx / "other.txt")), "allow"),
+        ("ad-n5", w(str(fx / "eq.txt")), "allow"), ("ad-n6", w(str(fx / "utf16.txt")), "allow"),
+        ("ad-n7", w(str(fx / "empty.txt")), "allow"), ("ad-n8", w(str(fx / "new.txt"), "plain\n"), "allow"),
+        ("ad-n9", ("Read", {"file_path": D}), "allow"),
+        # content leg
+        ("ad-c1", w(str(fx / "new.txt"), H + "\nbody\n"), "deny"),
+        ("ad-c2", w(str(fx / "new.txt"), "\ufeff" + H + "\r\n"), "deny"),
+        ("ad-c3", w(str(fx / "new.txt"), "x\n" + H), "allow"),
+        ("ad-c4", e(P, "draft", H), "deny"), ("ad-c5", e(str(fx / "glued.txt"), "X", ""), "deny"),
+        ("ad-c6", e(P, "line5", H), "allow"),
+        ("ad-c7", ("MultiEdit", {"file_path": str(fx / "made.txt"),
+                                 "edits": [{"old_string": "", "new_string": H + "\n"}]}), "deny"),
+        ("ad-c8", e(str(fx / "wide.txt"), "rest", "WORKER_STATUS"), "deny"),
+        ("ad-c9", e(str(fx / "wide.txt"), "rest", "plain"), "allow"),
+        ("ad-c10", e(str(fx / "late.txt"), "tail", "WORKER_STATUS"), "allow"),
+        ("ad-c11", e(str(fx / "late.txt"), "ad\n" + "z" * 100000 + "\ntail", H), "deny"),
+        # paths and file types
+        ("ad-p1", e(str(fx / "link.out"), "body", "x"), "deny"),
+        ("ad-p2", e(str(fx / "hard.out"), "body", "x"), "deny"),
+        ("ad-p3", ("MultiEdit", {"file_path": "d.out", "edits": [{"old_string": "body", "new_string": "x"}]}),
+         "deny"),
+        ("ad-p5", w(str(fx / "dangling.txt"), "plain\n"), "allow"),
+        ("ad-p6", w(str(fx / "dangling.txt"), H + "\n"), "deny"),
+        ("ad-p7", w(str(fx / "loop")), "allow-note"), ("ad-p8", w(str(fx / "fifo")), "allow-note"),
+        ("ad-p9", w("/dev/null"), "allow-note"), ("ad-p10", w(str(fx / "sub")), "allow-note"),
+        ("ad-p13", w("/" + "a" * 5000), "deny"), ("ad-p14", w(str(fx / "a\nb")), "deny"),
+        # payload
+        ("ad-y3", ("Write", "not-an-object"), "deny"), ("ad-y4", ("Write", {"content": "x"}), "deny"),
+        ("ad-y4b", ("NotebookEdit", {"file_path": D}), "deny"), ("ad-y5", ("Write", {"file_path": P}), "deny"),
+        ("ad-y5b", ("Edit", {"file_path": P, "old_string": 1, "new_string": "x"}), "deny"),
+        ("ad-y5c", ("MultiEdit", {"file_path": P, "edits": "x"}), "deny"),
+        # Bash: a target the shared lexer and sink model name literally
+        ("ad-b1", sh("echo x > d.out"), "deny"), ("ad-b1b", sh("echo x >> d.out"), "deny"),
+        ("ad-b1c", sh("echo x >| d.out"), "deny"), ("ad-b1d", sh("echo x &> d.out"), "deny"),
+        ("ad-b1e", sh(": > d.out"), "deny"), ("ad-b1f", sh("exec 3<> d.out"), "deny"),
+        ("ad-b2", sh("echo x | tee -a d.out"), "deny"),
+        ("ad-b3", sh("sed -i s/a/b/ d.out"), "deny"), ("ad-b3b", sh("perl -pi -e 1 d.out"), "deny"),
+        ("ad-b4", sh("cp p.txt d.out"), "deny"), ("ad-b4b", sh("install p.txt d.out"), "deny"),
+        ("ad-b4c", sh("ln -f p.txt d.out"), "deny"), ("ad-b4d", sh("cp sub/d.out ."), "deny"),
+        ("ad-b5", sh("mv p.txt d.out"), "deny"),
+        ("ad-b6", sh("mv d.out " + str(tmp / "elsewhere")), "deny"),
+        ("ad-b6b", sh("mv -t " + str(tmp) + " d.out"), "deny"),
+        ("ad-b7", sh("truncate -s 0 d.out"), "deny"), ("ad-b7b", sh("dd if=/dev/zero of=d.out count=0"), "deny"),
+        ("ad-b8", sh("python3 -c \"open('" + D + "','a')\""), "deny"),
+        ("ad-b9", sh("git checkout -- d.out"), "deny"), ("ad-b9b", sh("git restore --source=HEAD~1 d.out"), "deny"),
+        ("ad-b10", sh("cd sub && echo x > d.out"), "deny"), ("ad-b11", sh("echo x > link.out"), "deny"),
+        # a coproc segment is read as the program coproc (coproc is not a leading reserved word of the shared
+        # peel), so its cd moves nothing and the write lands on the delivery in the session cwd
+        ("ad-coproc-cd", sh("coproc cd \"my dir\" && echo x > d.out"), "deny"),
+        # Bash: cleared writes and commands with no sink, whose text names no delivery
+        ("ad-b13", sh("echo x > newfile.txt"), "allow"), ("ad-b13b", sh("echo x > p.txt"), "allow"),
+        ("ad-b14", sh("echo x > \"$f\""), "allow"),
+        ("ad-b17", sh("echo x > fifo"), "allow"), ("ad-b18", sh("echo x > /dev/null"), "allow"),
+        ("ad-b20", sh("cat <<< x"), "allow"), ("ad-b21", sh(""), "allow"),
+        ("ad-b28c", sh("nohup tee newfile.txt < p.txt"), "allow"),
+        ("ad-b28j", sh("/usr/bin/nohup tee newfile.txt < p.txt"), "allow"),
+        ("ad-b34c", sh("git restore :/newfile.txt"), "allow"),
+        ("ad-b35c", sh("cat <<EOF > notes.txt\n$(date)\nEOF"), "allow"),
+        ("ad-b37d", sh("ln -s p.txt l2.txt"), "allow"),
+        ("ad-b40d", sh("sudo tee newfile.txt < p.txt"), "allow"),
+        ("ad-b42d", sh("env -uC tee only.out < p.txt"), "allow"),
+        ("ad-b42e", sh("env -iC sub tee newfile.txt < p.txt"), "allow"),
+        ("ad-b43d", sh("cd sub && echo x > newfile.txt"), "allow"),
+        ("ad-b45e", sh("cp -p p.txt t5.txt && echo x >> t5.txt"), "allow"),
+        ("ad-b46b", sh("nohup sed -i 1d " + "./" * ((4096 - len(cwd)) // 2 + 2) + "newfile.txt"), "allow"),
+        ("ad-b50g", sh("nohup sed -i 1d p''.txt"), "allow"),
+        ("ad-b50h", sh("nohup tee \"new\".txt < p.txt"), "allow"),
+        ("ad-b51d", sh("git restore sub/inner/.''./new.txt"), "allow"),
+        ("ad-b53c", sh("nohup tee 'n\tnew.txt' < p.txt"), "allow"),
+        ("ad-b54e", sh("nohup tee y=new.txt -- -new.txt < p.txt"), "allow"),
+        ("ad-b56l", sh("sed -n '/ww/p' p.txt"), "allow"),
+        ("ad-b58k", sh("echo x > $'new\\0zz'"), "allow"),
+        ("ad-b58m", sh("nohup tee $'p\\x2etxt' < p.txt"), "allow"),
+        ("ad-b58o", sh("echo $'caf\\xe9' > cafe.txt"), "allow"),
+        ("ad-b59f", sh("echo $\"hello\" > greet.txt"), "allow"),
+        ("ad-b59g", sh("echo x > $\"new\".txt"), "allow"),
+        ("ad-b61i", sh("builtin cd sub && echo x > newfile.txt"), "allow"),
+        ("ad-b61j", sh("pushd sub && echo x > newfile.txt"), "allow"),
+        ("ad-b61k", sh("cd \"$where\" && git status"), "allow"),
+        ("ad-b63h", sh("x=$(true)#; ls"), "allow"),
+        ("ad-b63i", sh("echo \"$(date)\" > stamp.txt"), "allow"),
+        ("ad-b65e", sh("(cd sub && echo x > new.txt); echo y > new2.txt"), "allow"),
+        # Bash: a command the sink model does not deny runs, with a note when the plain scan of its whole raw
+        # text names a delivery (best effort, the maintainer ruling of 2026-12-03 to stop parsing), whatever the
+        # lexer read and whether or not the sink model saw a write, and silently when its text names none
+        ("ad-b15", sh("echo x > \"$f\"; cat d.out"), "allow-note"),
+        ("ad-b26", sh("echo x > sub/../d.out"), "allow-note"),
+        ("ad-b26c", sh("echo x > \"$f\"; cat sub/../d.out"), "allow-note"),
+        ("ad-b29", sh("echo x > \"$f\"; cat \"my dir/r.out\""), "allow-note"),
+        ("ad-b29b", sh("echo x > \"$f\"; cat my\\ dir/r.out"), "allow-note"),
+        ("ad-b33", sh("echo x > idir/../only.out"), "allow-note"),
+        ("ad-b50e", sh("echo x > sub/inner/.''./only.out"), "allow-note"),
+        ("ad-b50f", sh("echo x > sub/inner/\".\"./only.out"), "allow-note"),
+        ("ad-w3", sh("echo x > \"$f\"; cat p.txt"), "allow"),
+        # reads and writes the sink model clears or does not see, whose text names the delivery
+        ("ad-b12", sh("cat d.out"), "allow-note"), ("ad-b12b", sh("head -1 d.out"), "allow-note"),
+        ("ad-b12c", sh("cp d.out " + str(tmp / "copy.out")), "allow-note"),
+        ("ad-b12d", sh("sha256sum d.out"), "allow-note"),
+        ("ad-b23", sh("python3 /abs/runner.py --out d.out"), "allow-note"),
+        ("ad-b26d", sh("cat sub/../d.out"), "allow-note"), ("ad-b27c", sh("cat d.out > /dev/null"), "allow-note"),
+        ("ad-b31e", sh("echo `cat d.out`"), "allow-note"), ("ad-b38f", sh("sed -n 1p d.out"), "allow-note"),
+        ("ad-b43c", sh("cd /proc/self && cat root" + D), "allow-note"),
+        ("ad-b56i", sh("sed -e's/a/b/' d.out"), "allow-note"),
+        ("ad-b56j", sh("sed --follow-symlinks -n 1p d.out"), "allow-note"),
+        ("ad-b58l", sh("echo x > d.out$'\\0'.bak"), "allow-note"),
+        # a delivery named after the point where the lexer stops
+        ("ad-k1", sh("cat <<< y; echo x > d.out"), "allow-note"),
+        ("ad-k2", sh("cat <<< y; echo x > " + D), "allow-note"),
+        ("ad-k3", sh("diff <(sort p.txt) p.txt > d.out"), "allow-note"),
+        # writes the sink model does not recognize: wrappers it does not peel and a sed w command
+        ("ad-k4", sh("nohup sed -i 1d d.out"), "allow-note"),
+        ("ad-k5", sh("echo d.out | xargs sed -i 1d"), "allow-note"),
+        ("ad-k6", sh("coproc sed -i 1d d.out"), "allow-note"),
+        ("ad-k7", sh("sed -n wd.out p.txt"), "allow-note"),
+        # more than 512 distinct words before the delivery: no word cap passes silently
+        ("ad-k8", sh("echo x > \"$f\"; cat " + " ".join("w{}".format(k) for k in range(600)) + " d.out"),
+         "allow-note"),
+        # a git restore or checkout target the sink model cannot place
+        ("ad-k9", sh("cd \"$d\" && git restore d.out"), "allow-note"),
+        ("ad-k10", sh("git restore \"$f\"; cat d.out"), "allow-note"),
+        ("ad-k11", sh("git checkout -- sub/../d.out"), "allow-note"),
+        # a scan limit reached is a note, never silence: past the candidate-name count, past the characters of
+        # the candidate names, and a name over the resolution budget
+        ("ad-k12", sh("echo " + " ".join("w{}".format(k) for k in range(20000))), "allow-note"),
+        ("ad-k12b", sh("cat " + "./" * 3000 + "x.txt"), "allow-note"),
+        ("ad-k13", sh("cat /" + "a" * 5000), "allow-note"),
+        # a literal delivery name holding a character that joins a name to other text in one shell word (= , :
+        # { } $), a write after a here-string (where the lexer stops) included, and one joined on both sides
+        ("ad-m1", sh("nohup sed -i 1d a:b.out"), "allow-note"),
+        ("ad-m2", sh("nohup sed -i 1d x=y.out"), "allow-note"),
+        ("ad-m3", sh("nohup sed -i 1d c,e.out"), "allow-note"),
+        ("ad-m4", sh("nohup sed -i 1d e{f}.out"), "allow-note"),
+        ("ad-m5", sh("nohup sed -i 1d k$.out"), "allow-note"),
+        ("ad-m6", sh("echo x > \"$f\"; nohup tee -a a:b.out < p.txt"), "allow-note"),
+        ("ad-m7", sh("nohup sed -i 1d " + str(fx / "t:1" / "z.out")), "allow-note"),
+        ("ad-m8", sh("cat <<< y; echo x > " + str(fx / "t:1" / "z.out")), "allow-note"),
+        ("ad-m9", sh("nohup sed -i 1d t:1/z.out"), "allow-note"),
+        ("ad-m10", sh("echo w=2/z2.out | xargs sed -i 1d"), "allow-note"),
+        ("ad-m11", sh("python3 /abs/runner.py --outs=a:b.out,p.txt"), "allow-note"),
+        # an empty ANSI-C or locale quote inside a word reads as nothing
+        ("ad-m12", sh("nohup sed -i 1d d$''.out"), "allow-note"),
+        ("ad-m13", sh("nohup sed -i 1d d$\"\".out"), "allow-note"),
+        ("ad-m14", sh("nohup sed -i 1d sub/$''only.out"), "allow-note"),
+        # a quoted stretch holding a blank is read with its tails: a sed w command or an option glued to the name
+        ("ad-m15", sh("sed -n \"wmy dir/r.out\" p.txt"), "allow-note"),
+        ("ad-m16", sh("sed -n 'w my dir/r.out' p.txt"), "allow-note"),
+        ("ad-m17", sh("python3 /abs/runner.py \"--out=my dir/r.out\""), "allow-note"),
+        # a malformed payload aimed at a directory or device is refused, not noted
+        ("ad-y5d", ("Write", {"file_path": str(fx / "sub")}), "deny"),
+        ("ad-y5e", ("Edit", {"file_path": str(fx / "sub"), "old_string": 1, "new_string": "x"}), "deny"),
+        ("ad-y5f", ("MultiEdit", {"file_path": "/dev/null", "edits": "x"}), "deny"),
+        # an Edit whose old text matches only with CRLF read as LF or curly quotes as straight
+        ("ad-c12", e(str(fx / "crlf2.txt"), "draft\n", ""), "deny"),
+        ("ad-c13", e(str(fx / "curly.txt"), "\"draft\"", H), "deny"),
+        ("ad-c14", e(str(fx / "crlf2.txt"), "body\n", "x\n"), "allow"),
+        # a Write or Edit through a /proc working directory link is not resolved in the hook's own process, a
+        # /proc link is tested before a .. after it is collapsed, and a .. under /dev or /proc is one too
+        ("ad-b57", w("/proc/self/cwd/d.out"), "deny"),
+        ("ad-b57b", w("/proc/self/task/1/cwd/new.txt"), "deny"),
+        ("ad-b60e", w("/proc/self/cwd/../d.out"), "deny"),
+        ("ad-b60f", w("/proc/self/root/.." + D), "deny"),
+        ("ad-b64d", w("/dev/fd/../cwd/d.out"), "deny"),
+    ]
+    if not root_user:
+        rows += [("ad-p11", e(str(fx / "locked.out"), "x", "y"), "deny"),
+                 ("ad-p12", w(str(fx / "shut" / "in.out")), "deny"),
+                 ("ad-b16", sh("echo x > locked.out"), "deny"),
+                 # the name scan meets a path it cannot read: a note, never silence
+                 ("ad-k14", sh("cat locked.out"), "allow-note"), ("ad-k14b", sh("cat shut/in.out"), "allow-note")]
+    reasons = {}
+    for label, (tool, ti), want in rows:
+        got, reason = call(tool, ti)
+        reasons[label] = reason
+        if got != want:
+            failures.append("({}) attested_delivery_guard {} {!r}: expected {}, got {} ({!r})".format(
+                label, tool, ti if len(repr(ti)) < 300 else repr(ti)[:300], want, got, reason))
+    if "separate record" not in reasons.get("ad-t1", "") or D not in reasons.get("ad-t1", ""):
+        failures.append("(ad-t1-reason) the deny must name the delivery and the separate-record route, got {!r}"
+                        .format(reasons.get("ad-t1")))
+    if "worker-status header" not in reasons.get("ad-t6", "") or "shaped like" not in reasons.get("ad-t11", ""):
+        failures.append("(ad-t6-reason) the deny wording must tell a header from a first line shaped like one")
+    if "not finished there" not in reasons.get("ad-c8", "") or "long enough" not in reasons.get("ad-c11", ""):
+        failures.append("(ad-c11-reason) the read-budget deny must say why the first line may change, got {!r}"
+                        .format((reasons.get("ad-c8"), reasons.get("ad-c11"))))
+
+    def note_faults(text):
+        return [part for part in ("best effort", D, "separate record") if part not in text]
+    # ad-w-text: the note names the best-effort posture, the delivery and the separate-record route.
+    missing = note_faults(reasons.get("ad-b15", ""))
+    if missing:
+        failures.append("(ad-w-text) the ad-b15 note must hold {}, got {!r}".format(missing, reasons.get("ad-b15")))
+    saved_note = aiqt_hooks._ATTDEL_NOTE
+    aiqt_hooks._ATTDEL_NOTE = "AIQT guardrail (rule attint): this Bash command names {}."
+    try:
+        if not note_faults(call("Bash", {"command": "echo x > \"$f\"; cat d.out"})[1]):
+            failures.append("(ad-w-text-flip-_ATTDEL_NOTE) with the note text changed the check must go red")
+    finally:
+        aiqt_hooks._ATTDEL_NOTE = saved_note
+    # ad-k-text: a note on a scan limit or on an unreadable path says so, and keeps the separate-record route.
+    for label, part in (("ad-k12", "longer than the delivery-name scan reads"),
+                        ("ad-k12b", "longer than the delivery-name scan reads"),
+                        ("ad-k13", "over the 4096-byte resolution budget"),
+                        ("ad-k14", "cannot stat, open or read"), ("ad-k14b", "cannot stat, open or read")):
+        if label in reasons and (part not in reasons[label] or "separate record" not in reasons[label]):
+            failures.append("(ad-k-text) the {} note must hold {!r} and the separate-record route, got {!r}"
+                            .format(label, part, reasons[label]))
+    # ad-b30b: an absolute Bash write to a new file with no usable session cwd is judged and allowed.
+    got = call("Bash", {"command": "echo x > " + str(tmp / "abs-new.txt")}, where=None)[0]
+    if got != "allow":
+        failures.append("(ad-b30b) an absolute Bash write to a new file with no cwd must allow, got {}".format(got))
+    if call("Bash", {"command": "git -C .. status"}, where=str(fx / "sub" / "inner"))[0] != "allow":
+        failures.append("(ad-b41b) git -C .. status must allow")
+    # ad-b39c: coproc is not a leading reserved word of the shared peel, so the sink model reads coproc sed -i
+    # as the program coproc and judges no sink (with coproc re-added it reads sed); function is not one either,
+    # so the NAME after it is never read as the program (with function added, function tee { cat x; } reads cat
+    # and x as sinks).
+    saved_reserved = aiqt_hooks._GENSRC_LEADING_RESERVED
+
+    def sinks(command):
+        segs = aiqt_hooks._gensrc_lex(command)[0][0]
+        return [eff.path for eff in aiqt_hooks._bash_write_effects(segs, cwd) if eff.kind == "sink"]
+    if "coproc" in saved_reserved:
+        failures.append("(ad-b39c-peel) coproc must not be a leading reserved word of the shared peel")
+    for reserved in (saved_reserved, saved_reserved | {"coproc"}, saved_reserved | {"function"}):
+        aiqt_hooks._GENSRC_LEADING_RESERVED = reserved
+        try:
+            got_coproc, got_function = sinks("coproc sed -i 1d d.out"), sinks("function tee { cat x; }")
+        finally:
+            aiqt_hooks._GENSRC_LEADING_RESERVED = saved_reserved
+        if reserved is saved_reserved and (got_coproc, got_function) != ([], []):
+            failures.append("(ad-b39c) coproc sed -i 1d d.out and function tee {{ cat x; }} must sink nothing, "
+                            "got {} and {}".format(got_coproc, got_function))
+        if reserved == saved_reserved | {"coproc"} and got_coproc != [D]:
+            failures.append("(ad-b39c-flip) with coproc re-added the sink model must read coproc sed as sed")
+        if reserved == saved_reserved | {"function"} and not got_function:
+            failures.append("(ad-b39d-flip) with function added the sink model must read the NAME as a program")
+    # ad-res: the residue states the ruling, the dependency (the seal pending from the harness team, at no ledger
+    # path the harness team has not named), the account class and the noted posture; ad-res-gensrc: the gensrc
+    # residue states the coproc residual and no longer the shared-peel parenthesis.
+    hooks_by_id = {hook.get("id"): hook for hook in load_toml(
+        repo_root() / ".aiqt" / "core" / "hooks" / "manifest.toml").get("hook", [])}
+    attint_residue = hooks_by_id.get("attested-delivery-guard", {}).get("residue", "")
+    gensrc_residue = hooks_by_id.get("gensrc-edit-guard", {}).get("residue", "")
+
+    def residue_faults(text):
+        out = ["must hold {!r}".format(part) for part in (
+            "BEST EFFORT, NOT THE CONTROL", "maintainer ruling of 2026-12-03", "D-417",
+            "the delivery seal is pending from the harness team",
+            "neither blocked nor reliably detected (at most noted)",
+            "a limit reached is a note, never silence") if part not in text]
+        out += ["must not hold {!r}".format(part) for part in (
+            "orch-deliveries", "which the harness team confirms", "neither blocked nor detected",
+            "Otherwise it runs silently") if part in text]
+        return out
+    for fault in residue_faults(attint_residue):
+        failures.append("(ad-res) the attint residue {}".format(fault))
+    # ad-res-flip: the earlier residue sentences (a ledger path the harness team had not named, a write neither
+    # blocked nor detected) put back must go red.
+    if not residue_faults(attint_residue.replace("the delivery seal is pending from the harness team", "")
+                          + " (proposed location orch-deliveries/ledger.jsonl, which the harness team confirms)"):
+        failures.append("(ad-res-flip-ledger) with the earlier ledger sentence restored the residue check must go "
+                        "red")
+    if not residue_faults(attint_residue.replace("neither blocked nor reliably detected (at most noted)",
+                                                 "neither blocked nor detected")):
+        failures.append("(ad-res-flip-detect) with the earlier detection sentence restored the residue check must "
+                        "go red")
+    if "coproc is not a leading reserved word" not in gensrc_residue or "shared peel gained it" in gensrc_residue:
+        failures.append("(ad-res-gensrc) the gensrc residue must state the coproc residual and drop the shared-peel "
+                        "parenthesis")
+    # ad-p16: a leading ~ in file_path is the home directory; ~user is refused.
+    saved_home = os.environ.get("HOME")
+    os.environ["HOME"] = cwd
+    try:
+        tilde = (call("Write", {"file_path": "~/d.out", "content": "x\n"})[0],
+                 call("Write", {"file_path": "~/new.txt", "content": "x\n"})[0],
+                 call("Write", {"file_path": "~nobody/x.txt", "content": "x\n"})[0])
+    finally:
+        if saved_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = saved_home
+    if tilde != ("deny", "allow", "deny"):
+        failures.append("(ad-p16) ~/d.out, ~/new.txt and ~nobody/x.txt must give deny, allow, deny, got {}"
+                        .format(tilde))
+    # Payload rows outside the table: no tool_name, a list tool_name, a relative path with no cwd, the event.
+    for label, got_want in (
+            ("ad-y1", (call("Write", {"file_path": D, "content": "x"}, name=False)[0], "deny")),
+            ("ad-y2", (_reduce_result(*handler({"hook_event_name": aiqt_hooks.PRETOOL, "tool_name": ["Write"],
+                                                 "tool_input": {"file_path": D}})[:2]), "deny")),
+            ("ad-p4", (call("MultiEdit", {"file_path": "d.out", "edits": []}, where=None)[0], "deny")),
+            ("ad-y6", (call("Write", {"file_path": D, "content": "x"}, event="PostToolUse")[0], "exit2"))):
+        if got_want[0] != got_want[1]:
+            failures.append("({}) attested_delivery_guard: expected {}, got {}".format(label, got_want[1], got_want[0]))
+    saved_fstat = aiqt_hooks.os.fstat
+
+    def other_inode(fd):
+        real = saved_fstat(fd)
+        return os.stat_result((real.st_mode, real.st_ino + 1) + tuple(real)[2:])
+    # ad-b25: gensrc never sees a mv source; the opt-in effect appears only when asked for.
+    segs = aiqt_hooks._gensrc_lex("mv d.out x")[0][0]
+    kinds = [eff.kind for eff in aiqt_hooks._bash_write_effects(segs, cwd)]
+    opted = [eff.kind for eff in aiqt_hooks._bash_write_effects(segs, cwd, move_sources=True)]
+    if "msource" in kinds or "msource" not in opted:
+        failures.append("(ad-b25) move_sources must add a mv source only when asked: default {}, opted {}"
+                        .format(kinds, opted))
+
+    def flipped(name, value, labels):
+        saved = getattr(aiqt_hooks, name)
+        setattr(aiqt_hooks, name, value)
+        try:
+            for label, (tool, ti), want in rows:
+                if label not in labels:
+                    continue
+                got = call(tool, ti)[0]
+                if got == want:
+                    failures.append("({}-flip-{}) with {} flipped the row must go red, still {}".format(
+                        label, name, name, got))
+        finally:
+            setattr(aiqt_hooks, name, saved)
+
+    changed = {label for label, _call, want in rows if want != "allow"}
+    # The hook change reverted: a tree without this hook gives every call the silent allow.
+    saved_file, saved_bash = aiqt_hooks._attdel_file_leg, aiqt_hooks._attdel_bash
+    aiqt_hooks._attdel_file_leg = lambda data, tool_name: ("allow",)
+    aiqt_hooks._attdel_bash = lambda data: ("allow",)
+    try:
+        for label, (tool, ti), want in rows:
+            if label in changed and call(tool, ti)[0] == want:
+                failures.append("({}-revert) with the hook change reverted the row must go red".format(label))
+    finally:
+        aiqt_hooks._attdel_file_leg, aiqt_hooks._attdel_bash = saved_file, saved_bash
+    header_rows = changed - {"ad-p7", "ad-p8", "ad-p9", "ad-p10", "ad-p11", "ad-p12", "ad-p13", "ad-p14", "ad-y3",
+                             "ad-y4", "ad-y4b", "ad-y5", "ad-y5b", "ad-y5c", "ad-y5d", "ad-y5e", "ad-y5f", "ad-b16",
+                             "ad-b17", "ad-c8", "ad-c11", "ad-b57", "ad-b57b", "ad-b60e", "ad-b60f", "ad-b64d",
+                             "ad-k12", "ad-k12b", "ad-k13", "ad-k14", "ad-k14b"}
+    flipped("_attdel_first_line", lambda head, complete: None, header_rows)
+    flipped("_ATTDEL_PREFIX_RE", re.compile(rb"\AWORKER_STATUS[ \t]*\x3a"), {"ad-t7"})
+    flipped("_ATTDEL_UNDECIDED_RE", re.compile(rb"(?!)"), {"ad-t15"})
+    flipped("_attdel_probe", lambda real, limit: ("absent", None, False),
+            {"ad-t1", "ad-t2", "ad-t3", "ad-t4", "ad-t5", "ad-p1", "ad-p2", "ad-b1", "ad-b5", "ad-b6"})
+    # The name scan removed: every noted Bash row goes red (the scan is the only route to the Bash note).
+    noted = {label for label, (tool, _ti), want in rows if tool == "Bash" and want == "allow-note"}
+    flipped("_attdel_scan_names", lambda command, cwd: None, noted)
+    # A note on every command, whatever its text names (the OD-8 negative).
+    flipped("_attdel_scan_names", lambda command, cwd: "names /x", {"ad-w3"})
+    saved_words, saved_name = aiqt_hooks._attdel_scan_words, aiqt_hooks._attdel_scan_name
+    # Whole words only, no tails: sed's wd.out no longer reads d.out.
+    flipped("_attdel_scan_words", lambda command: ((word, False) for word, _tails in saved_words(command)),
+            {"ad-k7"})
+
+    def words_no_view(command, view, stretch_tails=True):
+        """_attdel_scan_words with one of its three views dropped: 0 the text as written, 1 the text with its
+        quote characters (and a $ just before one) deleted, 2 the stretches between two quote characters; with
+        stretch_tails False a stretch is read whole only (the earlier reading)."""
+        quoteless = aiqt_hooks._ATTDEL_SCAN_DOLLAR_QUOTE_RE.sub("", command)
+        texts = [command, quoteless.replace("'", "").replace("\"", "")]
+        for k, text in enumerate(texts):
+            if k == view:
+                continue
+            for match in aiqt_hooks._ATTDEL_SCAN_WORD_RE.finditer(text):
+                word = aiqt_hooks._attdel_unescape(match.group())
+                yield word, True
+                for join in aiqt_hooks._ATTDEL_SCAN_JOIN_RE.finditer(word):
+                    if join.start():
+                        yield word[:join.start()], True
+        if view != 2:
+            for quote in ("'", "\""):
+                for piece in command.split(quote)[1:-1]:
+                    if piece and aiqt_hooks._ATTDEL_SCAN_SEP_RE.search(piece):
+                        yield piece, stretch_tails
+    sample = "cat \"my dir/x\" a''b --o=a:b,c d$''e"
+    if sorted(words_no_view(sample, None)) != sorted(saved_words(sample)):
+        failures.append("(ad-scan-views) the three-view model of the flips must match _attdel_scan_words")
+    flipped("_attdel_scan_words", lambda command: words_no_view(command, 1), {"ad-b50e", "ad-b50f"})
+    flipped("_attdel_scan_words", lambda command: words_no_view(command, 2), {"ad-b29"})
+    # The joined-name parts, each reverted alone: = , : { } $ split words again (the earlier word pattern), no
+    # part of a word ending at a joining character, a $ before a quote kept, and a quoted stretch read whole.
+    flipped("_ATTDEL_SCAN_WORD_RE", re.compile(r"(?:\\[\s\S]|[^\s\"'`$;&|<>(){}=,:\\])+"),
+            {"ad-m1", "ad-m2", "ad-m3", "ad-m4", "ad-m5", "ad-m6", "ad-m7", "ad-m8", "ad-m9", "ad-m10", "ad-m11"})
+    flipped("_ATTDEL_SCAN_JOIN_RE", re.compile(r"[^\s\S]"), {"ad-m11", "ad-b58l"})
+    flipped("_ATTDEL_SCAN_DOLLAR_QUOTE_RE", re.compile(r"[^\s\S]"), {"ad-m12", "ad-m13", "ad-m14"})
+    flipped("_attdel_scan_words", lambda command: words_no_view(command, None, False),
+            {"ad-m15", "ad-m16", "ad-m17"})
+    flipped("_attdel_unescape", lambda word: word, {"ad-b29b"})
+    # The name as written dropped when it holds a .. (normalized only): a link before the .. is not followed.
+    flipped("_attdel_scan_name", lambda name, cwd, home, keys: saved_name(
+        os.path.normpath(os.path.join(cwd, name)) if cwd and not name.startswith("~") else name, cwd, home, keys),
+        {"ad-b33"})
+    # The scan limits removed, or a limit reached passed over: the limit rows go red.
+    flipped("_ATTDEL_SCAN_NAMES", 1 << 40, {"ad-k12"})
+    flipped("_ATTDEL_SCAN_CHARS", 1 << 40, {"ad-k12b"})
+
+    def name_without(kind):
+        def test(name, cwd, home, keys):
+            found = saved_name(name, cwd, home, keys)
+            return None if found is not None and found[0] == kind else found
+        return test
+    flipped("_attdel_scan_name", name_without("over"), {"ad-k13"})
+    flipped("_attdel_scan_name", name_without("unreadable"), {"ad-k14b"})
+    # ad-k14 (cat locked.out) still gets a note there, from its tail d.out, the delivery: its flip is on the text.
+    if "ad-k14" in reasons:
+        aiqt_hooks._attdel_scan_name = name_without("unreadable")
+        try:
+            if "cannot stat, open or read" in call("Bash", {"command": "cat locked.out"})[1]:
+                failures.append("(ad-k14-flip-_attdel_scan_name) with an unreadable path passed over the note must "
+                                "no longer name it")
+        finally:
+            aiqt_hooks._attdel_scan_name = saved_name
+    flipped("_ATTDEL_PROC_LINK_RE", re.compile(r"\A/+proc/+[^/]+/+(?:cwd|root)(?:/|\Z)"), {"ad-b57b"})
+    flipped("_ATTDEL_PROC_LINK_RE", re.compile(r"\A(?!x)x"), {"ad-b57", "ad-b57b"})
+    flipped("_attdel_proc_link", lambda path: bool(aiqt_hooks._ATTDEL_PROC_LINK_RE.match(os.path.normpath(path))),
+            {"ad-b60e", "ad-b60f"})
+
+    def proc_link_no_dev_dotdot(path):
+        parts = []
+        for part in path.split("/"):
+            if part in ("", "."):
+                continue
+            if part == "..":
+                if parts:
+                    parts.pop()
+                continue
+            parts.append(part)
+            if len(parts) <= 5 and aiqt_hooks._ATTDEL_PROC_LINK_RE.match("/" + "/".join(parts)):
+                return True
+        return False
+    flipped("_attdel_proc_link", proc_link_no_dev_dotdot, {"ad-b64d"})
+    flipped("_attdel_fold", lambda text: text, {"ad-c12", "ad-c13"})
+    flipped("_GENSRC_LEADING_RESERVED", saved_reserved | {"coproc"}, {"ad-coproc-cd"})
+
+    # The checks outside the table that only the two legs decide (ad-p4, ad-p15, ad-p16, ad-p17: a control
+    # character in HOME or a 0x7f in the session cwd, ad-y7 and ad-y7b: a fault inside the check, and ad-w4: a
+    # note with no usable session cwd, an absolute word read as written), as (label, got, want): each is
+    # checked, then run with both legs reverted, where each deny or note must go red, and ad-p17 also with the
+    # control-character test removed. ad-y1, ad-y2 and ad-y6 are decided in attested_delivery_guard itself
+    # before either leg runs (the shared missing tool_name contract, the tool_name type, the event), so the leg
+    # revert cannot reach them.
+    def leg_checks():
+        out = [("ad-p4", call("MultiEdit", {"file_path": "d.out", "edits": []}, where=None)[0], "deny"),
+               ("ad-p17b", call("Write", {"file_path": "new.txt", "content": "x\n"}, where=cwd + "\x7f")[0], "deny"),
+               ("ad-p17d", call("Write", {"file_path": "new.txt", "content": "x\n"})[0], "allow"),
+               ("ad-w4", call("Bash", {"command": "echo x > \"$f\"; cat " + D}, where=None)[0], "allow-note")]
+        home = os.environ.get("HOME")
+        try:
+            os.environ["HOME"] = cwd
+            out += [("ad-p16", call("Write", {"file_path": "~/d.out", "content": "x\n"})[0], "deny"),
+                    ("ad-p16", call("Write", {"file_path": "~nobody/x.txt", "content": "x\n"})[0], "deny")]
+            os.environ["HOME"] = cwd + "\x01"
+            out.append(("ad-p17", call("Write", {"file_path": "~/new.txt", "content": "x\n"})[0], "deny"))
+            # ad-k15: the name scan reads ~/ with HOME, as the file leg does (only.out is under sub, not cwd).
+            os.environ["HOME"] = str(fx / "sub")
+            out.append(("ad-k15", call("Bash", {"command": "nohup sed -i 1d ~/only.out"})[0], "allow-note"))
+        finally:
+            if home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = home
+        fstat = aiqt_hooks.os.fstat
+        aiqt_hooks.os.fstat = other_inode
+        try:
+            out.append(("ad-p15", call("Write", {"file_path": P, "content": "x"})[0], "deny"))
+        finally:
+            aiqt_hooks.os.fstat = fstat
+        probe = aiqt_hooks._attdel_probe
+        for fault in (OSError("x"), MemoryError()):
+            def boom(real, limit, fault=fault):
+                raise fault
+            aiqt_hooks._attdel_probe = boom
+            try:
+                out += [("ad-y7", call("Write", {"file_path": P, "content": "x"})[0], "deny"),
+                        ("ad-y7", call("Bash", {"command": "echo x > p.txt"})[0], "deny")]
+            finally:
+                aiqt_hooks._attdel_probe = probe
+        lex = aiqt_hooks._gensrc_lex
+
+        def lex_fault(command, skip_empty=False):
+            raise ValueError("x")
+        aiqt_hooks._gensrc_lex = lex_fault
+        try:
+            out.append(("ad-y7b", call("Bash", {"command": "echo x > p.txt"})[0], "deny"))
+        finally:
+            aiqt_hooks._gensrc_lex = lex
+        return out
+    for label, got, want in leg_checks():
+        if got != want:
+            failures.append("({}) attested_delivery_guard: expected {}, got {}".format(label, want, got))
+    aiqt_hooks._attdel_file_leg = lambda data, tool_name: ("allow",)
+    aiqt_hooks._attdel_bash = lambda data: ("allow",)
+    try:
+        for label, got, want in leg_checks():
+            if want != "allow" and got == want:
+                failures.append("({}-revert) with the hook change reverted the check must go red".format(label))
+    finally:
+        aiqt_hooks._attdel_file_leg, aiqt_hooks._attdel_bash = saved_file, saved_bash
+    saved_control = aiqt_hooks._attdel_has_control
+    aiqt_hooks._attdel_has_control = lambda text: False
+    try:
+        for label, got, want in leg_checks():
+            if label in ("ad-p17", "ad-p17b") and got == want:
+                failures.append("({}-flip-_attdel_has_control) with the control-character test removed the "
+                                "check must go red".format(label))
+    finally:
+        aiqt_hooks._attdel_has_control = saved_control
+    aiqt_hooks._attdel_scan_name = lambda name, cwd, home, keys: (
+        None if cwd is None else saved_name(name, cwd, home, keys))
+    try:
+        for label, got, want in leg_checks():
+            if label == "ad-w4" and got == want:
+                failures.append("(ad-w4-flip-_attdel_scan_name) with absolute names passed over when there "
+                                "is no cwd the check must go red")
+    finally:
+        aiqt_hooks._attdel_scan_name = saved_name
+    aiqt_hooks._attdel_scan_name = lambda name, cwd, home, keys: (
+        None if name.startswith("~") else saved_name(name, cwd, home, keys))
+    try:
+        for label, got, want in leg_checks():
+            if label == "ad-k15" and got == want:
+                failures.append("(ad-k15-flip-_attdel_scan_name) with ~ names passed over the check must go red")
+    finally:
+        aiqt_hooks._attdel_scan_name = saved_name
+    saved_effects = aiqt_hooks._bash_write_effects
+    flipped("_bash_write_effects", lambda segs, cwd, move_sources=False: [],
+            {"ad-b1", "ad-b2", "ad-b3", "ad-b4", "ad-b5", "ad-b6", "ad-b7", "ad-b8", "ad-b9", "ad-b10", "ad-b11"})
+    flipped("_bash_write_effects", lambda segs, cwd, move_sources=False: saved_effects(segs, cwd),
+            {"ad-b6", "ad-b6b"})
+    flipped("_bash_write_effects", lambda segs, cwd, move_sources=False: [
+        eff for eff in saved_effects(segs, cwd, move_sources) if eff.kind != "restore"], {"ad-b9"})
+    # The content leg removed: a Write or Edit is judged by its target alone.
+    saved_bytes = aiqt_hooks._attdel_bytes
+    flipped("_attdel_bytes", lambda text: b"", {"ad-c1", "ad-c2", "ad-c4", "ad-c5", "ad-c7", "ad-p6", "ad-c12",
+                                                 "ad-c13"})
+    if aiqt_hooks._attdel_bytes is not saved_bytes:
+        failures.append("(ad-flip-restore) _attdel_bytes was not restored")
+
+
 def _test_pgrep_self_match(failures):
     """pgrep_self_match rows; only the real-bash oracle rows (_psm_oracle) execute a command. Each deny row
     must also be red with the hook disabled (its detector _psm_hit patched to find nothing), so the row pins
@@ -13193,6 +13866,8 @@ _DEADLINE_CASES = {
                        "fg_setsid_options"),
     "gensrc_guard": ("write_content", "write_deep_path", "redirects_many", "heredocs", "nest_parens",
                      "tee_operands", "tee_operands_distinct"),
+    "attested_delivery_guard": ("write_content", "write_deep_path", "redirects_many", "heredocs",
+                                "tee_operands_distinct"),
     "git_discard": ("git_segments_reset", "nest_parens", "procsubst_run_after"),
     "git_explicit_binding": ("git_add_unbal", "cd_git_fetch_unbal", "breadth_push_after_unbal"),
     "git_stash_ref": ("sep_semicolon", "cd_git_fetch_unbal", "nest_parens", "ansi_c_herestr"),
@@ -23246,6 +23921,212 @@ def _fixture_tmpdir(prefix):
             continue
         return Path(path)
     raise OSError("no writable temporary directory outside /dev and /proc ({})".format("; ".join(failures)))
+
+
+# (gd-msg-*) A commit's or a tag's -m/--message value is data git runs nothing from (A COMMIT OR TAG MESSAGE IS
+# DATA in the hook). Each allow row was denied at the pin as an unrecognized flagged subcommand ('commit' or 'tag'
+# outside the recognized lossy-verb set), because a work-losing keyword stood only in its message; it is now a
+# silent allow with no new recovery ref. Each deny row keeps its pin outcome and reason: a keyword outside the
+# message text (an operand, a pathspec, a word after '--', the value of -C, -F, --author or --trailer), an inline
+# -c alias, a redirected checkout-index or read-tree, a quote-fragmented subcommand, and a message the bounded
+# reading does not take (one holding a metacharacter or a substitution, a wrapped or a compound command). The
+# deny-x-* rows are commands that can make git run the message or other text, or change the hooks: a leading
+# assignment (an editor, a GIT_CONFIG_* setting or any variable), an inline -c or --config-env (core.editor,
+# sequence.editor, core.hooksPath), -e/--edit in any spelling, and commit's -c, --fixup, --squash, -p,
+# --interactive, -n/--no-verify, --verify and --no-post-rewrite. Each keeps the full scan and denies as at main;
+# those reached through the message reading were silent allows before the reading was narrowed (with an editor
+# that is a shell, -e runs the message as a script). The deny-x-eoo-*, deny-x-no-* and deny-x-unrecognized-* rows
+# (and _GD_MSG_AMBIENT_ROWS) were silent allows at cbe24c03 and deny as at main: '--end-of-options' (after which
+# git reads -m as a pathspec), any '--no-' option ('--no-message' after -m, '--no-no-verify', and the harmless
+# --no-edit, the disclosed over-refusal), an abbreviation, and any other option the reading does not positively
+# recognize. The deny-x-tilde-* and deny-x-unplain-* rows were silent allows at 68857861 and deny as at main: a word
+# with an unquoted character outside the plain literal class (_pristine_word_plain), a tilde in any position (bash
+# may expand it, and a leading one to $HOME, $PWD or $OLDPWD, which could read as an option such as -e) or a
+# character such as '^', ']' or a non-ASCII letter (the disclosed over-refusal). The allow-x-* rows are plain forms
+# that stay allowed, a tilde inside quotes among them. {T} is the -C target repository; the session
+# directory is the gd-unstripped repository. Each row runs with every non-cosmetic ambient GIT_* variable removed
+# from the environment (the fixture lifecycle sets some), as in a session that carries none (_gd_msg_failures).
+_GD_MSG_ROWS = (
+    ("allow-dq-restore", 'git -C {T} commit -m "restore the cache"', "allow", ""),
+    ("allow-dq-several", 'git -C {T} commit -m "reset restore checkout switch clean rm stash branch"', "allow", ""),
+    ("allow-sq-reset", "git -C {T} commit -m 'reset the counter'", "allow", ""),
+    ("allow-attached", 'git -C {T} commit -m"stash cleanup"', "allow", ""),
+    ("allow-message-eq", 'git -C {T} commit --message="restore defaults"', "allow", ""),
+    ("allow-message-sep", 'git -C {T} commit --message "switch default branch"', "allow", ""),
+    ("allow-am-dq", 'git -C {T} commit -am "reset handling"', "allow", ""),
+    ("allow-am-sq", "git -C {T} commit -am 'checkout page'", "allow", ""),
+    ("allow-am-attached", 'git -C {T} commit -am"restore it"', "allow", ""),
+    ("allow-two-m", 'git -C {T} commit -m "subject" -m "body mentions reset and restore"', "allow", ""),
+    ("allow-tag-m", 'git -C {T} tag -a v9 -m "restore release"', "allow", ""),
+    ("allow-tag-message-eq", "git -C {T} tag v9 --message='reset notes'", "allow", ""),
+    ("allow-plain-m", 'git commit -m "reset the counter"', "allow", ""),
+    ("allow-plain-am", "git commit -am 'restore defaults'", "allow", ""),
+    ("deny-alias-inline", "git -C {T} -c alias.ci=reset ci -m x", "deny", "git alias"),
+    ("deny-alias-message", 'git -C {T} -c alias.ci="reset --hard" ci -m "restore"', "deny", "git alias"),
+    ("deny-checkout-index", "git -C {T} checkout-index -a -f", "deny", "outside the recognized lossy-verb set"),
+    ("deny-read-tree", "git -C {T} read-tree -u --reset HEAD", "deny", "outside the recognized lossy-verb set"),
+    ("deny-dq-checkout-index", 'git -C {T} "check"out-index -a -f', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-log-grep", "git -C {T} log --grep=reset", "deny", "outside the recognized lossy-verb set"),
+    ("deny-pathspec", 'git -C {T} commit -m "ok" reset', "deny", "outside the recognized lossy-verb set"),
+    ("deny-after-dashdash", 'git -C {T} commit -m "ok" -- -m reset', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-reuse-commit", 'git -C {T} commit -C reset -m "ok"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-file-dash-m", "git -C {T} commit -F -m reset", "deny", "outside the recognized lossy-verb set"),
+    ("deny-author", 'git -C {T} commit --author=reset -m "ok"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-trailer", 'git -C {T} commit --trailer "Note: reset" -m "ok"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-tag-delete", "git -C {T} tag -d reset", "deny", "outside the recognized lossy-verb set"),
+    ("deny-compound", 'git -C {T} commit -m "x" && git -C {T} reset --hard', "deny", "closed allowlist grammar"),
+    ("deny-cmdsubst", 'git -C {T} commit -m "$(git reset --hard)"', "deny", "closed allowlist grammar"),
+    ("deny-backquote", 'git -C {T} commit -m "`git reset --hard`"', "deny", "closed allowlist grammar"),
+    ("deny-wrapped", 'env git -C {T} commit -m "reset"', "deny", "closed allowlist grammar"),
+    ("deny-metachar", 'git -C {T} commit -m "reset; done"', "deny", "closed allowlist grammar"),
+    ("allow-x-amend", 'git -C {T} commit --amend -m "reset handling"', "allow", ""),
+    ("allow-x-tag-annotate", 'git -C {T} tag --annotate v9 -m "restore release"', "allow", ""),
+    ("deny-x-git-editor", 'GIT_EDITOR=sh git -C {T} commit -e -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-editor", 'EDITOR=bash git -C {T} commit --edit -m "git reset --hard"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-visual", 'VISUAL=sh git -C {T} commit -e -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-sequence-editor", 'GIT_SEQUENCE_EDITOR=sh git -C {T} commit -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-config-count", "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.editor GIT_CONFIG_VALUE_0=sh "
+     'git -C {T} commit -e -m "git clean -fdx"', "deny", "git alias"),
+    ("deny-x-assign-other", 'LC_ALL=C git -C {T} commit -m "restore the cache"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-plain-git-editor", 'GIT_EDITOR=sh git commit -e -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-c-core-editor", 'git -C {T} -c core.editor=sh commit -e -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-c-sequence-editor", 'git -C {T} -c sequence.editor=sh commit -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-c-hooks-path", 'git -C {T} -c core.hooksPath=hooks commit -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-config-env", 'git -C {T} --config-env=core.editor=ED commit -e -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-e", 'git -C {T} commit -e -m "git clean -fdx"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-edit", 'git -C {T} commit --edit -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-edit-abbrev", 'git -C {T} commit --ed -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-edit-cluster", 'git -C {T} commit -aem "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-edit-after", 'git -C {T} commit -m "restore" -e', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-tag-e", 'GIT_EDITOR=sh git -C {T} tag -a v2 -e -m "git reset --hard"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tag-edit", 'git -C {T} tag -a v2 --edit -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-reedit", 'git -C {T} commit -c HEAD -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-fixup", 'git -C {T} commit --fixup=amend:HEAD -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-squash", 'git -C {T} commit --squash=HEAD -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-patch", 'git -C {T} commit -p -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-interactive", 'git -C {T} commit --interactive -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-no-verify", 'git -C {T} commit --no-verify -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-n", 'git -C {T} commit -n -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-verify", 'git -C {T} commit --verify -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-no-post-rewrite", 'git -C {T} commit --amend --no-post-rewrite -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-eoo-pathspec", 'git -C {T} commit -m "ok" --end-of-options -m reset', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-eoo-amend", "git -C {T} commit --amend --end-of-options -m reset", "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-eoo-tag", "git -C {T} tag -a v1 --end-of-options -m reset", "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-eoo-message", 'git -C {T} commit --end-of-options -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-no-message", 'git -C {T} commit --amend -m "restore" --no-message', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tag-no-message", 'git -C {T} tag -a v1 -m "restore" --no-message', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-no-message-abbrev", 'git -C {T} commit -m "restore" --no-mess', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-no-no-verify", 'git -C {T} commit --no-no-verify -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tag-no-contains", 'git -C {T} tag --no-contains -m -e -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-no-edit", 'git -C {T} commit --no-edit -m "restore defaults"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-unrecognized-signoff", 'git -C {T} commit -s -m "restore the cache"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-unrecognized-verbose", 'git -C {T} commit --verbose -m "restore the cache"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-unrecognized-abbrev", 'git -C {T} commit --mess="restore the cache"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-operand", 'git -C {T} commit ~ -m "git clean -fdx"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-plus", 'git -C {T} commit ~+ -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-minus", 'git -C {T} commit ~- -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-message", "git -C {T} commit -m ~/restore", "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-message-eq", "git -C {T} commit --message=~/restore", "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-assign-word", 'git -C {T} commit a=~ -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-assign-colon", 'git -C {T} commit a=x:~ -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-after-dashdash", 'git -C {T} commit -m "restore" -- ~', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-tilde-tag-object", 'git -C {T} tag -a v9 ~ -m "restore"', "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-x-unplain-caret", 'git -C {T} commit ^x -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-unplain-bracket", 'git -C {T} commit x] -m "restore"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-unplain-nbsp", "git -C {T} commit -m restore cache", "deny",
+     "outside the recognized lossy-verb set"),
+    ("allow-x-dq-tilde", 'git -C {T} commit -m "~/restore notes"', "allow", ""),
+    ("allow-x-sq-tilde", "git -C {T} commit -m '~ restore'", "allow", ""),
+    ("allow-x-tag-dq-tilde", 'git -C {T} tag -a v9 -m "~ restore release"', "allow", ""),
+    ("allow-x-bare-message", "git -C {T} commit -m restore", "allow", ""),
+    ("allow-x-bare-plain-class", "git -C {T} commit -am restore.a/b@c:d=e+f,g%h-i_j", "allow", ""),
+    ("allow-x-mixed-quotes", "git -C {T} commit -m re\"store the\"' cache'", "allow", ""),
+    ("allow-x-dq-plain-class", 'git -C {T} commit -m "reset a.b/c@d:e=f+g,h%i-j"', "allow", ""),
+)
+# (gd-msg-ambient-*) The same reading with an ambient variable in the hook's environment, which the command
+# inherits: (name, environment, command, expected decision, reason needle). A non-cosmetic GIT_* variable (an
+# ambient GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT setting of core.hooksPath, whose hook receives the message
+# file, or a GIT_TEMPLATE_DIR) keeps the full scan and denies as at main (each a silent allow at cbe24c03); a
+# cosmetic one (_COSMETIC_GIT_VARS) leaves the plain form allowed.
+_GD_MSG_AMBIENT_ROWS = (
+    ("deny-x-ambient-params-hooks-path", {"GIT_CONFIG_PARAMETERS": "'core.hookspath=hooks'"},
+     'git -C {T} commit -m "git clean -fdx"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-ambient-count-hooks-path",
+     {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "hooks"},
+     'git -C {T} commit -m "git clean -fdx"', "deny", "outside the recognized lossy-verb set"),
+    ("deny-x-ambient-template-dir", {"GIT_TEMPLATE_DIR": "tpl"}, 'git -C {T} commit -m "restore the cache"',
+     "deny", "outside the recognized lossy-verb set"),
+    ("allow-x-ambient-cosmetic", {"GIT_AUTHOR_NAME": "x"}, 'git -C {T} commit -m "restore the cache"', "allow",
+     ""),
+)
+
+
+def _gd_msg_failures(outcome, target):
+    """The (gd-msg-*) failures: each row of _GD_MSG_ROWS (with no ambient variable) and of _GD_MSG_AMBIENT_ROWS
+    (with its own) judged on outcome, the gd-unstripped (result, decision, note, new refs, saved) reader, with
+    {T} replaced by the quoted target. Every non-cosmetic ambient GIT_* variable (the fixture lifecycle sets
+    some) is removed around each call and restored after it, so a row reads as in a session that carries none
+    plus the row's own. An allow row passes as a silent allow with no new recovery ref; a deny row passes as a
+    deny whose reason holds its needle."""
+    failures = []
+    quoted = shlex.quote(str(target))
+    rows = [(name, {}, command, want, needle) for name, command, want, needle in _GD_MSG_ROWS]
+    for name, env, command, want, needle in rows + list(_GD_MSG_AMBIENT_ROWS):
+        saved = {key: os.environ.pop(key) for key in list(os.environ)
+                 if key.startswith("GIT_") and key not in aiqt_hooks._COSMETIC_GIT_VARS}
+        os.environ.update(env)
+        try:
+            got = outcome(command.replace("{T}", quoted))
+        finally:
+            for key in env:
+                os.environ.pop(key, None)
+            os.environ.update(saved)
+        reason = ((got[0][1] or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+        if want == "allow":
+            bad = tuple(got[0]) != (0, None, None) or bool(got[3])
+        else:
+            bad = got[1] != "deny" or needle not in reason
+        if bad:
+            failures.append("(gd-msg-{}) expected {}{}; got {!r}".format(
+                name, want, " (a silent allow, no new recovery ref)" if want == "allow"
+                else " naming {!r}".format(needle), got))
+    return failures
 
 
 # (pl-rdr-*) The word commit as a plain argument of a read-only git object or history reader
@@ -33672,6 +34553,10 @@ def _main_isolated(monitor):
         if _g9[1] != "deny" or "outside the recognized lossy-verb set" not in _g9reason:
             failures.append("(gd-dequote-prose-readonly) a read-only subcommand whose quoted argument de-quotes to a "
                             "work-losing keyword must deny as an unrecognized flagged subcommand; got {!r}".format(_g9))
+        # (gd-msg-*) A commit's or a tag's message value is data, not scope (_GD_MSG_ROWS): each allow row is a
+        # silent allow with no new recovery ref, and each deny row keeps its deny and its reason
+        # (_GD_MSG_AMBIENT_ROWS too, each with its own ambient variable).
+        failures.extend(_gd_msg_failures(_gd6_outcome, gd7_target))
 
         # === L11: additional diff-source vectors (the AIRTIGHT-NARROW contract) =======================
         dexpect("(l11-d1) bare git diff denies", "git diff", "deny")
@@ -42372,6 +43257,9 @@ def _main_isolated(monitor):
             ("(gb-01) the incident append to a registered file denies", "deny",
              "printf '%s\\n' '- X1 [ ] t' >> {gr}/GEN.md", gr),
             ("(gb-02) a relative append denies", "deny", "echo x >> GEN.md", gr),
+            # coproc is not a leading reserved word of the shared peel: coproc cd sub is the program coproc, so
+            # the directory stays put and the write lands on GEN.md (with coproc re-added, on sub/GEN.md)
+            ("(gb-coproc-cd) a write after a coproc cd denies", "deny", "coproc cd sub && echo x > GEN.md", gr),
             ("(gb-03) a heredoc append with the redirect first denies", "deny", "cat >> {gr}/GEN.md <<EOF\nl\nEOF", gr),
             ("(gb-04) a heredoc append with the redirect after the delimiter denies (lex retry)", "deny",
              "cat <<EOF >> {gr}/GEN.md\nl\nEOF", gr),
@@ -42774,6 +43662,15 @@ def _main_isolated(monitor):
             failures.append("(gb-labels) two gb cases share a label")
         for _gb_label, _gb_want, _gb_cmd, _gb_cwd in _gb_cases:
             bexpect(_gb_label, _gb_want, _gb_cmd, _gb_cwd)
+        # (gb-coproc-cd-flip) with coproc re-added as a leading reserved word of the shared peel, coproc cd sub
+        # moves the directory and the write lands on sub/GEN.md, so the row must go red.
+        _gb_reserved = aiqt_hooks._GENSRC_LEADING_RESERVED
+        aiqt_hooks._GENSRC_LEADING_RESERVED = _gb_reserved | {"coproc"}
+        try:
+            if gdecide(bdata("coproc cd sub && echo x > GEN.md", gr)) == "deny":
+                failures.append("(gb-coproc-cd-flip) with coproc re-added to the shared peel the row must go red")
+        finally:
+            aiqt_hooks._GENSRC_LEADING_RESERVED = _gb_reserved
         # (gb-reach-*) the skip_empty pre-pass of _gensrc_bash against the full lex, on every gb command: both
         # lexes give the same flags (gb-reach-flags); a command any reading of whose full lex has an effect holds a
         # segment that can add one (_gensrc_reach, gb-reach-writes); and where its text holds no ) and no segment
@@ -44675,6 +45572,7 @@ def _main_isolated(monitor):
         _test_inline_errexit(failures, tmp)
         _test_console_prefix(failures, tmp)
         _test_pgrep_self_match(failures)
+        _test_attested_delivery_guard(failures, tmp)
         _test_gate_check_git(failures, tmp)
         _test_trkasy_no_amp(failures, tmp)
         _test_trkasy_heredoc_body_data(failures, tmp)

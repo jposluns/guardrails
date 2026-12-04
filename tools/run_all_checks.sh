@@ -177,6 +177,8 @@ else
   echo
 fi
 run_gate "palette-aiqt" python3 -I -B .baseline/check_palette.py --site aiqt --palettes site/draft/assets/baseline/palettes.css
+run_gate "og-cards-selftest" python3 -I -B tools/render_og_cards.py --self-test
+run_gate "og-cards-drift" python3 -I -B tools/render_og_cards.py --check
 run_gate "security-txt-selftest" python3 -I -B tools/check_selftest_execution.py --suite security-txt-selftest
 run_gate "security-txt" python3 -I -B tools/check_security_txt.py
 run_gate "sitemap-selftest" python3 -I -B tools/check_selftest_execution.py --suite sitemap-selftest
@@ -340,6 +342,7 @@ run_gate "hook-latency-selftest" python3 -I -B tools/check_selftest_execution.py
 run_gate "entry-guard-selftest" python3 -I -B tools/check_selftest_execution.py --suite entry-guard-selftest
 run_gate "entry-guard" python3 -I -B tools/check_entry_guard.py
 run_gate "verifier-delivery-selftest" python3 -I -B tools/check_selftest_execution.py --suite verifier-delivery-selftest
+run_gate "delivery-figures-selftest" python3 -I -B tools/check_selftest_execution.py --suite delivery-figures-selftest
 run_gate "opf-declaration-selftest" python3 -I -B tools/check_selftest_execution.py --suite opf-declaration-selftest
 run_gate "opf-declaration" python3 -I -B tools/check_opf_declaration.py
 run_gate "record-drift-selftest" python3 -I -B tools/check_record_drift.py --self-test
