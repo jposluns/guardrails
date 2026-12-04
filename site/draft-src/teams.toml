@@ -57,7 +57,7 @@ heading = "Gaps turned into guardrails"
 
 [[body]]
 component = "prose"
-html = '''<p>When the assistant's own gap lets an issue through, Rule 5 requires it to propose a guardrail so the issue should not recur, and to draft it if you ask. Sending the lesson back to AIQT, so one team's lesson can become every team's guardrail, is part of the 1.2.0 design: an opt-in step, Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence.</p>'''
+html = '''<p>When the assistant's own gap lets an issue through, Rule 5 requires your AI assistant to propose a guardrail so the issue should not recur, and to draft it if you ask. Sending the lesson back to AIQT, so one team's lesson can become every team's guardrail, is part of the 1.2.0 design: an opt-in step, Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence.</p>'''
 
 [[body]]
 component = "prose"
