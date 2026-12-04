@@ -4,7 +4,7 @@ title = "The standard"
 kind = "document"
 label = "The standard"
 heading = "The AIQT standard"
-meta = "What you can expect from an assistant that follows AIQT: 1 ordering that decides every close call, the 4 facets that form its top tier, and the ordering at work in real moments. The clauses are numbered for citation."
+meta = "For anyone who uses an AI assistant, in a chat or in code. What you can expect from an assistant that follows AIQT: 1 ordering that decides every close call, the 4 facets that form its top tier, and the ordering at work in real moments. The clauses are numbered for citation."
 
 [[body]]
 component = "control"
@@ -131,7 +131,7 @@ heading = "Where AIQT was built, used, and tested on itself"
 
 [[body]]
 component = "prose"
-html = "<p>Five calls from the GRC Library, the project that built AIQT and held itself to it first. Each names the two values in tension.</p>"
+html = "<p>AIQT was built and tested first on the GRC Library, another of the 6 project sites linked at the foot of this page. Several of the 5 examples below narrate real decisions from that work, and the <a href=\"/evidence\">evidence page</a> lists the documented cases. Each example is titled with the 2 values that pulled against each other.</p>"
 
 [[body]]
 component = "clauses"
@@ -150,7 +150,7 @@ html = "<p><strong>Speed vs Trust</strong></p><p><em>Without AIQT.</em> The requ
 
 [[body.items]]
 n = "3.12"
-html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check treats \"the file exists\" as \"the delivery is complete\", and a half-written file passes. The cheap fix is to patch that one check and move on. The same shape of gap survives in every other check that trusts an input unable to answer its question, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> The instance is fixed with an explicit end-of-delivery marker (a line written at the end of a finished delivery, so a check can tell \"complete\" from \"cut off\"), its limits stated plainly, and the lesson becomes a standing guardrail: every consequential check must ask whether its input can, even in principle, answer the question asked of it. The class is closed, not only the case. Paying once for the guardrail is cheaper than paying per defect.</p>"
+html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check treats \"the file exists\" as \"the delivery is complete\", and a half-written file passes. The cheap fix is to patch that one check and move on. The same shape of gap survives in every other check that trusts an input unable to answer its question, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> The gap is fixed for the whole class of checks, not only the one that failed. The lesson becomes a standing guardrail, which says: \"Ask of every consequential guard not whether the value is correct but whether the source can, even in principle, answer what is being asked; when it cannot, change the input rather than harden the check.\" Whether a file exists cannot answer whether a delivery is complete, so the guardrail asks for a different input, not a stricter check. Paying once for the guardrail is cheaper than paying per defect.</p>"
 
 [[body.items]]
 n = "3.13"
