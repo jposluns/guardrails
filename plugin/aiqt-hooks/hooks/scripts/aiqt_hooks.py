@@ -411,7 +411,7 @@ NOTE_CONSTRUCTORS = (
     "_expbnd_target_ask", "_gate_weakening_fallback", "_gensrc_fail_ask", "_stash_drop_clear_outcome",
     "_orch_ask_attended", "_orch_oos_unreadable_input_note", "_orch_stop_family")
 DENY_CONSTRUCTORS = (
-    "_deny", "_abspth_check_required", "_abspth_check_search_root", "_clean_ignored_deny", "_commit_denial",
+    "_deny", "_abspth_check_required", "_attdel_deny", "_abspth_check_search_root", "_clean_ignored_deny", "_commit_denial",
     "_commit_identity_fallback", "_commit_msg_subst_fallback", "_deny_missing_tool_name", "_deny_relative",
     "_deny_unreadable_command", "_deny_with_recovery", "_discard_deny", "_expbnd_breadth_publish_deny", "_gate_alias_deny",
     "_gate_check_then_git_deny", "_gate_plumbing_deny", "_gate_push_redirect_deny", "_gate_runtime_deny", "_git_discard_alias_deny", "_git_discard_fallback", "_hash_doubt_opaque_deny",
@@ -9626,6 +9626,204 @@ def _raw_has_lossy_git(command):
     return bool(_RAW_LOSSY_VERB_RE.search(command) or _RAW_BRANCH_RE.search(command))
 
 
+def _raw_scope_lossy(command):
+    """git_discard's in-scope scan (raw_lossy): _raw_has_lossy_git over the raw text, the text with its
+    continuations joined (_join_continuations) and the de-quoted text (_dequoted_text)."""
+    return (_raw_has_lossy_git(command)
+            or _raw_has_lossy_git(_join_continuations(command)[0])
+            or _raw_has_lossy_git(_dequoted_text(command)))
+
+
+# A COMMIT OR TAG MESSAGE IS DATA, UNLESS THE COMMAND CAN MAKE GIT RUN IT. git stores the value of a commit's or a
+# tag's -m/--message option as text, so a work-losing keyword there ('git -C <repo> commit -m "restore the cache"')
+# does not by itself bring the command into git_discard's scope: before this reading it made raw_lossy true and the
+# command denied as an unrecognized flagged subcommand. git does run the message when the command opens the
+# editor on it: with -e/--edit git writes the -m text into the message file and runs the editor on that file, so an
+# editor that is a shell ('GIT_EDITOR=sh git commit -e -m "git clean -fdx"', or a session editor of sh) runs the
+# message as a script. _git_message_free_text returns the command's text with each message value removed, and
+# git_discard reruns its whole in-scope scan (_raw_scope_lossy) over that text, so a keyword in any other word
+# still counts. The reading is bounded to commands where the message word is certainly literal data that nothing
+# in the command can make git run: a pristine single bare git command (_pristine_single_bare_git: no shell
+# metacharacter anywhere, even quoted, so no substitution, separator, glob, brace or redirection can stand in any
+# word) on a certain lex, whose raw words, split at unquoted blanks and de-quoted here, are exactly the lexer's
+# words, and whose every word is a plain literal (_pristine_word_plain: each unquoted character is an ASCII letter
+# or digit or one of _ . / @ : = + , % -, so no tilde in any position, and no other character the shell may
+# expand, can stand outside quotes, where an expansion such as '~' could become an option word like -e, or any
+# other word, after the hook read it); with no leading assignment at all (none of GIT_EDITOR, EDITOR, VISUAL,
+# GIT_SEQUENCE_EDITOR, a GIT_CONFIG_* setting of core.editor, sequence.editor, core.hooksPath or an alias, or
+# any other variable can stand before git); with no ambient GIT_* variable in the hook's environment other than
+# the cosmetic ones (_ambient_repo_view_override, _COSMETIC_GIT_VARS), since the command inherits that
+# environment and an ambient GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT setting of core.hooksPath, a
+# GIT_TEMPLATE_DIR or a GIT_DIR acts on git as an inline one would; whose global options are only '-C <dir>'
+# pairs (no -c or --config-env, so no core.editor, sequence.editor, hook or alias setting, and no other option
+# whose value git could take for the subcommand); whose subcommand is literally commit or tag (built-ins, which
+# no git alias replaces); and whose every option word is one the reading positively recognizes
+# (_GIT_MESSAGE_FLAGS, _git_message_option), up to a '--' word, after which every word is a pathspec or a tag
+# pattern and is kept. Only the value of -m or --message (a short cluster ending in m such as -am, with an
+# attached or next-word value) is removed; the option word stays. Every other word stays: git, the -C pairs, the
+# subcommand, every recognized flag and every operand (a pathspec, a tag name, the object a tag points at), so
+# 'git -C <repo> commit -m ok reset' and 'git log --grep=reset' are in scope as before. A command outside these
+# bounds keeps the full scan (a message holding a metacharacter such as '!', '?' or ';', a wrapped or compound
+# command, a leading assignment, a non-cosmetic ambient GIT_* variable, an inline -c, '--end-of-options', any
+# '--no-' option, any option the reading does not recognize, or any word with an unquoted character outside the
+# plain literal class, such as a tilde, '^' or a non-ASCII letter), the over-refusal direction. None when the
+# command is outside the bounds or carries no message option.
+# The options of git commit and git tag the reading positively recognizes, each read as taking no value except m:
+# commit's -a/--all and --amend, tag's -a/--annotate, and -m/--message on both. git reads a short cluster letter
+# by letter, so '-am' is -a then -m, and the rest of the word after its m, or else the next word, is the message.
+# A long option is recognized by its exact name only, never by an abbreviation. Every other option word keeps the
+# full scan: '--end-of-options' (after it git reads '-m' as a pathspec, so a value removed past it would hide an
+# operand, and git opens the editor when no real -m stands before it); every '--no-' word ('--no-message' after
+# -m discards the message and git opens the editor; '--no-no-verify' reads as '--verify'); an abbreviation; and
+# every option not named here (-e/--edit, -c, -C, -F, -p, -n, --author, --trailer, -s and the rest). The
+# over-refusal direction: a harmless option such as --no-edit, -s or -v keeps the full scan too.
+_GIT_MESSAGE_FLAGS = {"commit": (frozenset("a"), frozenset(("all", "amend"))),
+                      "tag": (frozenset("a"), frozenset(("annotate",)))}
+
+
+def _git_message_option(tok, sub):
+    """(recognized, message, value) for the option word tok of git commit or git tag (sub), read only within
+    _GIT_MESSAGE_FLAGS: recognized is False for any word the reading does not positively recognize, which keeps
+    the full scan; message is True when the word is --message or a short cluster of recognized flags ending at
+    m, and value is then its attached value ('-mMSG', '-amMSG', '--message=MSG'), or None when the value is the
+    next word."""
+    letters, names = _GIT_MESSAGE_FLAGS[sub]
+    if tok.startswith("--"):
+        name, eq, value = tok[2:].partition("=")
+        if name == "message":
+            return True, True, (value if eq else None)
+        return (not eq and name in names), False, None
+    if len(tok) < 2:
+        return False, False, None  # a lone '-'
+    for k in range(1, len(tok)):
+        if tok[k] == "m":
+            return True, True, (tok[k + 1:] or None)
+        if tok[k] not in letters:
+            return False, False, None
+    return True, False, None
+
+
+def _pristine_raw_words(command):
+    """The raw spelling of each word of a command holding no shell metacharacter, split at unquoted spaces and
+    tabs, or None on an unclosed quote."""
+    words, cur, quote, started = [], [], None, False
+    for ch in command:
+        if quote:
+            cur.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            cur.append(ch)
+            quote, started = ch, True
+        elif ch in " \t":
+            if started:
+                words.append("".join(cur))
+                cur, started = [], False
+        else:
+            cur.append(ch)
+            started = True
+    if quote:
+        return None
+    if started:
+        words.append("".join(cur))
+    return words
+
+
+def _pristine_word_text(word):
+    """The word a raw word of a metacharacter-free command passes, its quote characters removed (no '$',
+    backquote or backslash can stand in it, so text inside either quote is literal)."""
+    out, quote = [], None
+    for ch in word:
+        if quote:
+            if ch == quote:
+                quote = None
+            else:
+                out.append(ch)
+        elif ch in "'\"":
+            quote = ch
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+# The plain literal class for the unquoted characters of a word the message reading accepts (_pristine_word_plain):
+# ASCII letters and digits and _ . / @ : = + , % -, the bare-word class of the closed allowlist grammar.
+_GIT_MESSAGE_PLAIN_RE = re.compile(r"[A-Za-z0-9_./@:=+,%-]*")
+
+
+def _pristine_word_plain(word):
+    """True when every unquoted character of a raw word of a metacharacter-free command is in the plain literal
+    class (_GIT_MESSAGE_PLAIN_RE), so the word bash passes is its de-quoted text: no tilde in any position and no
+    other character the shell may expand stands outside quotes. Text inside either quote is literal there."""
+    bare, quote = [], None
+    for ch in word:
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        else:
+            bare.append(ch)
+    return _GIT_MESSAGE_PLAIN_RE.fullmatch("".join(bare)) is not None
+
+
+def _git_message_free_text(command, segments):
+    """The command's text with the value of each commit or tag message option removed, or None (A COMMIT OR TAG
+    MESSAGE IS DATA, above)."""
+    if _ambient_repo_view_override():
+        return None  # a non-cosmetic ambient GIT_* variable, which the command inherits
+    if _lex_uncertain(command):
+        return None
+    tokens = _pristine_single_bare_git(command, segments)
+    if tokens is None:
+        return None
+    raw = _pristine_raw_words(command)
+    if raw is None or [_pristine_word_text(w) for w in raw] != list(tokens):
+        return None
+    if not all(_pristine_word_plain(w) for w in raw):
+        return None  # an unquoted character outside the plain literal class ('~', '^', a non-ASCII letter)
+    if _command_word_index(tokens) != 0:
+        return None  # a leading assignment (an editor, a GIT_CONFIG_* setting or any other variable)
+    n = len(tokens)
+    i = 1
+    while i + 1 < n and tokens[i] == "-C":
+        i += 2
+    if i >= n or tokens[i] not in _GIT_MESSAGE_FLAGS:
+        return None
+    sub = tokens[i]
+    kept = list(raw[:i + 1])
+    found = False
+    j = i + 1
+    while j < n:
+        tok = tokens[j]
+        if tok == "--":
+            kept.extend(raw[j:])
+            break
+        if not tok.startswith("-"):
+            kept.append(raw[j])  # an operand: a pathspec, a tag name or the object a tag points at
+            j += 1
+            continue
+        recognized, message, value = _git_message_option(tok, sub)
+        if not recognized:
+            return None  # --end-of-options, a '--no-' option, an abbreviation or any option not recognized
+        if not message:
+            kept.append(raw[j])
+            j += 1
+        elif value is not None:
+            # An attached value ('-mMSG', '-amMSG', '--message=MSG'): keep the option text before it.
+            kept.append(tok[:len(tok) - len(value)])
+            found = True
+            j += 1
+        elif j + 1 >= n:
+            kept.append(raw[j])  # -m or --message with no next word (git refuses it): kept as written
+            j += 1
+        else:
+            kept.append(raw[j])
+            found = True
+            j += 2
+    return " ".join(kept) if found else None
+
+
 def _git_sub_and_args(tokens):
     """(sub, args): the git subcommand and the token list AFTER it, or (None, []) when there is no
     subcommand. Reuses the _command_word_index skip of leading env assignments and the _GIT_ARG_OPTS skip,
@@ -15649,9 +15847,15 @@ def git_discard(data):
     # ('git log --grep="re""set"') denies through that deny like its plain spelling
     # (gd-dequote-prose-* vectors). The read is kept: quoted text is code under eval, 'bash -c' or
     # 'sh -c', and this read is what brings a fragmented verb there into scope.
-    raw_lossy = (_raw_has_lossy_git(command)
-                 or _raw_has_lossy_git(_join_continuations(command)[0])
-                 or _raw_has_lossy_git(_dequoted_text(command)))
+    # A commit's or a tag's message value is data git runs nothing from: on a pristine single bare git
+    # commit or tag the scan is rerun over the text with each -m/--message value removed, so a keyword there
+    # no longer brings the command into scope while one in any other word still does (A COMMIT OR TAG
+    # MESSAGE IS DATA, above _git_message_free_text).
+    raw_lossy = _raw_scope_lossy(command)
+    if raw_lossy:
+        message_free = _git_message_free_text(command, segments)
+        if message_free is not None:
+            raw_lossy = _raw_scope_lossy(message_free)
     # A git alias the command defines runs a subcommand this guard cannot resolve, whether or not the text names a
     # work-losing verb (a --config-env value, a configuration variable's value or an included file names none), so
     # it cannot be classified or snapshotted and denies, on a clean tree as on a dirty one: one a segment defines
@@ -24334,11 +24538,12 @@ def _gensrc_resolve(word, opaque, tilde, base):
 
 def _gensrc_add(effects, kind, what, word, opaque, tilde, base, posture="file"):
     """Resolve one sink or restore word (_gensrc_resolve) and append its effect. An unresolvable SINK appends
-    an uncleared effect carrying the reason; an unresolvable restore is dropped (a restore is never denied).
+    an uncleared effect carrying the reason, and so does an unresolvable mv source (kind "msource", which only
+    the attested-delivery guard asks for); an unresolvable restore is dropped (a restore is never denied).
     A device path (/dev, /proc) is no file sink."""
     path, why = _gensrc_resolve(word, opaque, tilde, base)
     if path is None:
-        if kind == "sink":
+        if kind in ("sink", "msource"):
             effects.append(_GensrcEffect("uncleared", why, None, None))
         return
     if not _DEV_PROC_TARGET_RE.match(path):
@@ -24962,7 +25167,7 @@ def _gensrc_git_effects(argv, pi, aop, atl, base, effects):
         _gensrc_add(effects, "sink" if other else "restore", what, word, aop[k], atl[k], base, "dirdeny")
 
 
-def _gensrc_program_effects(prog, argv, pi, aop, atl, base, effects):
+def _gensrc_program_effects(prog, argv, pi, aop, atl, base, effects, move_sources=False):
     """Append the write effects of the program at argv[pi] (prog, its lowercased basename) by the sink list:
     the operands of tee and truncate; the files of an in-place sed or perl; the destination of cp, mv, ln and
     install (and each operand of install -d); the local destination of rsync; the of= value of dd; the
@@ -24973,7 +25178,8 @@ def _gensrc_program_effects(prog, argv, pi, aop, atl, base, effects):
     destination under a caller-chosen name), an in-place sed or perl SUFFIX (the backup lands beside each
     file under a name the operands do not spell), and a remote rsync source (the local file a transfer
     writes is not the operand's spelling); every other program spells no sink here (_GENSRC_WRITERS, which
-    _gensrc_reach reads, names the programs above but python)."""
+    _gensrc_reach reads, names the programs above but python). With move_sources True (the attested-delivery
+    guard only; gensrc never passes it) each source operand of mv is also appended, as an "msource" effect."""
     if prog not in _GENSRC_WRITERS and not _GENSRC_PYTHON_RE.match(prog):
         return
     args, oa, ta = argv[pi + 1:], aop[pi + 1:], atl[pi + 1:]
@@ -25030,6 +25236,9 @@ def _gensrc_program_effects(prog, argv, pi, aop, atl, base, effects):
             dest, sources, into = ".", operands, True
         else:
             return
+        if move_sources and prog == "mv":
+            for word in sources:
+                _gensrc_add(effects, "msource", "a mv source", word, *flags(word), base)
         posture = "rcopy" if prog == "cp" and options & {"recursive", "archive"} else "file"
         _gensrc_dest(effects, what, dest, sources, into, "no-target-directory" in options,
                      prog == "cp" and "parents" in options, posture, flags, base)
@@ -25118,7 +25327,7 @@ def _gensrc_program_effects(prog, argv, pi, aop, atl, base, effects):
                          src is None, False, "file", lambda _word: (False, False), base)
 
 
-def _bash_write_effects(segments, cwd):
+def _bash_write_effects(segments, cwd, move_sources=False):
     """The write effects (_GensrcEffect) of the lexed Bash segments of ONE reading of a command (_gensrc_lex), in
     command order; the segment with no word and no redirect that a separator ends is read too, for its ( or ).
     The working directory starts
@@ -25147,7 +25356,8 @@ def _bash_write_effects(segments, cwd):
     ~ is. Each segment contributes every
     output redirect (>, >>, >|, &>, &>>, <> and >& to a file, never only the last; a /dev or /proc target or
     a descriptor is no sink, an opaque target is uncleared), the time -o output, and its peeled program
-    effects (_gensrc_program_effects); env -C makes that segment working directory unknown."""
+    effects (_gensrc_program_effects, which move_sources passes on); env -C makes that segment working
+    directory unknown."""
     effects = []
     bases = (cwd,)   # the unknown directory (None) first, then each one an uncertain change may reach
     visited = [] if cwd is None else [cwd]   # every directory reached so far, what a stack rotation may reach
@@ -25222,7 +25432,7 @@ def _bash_write_effects(segments, cwd):
                         reached.extend(_gensrc_cd(prog, argv[pi:], aop[pi:], tl[pi:], seg_base, context,
                                                   visited))
                     elif prog is not None and prog not in ("cd", "pushd", "popd"):
-                        _gensrc_program_effects(prog, argv, pi, aop, tl, seg_base, effects)
+                        _gensrc_program_effects(prog, argv, pi, aop, tl, seg_base, effects, move_sources)
                 if first is None:
                     # The first reading adds every effect; a later reading of HOME keeps only the effects its ~
                     # changes, each naming that reading.
@@ -25766,6 +25976,584 @@ def gensrc_guard(data):
     banner = ("AIQT guardrail: denied a {} to the generated artefact {} (rule gensrc): edit the "
               "source and regenerate ({}).".format(tool_name, entry_target, regenerate))
     return _deny(reason, banner)
+
+
+# --- the attested-delivery guard (attint) ------------------------------------------------------------
+# A harness-attested delivery is a file whose first line is the harness worker-status header. The guard is
+# CONTENT-KEYED, not a path list: it reads the first bytes of each target at decision time and protects the
+# file while its first line begins (after at most one UTF-8 byte order mark) with the header keyword, optional
+# blanks and the colon separator. The separator is spelled \x3a here so no line of this source is itself
+# shaped like such a header. attested_delivery_guard documents the covered channels, the fail posture and
+# the residual coverage.
+_ATTDEL_TOOLS = frozenset(("Write", "Edit", "MultiEdit", "NotebookEdit"))
+_ATTDEL_HEAD = 4096         # bytes of a Bash sink, restore or mv source read to judge its first line
+_ATTDEL_EDIT_HEAD = 65536   # bytes of a Write, Edit, MultiEdit or NotebookEdit target read (the Edit simulation)
+_ATTDEL_KEYWORD = b"WORKER_STATUS"
+_ATTDEL_PREFIX_RE = re.compile(rb"\A(?:\xef\xbb\xbf)?WORKER_STATUS[ \t]*\x3a")
+# A first line cut off by the read budget while only blanks follow the keyword: it may still become a header.
+_ATTDEL_UNDECIDED_RE = re.compile(rb"\A(?:\xef\xbb\xbf)?WORKER_STATUS[ \t]*\Z")
+_ATTDEL_KV = rb"[a-z][a-z0-9_]*=[^,()\r\n]*"
+_ATTDEL_SHAPE_RE = re.compile(rb"\A(?:\xef\xbb\xbf)?WORKER_STATUS\x3a[ \t]+[A-Z][A-Z0-9_-]{0,31}"
+                              rb"(?:[ \t]+\((?:" + _ATTDEL_KV + rb"(?:,[ \t]*" + _ATTDEL_KV + rb")*)?\))?"
+                              rb"[ \t]*\r?\Z")
+# A /proc link to a process's working directory or root: the hook resolves /proc as itself, not as the shell.
+# It is matched on each prefix of the path as the kernel walks it (_attdel_proc_link), before a later .. is
+# collapsed (so /proc/self/./cwd/x, /proc/./self/cwd/x and /proc/self/cwd/../x match), and a thread's link
+# under task/TID is one too, whatever the TID.
+_ATTDEL_PROC_LINK_RE = re.compile(r"\A/+proc/+[^/]+/+(?:task/+[^/]+/+)?(?:cwd|root)(?:/|\Z)")
+# The quote characters a client may read as straight quotes when it matches an Edit's old text.
+_ATTDEL_QUOTE_FOLD = {0x2018: "\x27", 0x2019: "\x27", 0x201c: "\x22", 0x201d: "\x22"}
+_ATTDEL_RULE = "attint (attestation-is-harness-owned)"
+# The note on a Bash command the sink model does not deny and whose raw text names a delivery, a file the scan
+# cannot read, or more than the scan reads (_attdel_scan_names fills in what the command does).
+_ATTDEL_NOTE = ("AIQT guardrail (rule attint, best effort): this Bash command {}. The command is allowed. A "
+                "delivery is read-only: put any amendment in a separate record that cites it by path and line. "
+                "This hook does not judge every way a command can write a file, cannot tell whether this command "
+                "changes a delivery, and is not the control for deliveries.")
+# The delivery-name scan of the raw Bash text (_attdel_scan_words): a word is a run of characters other than
+# blanks, quotes and these shell characters, a backslash taking the next character into the word. A character
+# that joins a name to other text in one shell word (_ATTDEL_SCAN_JOIN_RE: = , : { } $) stays in the word, and a
+# candidate name may end at the end of the word or just before any such character, so a:b.out, --out=x.out,
+# x.out,y.out and d.out$'\0' each hold their name. A $ before a quote character is deleted with the quotes in
+# the quote-deleted view (_ATTDEL_SCAN_DOLLAR_QUOTE_RE), so d$''.out reads d.out.
+_ATTDEL_SCAN_WORD_RE = re.compile(r"(?:\\[\s\S]|[^\s\"'`;&|<>()\\])+")
+_ATTDEL_SCAN_ESCAPE_RE = re.compile(r"\\([\s\S])")
+_ATTDEL_SCAN_SEP_RE = re.compile(r"[\s\"'`;&|<>()\\]")
+_ATTDEL_SCAN_JOIN_RE = re.compile(r"[=,:{}$]")
+_ATTDEL_SCAN_DOLLAR_QUOTE_RE = re.compile(r"\$(?=['\"])")
+_ATTDEL_SCAN_NAMES = 16384      # distinct candidate names the scan tests per command; past it, a note
+_ATTDEL_SCAN_CHARS = 1 << 24    # characters of candidate names the scan reads per command; past it, a note
+
+
+def _attdel_first_line(head, complete):
+    """Judge the first line of head (bytes): "header" when it is shaped like a harness worker-status header,
+    "prefix" when it only begins like one (the keyword, optional blanks and the separator), "undecided" when
+    the read budget cut it off while only blanks follow the keyword, else None. complete is True when head
+    holds the whole file (a first line with no LF ends at the end of the file)."""
+    nl = head.find(b"\n")
+    line = head if nl < 0 else head[:nl]
+    if _ATTDEL_PREFIX_RE.match(line):
+        return "header" if (nl >= 0 or complete) and _ATTDEL_SHAPE_RE.match(line) else "prefix"
+    if nl < 0 and not complete and _ATTDEL_UNDECIDED_RE.match(line):
+        return "undecided"
+    return None
+
+
+def _attdel_words(kind):
+    """The wording of a first-line verdict in a deny reason."""
+    if kind == "header":
+        return "a harness worker-status header"
+    if kind == "prefix":
+        return "a first line shaped like a harness worker-status header"
+    return "a first line that begins like a harness worker-status header and was cut off by the read budget"
+
+
+def _attdel_bytes(text):
+    """text (a payload string) as the bytes it writes: UTF-8, a lone surrogate from the dispatcher's
+    surrogateescape decode going back to its byte, any other lone surrogate encoded as it stands."""
+    try:
+        return text.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "surrogatepass")
+
+
+def _attdel_probe(real, limit):
+    """Read the first limit bytes of the already-realpath target real without following a link or blocking:
+    ("absent", None, False) when nothing is there, ("loop", None, False) on a symlink loop,
+    ("special", kind, False) for a FIFO, socket, device or directory (decided from stat, never opened),
+    ("unreadable", why, False) when a regular file cannot be stat-ed, opened or read or changed between the
+    stat and the open, else ("regular", head, complete), complete True when head holds the whole file."""
+    try:
+        st = os.stat(real)
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return ("absent", None, False)
+        if exc.errno == errno.ELOOP:
+            return ("loop", None, False)
+        return ("unreadable", "stat failed ({})".format(exc.strerror or type(exc).__name__), False)
+    if not stat.S_ISREG(st.st_mode):
+        kind = ("directory" if stat.S_ISDIR(st.st_mode) else "FIFO" if stat.S_ISFIFO(st.st_mode)
+                else "socket" if stat.S_ISSOCK(st.st_mode) else "device")
+        return ("special", kind, False)
+    flags = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+             | getattr(os, "O_NOCTTY", 0))
+    try:
+        fd = os.open(real, flags)
+    except OSError as exc:
+        return ("unreadable", "open failed ({})".format(exc.strerror or type(exc).__name__), False)
+    try:
+        now = os.fstat(fd)
+        if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(now.st_mode):
+            return ("unreadable", "the file changed between its stat and its open", False)
+        chunks = []
+        got = 0
+        while got < limit:
+            block = os.read(fd, limit - got)
+            if not block:
+                return ("regular", b"".join(chunks), True)
+            chunks.append(block)
+            got += len(block)
+        return ("regular", b"".join(chunks), not os.read(fd, 1))
+    except OSError as exc:
+        return ("unreadable", "read failed ({})".format(exc.strerror or type(exc).__name__), False)
+    finally:
+        os.close(fd)
+
+
+def _attdel_deny(reason, banner):
+    """A deny of this guard, every reason naming the rule and the repair route."""
+    return _deny("AIQT rule {}: {} A harness-attested delivery is read-only: put any amendment in a separate "
+                 "record that cites the delivery by path and line and does not copy its header line."
+                 .format(_ATTDEL_RULE, reason),
+                 "AIQT guardrail: {} (rule attint).".format(banner))
+
+
+def _attdel_edits(tool_name, tool_input):
+    """The (old_string, new_string, replace_all) triples of an Edit or MultiEdit payload, or (None, why) when
+    a field is missing or of the wrong type."""
+    raw = [tool_input] if tool_name == "Edit" else tool_input.get("edits")
+    if not isinstance(raw, list) or not raw:
+        return None, "its edits list is missing, empty or not an array"
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return None, "an edit is not an object"
+        old, new, every = item.get("old_string"), item.get("new_string"), item.get("replace_all", False)
+        if not isinstance(old, str) or not isinstance(new, str) or not isinstance(every, bool):
+            return None, "an old_string, new_string or replace_all field is missing or of the wrong type"
+        out.append((old, new, every))
+    return out, None
+
+
+def _attdel_file_leg(data, tool_name):
+    """The Write, Edit, MultiEdit and NotebookEdit verdict of attested_delivery_guard: ("allow",),
+    ("note", message) or ("deny", reason, banner); attested_delivery_guard turns it into the decision."""
+    tool_input = data.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return ("deny", "the {} payload carried no readable tool_input, so the target cannot be judged; "
+                        "failing closed.".format(tool_name),
+                        "denied a {} with no readable tool_input".format(tool_name))
+    key = "notebook_path" if tool_name == "NotebookEdit" else "file_path"
+    path = tool_input.get(key)
+    if not isinstance(path, str) or not path or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path):
+        return ("deny", "the {} payload carried no readable {} (missing, empty, not a string, or holding a "
+                        "control character), so the target cannot be judged; failing closed."
+                        .format(tool_name, key),
+                        "denied a {} with no readable {}".format(tool_name, key))
+    if path.startswith("~"):
+        # A client may expand a leading ~ as the home directory: read ~ and ~/x so, refuse ~user/x.
+        home = os.environ.get("HOME")
+        if ((path != "~" and not path.startswith("~/")) or not isinstance(home, str) or not os.path.isabs(home)
+                or _attdel_has_control(home)):
+            return ("deny", "the {} payload carried a {} starting with ~ that this guard cannot read as the home "
+                            "directory (a ~user form, or no absolute HOME), so the target cannot be judged; "
+                            "failing closed. Name the file by its absolute path.".format(tool_name, key),
+                            "denied a {} whose ~ target cannot be resolved".format(tool_name))
+        path = home + path[1:]
+    if not os.path.isabs(path):
+        cwd = data.get("cwd")
+        if not isinstance(cwd, str) or not os.path.isabs(cwd) or _attdel_has_control(cwd):
+            return ("deny", "the {} payload carried a relative {} and no usable session cwd, so the target "
+                            "cannot be resolved; failing closed.".format(tool_name, key),
+                            "denied a {} whose relative target cannot be resolved".format(tool_name))
+        path = os.path.join(cwd, path)
+    joined = os.path.normpath(path)
+    if len(os.fsencode(joined)) > _GENSRC_MAX_TARGET:
+        return ("deny", "the normalized {} target is over the {}-byte resolution budget, so it is not "
+                        "resolved; failing closed.".format(tool_name, _GENSRC_MAX_TARGET),
+                        "denied a {} whose target is over the resolution budget".format(tool_name))
+    # The link test is made on the path as given, before its .. components are collapsed (/proc/self/cwd/../x).
+    if _attdel_proc_link(path):
+        return ("deny", "the {} target {} goes through a /proc working directory or root link, which this hook "
+                        "would resolve in its own process, not the client's; failing closed. Name the file by "
+                        "its own path.".format(tool_name, path),
+                        "denied a {} through a /proc directory link".format(tool_name))
+    real = os.path.realpath(joined)
+    kind, head, complete = _attdel_probe(real, _ATTDEL_EDIT_HEAD)
+    if kind == "unreadable":
+        return ("deny", "the {} target {} is a path this guard cannot stat, open or read ({}), so it cannot tell "
+                        "whether it is a harness-attested delivery; failing closed.".format(tool_name, real, head),
+                        "denied a {} to an unreadable target".format(tool_name))
+    if kind == "regular":
+        verdict = _attdel_first_line(head, complete)
+        if verdict is not None:
+            return ("deny", "{} {} is a harness-attested delivery: its first line is {}, and the {} would "
+                            "change it.".format(tool_name, real, _attdel_words(verdict), tool_name),
+                            "denied a {} to the harness-attested delivery {}".format(tool_name, real))
+    # A malformed payload is refused whatever its target is, a FIFO, device, directory or symlink loop included.
+    content = tool_input.get("content")
+    if tool_name == "Write" and not isinstance(content, str):
+        return ("deny", "the Write payload carried no readable content string, so its new first line "
+                        "cannot be judged; failing closed.", "denied a Write with no readable content")
+    edits = None
+    if tool_name in ("Edit", "MultiEdit"):
+        edits, why = _attdel_edits(tool_name, tool_input)
+        if edits is None:
+            return ("deny", "the {} payload is malformed ({}), so its result cannot be judged; failing closed."
+                            .format(tool_name, why), "denied a malformed {}".format(tool_name))
+    if kind in ("special", "loop"):
+        return ("note", "AIQT guardrail (rule attint): the {} target {} is {}, which cannot be a captured "
+                        "harness delivery; it was not opened and the call is allowed.".format(
+                            tool_name, real, "a symlink loop" if kind == "loop" else "a " + head))
+    if tool_name == "NotebookEdit":
+        return ("allow",)
+    if tool_name == "Write":
+        verdict = _attdel_first_line(_attdel_bytes(content), True)
+        if verdict is not None:
+            return ("deny", "this Write would make {} a file whose first line is {}: only the harness "
+                            "writes that line.".format(real, _attdel_words(verdict)),
+                            "denied a Write that forges a harness worker-status header")
+        return ("allow",)
+    if kind != "regular":
+        complete = True   # an absent target starts empty
+    raw_text = (head if kind == "regular" else b"").decode("utf-8", "surrogateescape")
+    # The edit is simulated twice: on the text as read with the old texts as given (literal matching), and on
+    # the text and old texts folded as a client may match them (CRLF read as LF, curly quotes as straight).
+    for folded in (False, True):
+        text = _attdel_fold(raw_text) if folded else raw_text
+        unfinished = spans = False
+        for old, new, every in edits:
+            old = _attdel_fold(old) if folded else old
+            if not old:
+                text = new + text
+            elif old in text:
+                text = text.replace(old, new) if every else text.replace(old, new, 1)
+            elif not complete:
+                # old is not in the bytes read: it lies wholly past the first line, unless that line did not end
+                # in those bytes, or old is long enough to start in the first line and run past the bytes read.
+                nl = text.find("\n")
+                if nl < 0:
+                    unfinished = True
+                elif len(old) > len(text) - nl:
+                    spans = True
+        if (unfinished or spans) and any(_ATTDEL_KEYWORD in _attdel_bytes(new) for _old, new, _every in edits):
+            why = ("a file whose first line was not finished there" if unfinished else
+                   "a file whose first line ends there, with an old text long enough to start in that line")
+            return ("deny", "this {} on {} changes text past the {} bytes read from {}, and its new text holds "
+                            "the header keyword, so it may forge a harness worker-status header; failing closed."
+                            .format(tool_name, real, _ATTDEL_EDIT_HEAD, why),
+                            "denied a {} that may forge a harness worker-status header".format(tool_name))
+        verdict = _attdel_first_line(_attdel_bytes(text), complete or kind != "regular")
+        if verdict is not None:
+            return ("deny", "this {} would make the first line of {} {}{}: only the harness writes that line."
+                            .format(tool_name, real, _attdel_words(verdict),
+                                    " when its old text is matched with CRLF read as LF or curly quotes as "
+                                    "straight" if folded else ""),
+                            "denied a {} that forges a harness worker-status header".format(tool_name))
+    return ("allow",)
+
+
+def _attdel_fold(text):
+    """text with CRLF read as LF and curly single and double quotes read as straight ones, the matching a
+    client may use for an Edit's old text."""
+    return text.replace("\r\n", "\n").translate(_ATTDEL_QUOTE_FOLD)
+
+
+def _attdel_proc_link(path):
+    """True when the absolute path goes through a /proc working directory or root link (_ATTDEL_PROC_LINK_RE)
+    as the kernel walks it: its components are taken in order, an empty or . one passed over, and the link
+    test is made on the path up to each component before a later .. collapses it, so /proc/self/cwd/../x
+    (whose .. the kernel resolves after following the link) is one, and so is /tmp/../proc/self/cwd/x. For an
+    absolute path, a .. after any component under /dev or /proc is one too (/dev/fd/../cwd/x,
+    /proc/net/../cwd/x, /proc/self/fd/../cwd/x), since /dev and /proc hold symlinks (/dev/fd to
+    /proc/self/fd, /proc/net to self/net) that the kernel follows before the .., which this test does not
+    resolve. Linear in the length of path."""
+    parts = []
+    absolute = path.startswith("/")
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if absolute and len(parts) >= 2 and parts[0] in ("dev", "proc"):
+                return True
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+        if len(parts) <= 5 and _ATTDEL_PROC_LINK_RE.match("/" + "/".join(parts)):
+            return True
+    return False
+
+
+def _attdel_has_control(text):
+    """True when text holds a control character (below 0x20, or 0x7f)."""
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in text)
+
+
+def _attdel_unescape(word):
+    """word with each backslash-newline pair removed and every other backslash dropped before the character it
+    escapes."""
+    if "\\" not in word:
+        return word
+    return _ATTDEL_SCAN_ESCAPE_RE.sub(lambda m: "" if m.group(1) == "\n" else m.group(1), word)
+
+
+def _attdel_scan_words(command):
+    """The words the delivery-name scan reads in the raw Bash text, in order, as (word, tails): tails True when
+    every tail of the word is a candidate name too. Three plain views, none of them the shell grammar: the
+    words of the text as written (_ATTDEL_SCAN_WORD_RE, backslashes then dropped, _attdel_unescape); the words
+    of the text with every quote character, and a $ just before one, deleted (so sub/.''./x reads sub/../x and
+    d$''.out reads d.out); and each stretch of text between two quote characters of one kind, with its tails,
+    when it holds a blank or another separator (so "my dir/x" and sed's "wmy dir/x" read my dir/x). Of a word
+    of the first two views, each part that ends just before a joining character (_ATTDEL_SCAN_JOIN_RE) is a
+    word too, so a name joined to the text around it by = , : { } or $ is a candidate as well as the whole
+    word."""
+    quoteless = _ATTDEL_SCAN_DOLLAR_QUOTE_RE.sub("", command).replace("'", "").replace("\"", "")
+    for text in (command, quoteless):
+        for match in _ATTDEL_SCAN_WORD_RE.finditer(text):
+            word = _attdel_unescape(match.group())
+            yield word, True
+            for join in _ATTDEL_SCAN_JOIN_RE.finditer(word):
+                if join.start():
+                    yield word[:join.start()], True
+    for quote in ("'", "\""):
+        for piece in command.split(quote)[1:-1]:
+            if piece and _ATTDEL_SCAN_SEP_RE.search(piece):
+                yield piece, True
+
+
+def _attdel_scan_name(name, cwd, home, keys):
+    """The name test of the delivery-name scan, the file leg's resolution: name (a ~ or ~/ name read with
+    home, a relative one against the session cwd) normalized, and, when it holds a .. component, also as
+    written (the kernel follows a link before a later ..). Returns None, ("named", real) for a delivery,
+    ("unreadable", real, why) for a path that exists and cannot be stat-ed, opened or read, or ("over",) for a
+    normalized name over the _GENSRC_MAX_TARGET budget. A ~user name, a relative name with no usable session
+    cwd, a path with a component over 255 bytes, and a path already tested (keys) are passed over."""
+    if "\x00" in name:
+        return None
+    if name.startswith("~"):
+        if home is None or (name != "~" and not name.startswith("~/")):
+            return None
+        name = home + name[1:]
+    if not os.path.isabs(name):
+        if cwd is None:
+            return None
+        name = os.path.join(cwd, name)
+    joined = os.path.normpath(name)
+    if len(os.fsencode(joined)) > _GENSRC_MAX_TARGET:
+        return ("over",)
+    paths = [joined]
+    if ".." in name.split("/"):
+        paths.append(name)
+    for path in paths:
+        if path in keys:
+            continue
+        keys.add(path)
+        try:
+            st = os.stat(path)
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                continue
+            if exc.errno == errno.ENAMETOOLONG and any(len(os.fsencode(part)) > 255 for part in path.split("/")):
+                continue    # a component no file system here can hold: nothing is there
+            st = None
+        if st is not None and not stat.S_ISREG(st.st_mode):
+            continue
+        real = os.path.realpath(path)
+        kind, head, done = _attdel_probe(real, _ATTDEL_HEAD)
+        if kind == "unreadable":
+            return ("unreadable", real, head)
+        if kind == "regular" and _attdel_first_line(head, done) is not None:
+            return ("named", real)
+    return None
+
+
+def _attdel_scan_names(command, cwd):
+    """The delivery-name scan of a Bash command: what the note says the command does, or None. It reads the
+    whole raw text (_attdel_scan_words), never the shared lexer or the sink model, and tests each word, and each
+    tail of a word (so sed's wd.out reads d.out too), longest first, with the file leg's name test
+    (_attdel_scan_name). The first delivery found, or the first existing path it cannot read, is named. A name
+    over the _GENSRC_MAX_TARGET budget, or a scan past _ATTDEL_SCAN_NAMES distinct names or _ATTDEL_SCAN_CHARS
+    characters of them, ends the scan with a note saying so: a limit reached is a note, never silence."""
+    home = os.environ.get("HOME")
+    if not isinstance(home, str) or not os.path.isabs(home) or _attdel_has_control(home):
+        home = None
+    tried, whole, keys = set(), set(), set()
+    names = chars = 0
+    for word, tails in _attdel_scan_words(command):
+        if not word or word in tried or word in whole:
+            continue
+        if not tails:
+            whole.add(word)
+        for start in range(len(word)) if tails else (0,):
+            name = word[start:]
+            if tails:
+                if name in tried:
+                    break   # this tail was tested with all of its own tails
+                tried.add(name)
+            names += 1
+            chars += len(name)
+            if names > _ATTDEL_SCAN_NAMES or chars > _ATTDEL_SCAN_CHARS:
+                return ("is longer than the delivery-name scan reads (past {} candidate names or {} characters "
+                        "of them), so this guard cannot tell whether it names a harness-attested delivery"
+                        .format(_ATTDEL_SCAN_NAMES, _ATTDEL_SCAN_CHARS))
+            found = _attdel_scan_name(name, cwd, home, keys)
+            if found is None:
+                continue
+            if found[0] == "named":
+                return "names the harness-attested delivery {}".format(found[1])
+            if found[0] == "unreadable":
+                return ("names {}, a path this guard cannot stat, open or read ({}), so it cannot tell whether "
+                        "that is a harness-attested delivery".format(found[1], found[2]))
+            return ("holds a name over the {}-byte resolution budget, so this guard cannot tell whether it "
+                    "names a harness-attested delivery".format(_GENSRC_MAX_TARGET))
+    return None
+
+
+def _attdel_bash(data):
+    """The Bash verdict of attested_delivery_guard: ("allow",), ("note", message), ("deny", reason, banner),
+    or ("unread", detail) when the shared reader (_bash_command) cannot read the command; attested_delivery_guard
+    turns it into the decision. It denies with the shared lexer and write-sink model only (_gensrc_lex,
+    _gensrc_reach, _bash_write_effects with move_sources): a named target that is a delivery or a regular file
+    it cannot read. Every other command is allowed, with a note when the delivery-name scan of its whole raw
+    text (_attdel_scan_names, independent of the lexer and the sink model) names a delivery, names a path it
+    cannot read, or reaches a scan limit. A fault inside the check denies."""
+    command, unread = _bash_command(data)
+    if unread is not None:
+        return ("unread", unread)
+    if not command.strip():
+        return ("allow",)   # an empty command runs nothing
+    cwd = data.get("cwd")
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or _attdel_has_control(cwd):
+        cwd = None
+    try:
+        readings = _gensrc_lex(command, skip_empty=True)[0]
+        reach = [_gensrc_reach(seg) for segs in readings for seg in segs]
+        writes = any(w for w, _moves in reach)
+        # The full lex keeps the empty segments that carry a ( or ), which the directory walk reads.
+        if (writes and ")" in command) or any(moves for _w, moves in reach):
+            readings = _gensrc_lex(command)[0]
+        effects = []
+        if writes:
+            for segs in readings:
+                effects.extend(_bash_write_effects(segs, cwd, move_sources=True))
+        probed = set()
+        for eff in effects:
+            if eff.kind == "uncleared" or eff.path in probed or len(probed) >= _GENSRC_MAX_PATHS:
+                continue    # not named, or past the path budget: left to the name scan below
+            probed.add(eff.path)
+            real = os.path.realpath(eff.path)
+            kind, head, done = _attdel_probe(real, _ATTDEL_HEAD)
+            if kind == "unreadable":
+                return ("deny", "this Bash command writes or moves {} ({}), a path this guard cannot stat, "
+                                "open or read ({}), so it cannot tell whether it is a harness-attested delivery; "
+                                "failing closed.".format(real, eff.word, head),
+                                "denied a Bash write to an unreadable target")
+            if kind == "regular":
+                verdict = _attdel_first_line(head, done)
+                if verdict is not None:
+                    return ("deny", "this Bash command {} {} ({}), a harness-attested delivery whose first "
+                                    "line is {}.".format("moves" if eff.kind == "msource" else "writes",
+                                                         real, eff.word, _attdel_words(verdict)),
+                                    "denied a Bash write to the harness-attested delivery {}".format(real))
+        named = _attdel_scan_names(command, cwd)
+        if named is not None:
+            return ("note", _ATTDEL_NOTE.format(named))
+        return ("allow",)
+    except (OSError, ValueError, RecursionError, MemoryError) as exc:
+        return ("deny", "the Bash write-sink check faulted while reading this command ({}: {}), so it cannot "
+                        "clear it; failing closed. Split the command into simpler steps and retry."
+                        .format(type(exc).__name__, exc),
+                        "denied a Bash command the attested-delivery check could not evaluate")
+
+
+def attested_delivery_guard(data):
+    """attint (integ/attestation-is-harness-owned), PreToolUse on Write|Edit|MultiEdit|NotebookEdit|Bash: DENY
+    a change to a harness-attested delivery, a file whose first line, read at decision time, begins (after at
+    most one UTF-8 byte order mark) with the harness worker-status keyword, optional blanks and the colon
+    separator, and deny a Write, Edit or MultiEdit that would turn a file into one. A CONTENT-KEYED guard, not
+    a path list. BEST EFFORT, NOT THE CONTROL: kept by the maintainer ruling of 2026-12-03 to stop parsing.
+    A first line that is indented, in another letter case, encoded as UTF-16, or that uses a renamed keyword
+    or separator is not judged.
+
+    COVERED, denied, Write, Edit, MultiEdit and NotebookEdit (_attdel_file_leg): a target whose real path is
+    such a file, a symlink or hard link to it included; a Write whose new first line, or an Edit or MultiEdit
+    whose simulated new first line, is such a header (the simulation reads the first _ATTDEL_EDIT_HEAD bytes
+    and runs on the text as read and again with CRLF read as LF and curly quotes read as straight,
+    _attdel_fold); a path through a /proc working directory or root link, or with a .. after a component under
+    /dev or /proc (_attdel_proc_link); a ~user path, or a ~ path when HOME is not absolute; a relative path
+    with no usable session cwd, or a path over the _GENSRC_MAX_TARGET budget; a target that cannot be
+    stat-ed, opened or read other than as absent, or whose inode changed between the stat and the open
+    (_attdel_probe); a malformed payload.
+
+    COVERED, denied, Bash (_attdel_bash): a write, mv source, git checkout or git restore whose target the
+    shared lexer and write-sink model of the generated-artefact guard name literally (_gensrc_lex,
+    _bash_write_effects with move_sources), when that target is such a file or a regular file the hook cannot
+    read; a payload the shared reader (_bash_command) cannot read; a fault inside the check (OSError,
+    ValueError, RecursionError, MemoryError).
+
+    NOTED, Bash: every command the sink model does not deny runs. It gets a note (_ATTDEL_NOTE) when a plain
+    scan of its whole raw text (_attdel_scan_names), independent of the shared lexer and of the sink model,
+    finds a word, or a tail of a word, that names an existing delivery or an existing path the hook cannot
+    read, with the file leg's name test (~ and ~/ read with HOME, a relative name against the session cwd, an
+    absolute one as written). A word keeps the characters = , : { } and $, and each part of it that ends just
+    before one of them is a word too, so a name joined to the text around it by them (a:b.out, --out=d.out,
+    d.out,p.txt) is a candidate; a stretch between two quotes is read with its tails. A name over the
+    4,096-byte budget, or a scan past _ATTDEL_SCAN_NAMES candidate
+    names or _ATTDEL_SCAN_CHARS characters of them, gets a note too, never silence. So a write the sink model
+    cannot name or does not recognize (an opaque, .. or tree target, a target past the path budget, a lex it
+    cannot finish, a wrapper it does not peel, a sed w command) is noted when its text names the delivery, and
+    so is a plain read of one. A command whose text never spells a delivery's name runs silently. A
+    well-formed Write, Edit, MultiEdit or NotebookEdit whose target is a FIFO, socket, device or directory
+    (decided from stat, never opened) or a symlink loop is allowed with a note.
+
+    NOT COVERED, and not claimed. The hook does not parse shell text beyond the shared model, and the name
+    scan is not a parser. It does not deny: quoting the shared lexer does not decode (ANSI-C and locale
+    strings); backquote substitutions, a substitution inside double quotes or in a here-document body,
+    comments, a here-string or process substitution; wrappers the shared model does not peel (nohup, xargs,
+    setsid, stdbuf, ionice, flock, find -exec, coproc); shell functions, aliases, eval and sh -c; scripts and
+    interpreters other than a literal python -c; sed w and e commands and perl -e; git subcommands other than
+    checkout and restore, and git or env -C; a git checkout or git restore target the sink model cannot place
+    (an opaque or .. path, a relative path after a directory change it cannot place, a path past the budget);
+    a link a command makes and then writes through; any write through a /dev or /proc path, which the sink
+    model drops as a device; deletion, renames onto the file, and a new header written by Bash; any write by
+    another process. Each of those is at most noted. The name scan does not find a name the command builds by
+    expansion, glob, brace, ANSI-C escape or a quote inside a word other than an empty or whole-word one, a
+    name joined on its right to text by a character other than = , : { } $ or a blank or shell operator, a
+    name inside a quoted stretch that does not end the stretch when the name holds a blank, a name relative to
+    a directory the command changes to, or a relative name when there is no usable session cwd; it may name a
+    delivery a tail or part of a longer word happens to spell, and a long word holding many of those joining
+    characters can reach the scan limits and get the limit note. The hook judges what each target holds before
+    the command runs, never what the command writes.
+
+    THE CONTROL is the delivery seal of the delivery writer, orch-verify, owned by the harness team, a stated
+    dependency of this hook that is not wired yet: the delivery seal is pending from the harness team. It is
+    asked to create each delivery mode 0444 and never replace it, to record a sha256 digest at write time in a
+    ledger at a location the harness team has not yet named, and to check it on every read-back. Until the
+    harness team ships that, an uncleared Bash write to a delivery is neither blocked nor reliably detected (at
+    most noted). While workers share one UID, the owner of a delivery
+    can chmod, rename or unlink it and can edit the ledger; mode and digest then detect rewrites but prevent
+    none. That class closes only when workers run under their own accounts, distinct from the harness account
+    that owns deliveries and their directories (D-417). The duty to put an amendment in a separate record that
+    cites the delivery is carried by the rule text, and no hook checks it. While on-failure-render is false, a
+    hook that times out or crashes lets the call proceed."""
+    if data.get("hook_event_name") != PRETOOL:
+        return _hard_block("aiqt_hooks: attested_delivery_guard wired to unexpected event {!r}; failing closed"
+                           .format(data.get("hook_event_name")))
+    tool_name = data.get("tool_name")
+    if tool_name is None:
+        return _deny_missing_tool_name("attint")
+    if not isinstance(tool_name, str) or not tool_name:
+        return _attdel_deny("the payload carried an unreadable tool_name, so the call cannot be scoped; failing "
+                            "closed.", "denied a call with an unreadable tool_name")
+    if tool_name == "Bash":
+        verdict = _attdel_bash(data)
+    elif tool_name not in _ATTDEL_TOOLS:
+        return _allow()
+    else:
+        try:
+            verdict = _attdel_file_leg(data, tool_name)
+        except (OSError, ValueError, RecursionError, MemoryError) as exc:
+            return _attdel_deny("the check faulted while judging this {} ({}: {}), so it cannot clear it; "
+                                "failing closed.".format(tool_name, type(exc).__name__, exc),
+                                "denied a {} the attested-delivery check could not evaluate".format(tool_name))
+    if verdict[0] == "unread":
+        return _deny_unreadable_command(_ATTDEL_RULE, "attested-delivery write-sink check", verdict[1])
+    if verdict[0] == "deny":
+        return _attdel_deny(verdict[1], verdict[2])
+    if verdict[0] == "note":
+        return _allow_note(verdict[1])
+    return _allow()
 
 
 # --- the orchestrator-integrity suite ----------------------------------------------------------
@@ -55162,6 +55950,7 @@ HANDLERS = {
     "heredoc_terminator": heredoc_terminator,
     "secrets_shift_left": secrets_shift_left,
     "gensrc_guard": gensrc_guard,
+    "attested_delivery_guard": attested_delivery_guard,
     "write_scope_guard": write_scope_guard,
     "orch_stop_guard": orch_stop_guard,
     "orch_teammate_idle": orch_teammate_idle,
@@ -55215,6 +56004,7 @@ HANDLER_EVENT = {
     "heredoc_terminator": PRETOOL,
     "secrets_shift_left": PRETOOL,
     "gensrc_guard": PRETOOL,
+    "attested_delivery_guard": PRETOOL,
     "write_scope_guard": PRETOOL,
     "orch_stop_guard": "Stop",
     "orch_teammate_idle": "TeammateIdle",

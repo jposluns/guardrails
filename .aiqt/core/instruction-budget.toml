@@ -297,12 +297,26 @@
 #                        measured PACK 141532 at main d64043d5 -> 141860 on the merged tree (+328 units); rule
 #                        files 124909 -> 125237; managed block 360 and file headers 16263 unchanged. The
 #                        ratchet is set to the measured PACK.
+#                        Raised 141860 -> 142619 on 2026-12-03 under the maintainer's authorization of 2026-11-08
+#                        for raises up to 148000, when security-seci-cryptography gained its paragraph that
+#                        hybrid post-quantum key exchange is recommended, not required, where the stack supports
+#                        it; that pure ML-KEM key exchange is an approved option; that a home-grown combiner of
+#                        classical and post-quantum key material is never acceptable; that hybrid key exchange
+#                        protects only traffic encrypted with keys from a hybrid exchange, gives no protection
+#                        to traffic protected by a classical exchange, including traffic recorded before hybrid
+#                        key exchange was in use, and does not protect signatures or stored data; that the rule
+#                        adds no requirement to adopt post-quantum signatures or certificates for now; and that
+#                        where an external specification or mandate applies, it takes precedence over the
+#                        paragraph (seccry.13 to seccry.18 added; seccry.1 to seccry.12 unchanged): measured
+#                        PACK 141860 at main 3c39293a -> 142619 with this change (+759 units); rule files
+#                        125237 -> 125996; managed block 360 and file headers 16263 unchanged. The ratchet is
+#                        set to the measured PACK.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 141860
+ratchet = 142619
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"
