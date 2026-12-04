@@ -40,7 +40,7 @@ rail = "The 4 facets"
 
 [[body]]
 component = "prose"
-html = "<p>Each rule file names the main value it serves. Rules here are grouped by that value.</p><p>This is a selection. It does not list every rule.</p>"
+html = "<p>Each rule file quoted below has a facet line at the top. The rules here are grouped by that facet.</p><p>This is a selection. It does not list every rule.</p>"
 
 [[body]]
 component = "subhead"

@@ -1513,11 +1513,13 @@ def _quote_data(root=None):
 
 
 def _quote_inline(text, where):
-    """Element text for quoted rule text: a line break becomes a space, the text is escaped, and an inline
-    backtick span becomes <code>. Any other Markdown is refused."""
+    """Element text for quoted rule text: a line break becomes a space, the text is escaped, and the text
+    between each pair of backticks becomes <code>. Text that holds "*", "[" or "](", or an odd number of
+    backticks, is refused. No other Markdown is screened: marks such as "_", "~~", "#", "- " or ">" pass
+    through as plain text."""
     flat = text.replace("\n", " ")
     if any(mark in flat for mark in ("*", "[", "](")) or flat.count("`") % 2:
-        raise RefusedPage("{}: quoted text carries Markdown other than an inline code span".format(where))
+        raise RefusedPage('{}: quoted text holds "*", "[" or "](", or an odd number of backticks'.format(where))
     parts = flat.split("`")
     return "".join(_t(part) if index % 2 == 0 else "<code>{}</code>".format(_t(part))
                    for index, part in enumerate(parts))
@@ -3717,9 +3719,11 @@ _QUOTE_FIXTURE_RULE = ("---\ncorpus-id: fxrule\norigin: pack\nfamily: aiqt\ntier
                        " third clause.\n\nLater paragraph.\n")
 
 
-def _quote_fixture(tmp, rule=_QUOTE_FIXTURE_RULE, rows=None):
+def _quote_fixture(tmp, rule=_QUOTE_FIXTURE_RULE, rows=None, detail=()):
     """A fixture root under `tmp` for the quote component: one rule file, its register rows, its tags and a
-    vocabulary. `rows` is [(clause id, start line, end line, canonical text)]; the digest is the rule's."""
+    vocabulary. `rows` is [(clause id, start line, end line, canonical text)]; the digest is that of
+    _QUOTE_FIXTURE_RULE, so a changed `rule` no longer matches it. A clause id in `detail` gets
+    layer = "detail"; every other row is core."""
     core = Path(tmp) / ".aiqt" / "core"
     (core / "rules").mkdir(parents=True)
     (core / "rules" / "accur-fixture.md").write_text(rule, encoding="utf-8")
@@ -3729,8 +3733,9 @@ def _quote_fixture(tmp, rule=_QUOTE_FIXTURE_RULE, rows=None):
                                           ("fxrule.3", 13, 13, "third clause.")]
     register = "".join(
         '[[clause]]\nclause-id = "{}"\ncorpus-id = "fxrule"\nsource-path = ".aiqt/core/rules/accur-fixture.md"\n'
-        'start-line = {}\nend-line = {}\ncanonical-text = {}\nsource-digest = "{}"\nlayer = "core"\n\n'.format(
-            cid, first, last, json.dumps(text), digest) for cid, first, last, text in rows)
+        'start-line = {}\nend-line = {}\ncanonical-text = {}\nsource-digest = "{}"\nlayer = "{}"\n\n'.format(
+            cid, first, last, json.dumps(text), digest, "detail" if cid in detail else "core")
+        for cid, first, last, text in rows)
     (core / "clauses.toml").write_text(register, encoding="utf-8")
     (core / "applies.toml").write_text('[assignments]\nfxrule = ["always"]\n', encoding="utf-8")
     (core / "applicability.toml").write_text(
@@ -3748,18 +3753,36 @@ def _quote_self_test(expect, refused, accepted):
         expect("quote/word-for-word", "<p>Second clause <code>x</code> here;</p>" in out
                and "<p>third clause.</p>" in out and "Later paragraph" not in out, out)
         expect("quote/footer", "lines 12 to 13, paragraph 1 of 2" in out and 'href="#cond-always"' in out, out)
-        refused("quote/unknown-id", _quote_html, None, {"clauses": ["fxrule.9"]}, "fx", root)
-        refused("quote/unlisted-clause", _quote_html, None, {"clauses": ids[:2]}, "fx", root)
-        refused("quote/facet-mismatch", _quote_html, None, {"clauses": ids, "facet": "TRUST"}, "fx", root)
+        # Each refusal row names the message of its own check (reason=), so the row fails when that check is
+        # gone, even if a later check refuses the same input.
+        refused("quote/unknown-id", _quote_html, None, {"clauses": ["fxrule.9"]}, "fx", root,
+                reason="'fxrule.9' is not in .aiqt/core/clauses.toml")
+        refused("quote/unlisted-clause", _quote_html, None, {"clauses": ids[:2]}, "fx", root,
+                reason="the quoted paragraph also holds fxrule.3;")
+        refused("quote/facet-mismatch", _quote_html, None, {"clauses": ids, "facet": "TRUST"}, "fx", root,
+                reason="names facet 'ACCUR', not 'TRUST'")
         cond = accepted("quote/conditions", _conditions_html, None, {}, "fx", root)
         expect("quote/conditions-quoted", _QUOTE_UNION_LINE in cond and '<li id="cond-always">' in cond, cond)
-        edited = _quote_fixture(Path(tmp) / "edited", rule=_QUOTE_FIXTURE_RULE.replace("third", "3rd"))
-        refused("quote/digest-mismatch", _quote_html, None, {"clauses": ids}, "fx", edited)
+        # The edit is outside every clause text, so only the digest check can refuse this root.
+        edited = _quote_fixture(Path(tmp) / "edited",
+                                rule=_QUOTE_FIXTURE_RULE.replace("Later paragraph.", "Later paragraph, edited."))
+        refused("quote/digest-mismatch", _quote_html, None, {"clauses": ids}, "fx", edited,
+                reason="fxrule.1 source-digest does not match")
+        noncore = _quote_fixture(Path(tmp) / "noncore", detail=("fxrule.3",))
+        refused("quote/non-core", _quote_html, None, {"clauses": ids}, "fx", noncore,
+                reason="'fxrule.3' is not a core clause")
         gap = _quote_fixture(Path(tmp) / "gap", rows=[("fxrule.1", 12, 12, "First clause"),
                                                        ("fxrule.2", 12, 13, "Second\nclause `x` here"),
                                                        ("fxrule.3", 13, 13, "third clause.")])
         gap_out = accepted("quote/gap-kept", _quote_html, None, {"clauses": ids}, "fx", gap)
         expect("quote/gap-kept-unlabelled", '<span class="n"></span><div><p>here.</p>' in gap_out, gap_out)
+    # The Markdown screen refuses exactly what _quote_inline says; other marks stay plain text.
+    marks = 'holds "*", "[" or "](", or an odd number of backticks'
+    refused("quote/markdown-star", _quote_inline, "an *emphasis* word", "fx", reason=marks)
+    refused("quote/markdown-link", _quote_inline, "a [link](x) here", "fx", reason=marks)
+    refused("quote/markdown-odd-backtick", _quote_inline, "a `code span", "fx", reason=marks)
+    plain = accepted("quote/markdown-other-plain", _quote_inline, "a _b_ c\n# d", "fx")
+    expect("quote/markdown-other-plain-text", plain == "a _b_ c # d", plain)
     refused("quote/no-html-key", COMPONENTS["quote"], None,
             {"component": "quote", "clauses": ids, "html": "<p>x</p>"}, "fx")
 
@@ -3778,10 +3801,15 @@ def _self_test_cases(fixture_root):
         if not ok:
             failures.append("{}: {!r}".format(name, detail))
 
-    def refused(name, callable_, *args):
+    def refused(name, callable_, *args, reason=None):
+        """The message of the RefusedPage callable_(*args) raises, or "" with a failure named `name` when it
+        raises none. With `reason`, a refusal whose message does not hold `reason` also fails the row, so the
+        row tests its own check and not whichever check refuses first."""
         try:
             callable_(*args)
         except RefusedPage as exc:
+            if reason is not None and reason not in str(exc):
+                failures.append("{}: expected a refusal holding {!r}, got {}".format(name, reason, exc))
             return str(exc)
         failures.append("{}: expected a refusal".format(name))
         return ""
