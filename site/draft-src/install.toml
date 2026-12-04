@@ -21,7 +21,7 @@ note = "Paste it into Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, C
 
 [[body]]
 component = "prose"
-html = '''<p>Google announced that from 18 June 2026 Gemini CLI would stop serving Google AI Pro and Ultra subscribers and free users, who are directed to Antigravity CLI, whose command is <code>agy</code>. Gemini CLI remains available with Gemini Code Assist Standard or Enterprise, with Google Cloud, and with paid Gemini or Gemini Enterprise Agent Platform API keys. Paste the prompt into whichever of the 2 command-line tools your Google plan or key supports (sources: <a href="https://github.com/google-gemini/gemini-cli/discussions/27274" target="_blank" rel="noopener noreferrer">Gemini CLI notice<span class="vh"> (opens in a new tab)</span></a> and <a href="https://antigravity.google/docs/skills" target="_blank" rel="noopener noreferrer">Antigravity skills<span class="vh"> (opens in a new tab)</span></a>).</p>'''
+html = '''<p>Using Gemini CLI or Antigravity CLI (<code>agy</code>)? Which one you can use depends on your Google plan or key. Paste the prompt into the one yours supports (sources: <a href="https://github.com/google-gemini/gemini-cli/discussions/27274" target="_blank" rel="noopener noreferrer">Gemini CLI notice<span class="vh"> (opens in a new tab)</span></a> and <a href="https://antigravity.google/docs/skills" target="_blank" rel="noopener noreferrer">Antigravity skills<span class="vh"> (opens in a new tab)</span></a>).</p>'''
 
 [[body]]
 component = "prose"
@@ -51,7 +51,12 @@ component = "prose"
 # add, a bare name resolving in the same marketplace) and on plugin skills being namespaced (/aiqt:aiqt), so a
 # plugin skill and a personal, project or organization-synced skill of the same name all load, and no plugin
 # field disables another skill. aiqt-hooks declares "dependencies": ["aiqt"] and carries no copy of the skill.
-html = '''<p>A plugin is an add-on that Claude Code installs, and a plugin marketplace is a list of plugins it can install from. In Claude Code, type the first command below, then one of the 2 install commands. AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks: Python programs that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. Installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them. Most hooks block or warn, but only on the specific actions they are built to catch, and each has written limits on what it catches; <a href="$BASE/install/details/#claude-code">the step-by-step page</a> says more.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds in a folder named <code>aiqt</code> in the 3 places it looks and, where it can, says whether that copy or the plugin's is newer; it never removes one.</p>'''
+html = '''<p>A plugin is an add-on that Claude Code installs. A plugin marketplace is a list of plugins it can install from.</p>
+<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>:</p>
+<ul><li><code>aiqt</code> holds the AIQT skill.</li><li><code>aiqt-hooks</code> holds the Claude Code hooks. Installing it also installs <code>aiqt</code>.</li></ul>
+<p>A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. The hooks run code on your machine, so they are opt-in. Install <code>aiqt-hooks</code> only if you want them.</p>
+<p>Most hooks block or warn, but only on the specific actions they are built to catch. Each has written limits on what it catches. <a href="$BASE/install/details/#claude-code">The step-by-step page</a> says more.</p>
+<p>In Claude Code, type the first command below, then one of the 2 install commands.</p>'''
 
 [[body]]
 component = "code"
@@ -68,7 +73,10 @@ text = """# Add the marketplace from the GitHub repository
 /plugin install aiqt@aiqt
 # The skill and the hooks
 /plugin install aiqt-hooks@aiqt"""
-note = "A hosted catalog on aiqt.ai, with the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip) and their checksum list, is published with the first release that ships the plugins. This page gives its address once that release is out."
+
+[[body]]
+component = "prose"
+html = '''<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. You can remove the standalone copy, or keep it if you want it.</p>'''
 
 [[body]]
 component = "section"
@@ -78,7 +86,9 @@ id = "opf"
 
 [[body]]
 component = "prose"
-html = '''<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, generates the readable versions from it, and a check, set as a required step in your commits or automated builds, fails when the 2 disagree. The check catches records that are badly formed or out of step; it does not show that what they say is true. Your assistant can then look up what was decided and what is still open.</p><p>The prompt above includes OPF in the adoption plan by default. It is optional: say so in your plan review and the adoption skips it, and you can add it later.</p>'''
+html = '''<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, and generates the readable versions from it. Your assistant can then look up what was decided and what is still open.</p>
+<p>A check, set as a required step in your commits or automated builds, fails when the source and its readable versions disagree. It catches records that are badly formed or out of step. It does not show that what they say is true.</p>
+<p>The prompt above includes OPF in the adoption plan by default. It is optional: say so in your plan review and the adoption skips it. You can add it later.</p>'''
 
 [[body]]
 component = "section"
@@ -88,11 +98,8 @@ id = "code"
 
 [[body]]
 component = "prose"
-html = '''<p>AIQT's tools and hooks require Python 3.14 or newer; <a href="/development">the development assistant page</a> has the detail and says where AIQT 1.2.0, a later version still in development, stands. The chat skill needs no Python.</p>'''
-
-[[body]]
-component = "prose"
-html = '''<p>Planning for a team? See <a href="$BASE/future/">what is coming for teams and enterprises</a>.</p>'''
+html = '''<p>AIQT's tools and hooks require Python 3.14 or newer. The chat skill needs no Python.</p>
+<p>Developers and AI tools can find more install detail, on the plugins, Gemini CLI and Python, in <a href="https://github.com/jposluns/guardrails/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md<span class="vh"> (opens in a new tab)</span></a> in the repository.</p>'''
 
 [[body]]
 component = "next"
