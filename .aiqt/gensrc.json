@@ -532,6 +532,15 @@
       "regenerate": "python3 tools/gen_draft_site.py",
       "sources": [
         "tools/gen_draft_site.py",
+        "site/draft-src/install-fallback.toml"
+      ],
+      "target": "site/install/fallback/index.html"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_draft_site.py",
+      "sources": [
+        "tools/gen_draft_site.py",
         "site/draft-src/install.toml"
       ],
       "target": "site/install/index.html"

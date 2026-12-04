@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "ab36c43157b50c8d23349aae8e752e62f42af7e717cf1e19015d0618b64bda74"
+tree-sha256 = "769644f0081b99bd8a7e655d42b73fcaf027a803d0deaa0e900390f7298b102c"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -137,8 +137,8 @@ sha256 = "f1625261cc219e8a08ac893874d74d2f1e435683d9e552d877fefcdde6880f9d"
 
 [[sources]]
 path = ".aiqt/core/ownership.toml"
-bytes = 28638
-sha256 = "77ef479ec223a7a4f5057fd8cc252a1563bf8bfbeb880734f5249eae17b88ff8"
+bytes = 28724
+sha256 = "930ee732e0fb90a6c308005ce4b0e580fc184153e8b20a2a22d2af165dfd41ed"
 
 [[sources]]
 path = ".aiqt/core/profiles/worker-pack.md"
@@ -852,8 +852,8 @@ sha256 = "0bef727083ae24ef1aea29a2e2b1a3593deaaf0238ec5785e01112f50112e104"
 
 [[sources]]
 path = ".aiqt/gensrc.json"
-bytes = 15131
-sha256 = "f1782a5c7f77f1f92050f85e4160b40cd8fc4440f25147926f27df6aa9aaca87"
+bytes = 15382
+sha256 = "49d95039aeb208e0647318bb1d10093a4315ddcce611fa67051a46906bbd34c0"
 
 [[sources]]
 path = ".aiqt/record-sections.toml.example"
@@ -2377,8 +2377,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 50644
-sha256 = "90999d704f006b43cafd4693f13f8cbdbdf3664e54a846a39e614befd660ccfb"
+bytes = 50738
+sha256 = "4a454b050aa3cefb2a1b9e06ba60e2cea978817677a14c96e22319e94c85ab27"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -3346,9 +3346,14 @@ bytes = 10616
 sha256 = "ceac2568b7a95ad4284362866e660359d24412f7a337ac0bfed933c2ce9c78e6"
 
 [[sources]]
+path = "site/draft-src/install-fallback.toml"
+bytes = 2668
+sha256 = "e3fd811ab573d094716bfa76d425e8679677741de20f98809547c715d6cb3f5d"
+
+[[sources]]
 path = "site/draft-src/install.toml"
-bytes = 6672
-sha256 = "0e26008f86da734ec3056f2382dce7ba28997d2dc6e8b931fe4eb602ad62abe9"
+bytes = 7015
+sha256 = "edf0004df6d4ce8ea4dcfe030fbcd791436787be8bb54cd076d4e1a425997f9a"
 
 [[sources]]
 path = "site/draft-src/license.toml"
@@ -3691,9 +3696,14 @@ bytes = 17732
 sha256 = "f548fdcc71ff8705bd7b450215236b7bed73950a5ca601c7ce9a4244e32cac35"
 
 [[sources]]
+path = "site/install/fallback/index.html"
+bytes = 8585
+sha256 = "ef944785b9b8f86ce38691693becca69be72887e3e8e214ada4d2e24002426d8"
+
+[[sources]]
 path = "site/install/index.html"
-bytes = 11612
-sha256 = "2f6781b6a9ed743ba446b9de0ef2e8ad0bdd552e828699790d162c4ffebaf310"
+bytes = 11718
+sha256 = "96af081003184f6bf0f367b83d985cdcd61f644f8115248aeee83b6a54736b61"
 
 [[sources]]
 path = "site/license/index.html"
@@ -3722,8 +3732,8 @@ sha256 = "0ed032abff6c7ed3e05ad35487aad3296c32d94f40b185b5ab6e54abcdc69346"
 
 [[sources]]
 path = "site/sitemap.xml"
-bytes = 1491
-sha256 = "c0402bd8eefbdea30d79a35f2aa4390732fd505033ec65ea2b9733e8176bb377"
+bytes = 1591
+sha256 = "bccae650a9b644aa74a1f52fa0b7f9eb4bd6f39e63e8c0e8e6d81c84f0a4b47f"
 
 [[sources]]
 path = "site/standard/index.html"
@@ -4252,8 +4262,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 414562
-sha256 = "11b2cb61478d7e0a6fb7f5bb53558d800e9edfd0a3f49b204fc5e37ad5d78fde"
+bytes = 415244
+sha256 = "b4a600a0e141b3e6cb31ed5ed1c8c66d12a1558e46fe27be8a1dfb863c2b48b8"
 
 [[sources]]
 path = "tools/gen_enforceability.py"

@@ -191,6 +191,9 @@ GENSRC_OUTPUTS = (
      "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml",
                  ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
+    {"target": "site/install/fallback/index.html", "kind": "file",
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/install-fallback.toml"),
+     "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/license/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/license.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
@@ -1105,14 +1108,16 @@ def _c_picker(site, doc, where):
 
 
 def _c_family(site, doc, where):
-    spec = _need(doc, where, ("component", "family", "lbl", "heading", "verified"),
-                 ("intro", "steps", "after"))
+    # verified is optional: a family whose steps nobody has verified carries no verified line.
+    spec = _need(doc, where, ("component", "family", "lbl", "heading"),
+                 ("verified", "intro", "steps", "after"))
     family = _text(spec, where, "family")
     if ID_RE.fullmatch(family) is None:
         raise RefusedPage("{}: {!r} is not a valid family id".format(where, family))
     parts = ['<p class="lbl sec">{}</p>'.format(_t(_text(spec, where, "lbl"))),
-             "<h2>{}</h2>".format(_inline(site, _text(spec, where, "heading"))),
-             '<p class="verified">{}</p>'.format(_inline(site, _text(spec, where, "verified")))]
+             "<h2>{}</h2>".format(_inline(site, _text(spec, where, "heading")))]
+    if "verified" in spec:
+        parts.append('<p class="verified">{}</p>'.format(_inline(site, _text(spec, where, "verified"))))
     if "intro" in spec:
         parts.append(_inline(site, _text(spec, where, "intro")))
     if "steps" in spec:
@@ -4019,6 +4024,11 @@ def _self_test_cases(fixture_root):
         '<section id="claude" data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2>H</h2>\n'
         '<p class="verified">Last verified 1 September 2026.</p>\n<p>I</p>\n'
         '<ol class="steps"><li><span>S1</span></li><li><span>S2</span></li></ol>\n</section>'), family)
+    unverified = rendered('component = "family"\nfamily = "any"\nlbl = "Any"\nheading = "H"\n'
+                          'intro = "<p>I</p>"\n')
+    expect("component/family-unverified", unverified == (
+        '<section id="any" data-family-section="any">\n<p class="lbl sec">Any</p>\n<h2>H</h2>\n'
+        '<p>I</p>\n</section>'), unverified)
     download = rendered('component = "download"\nlabel = "The skill"\nhref = "https://example.com/x.zip"\n'
                         'filename = "x.zip"\nsize = "zip, version 1"\nhtml = "D"\n')
     expect("component/download", download == (
