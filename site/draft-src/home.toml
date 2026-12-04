@@ -10,7 +10,7 @@ component = "hero"
 kicker = "Rules for your chat assistant, enforcement controls for your codebase."
 statement = "Rules your AI follows. <em>Controls that catch what slips.</em>"
 two = true
-intro = "An assistant sounds just as confident when it guesses as when it knows, and \"done\" often means it worked once, in the easiest case. AIQT requires it to meet 1 standard, which puts Accuracy, Integrity, Quality, and Trust above progress, speed, and cost. The standard requires it to check its claims or label them as unchecked, to report its shortcuts, and to call work done only when the stated bar is met."
+intro = "An assistant sounds just as confident when it guesses as when it knows, and \"done\" often means it worked once, in the easiest case. AIQT requires your AI assistant to meet 1 standard, which puts Accuracy, Integrity, Quality, and Trust above progress, speed, and cost. The standard requires your AI assistant to check its claims or label them as unchecked, to report its shortcuts, and to call work done only when the stated bar is met."
 intro_more = "Some AI models can ignore rules written only in prose. For coding assistants that support them, AIQT also offers optional automatic checks that can stop or flag some rule breaks as they happen.<span class=\"ordering\"><span class=\"tier\">(Accuracy = Integrity = Quality = Trust)</span> &gt; <span class=\"p\">Progress</span> &gt; <span class=\"s\">Speed</span> &gt; <span class=\"c\">Cost</span></span>"
 start_text = "Set up in chat"
 start_href = "install/"
