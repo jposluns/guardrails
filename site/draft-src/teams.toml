@@ -6,7 +6,7 @@ title = "Teams & Enterprise"
 kind = "document"
 label = "For teams and organizations"
 heading = "One standard your whole team can work to."
-description = "AIQT gives a team one shared governance standard for AI-assisted work, designed to be portable across tools, that asks for claims traced to evidence and overrides logged. Management and monitoring, performance metrics, and guardrail bundles for teams are planned, with no dates yet, and not available today."
+description = "AIQT gives a team one shared governance standard for AI-assisted work, designed to be portable across tools, that requires claims traced to evidence and overrides logged. Management and monitoring, performance metrics, and guardrail bundles for teams are planned, with no dates yet, and not available today."
 
 [[body]]
 component = "lead"
@@ -41,7 +41,7 @@ heading = "Sign-off backed by evidence you can check"
 
 [[body]]
 component = "prose"
-html = '''<p>The standard asks the assistant to trace claims to sources, say what a guardrail caught, and log overrides. With the chat Skill (1.0.6), that record lives in the conversation itself: the stated sources, the named catches, and the logged overrides you can scroll back to. Repository-level records are part of the 1.2.0 design, in development. Reporting across a team is planned, as <a href="#planned">performance metrics</a>.</p>'''
+html = '''<p>The standard requires the assistant to trace claims to sources, say what a guardrail caught, and log overrides. With the chat Skill (1.0.6), that record lives in the conversation itself: the stated sources, the named catches, and the logged overrides you can scroll back to. Repository-level records are part of the 1.2.0 design, in development. Reporting across a team is planned, as <a href="#planned">performance metrics</a>.</p>'''
 
 [[body]]
 component = "subhead"
@@ -57,7 +57,7 @@ heading = "Gaps turned into guardrails"
 
 [[body]]
 component = "prose"
-html = '''<p>When the assistant's own gap lets an issue through, Rule 5 asks it to propose a guardrail so the issue should not recur, and to draft it if you ask. Sending the lesson back to AIQT, so one team's lesson can become every team's guardrail, is part of the 1.2.0 design: an opt-in step, Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence.</p>'''
+html = '''<p>When the assistant's own gap lets an issue through, Rule 5 requires it to propose a guardrail so the issue should not recur, and to draft it if you ask. Sending the lesson back to AIQT, so one team's lesson can become every team's guardrail, is part of the 1.2.0 design: an opt-in step, Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence.</p>'''
 
 [[body]]
 component = "prose"
