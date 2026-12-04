@@ -25,7 +25,7 @@ steps = [
     '''Download the <a href="/downloads/aiqt-instructions.md">instructions file</a> and save it.''',
     '''In Claude, click Projects, then New Project.''',
     '''Name it AIQT.''',
-    '''Under Project knowledge, click + and upload the saved file.''',
+    '''Under Project knowledge, click + and upload the saved file, or paste its full contents.''',
     '''Set the project instructions to: <code>Use the AIQT instructions in project knowledge for every response unless I explicitly tell you not to.</code>''',
 ]
 
@@ -37,8 +37,8 @@ heading = "Attach the instructions file to a ChatGPT chat"
 intro = '''<p>ChatGPT keeps the Skill in a Project or a custom GPT. If your account cannot upload a skill, attach the full <a href="/downloads/aiqt-instructions.md">instructions file</a> to a chat instead.</p>'''
 steps = [
     '''Download the <a href="/downloads/aiqt-instructions.md">instructions file</a> and save it.''',
-    '''Open a chat in ChatGPT and attach the saved file.''',
-    '''Say: <code>Always apply the AIQT instructions to every response.</code>''',
+    '''Open a chat in ChatGPT and attach the saved file, or paste its full contents.''',
+    '''Say: <code>Use the AIQT instructions for every response unless I explicitly tell you not to.</code>''',
 ]
 
 [[body]]

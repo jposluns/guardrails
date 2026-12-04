@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "8d30eb82cbc60ce1ee020aa0c3603f2f515893e6e0667b163953bae7beb8b479"
+tree-sha256 = "f5e4b3633afcb16377bfb0b05b8d7507cc82c08d707a1c7579a63103428caca7"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3347,8 +3347,8 @@ sha256 = "ceac2568b7a95ad4284362866e660359d24412f7a337ac0bfed933c2ce9c78e6"
 
 [[sources]]
 path = "site/draft-src/install-fallback.toml"
-bytes = 3102
-sha256 = "e30d5b620c2cead796b8f2b1573e4a18e0960a5a73cfdc75e1299efb560451c0"
+bytes = 3186
+sha256 = "44239bfc6110e3c7006b87372f5c872484ebb20ef3658b8c4d6302caf447a40f"
 
 [[sources]]
 path = "site/draft-src/install.toml"
@@ -3697,8 +3697,8 @@ sha256 = "f548fdcc71ff8705bd7b450215236b7bed73950a5ca601c7ce9a4244e32cac35"
 
 [[sources]]
 path = "site/install/fallback/index.html"
-bytes = 8583
-sha256 = "541665f1331ea56db8e5c667d795116d5692a87d60c053216c149ec2e370c517"
+bytes = 8667
+sha256 = "dc1ddd9ec98a176b403c0dd4c3c588a5ff06d7a1ff839d7457c4e861cebd9e31"
 
 [[sources]]
 path = "site/install/index.html"
