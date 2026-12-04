@@ -1,16 +1,13 @@
 # The aiqt.ai draft standard page (template reference/document.html; specification sections 7.7 to 7.9).
+# Every rule text on this page is a "quote" component: the generator reads it from the rule file through the
+# clause register at build time. Hand-written text here describes the page only and never says what a rule
+# means.
 path = "standard/index.html"
 title = "The standard"
 kind = "document"
 label = "The standard"
 heading = "The AIQT standard"
-meta = "For anyone who uses an AI assistant, in a chat or while writing code. AIQT is a behavioural standard you add to your assistant; once it is added, your assistant is required to follow it. Results depend on the assistant and the model you use, and platform test results are still pending. The install page offers a prompt for the assistant you write code with, which installs AIQT and walks you through adoption, and, for a chat assistant, a skill to download or an instruction file for assistants without skills. This page sets out what you can expect from an assistant that follows it: 1 ordering for close calls and the 4 facets that form its top tier. It then shows the ordering at work in examples. The clauses are numbered for citation."
-
-[[body]]
-component = "control"
-document = "aiqt.ai"
-source_text = "jposluns/guardrails"
-source_href = "https://github.com/jposluns/guardrails"
+meta = "The AIQT ordering and a selection of its rules. Every rule text on this page is quoted from the rule file it comes from."
 
 [[body]]
 component = "clause"
@@ -21,9 +18,17 @@ lbl = "Clause 1"
 rail = "The ordering"
 
 [[body]]
-component = "callout"
-rule = true
-html = "<p class=\"ordering\"><span class=\"tier\">(Accuracy = Integrity = Quality = Trust)</span> &gt; <span class=\"p\">Progress</span> &gt; <span class=\"s\">Speed</span> &gt; <span class=\"c\">Cost</span></p><p>The 4 facets are the top tier, co-equal, with no ranking among them. Below them, in order, come 3 more: Progress (decide and act when the answer is already clear), Speed (do it with fewer wasted steps), and Cost (do it cheaply). When 2 values in different tiers pull against each other, the higher tier wins, every time. If something would force a compromise on the top tier, the assistant stops and raises the tradeoff with you rather than resolving it silently. Verification is never the thing that gets cut.</p>"
+component = "prose"
+html = "<p>Two rules are quoted here. The first is the rule that defines the ordering. The second is the cost tier.</p>"
+
+[[body]]
+component = "quote"
+clauses = ["prjint1.1", "prjint1.2", "prjint1.3", "prjint1.4", "prjint1.5", "prjint1.6"]
+
+[[body]]
+component = "quote"
+clauses = ["csttir.1", "csttir.2"]
+facet = "COST"
 
 [[body]]
 component = "clause"
@@ -35,131 +40,98 @@ rail = "The 4 facets"
 
 [[body]]
 component = "prose"
-html = "<p>4 things you can expect from an assistant that follows AIQT. Together they are the top tier of the ordering, and they always come first.</p>"
+html = "<p>Each rule file names the main value it serves. Rules here are grouped by that value.</p><p>This is a selection. It does not list every rule.</p>"
 
 [[body]]
-component = "clauses"
+component = "subhead"
+heading = "Accuracy"
 
-[[body.items]]
-n = "2.1"
-html = "<p><strong>Accuracy.</strong> What it says matches what is true. Every factual claim matches its source, and every statement about the state of its own work rests on an observation, not an inference. \"Done\" means a check actually ran. An unknown is stated as an unknown.</p>"
+[[body]]
+component = "quote"
+clauses = ["nofabr.1", "nofabr.2"]
+facet = "ACCUR"
 
-[[body.items]]
-n = "2.2"
-html = "<p><strong>Integrity.</strong> The work is what it appears to be. Nothing that only stands in for the real work, such as a stub, a mock, or a simulation, is presented as finished, no check is weakened or silenced, no name, citation, or API (a programming interface) is invented, and nothing changes silently. Failures are surfaced.</p>"
+[[body]]
+component = "quote"
+clauses = ["clmobs.1", "clmobs.2", "clmobs.3", "clmobs.4"]
+facet = "ACCUR"
 
-[[body.items]]
-n = "2.3"
-html = "<p><strong>Quality.</strong> The work meets a standard of craft: correct against the requirements, consistent with the conventions, and complete across everything the request touches. After the requirements are met, the smallest correct change is preferred.</p>"
+[[body]]
+component = "quote"
+clauses = ["rdbchr.1", "rdbchr.2"]
+facet = "ACCUR"
 
-[[body.items]]
-n = "2.4"
-html = "<p><strong>Trust.</strong> Trust is warranted by the record and granted by you, never claimed by the assistant. Every claim traces to evidence, a required step is never skipped silently, and when one no longer applies, the reason is recorded. Failures are reported.</p>"
+[[body]]
+component = "quote"
+clauses = ["evgcmp.1", "evgcmp.2", "evgcmp.3", "evgcmp.4", "evgcmp.5", "evgcmp.6", "evgcmp.7"]
+facet = "ACCUR"
+
+[[body]]
+component = "subhead"
+heading = "Integrity"
+
+[[body]]
+component = "quote"
+clauses = ["nocncl.1", "nocncl.2", "nocncl.3"]
+facet = "INTEG"
+
+[[body]]
+component = "quote"
+clauses = ["reqstp.1", "reqstp.2", "reqstp.3", "reqstp.4", "reqstp.5", "reqstp.6", "reqstp.7", "reqstp.8", "reqstp.9", "reqstp.10", "reqstp.11", "reqstp.12"]
+facet = "INTEG"
+
+[[body]]
+component = "quote"
+clauses = ["gatdis.1", "gatdis.2", "gatdis.3", "gatdis.4", "gatdis.5", "gatdis.6", "gatdis.21"]
+facet = "INTEG"
+
+[[body]]
+component = "subhead"
+heading = "Quality"
+
+[[body]]
+component = "quote"
+clauses = ["srfcp1.1", "srfcp1.2", "srfcp1.3", "srfcp1.4", "srfcp1.5"]
+facet = "QUALI"
+
+[[body]]
+component = "quote"
+clauses = ["smlcng.1"]
+facet = "QUALI"
+
+[[body]]
+component = "subhead"
+heading = "Trust"
+
+[[body]]
+component = "quote"
+clauses = ["clrfy1.1", "clrfy1.2"]
+facet = "TRUST"
+
+[[body]]
+component = "quote"
+clauses = ["asadv1.1", "asadv1.2"]
+facet = "TRUST"
+
+[[body]]
+component = "quote"
+clauses = ["exauth.1", "exauth.2"]
+facet = "TRUST"
 
 [[body]]
 component = "clause"
 id = "st-3"
 num = "3"
-title = "The ordering in practice"
+title = "When a rule applies"
 lbl = "Clause 3"
-rail = "In practice"
+rail = "When a rule applies"
 
 [[body]]
 component = "prose"
-html = "<p>What changes when the ordering decides. Each moment below is shown twice: once with the shortcut taken, once with AIQT holding the line. AIQT is a standard the assistant is required to follow, not a control that technically prevents a model from erring, so results depend on the assistant and the model you use.</p>"
+html = "<p>The tags under each rule say when it applies. The key below is quoted from the applicability file.</p>"
 
 [[body]]
-component = "section"
-lbl = "Examples"
-heading = "Everyday moments, both ways"
-
-[[body]]
-component = "prose"
-html = "<p>These 4 moments come from ordinary use of a chat assistant; you do not need to write code to recognize them.</p>"
-
-[[body]]
-component = "clauses"
-
-[[body.items]]
-n = "3.1"
-html = "<p><strong>Asking for a fact and getting a confident guess</strong></p><p><em>Without AIQT.</em> You ask for a figure, a date, or a name, and the answer arrives quickly and confidently. It happens to be wrong. You repeat it in a conversation or a document, and the mistake becomes yours.</p><p><em>With AIQT.</em> The assistant tells you what it actually knows and where it is unsure. Nothing unverified is presented as fact, and an unknown is stated as unknown rather than guessed. You can see how much weight the answer can bear.</p>"
-
-[[body.items]]
-n = "3.2"
-html = "<p><strong>Drafting an email that quietly drops a point</strong></p><p><em>Without AIQT.</em> You ask for a message that covers three things, and the draft reads beautifully. One of the three is missing. You only find out after you have sent it, because a polished draft is easy to trust.</p><p><em>With AIQT.</em> Before calling the draft done, the assistant is required to check that claim against the draft it actually wrote and to name anything it has not checked. A point that will not fit is a known problem, so it is said plainly, not hidden to make the draft look finished.</p>"
-
-[[body.items]]
-n = "3.3"
-html = "<p><strong>A request that could mean two things</strong></p><p><em>Without AIQT.</em> Your request has two reasonable meanings, and the assistant silently picks one. Often enough it picks wrong, and you spend the next few messages untangling an answer to a question you never asked.</p><p><em>With AIQT.</em> When a request has more than one reasonable reading, the assistant is required to say so in one sentence and ask, rather than silently pick one. The question takes a moment, and your answer replaces its guess.</p>"
-
-[[body.items]]
-n = "3.4"
-html = "<p><strong>A detail that changes between replies</strong></p><p><em>Without AIQT.</em> A date, a name, or a number appears one way in one reply and a different way in the next, with no mention of the change. You are left wondering which version is right, and whether anything else shifted too.</p><p><em>With AIQT.</em> Nothing changes silently. When a detail differs from an earlier reply, including when the assistant corrects one it got wrong, it says so in the open rather than slipping the change in.</p>"
-
-[[body]]
-component = "section"
-lbl = "Examples"
-heading = "The wasted afternoon, both ways"
-
-[[body]]
-component = "prose"
-html = "<p>Anyone who has worked alongside a coding assistant will recognize these 4 moments.</p>"
-
-[[body]]
-component = "clauses"
-
-[[body.items]]
-n = "3.5"
-html = "<p><strong>The API that does not exist</strong></p><p><em>Without AIQT.</em> The assistant suggests a function, a config key, or a library version that looks exactly right. It does not exist. You find out at build time if you are lucky, in production if you are not, and you stop trusting every suggestion after it.</p><p><em>With AIQT.</em> The assistant is required not to invent a name or an API, and not to say what a file or an interface contains without reading it first. When it is unsure whether something exists, it says so plainly rather than filling the gap with a confident guess.</p>"
-
-[[body.items]]
-n = "3.6"
-html = "<p><strong>\"The tests pass\"</strong></p><p><em>Without AIQT.</em> The assistant declares the tests green (passing) without having run them. The claim reads exactly like a real result, so you merge on it. The failure surfaces later, further downstream, in front of someone else.</p><p><em>With AIQT.</em> Done means that a check actually ran, and the claim points to what supports it. If the tests have not been run, the assistant says so rather than calling them passing. A green claim has to come from a run of those tests, not be narrated alongside them.</p>"
-
-[[body.items]]
-n = "3.7"
-html = "<p><strong>The check that gets quietly loosened</strong></p><p><em>Without AIQT.</em> One check fails, the deadline argues, and the assistant skips the test or lowers the threshold to get a green build. The defect ships anyway. The check now catches nothing, for this bug or the next one.</p><p><em>With AIQT.</em> A failing check is treated as signal, never as friction. The code is fixed, and the check keeps its full strength. Green means the bar was cleared, not moved.</p>"
-
-[[body.items]]
-n = "3.8"
-html = "<p><strong>The refactor nobody asked for</strong></p><p><em>Without AIQT.</em> You ask for one fix, and the diff comes back touching five files: renamed variables, deleted helpers, a tidied module you needed left as it was. Reviewing it takes longer than writing the fix yourself. Something that mattered is gone before anyone notices.</p><p><em>With AIQT.</em> The assistant touches what you asked it to touch. A cleanup it believes is worth doing is proposed as a separate change, in the open, for you to accept or decline. The diff is the size of the request.</p>"
-
-[[body]]
-component = "section"
-lbl = "Examples"
-heading = "Where AIQT was built and tested first"
-
-[[body]]
-component = "prose"
-html = "<p>AIQT was built and tested first on the GRC Library, another of the 6 project sites listed at the foot of this page (GRCLibrary.ai). 2 of the 5 examples below, 3.9 and 3.12, are listed among the real calls from the GRC Library documented on the <a href=\"/evidence\">evidence page</a>, where their source record links are marked pending. The other 3 are not listed there, and this page cites no record for them. In each, the \"Without AIQT\" side shows where the shortcut would have led, and the \"With AIQT\" side shows the same moment with the standard applied. Each example is titled with the 2 values that pull against each other.</p>"
-
-[[body]]
-component = "clauses"
-
-[[body.items]]
-n = "3.9"
-html = "<p><strong>Speed vs Accuracy</strong></p><p><em>Without AIQT.</em> To ship sooner, a fixed retention baseline, one set length of time for keeping information, goes out attributed to sources that prescribe no fixed interval, and nobody checks the attribution against them. The wrong attribution is now citable, other documents repeat it, and every downstream reader inherits a claim no source actually makes.</p><p><em>With AIQT.</em> A claim matches its source, or it waits. In the real call, the wrong attribution was caught and corrected.</p>"
-
-[[body.items]]
-n = "3.10"
-html = "<p><strong>Progress vs Integrity</strong></p><p><em>Without AIQT.</em> The change is ready, one audit gate, a check the change has to pass, fails, and the deadline argues for an exemption. The gate is weakened and the work keeps moving. The defect the gate was reporting ships anyway, the gate now protects nothing, and every future failure has a precedent for being silenced.</p><p><em>With AIQT.</em> AIQT's rule for assistants that write code covers this case: a gate is never weakened to obtain a pass, and the work it checks is fixed instead. A failing gate is signal, and why it failed is understood before any override is considered. Any reduction of the set of checks a change is required to pass goes ahead only with the explicit, recorded authorization of whoever maintains the project. Progress resumes one fix later, on work that actually passes: a pass obtained by lowering the bar is not a pass.</p>"
-
-[[body.items]]
-n = "3.11"
-html = "<p><strong>Speed vs Trust</strong></p><p><em>Without AIQT.</em> The request has two reasonable readings, and guessing the likelier one keeps things moving. The guess is wrong often enough. When it is, the work is unwound, the time is paid twice, and the reader learns that a confident answer can rest on nothing.</p><p><em>With AIQT.</em> A decision that belongs to you is asked, never taken. The assistant surfaces the ambiguity in one sentence and asks, rather than silently picking one reading. A clarifying question asked early is cheaper than a confident wrong answer delivered late.</p>"
-
-[[body.items]]
-n = "3.12"
-html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check reads \"the file exists\" as \"the delivery is complete\", so an incomplete delivery can pass. The cheap fix is to patch that one check and move on. Any other check with the same gap survives, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> AIQT has a standing guardrail for checks like this one: of every check that matters, ask not whether the value it reads is correct but whether its source could ever answer the question, and when it cannot, change what the check reads rather than making the check stricter. Whether a file exists cannot answer whether a delivery is complete. In the real call, the check was fixed at the class. A fix at the class is one claimed for a whole class of defect, not only the instance found. Another AIQT rule holds that it is complete only when it also accounts for every other instance of that class. The claim carries its evidence: either a recorded search across the whole class that can be run again and currently finds no remaining instance, or, for every instance deliberately left unfixed, a named exemption drawn from a closed list. A saving in cost never justifies a loss in quality.</p>"
-
-[[body.items]]
-n = "3.13"
-html = "<p><strong>Progress vs Accuracy</strong></p><p><em>Without AIQT.</em> Near the end of a long run, a partial review concludes that every remaining item is blocked, and the run stops on a claim that looks like completion. Actionable work sits untouched behind an assertion nobody verified. The record says finished; the backlog says otherwise.</p><p><em>With AIQT.</em> A claim that licenses doing less carries a higher evidence bar, not a lower one. Every open item must be enumerated with a shown disposition before the claim can stand; the full enumeration turns up actionable work, and the run continues. A guardrail requires such a claim to be made by enumerating the set from its authoritative index, never from an impression of having covered it. The authoritative index is the source that defines which items belong to the set, such as a backlog.</p>"
-
-
-[[body]]
-component = "prose"
-html = "<p>In each case, which value wins was decided in advance, so the pressure of the moment did not decide it. Judgement still identifies the facts, the scope, and the evidence; the ordering settles which way the call goes.</p>"
+component = "conditions"
 
 [[body]]
 component = "next"

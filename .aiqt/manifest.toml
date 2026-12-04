@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "2d2d516efe9cb4fed57bc58b4e9fb51728934616516a07dbb5b6c9d927112c1b"
+tree-sha256 = "94863a9545ca1c92ce7f08ff34be8cdbe0bae2ddb4cbbaec8ff9ab7d4841464a"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -852,8 +852,8 @@ sha256 = "0bef727083ae24ef1aea29a2e2b1a3593deaaf0238ec5785e01112f50112e104"
 
 [[sources]]
 path = ".aiqt/gensrc.json"
-bytes = 15131
-sha256 = "f1782a5c7f77f1f92050f85e4160b40cd8fc4440f25147926f27df6aa9aaca87"
+bytes = 15256
+sha256 = "e0b26c60d4c36c9313b845c236856184842f22112eebd276a462e7575a0211ad"
 
 [[sources]]
 path = ".aiqt/record-sections.toml.example"
@@ -2547,8 +2547,8 @@ sha256 = "2ec973b2d55be8e79832d41c436d132381597612ca875e7d5fb1ca9a63823aeb"
 
 [[sources]]
 path = "docs/evidence.md"
-bytes = 5394
-sha256 = "078f99515f07b0c521d07122393a0b562e9e064e153bafa2325ca5cd98363fe1"
+bytes = 5302
+sha256 = "53b8f73501b5f9ab0ff4f5c13d6e8c173713882da10c5894aa61000203e02e23"
 
 [[sources]]
 path = "docs/tracker-labels.md"
@@ -3367,8 +3367,8 @@ sha256 = "2d42d232d872eda17463889371672aeed1f1a92dcd155ff4c51b1716989b5ffe"
 
 [[sources]]
 path = "site/draft-src/standard.toml"
-bytes = 14818
-sha256 = "da618e4356ed870866598a76efc50162dfaf0c073e78fc1b2b1861227ea2c771"
+bytes = 3276
+sha256 = "c1f25fa32082cd99ebe87b8b3cd5b4b9ca6663b72feb09819f4d93417bcf55ff"
 
 [[sources]]
 path = "site/draft-src/teams.toml"
@@ -3667,8 +3667,8 @@ sha256 = "1a1aefe548a2549b6da3dbc349affaa3641827f447d50c8ada280aac4ebc4f9b"
 
 [[sources]]
 path = "site/evidence.html"
-bytes = 9125
-sha256 = "d8ef6d34943dd6545b378393d2906a0aa314bf532325554e2551401e68c2eb55"
+bytes = 9033
+sha256 = "82ee742b2c145f6a043e2621809195f9595fe8fad2062c66f8095d93d8e1c7ac"
 
 [[sources]]
 path = "site/favicon.svg"
@@ -3727,8 +3727,8 @@ sha256 = "c0402bd8eefbdea30d79a35f2aa4390732fd505033ec65ea2b9733e8176bb377"
 
 [[sources]]
 path = "site/standard/index.html"
-bytes = 22792
-sha256 = "e1567b3c10f4f86fd8c2b3ad38f97cd7e90d9ee80bbba768467d2b9c000d79ed"
+bytes = 23561
+sha256 = "569e3d0136d02fb1d78d935081b2ca5edba55325695bd0740b800b60c34c7cf6"
 
 [[sources]]
 path = "site/styles.css"
@@ -4252,8 +4252,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 414562
-sha256 = "11b2cb61478d7e0a6fb7f5bb53558d800e9edfd0a3f49b204fc5e37ad5d78fde"
+bytes = 432851
+sha256 = "7b4d1a0082a323c8d63b99ca53af1a2f03b9556be88d7dc5ac8893583fecd014"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
