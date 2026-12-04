@@ -11,7 +11,7 @@ sidebar-active = "evidence"
 <div class="wrap pagehead">
   <p class="eyebrow">Evidence and assurance</p>
   <h1>The proof behind the claims.</h1>
-  <p class="lead">AIQT asks your assistant to back a claim with evidence, so this page holds AIQT
+  <p class="lead">AIQT requires your assistant to back a claim with evidence, so this page holds AIQT
     to the same rule. Here is what is available now, what has been tested, and what is
     documented. Where a fact is not yet published, it is marked pending rather than implied.</p>
 </div>
