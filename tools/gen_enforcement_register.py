@@ -784,10 +784,11 @@ def compose_page(root, html_inner):
     return gen_site._TOKEN_RE.sub(repl, shell)
 
 
-def build_views(root):
-    """Return (md_text, html_page). html_page is the WHOLE composed site/enforcement.html. Raises
-    ValueError/OSError/gen_site.SchemaError on any malformed, unreadable, stale, or contradictory input
-    (including a bad site shell or a display-fidelity failure); the caller maps those to exit 2."""
+def _load_register(root):
+    """Load and cross-validate the register's inputs under root (the corpus, the committed ledger against a
+    fresh build, the roadmap against the ledger) and return (rows, roadmap, controls, enforced_union), the
+    values build_views renders both views from and summary_counts counts. Raises ValueError/OSError on any
+    malformed, unreadable, stale, or contradictory input."""
     rules_dir = root / RULES_DIR_REL
     # dir_or_absent (not is_dir): a corpus that is there but cannot be read as a directory (a
     # regular file, or a symlink that is dangling, whose target is not a directory or resolves outside the
@@ -821,6 +822,24 @@ def build_views(root):
         raise ValueError("duplicate mechanism display name emitted")
     corpus = load_corpus(rules_dir)
     rows = _rows_in_order(corpus, roadmap)
+    return rows, roadmap, controls, enforced_union
+
+
+def summary_counts(root):
+    """{display label: number of rules} for every label of STATUS_LABELS: the counts the Summary table of
+    ENFORCEMENT.md shows, from the same inputs, the same validation (_load_register) and the same counter
+    (_label_counts) render_md uses, so another view that states these counts through this function cannot
+    disagree with the register. tools/gen_draft_site.py renders its register count tokens from it. Raises
+    ValueError/OSError as _load_register does."""
+    rows, roadmap, controls, _enforced_union = _load_register(Path(root))
+    return _label_counts(rows, roadmap, controls)
+
+
+def build_views(root):
+    """Return (md_text, html_page). html_page is the WHOLE composed site/enforcement.html. Raises
+    ValueError/OSError/gen_site.SchemaError on any malformed, unreadable, stale, or contradictory input
+    (including a bad site shell or a display-fidelity failure); the caller maps those to exit 2."""
+    rows, roadmap, controls, enforced_union = _load_register(root)
     md_text = render_md(rows, roadmap, controls, enforced_union)
     html_inner = render_html(rows, roadmap, controls, enforced_union)
     html_page = compose_page(root, html_inner)
