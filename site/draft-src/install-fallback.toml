@@ -1,0 +1,53 @@
+# The aiqt.ai fallback install page: the shared site template's fallback routes (Baseline 1.16.0,
+# install-steps.toml steps_version 1.0.0, scope chat-assistants) for a reader whose chat assistant has no
+# skill upload option, linked from the install page by the template's fallback_line. Every route, step and
+# verified date is the template's, with its placeholders filled for AIQT: project_name and skill_name AIQT,
+# instructions_url /downloads/aiqt-instructions.md, and chat_line the always-apply line of the any-other
+# family on install/details/.
+path = "install/fallback/index.html"
+title = "Fallback steps"
+kind = "document"
+label = "Chat assistants"
+heading = "If you don't have a skill upload option"
+meta = "Fallback steps for readers who have no skill upload option: a Claude Project, a skill built in ChatGPT from the instructions file, or the instructions file attached to a chat."
+
+[[body]]
+component = "family"
+family = "claude-project"
+lbl = "Claude"
+heading = "Claude Project"
+verified = "Last verified 15 November 2026."
+intro = '''<p>If Skills still do not appear, or your organization has turned them off, use a Claude Project with the <a href="/downloads/aiqt-instructions.md">instructions file</a> instead.</p>'''
+steps = [
+    '''In Claude, click Projects, then New Project.''',
+    '''Name it AIQT.''',
+    '''Under Project knowledge, click + and upload the saved file.''',
+    '''Set the project instructions to: <code>Use the AIQT instructions in project knowledge for every response unless I explicitly tell you not to.</code>''',
+]
+
+[[body]]
+component = "family"
+family = "chatgpt-build"
+lbl = "ChatGPT"
+heading = "Build it from the instructions file"
+verified = "Last verified 15 November 2026."
+intro = '''<p>Use this if your account cannot upload a skill. Use the <a href="/downloads/aiqt-instructions.md">instructions file</a>.</p>'''
+steps = [
+    '''Open ChatGPT, open Plugins, then Skills.''',
+    '''Click the plus, then Create with chat.''',
+    '''Type: <code>Create a skill named AIQT using the instructions in the file I am about to upload.</code>''',
+    '''Attach the instructions file and send the message.''',
+    '''When ChatGPT shows the completed skill, install it.''',
+]
+
+[[body]]
+component = "family"
+family = "any-attach"
+lbl = "Any assistant"
+heading = "Attach the instructions file to a chat"
+verified = "Last verified 15 November 2026."
+intro = '''<p>Attach the <a href="/downloads/aiqt-instructions.md">instructions file</a> to a normal chat and say: <code>Use the AIQT instructions for every response unless I explicitly tell you not to.</code></p>'''
+
+[[body]]
+component = "prose"
+html = '''<p><a href="$BASE/install/">Back to the install steps</a></p>'''
