@@ -6,7 +6,7 @@ title = "Install"
 kind = "document"
 label = "Install"
 heading = "Add AIQT to your AI development assistant"
-meta = "AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste the prompt below into it. The prompt asks it to install AIQT in your project, starting with a plan for you to approve: the AIQT rules, hooks, and checks that fit your project, and every file it would create or change. Using a chat assistant instead? See the chat assistant section below."
+meta = "AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste this page's prompt into it. The prompt asks it to install AIQT in your project, starting with a plan for you to approve: the AIQT rules, hooks, and checks that fit your project, and every file it would create or change. Using a chat assistant instead? This page also has the skill."
 
 [[body]]
 component = "label"
@@ -24,6 +24,10 @@ component = "prose"
 html = '''<p>Google announced that from 18 June 2026 Gemini CLI would stop serving Google AI Pro and Ultra subscribers and free users, who are directed to Antigravity CLI, whose command is <code>agy</code>. Gemini CLI remains available with Gemini Code Assist Standard or Enterprise, with Google Cloud, and with paid Gemini or Gemini Enterprise Agent Platform API keys. Paste the prompt into whichever of the 2 command-line tools your Google plan or key supports (sources: <a href="https://github.com/google-gemini/gemini-cli/discussions/27274" target="_blank" rel="noopener noreferrer">Gemini CLI notice<span class="vh"> (opens in a new tab)</span></a> and <a href="https://antigravity.google/docs/skills" target="_blank" rel="noopener noreferrer">Antigravity skills<span class="vh"> (opens in a new tab)</span></a>).</p>'''
 
 [[body]]
+component = "prose"
+html = '''<p>An example of what AIQT asks of your assistant: ask it <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If it does not know which library your team uses, an assistant applying AIQT should say so rather than invent a number.</p>'''
+
+[[body]]
 component = "section"
 lbl = "Chat assistants"
 heading = "Or add the skill"
@@ -31,7 +35,7 @@ id = "skill"
 
 [[body]]
 component = "prose"
-html = '''<p>The AIQT skill is the standard packaged as a zip of instructions, for assistants that accept skills, such as Claude and ChatGPT. <a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="$BASE/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
+html = '''<p>The AIQT skill is the part of the standard made for chat assistants, packaged as a zip of instructions, for assistants that accept skills, such as Claude and ChatGPT. <a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="$BASE/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
 
 [[body]]
 component = "section"
@@ -47,7 +51,7 @@ component = "prose"
 # add, a bare name resolving in the same marketplace) and on plugin skills being namespaced (/aiqt:aiqt), so a
 # plugin skill and a personal, project or organization-synced skill of the same name all load, and no plugin
 # field disables another skill. aiqt-hooks declares "dependencies": ["aiqt"] and carries no copy of the skill.
-html = '''<p>A plugin is an add-on that Claude Code installs, and a plugin marketplace is a list of plugins it can install from. In Claude Code, type the first command below, then one of the 2 install commands. AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds and compares its version with the plugin's; it never removes one.</p>'''
+html = '''<p>A plugin is an add-on that Claude Code installs, and a plugin marketplace is a list of plugins it can install from. In Claude Code, type the first command below, then one of the 2 install commands. AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks: Python programs that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. Installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them. Most hooks block or warn, but only on the specific actions they are built to catch, and each has written limits on what it catches; <a href="$BASE/install/details/#claude-code">the step-by-step page</a> says more.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds in the 3 places it looks and compares its version with the plugin's; it never removes one.</p>'''
 
 [[body]]
 component = "code"
@@ -74,7 +78,7 @@ id = "opf"
 
 [[body]]
 component = "prose"
-html = '''<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, generates the readable versions from it, and fails the build when the 2 disagree. Your assistant can then look up what was decided and what is still open.</p><p>An AIQT adoption sets up OPF by default. It is optional: say so in your plan review and the adoption skips it, and you can add it later.</p>'''
+html = '''<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, generates the readable versions from it, and a check, set as a required step in your commits or automated builds, fails when the 2 disagree. The check catches records that are badly formed or out of step; it does not show that what they say is true. Your assistant can then look up what was decided and what is still open.</p><p>An AIQT adoption sets up OPF by default. It is optional: say so in your plan review and the adoption skips it, and you can add it later.</p>'''
 
 [[body]]
 component = "section"
@@ -84,7 +88,7 @@ id = "code"
 
 [[body]]
 component = "prose"
-html = '''<p>The pack's tools and hooks require Python 3.14 or newer; <a href="/development">the development assistant page</a> has the detail. The chat skill needs no Python.</p>'''
+html = '''<p>The pack's tools and hooks require Python 3.14 or newer; <a href="/development">the development assistant page</a> has the detail and says where AIQT 1.2.0, still in development, stands. The chat skill needs no Python.</p>'''
 
 [[body]]
 component = "prose"

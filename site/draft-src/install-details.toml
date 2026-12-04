@@ -5,7 +5,7 @@ title = "Install the skill"
 kind = "document"
 label = "You and your chat assistant"
 heading = "Install the AIQT skill, step by step"
-meta = '''An AI assistant can sound just as confident when it guesses as when it knows. AIQT Guardrails is an open-source standard that asks your assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who uses a chat assistant such as Claude, ChatGPT, Gemini, or Copilot. Pick the AI you use, download the file it needs, and follow a short guide to add it.'''
+meta = '''An AI assistant can sound just as confident when it guesses as when it knows. AIQT Guardrails is an open-source standard that asks your assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who uses a chat assistant such as Claude, ChatGPT, Gemini, or Copilot. Pick the AI you use to see only its short guide, download the file it needs, and follow the guide to add it.'''
 
 [[body]]
 component = "control"
@@ -74,7 +74,7 @@ label = "The instruction file"
 href = "/downloads/aiqt-instructions.md"
 filename = "aiqt-instructions.md"
 size = "text, full, 16 KB"
-html = '''For assistants that cannot use Skills. The standard as prose, in 3 sizes: the full and 8k files carry the standard in full, and the 5k trims the finer detail. The other sizes are <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>; they are at most 8,000 and at most 5,000 characters long.'''
+html = '''For assistants that cannot use Skills. The standard as prose, in 3 sizes: the full file, and 8k and 5k files trimmed to fit size limits, which carry less of the finer detail. The other sizes are <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>; they are at most 8,000 and at most 5,000 characters long.'''
 
 [[body]]
 component = "label"
@@ -162,13 +162,13 @@ family = "copilotstudio"
 lbl = "Copilot Studio"
 heading = "Add AIQT to Copilot Studio"
 verified = "Last verified: pending"
-intro = '''<p><strong>Copilot Studio takes AIQT as a Skill.</strong> The zip holds a single SKILL.md at its root, the layout Copilot Studio reads.</p>'''
+intro = '''<p><strong>Copilot Studio takes AIQT as a Skill.</strong> The zip holds SKILL.md at its root, the layout Copilot Studio reads, with its licence file beside it.</p>'''
 steps = [
     '''<strong>Open or create a Skills-capable agent.</strong>''',
     '''<strong>Add the Skill to that agent.</strong> Upload the zip in the agent's Skills.''',
     '''<strong>Build and link</strong> the agent to your business processes as you would any other.''',
 ]
-after = '''<p>AIQT's behaviour on Copilot Studio has not yet been through conformance testing; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''
+after = '''<p>Copilot Studio has not yet been tested against AIQT.</p>'''
 
 [[body]]
 component = "family"
@@ -194,8 +194,8 @@ component = "prose"
 # Plugins reference, https://code.claude.com/docs/en/plugins-reference, on the plugin.json "dependencies" field
 # (installed by claude plugin install, /reload-plugins, marketplace auto-update and marketplace add) and on
 # namespaced plugin skills, which load beside a personal, project or organization-synced skill of the same name.
-html = '''<p>Claude Code is a coding assistant, and a plugin is an add-on that Claude Code installs. A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file, so the hooks run code on your machine. The $HOOK_COUNT Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="$BASE/install/#plugin">the install page</a> gives their install commands. Opt-in hooks also ship in the hooks plugin, but they are not in that count and stay off until you turn them on. Turning one on is not a switch: you edit a Claude Code settings file (<code>.claude/settings.json</code>, or <code>.claude/settings.local.json</code> for you alone) by hand, adding a hooks entry that runs the plugin's hook script by its full path in the folder where the plugin is installed, and any setting the hook needs. <a href="/enforcement">The enforcement register</a> says what to add.Most hooks block or warn, but only on the specific actions they are built to catch, and each has written limits on what it catches. Some hooks act only in projects set up for them, and a few only keep records or add context, such as the current time. Installing <code>aiqt-hooks</code> also installs <code>aiqt</code>. If you use either plugin and also have the skill installed on its own, Claude Code loads both copies and you will see the skill twice; you can remove the standalone copy.</p>
-<p>AIQT 1.2.0 is still in development. It is planned to add a guided install and a setup doctor, a check that the install is present and consistent. <a href="/development">The development assistant page</a> says where 1.2.0 stands.</p>'''
+html = '''<p>Claude Code is a coding assistant, and a plugin is an add-on that Claude Code installs. A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file, so the hooks run code on your machine. The $HOOK_COUNT Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="$BASE/install/#plugin">the install page</a> gives their install commands. One more hook, <code>console-prefix-pretool</code>, also ships in the hooks plugin, but it is not in that count, and installing the plugin does not turn it on. Once on, it checks at each tool call that the assistant's recent text starts with a pattern you set. Turning it on is not a switch: you edit a Claude Code settings file (<code>.claude/settings.json</code>, or <code>.claude/settings.local.json</code> for you alone) by hand, adding a hooks entry that runs the plugin's hook script by its full path in the folder where the plugin is installed, and a setting that holds the pattern. To see exactly what to add, open the entry <code>hook:console-prefix-pretool</code> in <a href="/enforcement#mechanism-hook-console-prefix-pretool">the enforcement register</a> and read its technical limits. Most hooks block or warn, but only on the specific actions they are built to catch, and each has written limits on what it catches. If a hook that checks an action before it runs times out or crashes, the action still goes ahead. Some hooks act only in projects that add a file they read, such as <code>.aiqt/landing.toml</code>, and a few only keep records or add context, such as the current time. Installing <code>aiqt-hooks</code> also installs <code>aiqt</code>. If you use either plugin and also have the skill installed on its own, Claude Code loads both copies and you will see the skill twice; you can remove the standalone copy, or keep it if you want it.</p>
+<p>AIQT 1.2.0 is still in development. It is planned to generate the file each coding agent expects, and to add a guided install and a setup doctor, a check that the install is present and consistent. <a href="/development">The development assistant page</a> says where 1.2.0 stands.</p>'''
 
 [[body]]
 component = "section"
