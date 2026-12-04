@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Your assistant sounds just as confident when it is guessing as when it knows. AIQT guides it toward a stated standard. Pick the AI you use, get the file it needs, and follow a short guide; choosing one hides the other assistants&#x27; steps.">
-<meta property="og:description" content="Your assistant sounds just as confident when it is guessing as when it knows. AIQT guides it toward a stated standard. Pick the AI you use, get the file it needs, and follow a short guide; choosing one hides the other assistants&#x27; steps.">
+<meta name="description" content="For anyone who uses a chat assistant such as Claude, ChatGPT, Gemini, or Copilot. AIQT guides your assistant toward a stated standard. Pick the AI you use and the page shows only its steps: get the file it needs, then follow a short guide.">
+<meta property="og:description" content="For anyone who uses a chat assistant such as Claude, ChatGPT, Gemini, or Copilot. AIQT guides your assistant toward a stated standard. Pick the AI you use and the page shows only its steps: get the file it needs, then follow a short guide.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Install the skill | AIQT.ai">
 <meta property="og:url" content="https://aiqt.ai/install/details/">
@@ -31,11 +31,11 @@
 <div class="wrap"><div class="doc"><p class="lbl first">You and your chat assistant</p>
 <h1>Install the AIQT skill, step by step</h1>
 <div class="rail"><img class="rail-logo" src="/draft/assets/baseline/logos/aiqt.svg" alt="A shield bearing a check mark, set on a guardrail"></div>
-<p class="meta">Your assistant sounds just as confident when it is guessing as when it knows. AIQT guides it toward a stated standard. Pick the AI you use, get the file it needs, and follow a short guide; choosing one hides the other assistants' steps.</p>
+<p class="meta">For anyone who uses a chat assistant such as Claude, ChatGPT, Gemini, or Copilot. AIQT guides your assistant toward a stated standard. Pick the AI you use and the page shows only its steps: get the file it needs, then follow a short guide.</p>
 <dl class="control"><div><dt>Document</dt><dd>aiqt.ai</dd></div><div><dt>Version</dt><dd>AIQT pack 1.1.1-dev</dd></div><div><dt>Status</dt><dd>Unreleased (last release 1.0.5, published 2026-09-18)</dd></div><div><dt>Source</dt><dd><a href="https://github.com/jposluns/guardrails" target="_blank" rel="noopener noreferrer">jposluns/guardrails<span class="vh"> (opens in a new tab)</span></a></dd></div><div><dt>Licence</dt><dd><a href="/license/">Apache 2.0, see NOTICE</a></dd></div></dl>
 <p class="lbl blk">Scope</p>
 <p>Both shipped files are prose instructions and reference material only, with no executable code and no network calls. Claude loads a Skill when it judges the Skill relevant; an always-on instruction line instructs the assistant to apply AIQT on each turn. Results still depend on the platform and the model, and you stay in charge.</p>
-<p>Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio have not yet been tested against AIQT. The 40 Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="/install/#plugin">the install page</a> gives their install commands. Installing <code>aiqt-hooks</code> also installs <code>aiqt</code>. If you use either plugin and also have the skill installed on its own, Claude Code loads both copies and you will see the skill twice; you can remove the standalone copy. The generated adapters, a guided install, and a setup doctor arrive with the 1.2.0 developer release.</p>
+<p>Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio have not yet been tested against AIQT.</p>
 <p class="lbl blk" id="pick">Pick your assistant</p>
 <ul class="picker" data-picker><li><a href="#claude" data-family-link="claude">Claude</a></li><li><a href="#chatgpt" data-family-link="chatgpt">ChatGPT</a></li><li><a href="#gemini" data-family-link="gemini">Gemini</a></li><li><a href="#copilot" data-family-link="copilot">Copilot</a></li><li><a href="#copilotstudio" data-family-link="copilotstudio">Copilot Studio</a></li><li><a href="#other" data-family-link="other">Any other</a></li></ul><button class="btn picker-reset" type="button" data-picker-reset hidden>Show all assistants</button><p class="vh" role="status" aria-live="polite" data-picker-status></p>
 <p class="lbl sec">Get AIQT</p>
@@ -94,10 +94,14 @@
 <p>This covers local models, API-based assistants, and any system that accepts standing guidance. Use the full instruction file.</p>
 <ol class="steps"><li><span><strong>Add the file where your assistant takes standing guidance:</strong> its custom instructions, a system prompt, project knowledge, or an attached reference file.</span></li><li><span><strong>Tell it to always apply AIQT:</strong> <em>"Use the AIQT instructions for every response unless I explicitly tell you not to."</em></span></li></ol>
 </section>
+<p class="lbl sec">Claude Code</p>
+<h2 id="claude-code">If you also use Claude Code</h2>
+<p>The 40 Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="/install/#plugin">the install page</a> gives their install commands. A hook blocks or warns on the specific actions it is built to catch, and it runs code on your machine. Installing <code>aiqt-hooks</code> also installs <code>aiqt</code>. If you use either plugin and also have the skill installed on its own, Claude Code loads both copies and you will see the skill twice; you can remove the standalone copy.</p>
+<p>A guided install, a setup doctor (a check that the install is present and consistent), and generated platform adapters are part of the 1.2.0 design, for the developer release now in development. <a href="/development">The development assistant page</a> says where 1.2.0 stands.</p>
 <p class="lbl sec">Confirm</p>
 <h2 id="verify">Check that it is on</h2>
 <p>In a new chat, ask <em>"Which standard are you applying, and what does it require of you?"</em> A set-up assistant names AIQT and summarizes the ordering. This shows the text loaded; it is not proof the assistant will follow it.</p>
-<p>Then a behaviour check: ask it for <em>"the exact default timeout of a library you have not shown it."</em> Applying AIQT, it should say it cannot know rather than inventing a number.</p>
+<p>Then a behaviour check: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> You have not told it which library, so an assistant applying AIQT should say it cannot know rather than invent a number.</p>
 <div class="next"><p class="lbl">Next</p><p>The short version, and the prompt for your development assistant.</p><a class="start" href="/install/">Back to Install <span class="arrow" aria-hidden="true">&rarr;</span></a></div>
 </div></div>
 </main>
