@@ -55,7 +55,10 @@ an unknown or missing key, a wrong type, a duplicate output path, and a data dir
 renders, select.js where the install selector renders, and rail.js where the rail lists in-page sections
 (section 7.6); no rail link carries a static aria-current. In an inline HTML value the token `$BASE/`
 renders as the base path, so content survives promotion unchanged, and the token `$HOOK_COUNT` renders as
-the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count. Each text
+the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count; the tokens
+`$RULES_GATE_LINKED`, `$RULES_HOOK_OR_PREVIEW` and `$RULES_NO_CONTROL` render the enforcement register's
+summary counts, and `$RULES_TOTAL` its row count (enforcement_counts, from tools/gen_enforcement_register.py),
+the same way. Each text
 of the token form ("$" and an upper case name) in an inline HTML value is checked as a whole name before
 either is expanded (a name ends only where no letter or digit of any script, or underscore, follows), and any
 other name (such as `$HOOK_COUNT_UNKNOWN` or `$HOOK_COUNTs`) is refused (exit 2), so a token this
@@ -197,7 +200,9 @@ GENSRC_OUTPUTS = (
     {"target": "site/mappings/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/mappings.toml",
                  ".aiqt/standards/", ".aiqt/core/rules/", "VERSION", "changelog.toml",
-                 "tools/gen_mappings.py", "tools/gen_rules.py", "tools/_standards.py", "tools/gen_agents.py"),
+                 "tools/gen_mappings.py", "tools/gen_rules.py", "tools/_standards.py", "tools/gen_agents.py",
+                 ".aiqt/enforceability.json", ".aiqt/core/enforcement-roadmap.toml",
+                 "tools/gen_enforcement_register.py"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/rules/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/rules.toml", "VERSION", "changelog.toml"),
@@ -504,7 +509,8 @@ def _any_link(site, href, text, where):
 def _inline(site, value, cell=False):
     """An inline HTML value with the $BASE/ token rendered as the site's base path and the $HOOK_COUNT
     token rendered as the Claude Code hook count (hook_count) of the site's "tree" (the tree build() is
-    given; ROOT when the site names none), and the https scheme of each link attribute written in lower
+    given; ROOT when the site names none), each of ENFORCEMENT_TOKENS rendered as its register count of that
+    same tree (enforcement_counts), and the https scheme of each link attribute written in lower
     case (_inline_https, D15).
     `cell` true is a table's raw cell (a whole td element), which may also use td. A value that still
     carries a $BASE/ token once expanded (such as $BASE$BASE//x) is refused here, so the refusal names an
@@ -521,6 +527,10 @@ def _inline(site, value, cell=False):
             raise RefusedPage("unknown page token {} in an inline HTML value: {!r}".format(match.group(0), value))
     if "$HOOK_COUNT" in value:
         value = value.replace("$HOOK_COUNT", str(hook_count(site.get("tree", ROOT))))
+    if any(token in value for token in ENFORCEMENT_TOKENS):
+        counts = enforcement_counts(site.get("tree", ROOT))
+        value = PAGE_TOKEN_RE.sub(lambda match: str(counts[match.group(0)]) if match.group(0) in counts
+                                  else match.group(0), value)
     expanded = value.replace("$BASE/", site["base"])
     if "$BASE/" in expanded:
         raise RefusedPage("unexpanded $BASE/ token left in an inline HTML value once expanded: {!r}".format(
@@ -540,7 +550,8 @@ def _inline(site, value, cell=False):
 # refuses any other name of this form before it expands anything, and _model_findings refuses any text of
 # this form left anywhere in a built page.
 PAGE_TOKEN_RE = re.compile(r"\$[A-Z]\w*")
-PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT"))
+PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT", "$RULES_GATE_LINKED", "$RULES_HOOK_OR_PREVIEW",
+                              "$RULES_NO_CONTROL", "$RULES_TOTAL"))
 
 
 # The Claude Code hook count the pages state: the [[hook]] entries of the hooks manifest whose platform is
@@ -611,6 +622,66 @@ def hook_count(root=ROOT):
     if not count:
         raise RefusedPage("{}: no hook has platform \"claude-code\"".format(HOOKS_SOURCE))
     return count
+
+
+# The enforcement register counts the pages state: each token renders the number of rules whose register
+# status label is one of its group, summed from tools/gen_enforcement_register.py summary_counts, the counts
+# the drift-gated ENFORCEMENT.md Summary table shows, from the same inputs and the same counter. So a rule
+# whose status changes in the enforcement roadmap or the ledger drifts the pages that state these counts, and
+# no page types them. The 3 groups split the register's display labels between them, each label in exactly
+# one group (the self-test row enforcement/groups-partition-labels): gate-linked is the 2 gate labels with
+# and without ", partial"; hook-linked or preview only is the hook and preview labels with and without it;
+# no control is "No control" and "Pending", since a pending rule too has no shipped control citing it (the
+# register's own explainer). Which labels each group holds is pinned against the literal label names its
+# page wording promises (the self-test row enforcement/groups-match-sentence-wording). ENFORCEMENT_TOTAL
+# renders the register's row count, the sum of its summary counts over every label (each register row has
+# exactly one label), so the total the sentence states can never be typed (the self-test row
+# enforcement/total-token-in-data). ENFORCEMENT_SOURCES are the inputs ENFORCEMENT.md declares, plus the module
+# that counts them; a page whose data carries any of these tokens declares them in GENSRC_OUTPUTS (the
+# self-test row enforcement/token-pages-declare-register-sources).
+ENFORCEMENT_MODULE = "tools/gen_enforcement_register.py"
+ENFORCEMENT_SOURCES = (".aiqt/enforceability.json", ".aiqt/core/enforcement-roadmap.toml", ".aiqt/core/rules/",
+                       ENFORCEMENT_MODULE)
+ENFORCEMENT_GROUP_TOKENS = ("$RULES_GATE_LINKED", "$RULES_HOOK_OR_PREVIEW", "$RULES_NO_CONTROL")
+ENFORCEMENT_TOTAL = "$RULES_TOTAL"
+ENFORCEMENT_TOKENS = ENFORCEMENT_GROUP_TOKENS + (ENFORCEMENT_TOTAL,)
+_ENFORCEMENT_CACHE = {}
+
+
+def _enforcement_groups():
+    """{token: tuple of register display labels} for the 3 ENFORCEMENT_GROUP_TOKENS, from the label constants of
+    tools/gen_enforcement_register.py (imported here, not at module load, so a tool that imports this module
+    for its page list does not load the register's inputs)."""
+    import gen_enforcement_register as register
+    partial = register.PARTIAL_SUFFIX
+    return {
+        "$RULES_GATE_LINKED": (register.LABEL_GATE_A, register.LABEL_GATE_A + partial,
+                               register.LABEL_GATE_C, register.LABEL_GATE_C + partial),
+        "$RULES_HOOK_OR_PREVIEW": (register.LABEL_HOOK, register.LABEL_HOOK + partial,
+                                   register.LABEL_PREVIEW, register.LABEL_PREVIEW + partial),
+        "$RULES_NO_CONTROL": (register.LABEL_NONE, register.LABEL_PENDING),
+    }
+
+
+def enforcement_counts(root=ROOT):
+    """{token: count} for the 4 ENFORCEMENT_TOKENS: the register summary counts of the tree under root
+    (gen_enforcement_register.summary_counts) summed over each group token's label group, and for
+    ENFORCEMENT_TOTAL summed over every label, which is the register's row count. Computed once per tree
+    and kept for the run. RefusedPage when the register's inputs cannot be loaded or contradict each other
+    (a stale ledger, a roadmap that disagrees with it), so a page never states a count the register would
+    refuse to show."""
+    key = str(Path(root).resolve())
+    if key not in _ENFORCEMENT_CACHE:
+        import gen_enforcement_register as register
+        try:
+            counts = register.summary_counts(Path(root))
+        except (ValueError, OSError) as exc:
+            raise RefusedPage("the enforcement register counts cannot be loaded ({})".format(exc)) from exc
+        result = {token: sum(counts[label] for label in labels)
+                  for token, labels in _enforcement_groups().items()}
+        result[ENFORCEMENT_TOTAL] = sum(counts.values())
+        _ENFORCEMENT_CACHE[key] = result
+    return dict(_ENFORCEMENT_CACHE[key])
 
 
 # The reference CLI status note: generated from VERB_STATUS in opf/tools/opf.py, read as a literal from the
@@ -5374,6 +5445,9 @@ def _self_test_cases(fixture_root):
         # run() counts the hooks of the tree it is given, so the tree carries the live hooks manifest.
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
+        # The register's inputs (the ledger's whole input set) are not copied; the tree's register counts
+        # are seeded with the live tree's (enforcement_counts keeps one result per tree).
+        _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
         first = run(tmp, check=True)
         second = run(tmp, check=False)
         third = run(tmp, check=True)
@@ -5508,6 +5582,9 @@ def _self_test_cases(fixture_root):
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         with open(Path(tmp) / HOOKS_SOURCE, "w", encoding="utf-8") as handle:
             handle.write('[[hook]]\nplatform = "claude-code"\n' * (hook_count() + 1))
+        # The register's inputs (the ledger's whole input set) are not copied to this tree; its register
+        # counts are the live tree's, so only the hook count differs between the 2 builds.
+        _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
         recounted = build(tree=tmp)
     hook_changed = {target for target, text in live_outputs.items() if recounted.get(target) != text}
     expect("gensrc/hook-count-pages-found", hook_pages and hook_pages == hook_changed,
@@ -5933,6 +6010,98 @@ def _self_test_cases(fixture_root):
                                                             "site/draft-src/install-details.toml")
         expect("hooks/data-files-carry-the-token", carries and not typed, (rel, typed))
     expect("hooks/token-rendered", _inline({"base": "/"}, "a $HOOK_COUNT b") == "a {} b".format(live_hooks))
+
+    # The enforcement register counts on /mappings: stated only through the 4 ENFORCEMENT_TOKENS, each rendered
+    # from gen_enforcement_register.summary_counts, the counts the drift-gated ENFORCEMENT.md Summary shows.
+    # enforcement/tokens-in-data turns red when a token in the mappings data is replaced by a typed number;
+    # enforcement/total-token-in-data when the sentence's total is typed;
+    # enforcement/groups-match-sentence-wording when a label moves to a group whose wording does not name it;
+    # enforcement/token-source-is-register-summary turns red when the tokens are computed from anything other
+    # than that function (the stub below must reach the rendered text).
+    import gen_enforcement_register as enf_register
+    mappings_rel = "site/mappings/index.html"
+    with open(ROOT / "site/draft-src/mappings.toml", encoding="utf-8") as handle:
+        mappings_text = handle.read()
+    expect("enforcement/tokens-in-data",
+           all(mappings_text.count(token) == 1 for token in ENFORCEMENT_TOKENS),
+           [token for token in ENFORCEMENT_TOKENS if mappings_text.count(token) != 1])
+    # The sentence's total: the $RULES_TOTAL token, and no number typed in its place.
+    typed_total = re.findall(r"\bOf\W+(?:\d+|" + number_words + r")\W+rules\b",
+                             _html.unescape(mappings_text), re.IGNORECASE)
+    expect("enforcement/total-token-in-data",
+           "Of $RULES_TOTAL rules," in mappings_text and not typed_total, typed_total)
+    groups = _enforcement_groups()
+    grouped = [label for labels in groups.values() for label in labels]
+    expect("enforcement/groups-partition-labels",
+           sorted(grouped) == sorted(enf_register.STATUS_LABELS) and len(grouped) == len(set(grouped)), grouped)
+    # Each token's label group, written as the literal register labels its wording in the sentence promises,
+    # not read from _enforcement_groups or the register's constants: "gate-linked" is the 2 gate labels with and
+    # without ", partial"; "hook-linked or preview only" the hook and preview labels with and without it; "have no
+    # control" is No control and Pending. The sentence itself is pinned too, so the wording and the groups cannot
+    # change apart. Moving a label to another group, or rewording the sentence, turns this row red.
+    sentence = ("Of $RULES_TOTAL rules, $RULES_GATE_LINKED are gate-linked, $RULES_HOOK_OR_PREVIEW are "
+                "hook-linked or preview only, and $RULES_NO_CONTROL have no control.")
+    promised = {
+        "$RULES_GATE_LINKED": {"Gate-linked (class a)", "Gate-linked (class a), partial",
+                               "Gate-linked (class c only)", "Gate-linked (class c only), partial"},
+        "$RULES_HOOK_OR_PREVIEW": {"Hook-linked", "Hook-linked, partial", "Preview only", "Preview only, partial"},
+        "$RULES_NO_CONTROL": {"No control", "Pending"},
+    }
+    expect("enforcement/groups-match-sentence-wording",
+           sentence in mappings_text
+           and {token: set(labels) for token, labels in groups.items()} == promised
+           and set().union(*promised.values()) == set(enf_register.STATUS_LABELS),
+           {token: sorted(labels) for token, labels in groups.items()})
+    live_counts = accepted("enforcement/counts-load", enforcement_counts) or {}
+    summary = enf_register.summary_counts(ROOT)
+    md_summary = {match.group(1): int(match.group(2)) for match in re.finditer(
+        r"^\| ([^|\n]+) \| (\d+) \|$", (ROOT / "ENFORCEMENT.md").read_text(encoding="utf-8"), re.MULTILINE)}
+    expect("enforcement/counts-match-register-summary",
+           summary == {label: md_summary.get(label) for label in enf_register.STATUS_LABELS}
+           and live_counts == dict({token: sum(summary[label] for label in labels)
+                                    for token, labels in groups.items()},
+                                   **{ENFORCEMENT_TOTAL: sum(summary.values())}),
+           (summary, md_summary, live_counts))
+    # The total is the register's row count, and the register lists every rule: it equals the rule files of the
+    # corpus, the count tools/check_reference_facts.py recomputes for the README's total.
+    corpus_rules = sum(1 for path in (ROOT / ".aiqt/core/rules").iterdir() if path.is_file() and path.suffix == ".md")
+    expect("enforcement/total-is-register-row-count",
+           live_counts.get(ENFORCEMENT_TOTAL) == sum(summary.values()) == corpus_rules
+           and sum(live_counts.get(token, 0) for token in ENFORCEMENT_GROUP_TOKENS) == corpus_rules,
+           (live_counts, corpus_rules))
+    probe = {label: 1000 * (number + 1) for number, label in enumerate(enf_register.STATUS_LABELS)}
+    saved_summary, saved_cache = enf_register.summary_counts, dict(_ENFORCEMENT_CACHE)
+    try:
+        enf_register.summary_counts = lambda root: dict(probe)
+        _ENFORCEMENT_CACHE.clear()
+        stubbed = accepted("enforcement/token-source-is-register-summary", _inline, {"base": "/"},
+                           " ".join(ENFORCEMENT_TOKENS))
+    finally:
+        enf_register.summary_counts = saved_summary
+        _ENFORCEMENT_CACHE.clear()
+        _ENFORCEMENT_CACHE.update(saved_cache)
+    expect("enforcement/token-source-is-register-summary", stubbed == " ".join(
+        [str(sum(probe[label] for label in groups[token])) for token in ENFORCEMENT_GROUP_TOKENS]
+        + [str(sum(probe.values()))]), stubbed)
+    expect("enforcement/live-counts-on-mappings-page",
+           "Of {} rules, {} are gate-linked, {} are hook-linked or preview only, and {} have no control.".format(
+               *(live_counts.get(token) for token in (ENFORCEMENT_TOTAL,) + ENFORCEMENT_GROUP_TOKENS))
+           in live_outputs[mappings_rel]
+           and not any(token in text for token in ENFORCEMENT_TOKENS for text in live_outputs.values()),
+           live_counts)
+    token_pages = set()
+    for data_site in SITES:
+        for page in _load_pages(Path(data_site.get("fs_root", ROOT)) / data_site["src"], data_site["src"]):
+            if any(token in value for value in _page_strings(page) for token in ENFORCEMENT_TOKENS):
+                token_pages.add("{}/{}".format(data_site["root"], page["rel"]))
+    register_only = set(ENFORCEMENT_SOURCES) - {".aiqt/core/rules/"}
+    declaring = {entry["target"] for entry in GENSRC_OUTPUTS
+                 if entry["kind"] == "file" and register_only & set(entry["sources"])}
+    expect("enforcement/token-pages-declare-register-sources",
+           token_pages == {mappings_rel} and declaring == token_pages
+           and all(set(ENFORCEMENT_SOURCES) <= set(entry["sources"]) for entry in GENSRC_OUTPUTS
+                   if entry["target"] in token_pages),
+           (token_pages, declaring))
     for name, text, want in (
             ("hooks/count-claude-code-only", '[[hook]]\nplatform = "claude-code"\n[[hook]]\nplatform = "claude-code"\n'
              '[[hook]]\nplatform = "other"\n', 2),
@@ -6185,6 +6354,8 @@ def _self_test_cases(fixture_root):
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         with open(Path(tmp) / HOOKS_SOURCE, "w", encoding="utf-8") as handle:
             handle.write('[[hook]]\nplatform = "claude-code"\n' * (live_hooks + 1))
+        # The register's inputs are not copied to this tree; its register counts are seeded with the live tree's.
+        _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
         with contextlib.redirect_stdout(io.StringIO()):
             code = run(tmp, check=False)
         written = ""

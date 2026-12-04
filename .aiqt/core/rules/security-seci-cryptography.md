@@ -41,3 +41,13 @@ migration from SHA-256 or HMAC-SHA-256 or make an otherwise compliant use non-co
 
 Where an external specification or mandate determines the algorithm, this recommendation does
 not override that requirement. Historical SHA-256 evidence retains its labels and recorded digests.
+
+Hybrid post-quantum key exchange is recommended, not required, where the stack supports it, for example
+X25519MLKEM768 in TLS and mlkem768x25519-sha256 in SSH. Pure ML-KEM key exchange is an approved option,
+not a defect. A home-grown combiner of classical and post-quantum key material is never acceptable.
+Hybrid key exchange protects only traffic encrypted with keys from a hybrid exchange; it gives no
+protection to traffic protected by a classical exchange, including traffic recorded before hybrid key
+exchange was in use, and does
+not protect signatures or stored data. This rule adds no requirement to adopt post-quantum signatures or
+certificates for now. Where an external specification or mandate applies, it takes precedence over this
+paragraph.

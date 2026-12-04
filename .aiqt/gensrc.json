@@ -558,7 +558,10 @@
         "tools/gen_mappings.py",
         "tools/gen_rules.py",
         "tools/_standards.py",
-        "tools/gen_agents.py"
+        "tools/gen_agents.py",
+        ".aiqt/enforceability.json",
+        ".aiqt/core/enforcement-roadmap.toml",
+        "tools/gen_enforcement_register.py"
       ],
       "target": "site/mappings/index.html"
     },

@@ -3485,7 +3485,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 28
 end-line = 29
 canonical-text = "Cryptography uses current, approved algorithms and correct parameters, with no weak, deprecated, or\nhome-grown schemes."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3495,7 +3495,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 28
 end-line = 29
 canonical-text = "Cryptography uses current, approved algorithms and correct parameters, with no weak, deprecated, or\nhome-grown schemes."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3505,7 +3505,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 29
 end-line = 29
 canonical-text = "Data is protected in transit and at rest to the strength its sensitivity requires."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3515,7 +3515,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 29
 end-line = 29
 canonical-text = "Data is protected in transit and at rest to the strength its sensitivity requires."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3525,7 +3525,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 30
 end-line = 32
 canonical-text = "Protection in transit is never defeated by disabling its verification: certificate and hostname validation\nstay on, and code never disables TLS peer verification or accepts a self-signed or mismatched certificate\nto work around a connection error."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3535,7 +3535,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 30
 end-line = 32
 canonical-text = "Protection in transit is never defeated by disabling its verification: certificate and hostname validation\nstay on, and code never disables TLS peer verification or accepts a self-signed or mismatched certificate\nto work around a connection error."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3545,7 +3545,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 34
 end-line = 35
 canonical-text = "Where an organization selects an integrity-hashing algorithm and no external mandate applies,\nSHA-512 or BLAKE2b is recommended."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3555,7 +3555,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 35
 end-line = 36
 canonical-text = "Where an organization selects a message authentication code\n(MAC) and no external mandate applies, HMAC-SHA-512 or KMAC256 is recommended."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3565,7 +3565,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 38
 end-line = 39
 canonical-text = "SHA-256 for integrity hashing and HMAC-SHA-256 for MACs remain acceptable when they meet the\napplicable requirements and use correct parameters."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3575,7 +3575,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 39
 end-line = 40
 canonical-text = "These recommendations do not require\nmigration from SHA-256 or HMAC-SHA-256 or make an otherwise compliant use non-compliant."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3585,7 +3585,7 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 42
 end-line = 43
 canonical-text = "Where an external specification or mandate determines the algorithm, this recommendation does\nnot override that requirement."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
@@ -3595,7 +3595,67 @@ source-path = ".aiqt/core/rules/security-seci-cryptography.md"
 start-line = 43
 end-line = 43
 canonical-text = "Historical SHA-256 evidence retains its labels and recorded digests."
-source-digest = "c3fd2aa547848e9c053b82b77beffbb1d6d69c3e3282b38539bea908b01f13f5"
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
+layer = "core"
+
+[[clause]]
+clause-id = "seccry.13"
+corpus-id = "seccry"
+source-path = ".aiqt/core/rules/security-seci-cryptography.md"
+start-line = 45
+end-line = 46
+canonical-text = "Hybrid post-quantum key exchange is recommended, not required, where the stack supports it, for example\nX25519MLKEM768 in TLS and mlkem768x25519-sha256 in SSH."
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
+layer = "core"
+
+[[clause]]
+clause-id = "seccry.14"
+corpus-id = "seccry"
+source-path = ".aiqt/core/rules/security-seci-cryptography.md"
+start-line = 46
+end-line = 47
+canonical-text = "Pure ML-KEM key exchange is an approved option,\nnot a defect."
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
+layer = "core"
+
+[[clause]]
+clause-id = "seccry.15"
+corpus-id = "seccry"
+source-path = ".aiqt/core/rules/security-seci-cryptography.md"
+start-line = 47
+end-line = 47
+canonical-text = "A home-grown combiner of classical and post-quantum key material is never acceptable."
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
+layer = "core"
+
+[[clause]]
+clause-id = "seccry.16"
+corpus-id = "seccry"
+source-path = ".aiqt/core/rules/security-seci-cryptography.md"
+start-line = 48
+end-line = 51
+canonical-text = "Hybrid key exchange protects only traffic encrypted with keys from a hybrid exchange; it gives no\nprotection to traffic protected by a classical exchange, including traffic recorded before hybrid key\nexchange was in use, and does\nnot protect signatures or stored data."
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
+layer = "core"
+
+[[clause]]
+clause-id = "seccry.17"
+corpus-id = "seccry"
+source-path = ".aiqt/core/rules/security-seci-cryptography.md"
+start-line = 51
+end-line = 52
+canonical-text = "This rule adds no requirement to adopt post-quantum signatures or\ncertificates for now."
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
+layer = "core"
+
+[[clause]]
+clause-id = "seccry.18"
+corpus-id = "seccry"
+source-path = ".aiqt/core/rules/security-seci-cryptography.md"
+start-line = 52
+end-line = 53
+canonical-text = "Where an external specification or mandate applies, it takes precedence over this\nparagraph."
+source-digest = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 layer = "core"
 
 [[clause]]
