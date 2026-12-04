@@ -4,21 +4,25 @@
 # the template's, with its placeholders filled for AIQT: project_name and skill_name AIQT, instructions_url
 # /downloads/aiqt-instructions.md, and chat_line the always-apply line of the any-other family on
 # install/details/. The template's verified dates are left out: nobody has verified these steps against
-# AIQT's own files.
+# AIQT's own files. Owner-directed departures from the template: a step to download and save the
+# instructions file before uploading it; the Claude intro takes install/details/'s "Skills disabled" wording;
+# the ChatGPT route follows install/details/'s ChatGPT family (the Skill in a Project or a custom GPT, and
+# without Skills the full instructions file attached to a chat), with no "install it" ending.
 path = "install/fallback/index.html"
 title = "Fallback steps"
 kind = "document"
 label = "Chat assistants"
 heading = "If you don't have a skill upload option"
-meta = "Fallback steps for readers who have no skill upload option: a Claude Project, a skill built in ChatGPT from the instructions file, or the instructions file attached to a chat."
+meta = "Fallback steps for readers who have no skill upload option: a Claude Project, or the instructions file attached to a chat in ChatGPT or any other assistant."
 
 [[body]]
 component = "family"
 family = "claude-project"
 lbl = "Claude"
 heading = "Claude Project"
-intro = '''<p>If Skills still do not appear, or your organization has turned them off, use a Claude Project with the <a href="/downloads/aiqt-instructions.md">instructions file</a> instead.</p>'''
+intro = '''<p>If your plan or organization has Skills disabled, use a Claude Project with the <a href="/downloads/aiqt-instructions.md">instructions file</a> instead.</p>'''
 steps = [
+    '''Download the <a href="/downloads/aiqt-instructions.md">instructions file</a> and save it.''',
     '''In Claude, click Projects, then New Project.''',
     '''Name it AIQT.''',
     '''Under Project knowledge, click + and upload the saved file.''',
@@ -29,14 +33,12 @@ steps = [
 component = "family"
 family = "chatgpt-build"
 lbl = "ChatGPT"
-heading = "Build it from the instructions file"
-intro = '''<p>Use this if your account cannot upload a skill. Use the <a href="/downloads/aiqt-instructions.md">instructions file</a>.</p>'''
+heading = "Attach the instructions file to a ChatGPT chat"
+intro = '''<p>ChatGPT keeps the Skill in a Project or a custom GPT. If your account cannot upload a skill, attach the full <a href="/downloads/aiqt-instructions.md">instructions file</a> to a chat instead.</p>'''
 steps = [
-    '''Open ChatGPT, open Plugins, then Skills.''',
-    '''Click the plus, then Create with chat.''',
-    '''Type: <code>Create a skill named AIQT using the instructions in the file I am about to upload.</code>''',
-    '''Attach the instructions file and send the message.''',
-    '''When ChatGPT shows the completed skill, install it.''',
+    '''Download the <a href="/downloads/aiqt-instructions.md">instructions file</a> and save it.''',
+    '''Open a chat in ChatGPT and attach the saved file.''',
+    '''Say: <code>Always apply the AIQT instructions to every response.</code>''',
 ]
 
 [[body]]

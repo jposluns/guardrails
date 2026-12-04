@@ -1107,8 +1107,13 @@ def _c_picker(site, doc, where):
                 "".join(links), _t(_text(spec, where, "reset")))
 
 
+# The pages whose family components may leave out the verified line: the install fallback page, whose
+# steps nobody has verified against AIQT's own files. _page_from_doc refuses a family without one elsewhere.
+UNVERIFIED_FAMILY_PAGES = ("install/fallback/index.html",)
+
+
 def _c_family(site, doc, where):
-    # verified is optional: a family whose steps nobody has verified carries no verified line.
+    # verified is optional here; _page_from_doc requires it on every page not in UNVERIFIED_FAMILY_PAGES.
     spec = _need(doc, where, ("component", "family", "lbl", "heading"),
                  ("verified", "intro", "steps", "after"))
     family = _text(spec, where, "family")
@@ -1539,6 +1544,9 @@ def _page_from_doc(doc, where):
             rail.append((_checked_id(component, comp_where), _text(component, comp_where, "rail")))
         if name == "about" and kind == "document" and position != len(body):
             raise RefusedPage("{}: the About region closes a document page".format(comp_where))
+        if name == "family" and "verified" not in component and rel not in UNVERIFIED_FAMILY_PAGES:
+            raise RefusedPage("{}: a family needs its verified line (only {} may leave it out)".format(
+                comp_where, ", ".join(UNVERIFIED_FAMILY_PAGES)))
     return {"rel": rel, "title": title, "kind": kind, "label": spec.get("label"),
             "heading": spec.get("heading"), "meta": meta, "description": description, "body": body, "rail": rail,
             "where": where}
@@ -3737,14 +3745,14 @@ def _self_test_cases(fixture_root):
     def model(text, where="fixture.toml"):
         return _page_from_doc(tomllib.loads(text), where)
 
-    def fixture_page(body_toml, kind="document"):
-        head = 'path = "index.html"\ntitle = "Home"\nkind = "{}"\n'.format(kind)
+    def fixture_page(body_toml, kind="document", path="index.html"):
+        head = 'path = "{}"\ntitle = "Home"\nkind = "{}"\n'.format(path, kind)
         if kind == "document":
             head += 'label = "Draft"\nheading = "Fixture"\n'
         return model(head + body_toml)
 
-    def rendered(component_toml, kind="document"):
-        page_model = fixture_page('[[body]]\n' + component_toml, kind)
+    def rendered(component_toml, kind="document", path="index.html"):
+        page_model = fixture_page('[[body]]\n' + component_toml, kind, path)
         return COMPONENTS[page_model["body"][0]["component"]](site, page_model["body"][0], "fixture.body[1]")
 
     # Every component renders the reference markup (specification section 7 and the reference pages).
@@ -4024,11 +4032,18 @@ def _self_test_cases(fixture_root):
         '<section id="claude" data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2>H</h2>\n'
         '<p class="verified">Last verified 1 September 2026.</p>\n<p>I</p>\n'
         '<ol class="steps"><li><span>S1</span></li><li><span>S2</span></li></ol>\n</section>'), family)
-    unverified = rendered('component = "family"\nfamily = "any"\nlbl = "Any"\nheading = "H"\n'
-                          'intro = "<p>I</p>"\n')
+    unverified_toml = 'component = "family"\nfamily = "any"\nlbl = "Any"\nheading = "H"\nintro = "<p>I</p>"\n'
+    unverified = accepted("component/family-unverified", rendered, unverified_toml, "document",
+                          "install/fallback/index.html")
     expect("component/family-unverified", unverified == (
         '<section id="any" data-family-section="any">\n<p class="lbl sec">Any</p>\n<h2>H</h2>\n'
         '<p>I</p>\n</section>'), unverified)
+    # Only the fallback page may leave out the verified line: a family on /install/details/ (or any other
+    # page) that loses its "Last verified" line is refused.
+    for label, path in (("refuse/family-unverified-on-details", "install/details/index.html"),
+                        ("refuse/family-unverified-on-other-page", "index.html")):
+        message = refused(label, fixture_page, "[[body]]\n" + unverified_toml, "document", path)
+        expect(label, "needs its verified line" in message, message)
     download = rendered('component = "download"\nlabel = "The skill"\nhref = "https://example.com/x.zip"\n'
                         'filename = "x.zip"\nsize = "zip, version 1"\nhtml = "D"\n')
     expect("component/download", download == (

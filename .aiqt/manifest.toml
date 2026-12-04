@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "769644f0081b99bd8a7e655d42b73fcaf027a803d0deaa0e900390f7298b102c"
+tree-sha256 = "8d30eb82cbc60ce1ee020aa0c3603f2f515893e6e0667b163953bae7beb8b479"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3347,8 +3347,8 @@ sha256 = "ceac2568b7a95ad4284362866e660359d24412f7a337ac0bfed933c2ce9c78e6"
 
 [[sources]]
 path = "site/draft-src/install-fallback.toml"
-bytes = 2668
-sha256 = "e3fd811ab573d094716bfa76d425e8679677741de20f98809547c715d6cb3f5d"
+bytes = 3102
+sha256 = "e30d5b620c2cead796b8f2b1573e4a18e0960a5a73cfdc75e1299efb560451c0"
 
 [[sources]]
 path = "site/draft-src/install.toml"
@@ -3697,8 +3697,8 @@ sha256 = "f548fdcc71ff8705bd7b450215236b7bed73950a5ca601c7ce9a4244e32cac35"
 
 [[sources]]
 path = "site/install/fallback/index.html"
-bytes = 8585
-sha256 = "ef944785b9b8f86ce38691693becca69be72887e3e8e214ada4d2e24002426d8"
+bytes = 8583
+sha256 = "541665f1331ea56db8e5c667d795116d5692a87d60c053216c149ec2e370c517"
 
 [[sources]]
 path = "site/install/index.html"
@@ -4262,8 +4262,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 415244
-sha256 = "b4a600a0e141b3e6cb31ed5ed1c8c66d12a1558e46fe27be8a1dfb863c2b48b8"
+bytes = 416467
+sha256 = "761aef31295fea3377a3744855c39b860750cbd5074d6df70b45edc95ca34e0e"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
