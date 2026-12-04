@@ -55,7 +55,8 @@ an unknown or missing key, a wrong type, a duplicate output path, and a data dir
 renders, select.js where the install selector renders, and rail.js where the rail lists in-page sections
 (section 7.6); no rail link carries a static aria-current. In an inline HTML value the token `$BASE/`
 renders as the base path, so content survives promotion unchanged, and the token `$HOOK_COUNT` renders as
-the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count. Each text
+the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count, and the token
+`$SKILL_VERSION` renders as the meta version of .aiqt/core/skill/skill-source.md, so no page types it. Each text
 of the token form ("$" and an upper case name) in an inline HTML value is checked as a whole name before
 either is expanded (a name ends only where no letter or digit of any script, or underscore, follows), and any
 other name (such as `$HOOK_COUNT_UNKNOWN` or `$HOOK_COUNTs`) is refused (exit 2), so a token this
@@ -151,8 +152,9 @@ SCHEME_BUTTON = (
 
 # The registry declaration (read statically by tools/gen_gensrc.py). Each page's sources are the inputs its
 # bytes derive from: the generator and the page's data file, plus VERSION and changelog.toml for a page whose
-# data renders the document control strip (_c_control), and HOOKS_SOURCE for a page whose data carries the
-# $HOOK_COUNT token. A kind "block" entry names a file of which this generator owns only one line;
+# data renders the document control strip (_c_control), HOOKS_SOURCE for a page whose data carries the
+# $HOOK_COUNT token, and SKILL_SOURCE for a page whose data carries the $SKILL_VERSION token (held by the
+# skill-version/ self-test rows). A kind "block" entry names a file of which this generator owns only one line;
 # page_targets() keeps it out of the page set.
 # The STATUS_LINES files have no entry (_STATUS_LINES_UNREGISTERED), so this declaration holds no block entry;
 # the self-test holds the block rules to a fixture entry (_LINES_FIXTURE_ENTRY). The mappings
@@ -189,7 +191,8 @@ GENSRC_OUTPUTS = (
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/install/details/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml",
-                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml"),
+                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml",
+                 ".aiqt/core/skill/skill-source.md"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/license/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/license.toml"),
@@ -521,6 +524,8 @@ def _inline(site, value, cell=False):
             raise RefusedPage("unknown page token {} in an inline HTML value: {!r}".format(match.group(0), value))
     if "$HOOK_COUNT" in value:
         value = value.replace("$HOOK_COUNT", str(hook_count(site.get("tree", ROOT))))
+    if "$SKILL_VERSION" in value:
+        value = value.replace("$SKILL_VERSION", skill_version(site.get("tree", ROOT)))
     expanded = value.replace("$BASE/", site["base"])
     if "$BASE/" in expanded:
         raise RefusedPage("unexpanded $BASE/ token left in an inline HTML value once expanded: {!r}".format(
@@ -540,7 +545,7 @@ def _inline(site, value, cell=False):
 # refuses any other name of this form before it expands anything, and _model_findings refuses any text of
 # this form left anywhere in a built page.
 PAGE_TOKEN_RE = re.compile(r"\$[A-Z]\w*")
-PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT"))
+PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT", "$SKILL_VERSION"))
 
 
 # The Claude Code hook count the pages state: the [[hook]] entries of the hooks manifest whose platform is
@@ -611,6 +616,48 @@ def hook_count(root=ROOT):
     if not count:
         raise RefusedPage("{}: no hook has platform \"claude-code\"".format(HOOKS_SOURCE))
     return count
+
+
+# The Skill version the pages state: the meta `version` of the skill source, the value tools/gen_skill.py packs
+# the skill zip and its manifest from (RELEASING.md, the skill bump checklist, spot a: "the authoritative source
+# the assertion and both generators read"). It renders wherever the $SKILL_VERSION token appears, so a skill
+# version bump drifts the pages that state it instead of leaving a typed number behind. The self-test rows under
+# "skill-version/" hold the rendered page to this source.
+SKILL_SOURCE = ".aiqt/core/skill/skill-source.md"
+_SKILL_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+
+
+def skill_version(root=ROOT):
+    """The meta `version` of SKILL_SOURCE under root, parsed by gen_skill.parse_source_text (the parser
+    gen_skill.py builds the skill from), as a bare X.Y.Z string. RefusedPage when the source is not a regular
+    file (a symbolic link at its path is not followed), cannot be read, is larger than MAX_PAGE_BYTES, is not
+    UTF-8, does not parse, or names a version that is not a bare X.Y.Z. RESIDUAL: like hook_count, O_NOFOLLOW
+    applies to the last path component only, so a directory on the path swapped for a symbolic link is
+    followed."""
+    import gen_skill
+    path = Path(root) / SKILL_SOURCE
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            raise RefusedPage("{}: not a regular file (a symbolic link or other entry)".format(SKILL_SOURCE))
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RefusedPage("{}: the opened entry is not a regular file".format(SKILL_SOURCE))
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                data = handle.read(MAX_PAGE_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise RefusedPage("{}: unreadable ({})".format(SKILL_SOURCE, exc)) from exc
+    if len(data) > MAX_PAGE_BYTES:
+        raise RefusedPage("{}: larger than {} bytes".format(SKILL_SOURCE, MAX_PAGE_BYTES))
+    try:
+        version = gen_skill.parse_source_text(data.decode("utf-8"))["meta"]["version"]
+    except (ValueError, UnicodeError) as exc:
+        raise RefusedPage("{}: cannot parse ({}: {})".format(SKILL_SOURCE, type(exc).__name__, exc)) from exc
+    if not _SKILL_VERSION_RE.fullmatch(version):
+        raise RefusedPage("{}: meta version {!r} is not a bare X.Y.Z".format(SKILL_SOURCE, version))
+    return version
 
 
 # The reference CLI status note: generated from VERB_STATUS in opf/tools/opf.py, read as a literal from the
@@ -929,6 +976,10 @@ def version_text_problems(root=None, src="site/draft-src"):
         except (RecursionError, MemoryError, ValueError) as exc:
             raise RefusedPage("site version text: cannot parse {}/{} ({}: {})".format(
                 src, name, type(exc).__name__, exc)) from exc
+        if "$SKILL_VERSION" in raw:
+            # The token renders as the skill source's version (skill_version), so the text is judged as rendered.
+            live = skill_version(root)
+            raw, values = raw.replace("$SKILL_VERSION", live), values.replace("$SKILL_VERSION", live)
         texts[name] = (raw, values)
     problems = []
     ruled = VERSION_TEXT_SENTENCE.format(version)
@@ -5379,9 +5430,12 @@ def _self_test_cases(fixture_root):
     expect("stray/tree-clean", stray_outputs(ROOT) == [], stray_outputs(ROOT))
 
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-selftest-") as tmp:
-        # run() counts the hooks of the tree it is given, so the tree carries the live hooks manifest.
+        # run() counts the hooks of the tree it is given and reads its skill version, so the tree carries the
+        # live hooks manifest and the live skill source.
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         first = run(tmp, check=True)
         second = run(tmp, check=False)
         third = run(tmp, check=True)
@@ -5516,6 +5570,9 @@ def _self_test_cases(fixture_root):
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         with open(Path(tmp) / HOOKS_SOURCE, "w", encoding="utf-8") as handle:
             handle.write('[[hook]]\nplatform = "claude-code"\n' * (hook_count() + 1))
+        # The live skill source, unchanged, so only the hook count differs from the live build.
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         recounted = build(tree=tmp)
     hook_changed = {target for target, text in live_outputs.items() if recounted.get(target) != text}
     expect("gensrc/hook-count-pages-found", hook_pages and hook_pages == hook_changed,
@@ -5941,6 +5998,60 @@ def _self_test_cases(fixture_root):
                                                             "site/draft-src/install-details.toml")
         expect("hooks/data-files-carry-the-token", carries and not typed, (rel, typed))
     expect("hooks/token-rendered", _inline({"base": "/"}, "a $HOOK_COUNT b") == "a {} b".format(live_hooks))
+
+    # The Skill version (owner ruling "Generate from manifest"): the install details page states the skill version
+    # only through the $SKILL_VERSION token, and the rendered number is the meta version of SKILL_SOURCE, read
+    # here on its own (a plain read and gen_skill's parser), not through skill_version. Red when the rendered
+    # version differs from the source, when the data file types a number instead of the token, or when the page
+    # entry stops declaring SKILL_SOURCE.
+    import gen_skill
+    with open(ROOT / SKILL_SOURCE, encoding="utf-8") as handle:
+        source_version = gen_skill.parse_source_text(handle.read())["meta"]["version"]
+    details_page = live_outputs["site/install/details/index.html"]
+    rendered_versions = re.findall(r"The Skill carries its own version, ([^,<]+),", details_page)
+    expect("skill-version/rendered-matches-source", rendered_versions == [source_version],
+           (rendered_versions, source_version))
+    expect("skill-version/live-reader-matches-source", skill_version() == source_version,
+           (skill_version(), source_version))
+    with open(ROOT / "site/draft-src/install-details.toml", encoding="utf-8") as handle:
+        details_data = handle.read()
+    expect("skill-version/data-carries-token",
+           "carries its own version, $SKILL_VERSION," in details_data
+           and "carries its own version, {},".format(source_version) not in details_data)
+    expect("skill-version/page-declares-source",
+           any(entry["target"] == "site/install/details/index.html" and SKILL_SOURCE in entry["sources"]
+               for entry in GENSRC_OUTPUTS))
+    expect("skill-version/no-unrendered-token",
+           not any("$SKILL_VERSION" in text for text in live_outputs.values()))
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-skill-version-") as tmp:
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        with open(ROOT / SKILL_SOURCE, encoding="utf-8") as handle:
+            moved = handle.read().replace("version: {}\n".format(source_version), "version: 9.8.7\n", 1)
+        with open(Path(tmp) / SKILL_SOURCE, "w", encoding="utf-8") as handle:
+            handle.write(moved)
+        expect("skill-version/token-follows-source",
+               _inline({"base": "/", "tree": tmp}, "v $SKILL_VERSION.") == "v 9.8.7.",
+               _inline({"base": "/", "tree": tmp}, "v $SKILL_VERSION."))
+        # A tree whose skill source names another version rebuilds the install details page, and only that
+        # page, with that version; so every page whose bytes follow the source is the one entry declaring it.
+        os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
+        shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
+        rebuilt = build(tree=tmp)
+        skill_changed = {target for target, text in live_outputs.items() if rebuilt.get(target) != text}
+        skill_declared = {entry["target"] for entry in GENSRC_OUTPUTS if SKILL_SOURCE in entry["sources"]}
+        expect("skill-version/pages-found", skill_changed == skill_declared == {"site/install/details/index.html"},
+               (sorted(skill_changed), sorted(skill_declared)))
+        expect("skill-version/rebuilt-page-states-source",
+               re.findall(r"The Skill carries its own version, ([^,<]+),",
+                          rebuilt.get("site/install/details/index.html", "")) == ["9.8.7"])
+        # A rendered version that differs from the source turns the comparison red.
+        stale = details_page.replace("carries its own version, {},".format(source_version),
+                                     "carries its own version, 9.8.7,")
+        expect("skill-version/differing-render-red",
+               re.findall(r"The Skill carries its own version, ([^,<]+),", stale) != [source_version])
+        with open(Path(tmp) / SKILL_SOURCE, "w", encoding="utf-8") as handle:
+            handle.write(moved.replace("version: 9.8.7\n", "version: 1.0\n", 1))
+        refused("skill-version/not-x-y-z-refused", skill_version, tmp)
     for name, text, want in (
             ("hooks/count-claude-code-only", '[[hook]]\nplatform = "claude-code"\n[[hook]]\nplatform = "claude-code"\n'
              '[[hook]]\nplatform = "other"\n', 2),
@@ -6193,6 +6304,9 @@ def _self_test_cases(fixture_root):
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         with open(Path(tmp) / HOOKS_SOURCE, "w", encoding="utf-8") as handle:
             handle.write('[[hook]]\nplatform = "claude-code"\n' * (live_hooks + 1))
+        # The install details page also reads the skill source of the tree it is built for.
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         with contextlib.redirect_stdout(io.StringIO()):
             code = run(tmp, check=False)
         written = ""
@@ -6457,7 +6571,10 @@ def _self_test_cases(fixture_root):
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
           "a symbolically linked parent directory there refused, each layer of the read driven on its "
-          "own, and its descriptor closed once), no page data file of either site typing a number (digits or a number word) "
+          "own, and its descriptor closed once), the Skill version on the install details page rendered "
+          "from the meta version of the skill source (a render differing from the source, a typed number, "
+          "a page entry not declaring the source or a version that is not X.Y.Z red), "
+          "no page data file of either site typing a number (digits or a number word) "
           "with at most 4 words before \"hooks\" once TOML escapes and HTML character references are "
           "decoded, --check exit codes, the register rows with their flips, each source dropped from every "
           "control-strip, hook-count and mappings page entry, the carriers read from decoded "

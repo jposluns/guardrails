@@ -523,7 +523,8 @@
         "site/draft-src/install-details.toml",
         ".aiqt/core/hooks/manifest.toml",
         "VERSION",
-        "changelog.toml"
+        "changelog.toml",
+        ".aiqt/core/skill/skill-source.md"
       ],
       "target": "site/install/details/index.html"
     },

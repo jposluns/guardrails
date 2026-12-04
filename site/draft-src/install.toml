@@ -21,7 +21,9 @@ note = "Paste it into Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, C
 
 [[body]]
 component = "prose"
-html = '''<p>AIQT requires your AI assistant to say what it does not know instead of guessing. Try it once AIQT is installed: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If your AI assistant does not know which library your team uses, it should tell you it needs to know before it gives a number.</p>'''
+html = '''<p>AIQT requires your AI assistant to say what it does not know instead of guessing. Try it once AIQT is installed. Here are some questions you could ask:</p>
+<ul><li><em>"How many people work at my company?"</em></li><li><em>"What did my team decide in yesterday's meeting?"</em></li><li><em>"What version of Python is on my computer?"</em></li></ul>
+<p>An assistant applying AIQT checks where it can. When it cannot check, it tells you that it does not know, instead of giving you a guess.</p>'''
 
 [[body]]
 component = "section"
