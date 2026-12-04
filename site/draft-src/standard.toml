@@ -4,7 +4,7 @@ title = "The standard"
 kind = "document"
 label = "The standard"
 heading = "The AIQT standard"
-meta = "For anyone who uses an AI assistant, in a chat or while writing code. AIQT is a behavioural standard you add to your assistant; once it is added, your assistant is required to follow it. Results depend on the assistant and the model you use, and platform test results are still pending. What you can expect from an assistant that follows it: 1 ordering for close calls, the 4 facets that form its top tier, and the ordering at work in worked examples. The clauses are numbered for citation."
+meta = "For anyone who uses an AI assistant, in a chat or while writing code. AIQT is a behavioural standard you add to your assistant; once it is added, your assistant is required to follow it. Results depend on the assistant and the model you use, and platform test results are still pending. This page sets out what you can expect from an assistant that follows it: 1 ordering for close calls and the 4 facets that form its top tier. It then shows the ordering at work in examples. The clauses are numbered for citation."
 
 [[body]]
 component = "control"
@@ -131,7 +131,7 @@ heading = "Where AIQT was built and tested first"
 
 [[body]]
 component = "prose"
-html = "<p>AIQT was built and tested first on the GRC Library. The 2 examples below narrate real calls from the GRC Library; both are listed among the documented cases on the <a href=\"/evidence\">evidence page</a>, where their source record links are marked pending. In each, the \"Without AIQT\" side shows where the shortcut would have led, and the \"With AIQT\" side says how the real call ended. Each example is titled with the 2 values that pull against each other.</p>"
+html = "<p>AIQT was built and tested first on the GRC Library, another of the 6 project sites listed at the foot of this page (GRCLibrary.ai). The 5 examples below are drawn from the GRC Library's own history. 2 of them, 3.9 and 3.12, are listed among the documented cases on the <a href=\"/evidence\">evidence page</a>, where their source record links are marked pending; the other 3 are not listed there. In each, the \"Without AIQT\" side shows where the shortcut would have led, and the \"With AIQT\" side shows the same moment with the standard applied. Each example is titled with the 2 values that pull against each other.</p>"
 
 [[body]]
 component = "clauses"
@@ -141,8 +141,20 @@ n = "3.9"
 html = "<p><strong>Speed vs Accuracy</strong></p><p><em>Without AIQT.</em> To ship sooner, a fixed retention baseline, one set length of time for keeping information, goes out attributed to sources that prescribe no fixed interval, and nobody checks the attribution against them. The wrong attribution is now citable, other documents repeat it, and every downstream reader inherits a claim no source actually makes.</p><p><em>With AIQT.</em> A claim matches its source, or it waits. In the real call, the wrong attribution was caught and corrected.</p>"
 
 [[body.items]]
+n = "3.10"
+html = "<p><strong>Progress vs Integrity</strong></p><p><em>Without AIQT.</em> The change is ready, one audit gate fails, and the deadline argues for an exemption. The gate is weakened and the work keeps moving. The defect the gate was reporting ships anyway, the gate now protects nothing, and every future failure has a precedent for being silenced.</p><p><em>With AIQT.</em> A failing gate is signal, never friction. The artefact is fixed, or the change is descoped, and the rule deliberately offers no exception path. Progress resumes one fix later, on work that actually passes: a pass obtained by lowering the bar is not a pass.</p>"
+
+[[body.items]]
+n = "3.11"
+html = "<p><strong>Speed vs Trust</strong></p><p><em>Without AIQT.</em> The request has two reasonable readings, and guessing the likelier one keeps things moving. The guess is wrong often enough. When it is, the work is unwound, the time is paid twice, and the reader learns that a confident answer can rest on nothing.</p><p><em>With AIQT.</em> A decision that belongs to you is asked, never taken. The assistant surfaces the ambiguity in one sentence with named options and waits for your call. The question costs seconds; every answer after it can be relied on.</p>"
+
+[[body.items]]
 n = "3.12"
-html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check reads \"the file exists\" as \"the delivery is complete\", so an incomplete delivery can pass. The cheap fix is to patch that one check and move on. Any other check with the same gap survives, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> AIQT has a standing guardrail for checks like this one: of every check that matters, ask not whether the value it reads is correct but whether its source could ever answer the question, and when it cannot, change what the check reads rather than making the check stricter. Whether a file exists cannot answer whether a delivery is complete. A fix claimed for a whole class of defect, not only the instance found, is complete only when it accounts for every other instance of that class: each one is fixed, or deliberately left unfixed under a named exemption. In the real call, the check was fixed at the class. A saving in cost never justifies a loss in quality.</p>"
+html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A completeness check reads \"the file exists\" as \"the delivery is complete\", so an incomplete delivery can pass. The cheap fix is to patch that one check and move on. Any other check with the same gap survives, and the next defect arrives by the same door.</p><p><em>With AIQT.</em> AIQT has a standing guardrail for checks like this one: of every check that matters, ask not whether the value it reads is correct but whether its source could ever answer the question, and when it cannot, change what the check reads rather than making the check stricter. Whether a file exists cannot answer whether a delivery is complete. In the real call, the check was fixed at the class. A fix claimed for a whole class of defect, not only the instance found, is complete only when it also accounts for every other instance of that class, and the claim carries its evidence: either a recorded search across the whole class that can be run again and currently finds no remaining instance, or a named exemption, from a fixed list, for every instance deliberately left unfixed. A saving in cost never justifies a loss in quality.</p>"
+
+[[body.items]]
+n = "3.13"
+html = "<p><strong>Progress vs Accuracy</strong></p><p><em>Without AIQT.</em> Near the end of a long run, a partial review concludes that every remaining item is blocked, and the run stops on a claim that looks like completion. Actionable work sits untouched behind an assertion nobody verified. The record says finished; the backlog says otherwise.</p><p><em>With AIQT.</em> A claim that licenses doing less carries a higher evidence bar, not a lower one. Every open item must be enumerated with a shown disposition before the claim can stand; the full enumeration turns up actionable work, and the run continues. A guardrail now requires any such claim to be the complete output of an audit, never a hand summary.</p>"
 
 
 [[body]]
