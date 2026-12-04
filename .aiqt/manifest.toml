@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "71d52346d74a1c9b233c228972646ceba667a339ca2cdf9bdb6a71192fa8904f"
+tree-sha256 = "6abaf5d90dbe2c55555d4900a9418a3d9f277b992aed594cf0e7c4e85fb582cd"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3337,8 +3337,8 @@ sha256 = "b9fcfa65c4b47a6ca28adaf744e7400715b7fc9d5ab93fe665161bfb4d8cab53"
 
 [[sources]]
 path = "site/draft-src/home.toml"
-bytes = 4883
-sha256 = "26f9c04d7e418dedfbc4821c11e5b02f97739c004f4f234d4d7122619caf5985"
+bytes = 3753
+sha256 = "64ae8fb5eb2d9adc9436358531446274af36be6604035d661f816acb1062c159"
 
 [[sources]]
 path = "site/draft-src/install-details.toml"
@@ -3682,8 +3682,8 @@ sha256 = "3f2bd5a3e72701135a9b9e74ad2805b211b26bbf1705d814debbd0ab2ae01053"
 
 [[sources]]
 path = "site/index.html"
-bytes = 11977
-sha256 = "10ea151ecd275ac06147e2280e2f11985e53fa638a28e91adc27a5afb312d4df"
+bytes = 10841
+sha256 = "35b8c8dce8a64e5f9bd2623f758794ba197b855b73656e10f08dc38fd9a63902"
 
 [[sources]]
 path = "site/install/details/index.html"
@@ -4252,8 +4252,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 414562
-sha256 = "11b2cb61478d7e0a6fb7f5bb53558d800e9edfd0a3f49b204fc5e37ad5d78fde"
+bytes = 415920
+sha256 = "db23dc88214e2a2e39fc20f30e33d152461718db387f4643ebfa670601b27823"
 
 [[sources]]
 path = "tools/gen_enforceability.py"

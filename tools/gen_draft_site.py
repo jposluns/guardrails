@@ -66,7 +66,7 @@ match the [unreleased] table), "Unreleased" with the latest release and its date
 
 Escaping: every data value is text, escaped for its context (element text, or a double-quoted attribute
 value with quotes escaped, external hrefs included), except the inline HTML values, which render raw:
-the page heading and meta; hero kicker, statement and intro; entries item title, n and d; plan item
+the page heading and meta; hero kicker, statement, intro and intro_more; entries item title, n and d; plan item
 title, n and small; every `html` key (region, value, clauses item, note, callout, download, scope, next,
 lead, prose, pullquote, record item, srcview item); clause title; section, family and subhead heading;
 family verified, intro, after and steps; entry heading, claim, limitation and evidence; table and register
@@ -742,14 +742,21 @@ def status_lines(root, check, table=None):
 
 def _c_hero(site, doc, where):
     spec = _need(doc, where, ("component", "kicker", "statement", "intro", "start_text", "start_href"),
-                 ("two",))
+                 ("two", "intro_more"))
     classes = "statement two" if _flag(spec, where, "two") else "statement"
+    intro = '<p class="intro">{}</p>'.format(_inline(site, _text(spec, where, "intro")))
+    if "intro_more" in spec:
+        # An optional second intro paragraph. Both paragraphs keep the intro class, so the pinned baseline
+        # styles each one as the intro, inside 1 intro block that holds the 1 intro grid area of the narrow
+        # layout; with no intro_more the markup is the single intro paragraph above, unchanged.
+        intro = '<div class="intro">{}<p class="intro">{}</p></div>'.format(
+            intro, _inline(site, _text(spec, where, "intro_more")))
     return ('<section class="hero" aria-label="Introduction"><div class="hero-text">'
-            '<p class="lbl gold">{}</p><h1 class="{}">{}</h1><p class="intro">{}</p>'
+            '<p class="lbl gold">{}</p><h1 class="{}">{}</h1>{}'
             '<a class="start" href="{}">{} <span class="arrow" aria-hidden="true">&rarr;</span></a></div>'
             '<div class="hero-art"><img src="{}" alt="{}"></div></section>').format(
                 _inline(site, _text(spec, where, "kicker")), classes,
-                _inline(site, _text(spec, where, "statement")), _inline(site, _text(spec, where, "intro")),
+                _inline(site, _text(spec, where, "statement")), intro,
                 _attr(_internal_href(site, spec["start_href"], where)), _t(_text(spec, where, "start_text")),
                 _asset(site, "logos/{}.svg".format(site["key"])),
                 site["logo-alt"])
@@ -3697,7 +3704,7 @@ def _self_test_cases(fixture_root):
              '<a href="https://posluns.ca/security/" target="_blank" rel="noopener noreferrer">Security'
              '<span class="vh"> (opens in a new tab)</span></a></p></div></div>')
     expect("about/landing-exact-markup", page.count(about) == 1)
-    expect("about/after-paragraph", 0 < page.find("arrive with 1.2.0.</p>") < page.find(about))
+    expect("about/after-paragraph", 0 < page.find("which remains under its own terms.</li>") < page.find(about))
     expect("about/inner-pages-none", all('class="about"' not in outputs["site/draft/" + rel]
                                          for rel in ("disclosure/index.html", "license/index.html")))
     expect("placeholder/index.html", page.count("<h1") == 1
@@ -3752,6 +3759,16 @@ def _self_test_cases(fixture_root):
         '<a class="start" href="/draft/install/">Go <span class="arrow" aria-hidden="true">&rarr;</span></a>'
         '</div><div class="hero-art"><img src="/draft/assets/baseline/logos/aiqt.svg" '
         'alt="A shield bearing a check mark, set on a guardrail"></div></section>'), hero)
+    hero_more = rendered('component = "hero"\nkicker = "K"\nstatement = "S"\nintro = "I"\n'
+                         'intro_more = "M <span class=\\"ordering\\">O</span>"\nstart_text = "Go"\n'
+                         'start_href = "install/"\n', kind="landing")
+    expect("component/hero-intro-more", hero_more == (
+        '<section class="hero" aria-label="Introduction"><div class="hero-text"><p class="lbl gold">K</p>'
+        '<h1 class="statement">S</h1><div class="intro"><p class="intro">I</p><p class="intro">M '
+        '<span class="ordering">O</span></p></div>'
+        '<a class="start" href="/draft/install/">Go <span class="arrow" aria-hidden="true">&rarr;</span></a>'
+        '</div><div class="hero-art"><img src="/draft/assets/baseline/logos/aiqt.svg" '
+        'alt="A shield bearing a check mark, set on a guardrail"></div></section>'), hero_more)
     tiles = rendered('component = "entries"\n[[body.items]]\nhref = "install/"\ntitle = "T"\nn = "4 steps"\n'
                      'd = "D"\n', kind="landing")
     expect("component/entries", tiles == (
@@ -5870,8 +5887,7 @@ def _self_test_cases(fixture_root):
     # The hook count: read from the hooks manifest, rendered for the $HOOK_COUNT token, and the only form the
     # pages state it in.
     live_hooks = hook_count()
-    for rel, wording in (("site/index.html", "an opt-in plugin of {} hooks"),
-                         ("site/index.html", "Its {} Claude Code hooks"),
+    for rel, wording in (("site/index.html", "an optional plugin of {} hooks"),
                          ("site/install/details/index.html", "The {} Claude Code hooks")):
         expect("hooks/live-count-on-pages", wording.format(live_hooks) in live_outputs[rel], (rel, wording))
     expect("hooks/no-unrendered-token", not any("$HOOK_COUNT" in text for text in live_outputs.values()))
@@ -6192,7 +6208,7 @@ def _self_test_cases(fixture_root):
             with open(Path(tmp) / "site/index.html", encoding="utf-8") as handle:
                 written = handle.read()
     expect("hooks/run-counts-its-root",
-           code == 0 and "an opt-in plugin of {} hooks".format(live_hooks + 1) in written, code)
+           code == 0 and "an optional plugin of {} hooks".format(live_hooks + 1) in written, code)
 
     # Page-model validation. An explicit "" for a key whose default is a non-empty label is refused (it
     # would render an empty label); a deliberately optional key, whose default is "", still accepts "".

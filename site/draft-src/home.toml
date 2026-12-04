@@ -1,4 +1,4 @@
-# The aiqt.ai draft home page: the hero, the entry tiles, the value paragraph and the About region
+# The aiqt.ai draft home page: the hero, the entry tiles, the value list and the About region
 # (template specification sections 7.2 to 7.4 and 7.24).
 path = "index.html"
 title = "Home"
@@ -10,7 +10,8 @@ component = "hero"
 kicker = "Rules for your chat assistant, enforcement controls for your codebase."
 statement = "Rules your AI follows. <em>Controls that catch what slips.</em>"
 two = true
-intro = "An assistant sounds just as confident when it guesses as when it knows, and \"done\" often means it worked once, in the easiest case. AIQT requires it to meet 1 standard, which puts Accuracy, Integrity, Quality, and Trust above progress, speed, and cost. The standard requires it to check its claims or label them as unchecked, to report its shortcuts, and to call work done only when the stated bar is met. Some AI models can ignore requirements written only in prose, so the AIQT project has also built automatic checks where it can. Hooks can block or warn about specific actions while the assistant works, and gates fail a change to the AIQT repository when it does not pass their checks. If you code with Claude Code, an AI coding assistant, you can also add an opt-in plugin of $HOOK_COUNT hooks, an add-on you install only if you want it, described below.<span class=\"ordering\"><span class=\"tier\">(Accuracy = Integrity = Quality = Trust)</span> &gt; <span class=\"p\">Progress</span> &gt; <span class=\"s\">Speed</span> &gt; <span class=\"c\">Cost</span></span>"
+intro = "An assistant sounds just as confident when it guesses as when it knows, and \"done\" often means it worked once, in the easiest case. AIQT requires it to meet 1 standard, which puts Accuracy, Integrity, Quality, and Trust above progress, speed, and cost. The standard requires it to check its claims or label them as unchecked, to report its shortcuts, and to call work done only when the stated bar is met."
+intro_more = "Some AI models can ignore rules written only in prose. So for coding assistants that support them, AIQT also offers optional automatic checks that can stop or flag some rule breaks as they happen.<span class=\"ordering\"><span class=\"tier\">(Accuracy = Integrity = Quality = Trust)</span> &gt; <span class=\"p\">Progress</span> &gt; <span class=\"s\">Speed</span> &gt; <span class=\"c\">Cost</span></span>"
 start_text = "Set up in chat"
 start_href = "install/"
 
@@ -42,8 +43,19 @@ n = "17 frameworks"
 d = "How the rules relate to published security and AI-governance frameworks from ISO, NIST, OWASP, MITRE, and CSA, and the enforcement register, a list showing which rules have automatic checks linked to them; most rules have none."
 
 [[body]]
-component = "value"
-html = "AIQT is for people who use an AI assistant, whether they chat with it or let it work on their code. It gives the assistant 1 written standard, which requires it to check every claim or mark it as unchecked, to report any shortcut it takes, and to call work done only when the bar you set is met. For example, AIQT requires an assistant not to claim that a project's automated tests pass unless it has run them, and to say so when it has not. You can ask it to show its evidence and hold it to the answer. AIQT installs in Claude, ChatGPT, Gemini, Copilot, and Copilot Studio. It is <a href=\"$BASE/license/\">open source under the Apache License 2.0</a>, except for material it includes from other projects, which remains under its own terms. Results depend on the assistant and on the AI model behind it, the system that writes its answers. The hooks plugin works only in Claude Code. Its $HOOK_COUNT Claude Code hooks are programs that run while the assistant works. They need Python 3.14 or newer. Some of them block or warn when the assistant tries one of the specific risky actions they are written to catch. Git is a common tool for saving changes to code, and each saved change is called a commit. One hook blocks a git command that uses --no-verify, an option that skips the checks git has been set up to run, such as checks before each commit. Another blocks a git command that names an AI as the author or co-author of a commit. These two are best-effort checks aimed at common mistakes, and they can miss cases they do not recognize, such as another way of writing the same command or an AI name not on their list. Other hooks only keep records or give the assistant information, such as the current time. For now the plugin installs from the AIQT repository on GitHub; a download from aiqt.ai is planned for a later release. Version 1.2.0 of AIQT is still being built. A guided install and a \"doctor\" check, to confirm that your setup is present and consistent, are planned to arrive with 1.2.0."
+component = "region"
+label = "What it gives you"
+html = '''<ul>
+<li>A written standard for your AI assistant, whether you chat with it or let it work on your code.</li>
+<li>The assistant must check every claim or mark it as unchecked. For example, it must not claim that a project's automated tests pass unless it has run them, and it must say so when it has not.</li>
+<li>It must report any shortcut it takes.</li>
+<li>It may call work done only when the bar you set is met.</li>
+<li>You can ask it to show its evidence and hold it to the answer.</li>
+<li>AIQT installs in Claude, ChatGPT, Gemini, Copilot, and Copilot Studio.</li>
+<li>If you use Claude Code, an AI coding assistant, you can add an optional plugin of $HOOK_COUNT hooks, programs that run while it works. Some of them stop or flag specific risky actions they are written to catch, and they can miss cases they do not recognize.</li>
+<li>Results depend on the assistant and on the AI model behind it.</li>
+<li>AIQT is <a href="$BASE/license/">open source under the Apache License 2.0</a>, except for material it includes from other projects, which remains under its own terms.</li>
+</ul>'''
 
 [[body]]
 component = "about"
