@@ -142,7 +142,7 @@ html = "<p><strong>Speed vs Accuracy</strong></p><p><em>Without AIQT.</em> The c
 
 [[body.items]]
 n = "3.10"
-html = "<p><strong>Progress vs Integrity</strong></p><p><em>Without AIQT.</em> The change is ready, one audit gate fails, and the deadline argues for an exemption. The gate is weakened and the work keeps moving. The defect the gate was reporting ships anyway, the gate now protects nothing, and every future failure has a precedent for being silenced.</p><p><em>With AIQT.</em> A failing gate is signal, never friction. The artefact is fixed, or the change is descoped, and the rule deliberately offers no exception path. Progress resumes one fix later, on work that actually passes: a pass obtained by lowering the bar is not a pass.</p>"
+html = "<p><strong>Progress vs Integrity</strong></p><p><em>Without AIQT.</em> The change is ready, one audit gate fails, and the deadline argues for an exemption. The gate is weakened and the work keeps moving. The defect the gate was reporting ships anyway, the gate now protects nothing, and every future failure has a precedent for being silenced.</p><p><em>With AIQT.</em> A failing gate is signal, never friction. The artefact is fixed instead; any reduction of a required-check set lands only through the maintainer's explicit, recorded authorization. Progress resumes one fix later, on work that actually passes: a pass obtained by lowering the bar is not a pass.</p>"
 
 [[body.items]]
 n = "3.11"
@@ -154,7 +154,7 @@ html = "<p><strong>Cost vs Quality</strong></p><p><em>Without AIQT.</em> A compl
 
 [[body.items]]
 n = "3.13"
-html = "<p><strong>Progress vs Accuracy</strong></p><p><em>Without AIQT.</em> Near the end of a long run, a partial review concludes that every remaining item is blocked, and the run stops on a claim that looks like completion. Actionable work sits untouched behind an assertion nobody verified. The record says finished; the backlog says otherwise.</p><p><em>With AIQT.</em> A claim that licenses doing less carries a higher evidence bar, not a lower one. Every open item must be enumerated with a shown disposition before the claim can stand; the full enumeration turns up actionable work, and the run continues. A guardrail now requires any such claim to be the complete output of an audit, never a hand summary.</p>"
+html = "<p><strong>Progress vs Accuracy</strong></p><p><em>Without AIQT.</em> Near the end of a long run, a partial review concludes that every remaining item is blocked, and the run stops on a claim that looks like completion. Actionable work sits untouched behind an assertion nobody verified. The record says finished; the backlog says otherwise.</p><p><em>With AIQT.</em> A claim that licenses doing less carries a higher evidence bar, not a lower one. Every open item must be enumerated with a shown disposition before the claim can stand; the full enumeration turns up actionable work, and the run continues. A guardrail requires such a claim to be made by enumerating the set from its authoritative index, never from an impression of having covered it.</p>"
 
 
 [[body]]
