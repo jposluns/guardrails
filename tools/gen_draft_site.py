@@ -95,6 +95,8 @@ if tuple(sys.version_info[:2]) < (3, 14):
         pass
     os._exit(2)
 
+import errno
+import hashlib
 import html as _html
 import json
 import os
@@ -208,7 +210,8 @@ GENSRC_OUTPUTS = (
      "sources": ("tools/gen_draft_site.py", "site/draft-src/rules.toml", "VERSION", "changelog.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/standard/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "site/draft-src/standard.toml", "VERSION", "changelog.toml"),
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/standard.toml", ".aiqt/core/clauses.toml", ".aiqt/core/rules/", ".aiqt/core/applies.toml",
+                 ".aiqt/core/applicability.toml", "tools/gen_rules.py"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/teams/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/teams.toml"),
@@ -1537,6 +1540,324 @@ def _c_mappings(site, doc, where):
     return _mappings_by_framework(rows, reg)
 
 
+# Quoted rule text (the /standard page). A "quote" component names clause ids from the clause register
+# (.aiqt/core/clauses.toml); the rule text is read from the rule file at build time and rendered word for
+# word, so the page source holds no restatement of a rule. Each row is checked against its rule file (the
+# file's SHA-256 against source-digest, canonical-text once inside its line window), the quote is the whole
+# paragraph or paragraphs holding the named clauses, and a quoted paragraph that holds a clause the entry
+# does not name is refused, so a new or split clause stops the build until the page is updated. The tags
+# come from .aiqt/core/applies.toml. A "conditions" component quotes the applicability vocabulary
+# (.aiqt/core/applicability.toml). These files are declared sources of every page that uses either
+# component (GENSRC_OUTPUTS), so a rule edit changes the built page and --check reports drift.
+_QUOTE_BLOB = "https://github.com/jposluns/guardrails/blob/main/{}"
+_QUOTE_FACETS = ("ACCUR", "INTEG", "QUALI", "TRUST", "COST")
+_QUOTE_UNION_LINE = "A profile selects the union of rules tagged with any condition it lists."
+_QUOTE_DATA = {}
+_QUOTE_PATH_RE = re.compile(r"\.aiqt/core/rules/[A-Za-z0-9][A-Za-z0-9_-]*\.md")
+# A quote with card = true renders in the coloured card (callout rule) and must open with this sentence, which
+# it shows as the coloured ordering line; the markup holds the same words, escaped, with each tier in its span.
+_QUOTE_ORDERING = "(Accuracy = Integrity = Quality = Trust) > Progress > Speed > Cost."
+_QUOTE_ORDERING_HTML = ('<span class="tier">(Accuracy = Integrity = Quality = Trust)</span> &gt; '
+                        '<span class="p">Progress</span> &gt; <span class="s">Speed</span> &gt; '
+                        '<span class="c">Cost</span>.')
+
+
+def _quote_data(root=None):
+    """(rows by clause id, assignments, vocabulary, vocabulary text) for `root` (ROOT by default), loaded once
+    per root; RefusedPage on an unreadable or malformed file or a malformed register row. Every register
+    row field is checked for its type here (start-line and end-line a whole number, never a boolean; every
+    other field a string), so _quote_html reads the rows without type checks of its own."""
+    root = ROOT if root is None else Path(root)
+    key = str(root)
+    if key not in _QUOTE_DATA:
+        core = root / ".aiqt" / "core"
+        loaded = {}
+        for name in ("clauses.toml", "applies.toml", "applicability.toml"):
+            try:
+                text = (core / name).read_text(encoding="utf-8")
+                loaded[name] = (text, tomllib.loads(text))
+            except OSError as exc:
+                raise RefusedPage("quote data: cannot read .aiqt/core/{} ({})".format(
+                    name, exc.strerror or exc)) from exc
+            except RecursionError:
+                raise RefusedPage("quote data: .aiqt/core/{} nests too deeply".format(name)) from None
+            except ValueError as exc:  # a decode error (UnicodeDecodeError) is a ValueError too
+                raise RefusedPage("quote data: .aiqt/core/{} is not UTF-8 TOML ({})".format(name, exc)) from exc
+        register = loaded["clauses.toml"][1]
+        applies = loaded["applies.toml"][1]
+        vocab_text, vocabulary = loaded["applicability.toml"]
+        clauses = register.get("clause", [])
+        if not isinstance(clauses, list):
+            raise RefusedPage("quote data: clauses.toml clause is not an array of tables")
+        rows = {}
+        need = ("clause-id", "corpus-id", "source-path", "start-line", "end-line", "canonical-text",
+                "source-digest", "layer")
+        for row in clauses:
+            if not isinstance(row, dict) or any(name not in row for name in need):
+                raise RefusedPage("quote data: a clauses.toml row lacks one of {}".format(", ".join(need)))
+            for name in need:
+                whole = name in ("start-line", "end-line")
+                if (type(row[name]) is not int) if whole else not isinstance(row[name], str):
+                    raise RefusedPage("quote data: a clauses.toml row's {} is not {}".format(
+                        name, "a whole number" if whole else "a string"))
+            if row["clause-id"] in rows:
+                raise RefusedPage("quote data: clause id {!r} appears twice in clauses.toml".format(
+                    row["clause-id"]))
+            rows[row["clause-id"]] = row
+        assignments = applies.get("assignments")
+        if not isinstance(assignments, dict):
+            raise RefusedPage("quote data: applies.toml has no [assignments] table")
+        _QUOTE_DATA[key] = (rows, assignments, vocabulary, vocab_text)
+    return _QUOTE_DATA[key]
+
+
+def _quote_inline(text, where):
+    """Element text for quoted rule text: a line break becomes a space, the text is escaped, and the text
+    between each pair of backticks becomes <code>. Text that holds "*", "[" or "](", or an odd number of
+    backticks, is refused. No other Markdown is screened: marks such as "_", "~~", "#", "- " or ">" pass
+    through as plain text."""
+    flat = text.replace("\n", " ")
+    if any(mark in flat for mark in ("*", "[", "](")) or flat.count("`") % 2:
+        raise RefusedPage('{}: quoted text holds "*", "[" or "](", or an odd number of backticks'.format(where))
+    parts = flat.split("`")
+    return "".join(_t(part) if index % 2 == 0 else "<code>{}</code>".format(_t(part))
+                   for index, part in enumerate(parts))
+
+
+def _quote_pieces(text, start, end, spans, where):
+    """The pieces of the paragraph text[start:end], in order: each clause span once, labelled with every
+    clause id that shares it, and any text between spans that is more than whitespace or a ";" as an
+    unlabelled piece. A ";" gap stays on the piece before it. Spans that overlap without being identical are
+    refused. The pieces joined again give back the paragraph, whitespace aside."""
+    grouped = {}
+    for span, cid in spans:
+        grouped.setdefault(span, []).append(cid)
+    ordered = sorted(grouped.items())
+    pieces, pos = [], start
+    for (a, b), ids in ordered:
+        if a < pos:
+            raise RefusedPage("{}: clauses {} overlap another clause".format(where, ", ".join(ids)))
+        gap = text[pos:a]
+        if gap.strip() == ";" and pieces:
+            pieces[-1][1] += ";"
+        elif gap.strip():
+            pieces.append([[], gap.strip()])
+        pieces.append([sorted(ids), text[a:b]])
+        pos = b
+    if text[pos:end].strip():
+        pieces.append([[], text[pos:end].strip()])
+    if " ".join(" ".join(piece[1] for piece in pieces).split()) != " ".join(text[start:end].split()):
+        raise RefusedPage("{}: the quoted pieces do not give back the paragraph".format(where))
+    return pieces
+
+
+def _quote_html(site, spec, where, root=None):
+    """The quote component's markup for the clause ids `spec` names (see _QUOTE_BLOB above)."""
+    rows, assignments, vocabulary, _text_unused = _quote_data(root)
+    base = ROOT if root is None else Path(root)
+    ids = spec.get("clauses")
+    if not isinstance(ids, list) or not ids or not all(isinstance(cid, str) for cid in ids) \
+            or len(set(ids)) != len(ids):
+        raise RefusedPage("{}: clauses must be a non-empty list of distinct clause ids".format(where))
+    for cid in ids:
+        if cid not in rows:
+            raise RefusedPage("{}: {!r} is not in .aiqt/core/clauses.toml".format(where, cid))
+        if rows[cid]["layer"] != "core":
+            raise RefusedPage("{}: {!r} is not a core clause".format(where, cid))
+    paths = {rows[cid]["source-path"] for cid in ids}
+    if len(paths) != 1:
+        raise RefusedPage("{}: one quote names clauses of one rule file".format(where))
+    rel = paths.pop()
+    if _QUOTE_PATH_RE.fullmatch(rel) is None:  # _quote_data has checked that rel is a string
+        raise RefusedPage("{}: {!r} is not a rule file path".format(where, rel))
+    try:
+        raw = (base / rel).read_bytes()
+    except OSError as exc:
+        raise RefusedPage("{}: cannot read {} ({})".format(where, rel, exc.strerror or exc)) from exc
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise RefusedPage("{}: {} is not UTF-8 ({})".format(where, rel, exc)) from exc
+    digest = hashlib.sha256(raw).hexdigest()
+    lines = text.split("\n")
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line) + 1)
+    # Every register row on this file: its digest must match, and its text must sit once in its window.
+    spans = {}
+    for cid, row in rows.items():
+        if row["source-path"] != rel:
+            continue
+        if row["source-digest"] != digest:
+            raise RefusedPage("{}: {} source-digest does not match {}".format(where, cid, rel))
+        first, last = row["start-line"], row["end-line"]  # whole numbers, checked by _quote_data
+        if not 1 <= first <= last <= len(lines):
+            raise RefusedPage("{}: {} has a line window outside {}".format(where, cid, rel))
+        window = text[offsets[first - 1]:offsets[last] - 1]
+        canonical = row["canonical-text"]
+        if window.count(canonical) != 1:
+            raise RefusedPage("{}: {} canonical-text is not once in lines {} to {} of {}".format(
+                where, cid, first, last, rel))
+        at = offsets[first - 1] + window.index(canonical)
+        spans[cid] = (at, at + len(canonical))
+    # The rule's title (its H1) and its body paragraphs, split at blank lines after the H1.
+    try:
+        heading = next(number for number, line in enumerate(lines) if line.startswith("# "))
+    except StopIteration:
+        raise RefusedPage("{}: {} has no H1 heading".format(where, rel)) from None
+    title = lines[heading][2:].strip()
+    paragraphs, open_at = [], None
+    for number in range(heading + 1, len(lines)):
+        if lines[number].strip() and open_at is None:
+            open_at = number
+        elif not lines[number].strip() and open_at is not None:
+            paragraphs.append((open_at + 1, number))
+            open_at = None
+    if open_at is not None:
+        paragraphs.append((open_at + 1, len(lines)))
+    chosen = []
+    for index, (first, last) in enumerate(paragraphs):
+        start, end = offsets[first - 1], offsets[last] - 1
+        inside = [cid for cid, (a, b) in spans.items() if a < end and b > start]
+        listed = [cid for cid in inside if cid in ids]
+        if not listed:
+            continue
+        if any(not (start <= spans[cid][0] and spans[cid][1] <= end) for cid in inside):
+            raise RefusedPage("{}: a clause crosses a paragraph boundary in {}".format(where, rel))
+        unlisted = sorted(cid for cid in inside if cid not in ids)
+        if unlisted:
+            raise RefusedPage("{}: the quoted paragraph also holds {}; list them or quote another paragraph"
+                              .format(where, ", ".join(unlisted)))
+        chosen.append((index, first, last, start, end, [(spans[cid], cid) for cid in inside]))
+    if sum(len([cid for _span, cid in item[5]]) for item in chosen) != len(ids):
+        raise RefusedPage("{}: a named clause lies outside the rule body of {}".format(where, rel))
+    # The frontmatter is parsed from the bytes read above (the ones the digest was checked on), never from a
+    # second read of the file.
+    try:
+        fm = gen_rules.parse_source_text(gen_rules.decode_rule_source(raw, Path(rel).name), Path(rel).name)
+    except ValueError as exc:
+        raise RefusedPage("{}: {} has malformed frontmatter ({})".format(where, rel, exc)) from exc
+    corpus_id = str(fm.get("corpus-id"))
+    for cid in ids:
+        if rows[cid]["corpus-id"] != corpus_id:
+            raise RefusedPage("{}: {} corpus-id {!r} is not the corpus-id {!r} of {}".format(
+                where, cid, rows[cid]["corpus-id"], corpus_id, rel))
+    if "facet" in spec:
+        facet = _text(spec, where, "facet")
+        if facet not in _QUOTE_FACETS:
+            raise RefusedPage("{}: facet {!r} is not one of {}".format(where, facet, ", ".join(_QUOTE_FACETS)))
+        if str(fm.get("facet")) != facet:
+            raise RefusedPage("{}: {} names facet {!r}, not {!r}".format(where, rel, fm.get("facet"), facet))
+    tags = assignments.get(corpus_id)
+    if not isinstance(tags, list) or not tags or not all(isinstance(tag, str) for tag in tags):
+        raise RefusedPage("{}: {} has no tags in .aiqt/core/applies.toml".format(where, corpus_id))
+    declared = _declared_slugs(vocabulary)
+    for tag in tags:
+        if tag not in declared:
+            raise RefusedPage("{}: {} has tag {!r}, which is not a condition in .aiqt/core/applicability.toml"
+                              .format(where, corpus_id, tag))
+    # Each quoted paragraph renders whole, word for word, as one <p>; the pieces still check the clause spans
+    # (no overlap, and the pieces give back the paragraph) and give the clause ids in reading order. The ids
+    # go to the footer as a small secondary reference, each in a .mono span that never wraps.
+    card = _flag(spec, where, "card")
+    paragraphs_html, cited = [], []
+    for _index, _first, _last, start, end, held in chosen:
+        for labels, _piece in _quote_pieces(text, start, end, held, where):
+            cited.extend(cid for cid in labels if cid not in cited)
+        paragraphs_html.append("<p>{}</p>".format(_quote_inline(text[start:end], where)))
+    if card:
+        opening = " ".join(text[chosen[0][3]:chosen[0][4]].split())
+        if not opening.startswith(_QUOTE_ORDERING):
+            raise RefusedPage("{}: a card quote does not open with the ordering {!r}".format(
+                where, _QUOTE_ORDERING))
+        rest = opening[len(_QUOTE_ORDERING):].strip()
+        paragraphs_html[0] = '<p class="ordering">{}</p>'.format(_QUOTE_ORDERING_HTML) + (
+            "<p>{}</p>".format(_quote_inline(rest, where)) if rest else "")
+        body = '<div class="callout rule">{}</div>'.format("".join(paragraphs_html))
+    else:
+        body = "\n".join(paragraphs_html)
+    span_first, span_last = chosen[0][1], chosen[-1][2]
+    where_text = "line {}".format(span_first) if span_first == span_last else "lines {} to {}".format(
+        span_first, span_last)
+    numbers = [str(item[0] + 1) for item in chosen]
+    if len(chosen) < len(paragraphs):
+        where_text += ", paragraph{} {} of {}".format("" if len(numbers) == 1 else "s", " and ".join(numbers),
+                                                      len(paragraphs))
+    tag_html = ", ".join('<a href="#cond-{}">{}</a>'.format(_attr(tag), _t(tag)) for tag in tags)
+    id_html = ", ".join('<span class="mono">{}</span>'.format(_t(cid)) for cid in cited)
+    return ('<p class="rule-name"><strong>{}</strong></p>\n{}\n<p class="code-note">Quoted from {}, {}. '
+            'Clause ids: {}. Applies: {}.</p>').format(
+                _t(title), body,
+                _external(_QUOTE_BLOB.format(rel), "<code>{}</code>".format(_t(rel))), _t(where_text), id_html,
+                tag_html)
+
+
+def _c_quote(site, doc, where):
+    spec = _need(doc, where, ("component", "clauses"), ("facet", "card"))
+    return _quote_html(site, spec, where)
+
+
+def _declared_slugs(vocabulary):
+    """The string slugs of the conditions .aiqt/core/applicability.toml declares (an empty set when its
+    condition key is not an array of tables; _conditions_html refuses that shape)."""
+    conditions = vocabulary.get("condition")
+    if not isinstance(conditions, list):
+        return set()
+    return {condition.get("slug") for condition in conditions
+            if isinstance(condition, dict) and isinstance(condition.get("slug"), str)}
+
+
+def _conditions_html(site, spec, where, root=None):
+    """The applicability key: the union line and every condition's question, quoted from
+    .aiqt/core/applicability.toml, and each profile's conditions as that file lists them. A slug, question or
+    profile name must be a non-empty string, and a profile's conditions a non-empty list of declared condition
+    slugs (strings), so no value is rendered through str()."""
+    _rows, _assignments, vocabulary, vocab_text = _quote_data(root)
+    if vocab_text.count(_QUOTE_UNION_LINE) != 1:
+        raise RefusedPage("{}: applicability.toml no longer says {!r}".format(where, _QUOTE_UNION_LINE))
+    conditions = vocabulary.get("condition")
+    profiles = vocabulary.get("profile")
+    if not isinstance(conditions, list) or not conditions or not isinstance(profiles, list) or not profiles:
+        raise RefusedPage("{}: applicability.toml lacks conditions or profiles".format(where))
+    items, declared = [], set()
+    for condition in conditions:
+        if not isinstance(condition, dict):
+            raise RefusedPage("{}: a condition in applicability.toml is malformed".format(where))
+        slug, question = condition.get("slug"), condition.get("question")
+        # "cond-" + slug always starts with a letter, so ID_RE alone would pass an empty slug.
+        if not isinstance(slug, str) or not slug or ID_RE.fullmatch("cond-" + slug) is None \
+                or not isinstance(question, str) or not question.strip():
+            raise RefusedPage("{}: a condition in applicability.toml is malformed".format(where))
+        declared.add(slug)
+        items.append('<li id="cond-{}"><span class="n">{}</span><div><p>{}</p></div></li>'.format(
+            _attr(slug), _t(slug), _t(question)))
+    listed = []
+    for profile in profiles:
+        if not isinstance(profile, dict):
+            raise RefusedPage("{}: a profile in applicability.toml is malformed".format(where))
+        name, names = profile.get("name"), profile.get("conditions")
+        if not isinstance(name, str) or not name.strip() or not isinstance(names, list) or not names:
+            raise RefusedPage("{}: a profile in applicability.toml is malformed".format(where))
+        for value in names:
+            if not isinstance(value, str):
+                raise RefusedPage("{}: profile {!r} in applicability.toml lists a condition that is not a "
+                                  "string".format(where, name))
+            if value not in declared:
+                raise RefusedPage("{}: profile {!r} in applicability.toml lists {!r}, which is not a declared "
+                                  "condition".format(where, name, value))
+        listed.append("<li>{}: {}</li>".format(_t(name), _t(", ".join(names))))
+    return ('<p>{}</p>\n<ol class="clauses">{}</ol>\n<p>Profiles:</p>\n<ul>{}</ul>\n'
+            '<p class="code-note">Quoted from {}.</p>').format(
+                _t(_QUOTE_UNION_LINE), "".join(items), "".join(listed),
+                _external(_QUOTE_BLOB.format(".aiqt/core/applicability.toml"),
+                          "<code>.aiqt/core/applicability.toml</code>"))
+
+
+def _c_conditions(site, doc, where):
+    spec = _need(doc, where, ("component",))
+    return _conditions_html(site, spec, where)
+
+
 def _checked_id(spec, where):
     value = spec.get("id")
     if not isinstance(value, str) or ID_RE.fullmatch(value) is None:
@@ -1552,7 +1873,7 @@ COMPONENTS = {
     "scope": _c_scope, "next": _c_next, "lead": _c_lead, "label": _c_label, "section": _c_section,
     "entry": _c_entry, "prose": _c_prose, "mappings": _c_mappings, "list": _c_list, "figure": _c_figure,
     "srcview": _c_srcview, "pullquote": _c_pullquote, "record": _c_record, "subhead": _c_subhead,
-    "steps": _c_steps,
+    "steps": _c_steps, "quote": _c_quote, "conditions": _c_conditions,
 }
 # Components whose rail key lists the section on the page's rail (specification section 7.6).
 RAIL_BEARING = ("clause", "section", "entry")
@@ -2859,7 +3180,15 @@ _LINES_ROW = "gensrc/status-lines-registered"
 _BUILT_ROW = "gensrc/page-entries-built"
 _HOOKS_ROW = "gensrc/hook-count-pages-declare-hooks-source"
 _MAPPINGS_ROW = "gensrc/mappings-pages-declare-renderer-sources"
+_QUOTE_ROW = "gensrc/quote-pages-declare-rule-sources"
 _FOOTER_SOURCES = ("VERSION", "changelog.toml")
+# The inputs the quote and conditions components read (_quote_data, _quote_html, _conditions_html): a page
+# whose data carries either component declares all of them, and a page that carries neither declares none,
+# apart from the ones it declares for a mappings component (.aiqt/core/rules/ and tools/gen_rules.py are
+# shared).
+_QUOTE_COMPONENTS = ("quote", "conditions")
+_QUOTE_SOURCES = (".aiqt/core/clauses.toml", ".aiqt/core/rules/", ".aiqt/core/applies.toml",
+                  ".aiqt/core/applicability.toml", "tools/gen_rules.py")
 # The inputs a mappings component renders from: the 2 data folders _mappings_data reads and the 4 modules
 # whose functions load and render them. The self-test holds this tuple to _mappings_inputs, which derives the
 # same set from this file's own text (the functions _MAPPINGS_RENDERER calls and the modules, folders and
@@ -2977,7 +3306,7 @@ def _data_carriers(sites=SITES, root=ROOT):
     token in a value that renders as escaped text rather than through _inline counts too, and the self-test's
     -found rows then turn red, so the sets fail closed rather than miss a page. A site with an fs_root key has
     its page data read from that directory, not `root`."""
-    found = {_FOOTER_ROW: set(), _HOOKS_ROW: set(), _MAPPINGS_ROW: set()}
+    found = {_FOOTER_ROW: set(), _HOOKS_ROW: set(), _MAPPINGS_ROW: set(), _QUOTE_ROW: set()}
     for site in sites:
         for page in _load_pages(Path(site.get("fs_root", root)) / site["src"], site["src"]):
             target = "{}/{}".format(site["root"], page["rel"])
@@ -2985,7 +3314,8 @@ def _data_carriers(sites=SITES, root=ROOT):
             strings = _page_strings(page)
             for row, carries in ((_FOOTER_ROW, "control" in names),
                                  (_HOOKS_ROW, any("$HOOK_COUNT" in value for value in strings)),
-                                 (_MAPPINGS_ROW, "mappings" in names)):
+                                 (_MAPPINGS_ROW, "mappings" in names),
+                                 (_QUOTE_ROW, bool(names & set(_QUOTE_COMPONENTS)))):
                 if carries:
                     found[row].add(target)
     return {row: frozenset(targets) for row, targets in found.items()}
@@ -3465,6 +3795,7 @@ def _register_findings(entries, outputs, footer, others, carriers, lines=STATUS_
     its status line, or claim a file kept off the register. `lines` stands in for STATUS_LINES, so the
     self-test can hold the rule for a registered status-line file to a fixture row."""
     rows = {_FOOTER_ROW: [], _LINES_ROW: [], _BUILT_ROW: [], _HOOKS_ROW: [], _MAPPINGS_ROW: []}
+    quote_carriers = carriers.get(_QUOTE_ROW, frozenset())
     for entry in entries:
         if entry["kind"] != "file":
             continue
@@ -3472,11 +3803,18 @@ def _register_findings(entries, outputs, footer, others, carriers, lines=STATUS_
         if target not in outputs:
             rows[_BUILT_ROW].append("{}: declared but not built".format(target))
             continue
-        for row, carries, wanted, holder, thing in (
-                (_FOOTER_ROW, footer in outputs[target], set(_FOOTER_SOURCES), "its page", "the rendered text"),
-                (_HOOKS_ROW, target in carriers[_HOOKS_ROW], {HOOKS_SOURCE}, "its data", "the $HOOK_COUNT token"),
-                (_MAPPINGS_ROW, target in carriers[_MAPPINGS_ROW], set(_MAPPINGS_SOURCES), "its data",
-                 "a mappings component")):
+        maps, quotes = target in carriers[_MAPPINGS_ROW], target in quote_carriers
+        checks = [
+            (_FOOTER_ROW, footer in outputs[target], set(_FOOTER_SOURCES), "its page", "the rendered text"),
+            (_HOOKS_ROW, target in carriers[_HOOKS_ROW], {HOOKS_SOURCE}, "its data", "the $HOOK_COUNT token"),
+            (_MAPPINGS_ROW, maps, set(_MAPPINGS_SOURCES) - (set(_QUOTE_SOURCES) if quotes and not maps else set()),
+             "its data", "a mappings component")]
+        if _QUOTE_ROW in carriers:
+            rows.setdefault(_QUOTE_ROW, [])
+            checks.append((_QUOTE_ROW, quotes,
+                           set(_QUOTE_SOURCES) - (set(_MAPPINGS_SOURCES) if maps and not quotes else set()),
+                           "its data", "a quote or conditions component"))
+        for row, carries, wanted, holder, thing in checks:
             declared = sources & wanted
             if carries and declared != wanted:
                 rows[row].append("{}: {} carries {} but its sources lack {}".format(
@@ -3537,6 +3875,328 @@ def _load_register_mutant(source, directory, tag):
     return module
 
 
+_QUOTE_FIXTURE_RULE = ("---\ncorpus-id: fxrule\norigin: pack\nfamily: aiqt\ntier: 10\nfacet: ACCUR\n"
+                       "slug: fixture-rule\n---\n\n# Fixture rule\n\nFirst clause here. Second\nclause `x` here;"
+                       " third clause.\n\nLater paragraph.\n")
+
+
+_QUOTE_FIXTURE_ROWS = [("fxrule.1", 12, 12, "First clause here."),
+                       ("fxrule.2", 12, 13, "Second\nclause `x` here"),
+                       ("fxrule.3", 13, 13, "third clause.")]
+_QUOTE_FIXTURE_APPLIES = '[assignments]\nfxrule = ["always"]\n'
+_QUOTE_FIXTURE_VOCABULARY = ("# " + _QUOTE_UNION_LINE + '\nversion = 1\n\n[[condition]]\nslug = "always"\n'
+                             'question = "Q?"\n\n[[profile]]\nname = "Chat"\nconditions = ["always"]\n')
+
+
+def _quote_fixture(tmp, rule=_QUOTE_FIXTURE_RULE, rows=None, detail=(), digest_of=_QUOTE_FIXTURE_RULE,
+                   files=None, register=None, applies=_QUOTE_FIXTURE_APPLIES,
+                   vocabulary=_QUOTE_FIXTURE_VOCABULARY, omit=()):
+    """A fixture root under `tmp` for the quote component: one rule file, its register rows, its tags and a
+    vocabulary. `rows` is [(clause id, start line, end line, canonical text)], each optionally followed by a
+    dict of raw TOML values that replace that row's fields (None drops the field). The digest is that of
+    `digest_of` (_QUOTE_FIXTURE_RULE by default), so a changed `rule` no longer matches it unless
+    `digest_of` changes with it. A clause id in `detail` gets layer = "detail"; every other row is core.
+    `files` maps further root-relative paths to their text; `register`, `applies` and `vocabulary` replace
+    the text of clauses.toml, applies.toml and applicability.toml. `rule`, `register`, `applies` and
+    `vocabulary` may be bytes, written as they are. A file name in `omit` (such as "applies.toml" or
+    "rules/accur-fixture.md", relative to .aiqt/core) is not written."""
+    core = Path(tmp) / ".aiqt" / "core"
+
+    def put(name, content):
+        if name in omit:
+            return
+        if isinstance(content, bytes):
+            (core / name).write_bytes(content)
+        else:
+            (core / name).write_text(content, encoding="utf-8")
+
+    (core / "rules").mkdir(parents=True)
+    put("rules/accur-fixture.md", rule)
+    for rel, content in (files or {}).items():
+        (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+        (Path(tmp) / rel).write_text(content, encoding="utf-8")
+    digest = hashlib.sha256(digest_of.encode("utf-8")).hexdigest()
+    if register is None:
+        register = ""
+        for row in (rows if rows is not None else _QUOTE_FIXTURE_ROWS):
+            cid, first, last, text = row[:4]
+            fields = {"clause-id": json.dumps(cid), "corpus-id": '"fxrule"',
+                      "source-path": '".aiqt/core/rules/accur-fixture.md"', "start-line": str(first),
+                      "end-line": str(last), "canonical-text": json.dumps(text),
+                      "source-digest": json.dumps(digest),
+                      "layer": '"detail"' if cid in detail else '"core"'}
+            fields.update(row[4] if len(row) > 4 else {})
+            register += "[[clause]]\n" + "".join("{} = {}\n".format(key, value) for key, value in fields.items()
+                                                 if value is not None) + "\n"
+    put("clauses.toml", register)
+    put("applies.toml", applies)
+    put("applicability.toml", vocabulary)
+    return Path(tmp)
+
+
+def _quote_self_test(expect, accepted):
+    """Rows for the quote and conditions components against fixture roots (never the live register; the four
+    key rows at the end are refused before any register is read)."""
+    ids = ["fxrule.1", "fxrule.2", "fxrule.3"]
+    rel = ".aiqt/core/rules/accur-fixture.md"
+    first, second, third = _QUOTE_FIXTURE_ROWS
+    outside = ".aiqt/core/rules/../../../outside.md"
+    bogus = _QUOTE_FIXTURE_RULE.replace("facet: ACCUR", "facet: BOGUS")
+    no_h1 = _QUOTE_FIXTURE_RULE.replace("# Fixture rule", "Fixture rule")
+    bad_frontmatter = _QUOTE_FIXTURE_RULE.replace("tier: 10", "tier 10")
+    listed = "fx: clauses must be a non-empty list of distinct clause ids"
+    window = "fx: fxrule.1 has a line window outside " + rel
+    crosses = "fx: a clause crosses a paragraph boundary in " + rel
+    no_tags = "fx: fxrule has no tags in .aiqt/core/applies.toml"
+    lacks = ("quote data: a clauses.toml row lacks one of clause-id, corpus-id, source-path, start-line, "
+             "end-line, canonical-text, source-digest, layer")
+    absent = os.strerror(errno.ENOENT)
+    not_toml = "clause = \n"
+    too_deep = "a = " + "[" * 5000 + "]" * 5000 + "\n"
+    try:
+        tomllib.loads(not_toml)
+        toml_error = "(the fixture parsed)"
+    except ValueError as exc:
+        toml_error = str(exc)
+    try:
+        b"\xff".decode("utf-8")
+        utf8_error = "(the fixture decoded)"
+    except UnicodeError as exc:
+        utf8_error = str(exc)
+    # One row per register field: a value of the wrong type (raw TOML), refused by _quote_data's type check.
+    wrong_type = [("quote/register-{}-wrong-type".format(name),
+                   {"rows": [first + ({name: value},), second, third]}, ids, None, "quote data: a clauses.toml row's {} is not {}".format(
+                       name, "a whole number" if name in ("start-line", "end-line") else "a string"))
+                  for name, value in (("clause-id", "1"), ("corpus-id", "1"), ("source-path", "1"),
+                                      ("start-line", '"12"'), ("end-line", '"12"'), ("canonical-text", "1"),
+                                      ("source-digest", "1"), ("layer", "1"))]
+
+    def refused(name, callable_, *args, reason):
+        """callable_(*args) must raise RefusedPage whose whole message is `reason`. Another message, another
+        exception or no refusal fails the row named `name`, and the rows after it still run, so each row
+        tests its own check: with that check gone, a later check's refusal or a crash fails the row."""
+        try:
+            callable_(*args)
+        except RefusedPage as exc:
+            expect(name, str(exc) == reason, "expected the refusal {!r}, got {!r}".format(reason, str(exc)))
+            return
+        except Exception as exc:  # a crash with the check gone fails this row, not the whole self-test
+            expect(name, False, "expected the refusal {!r}, got {}: {}".format(reason, type(exc).__name__, exc))
+            return
+        expect(name, False, "expected the refusal {!r}, got none".format(reason))
+
+    # One refusal row per RefusedPage check in _quote_data and _quote_html, and one per part of a compound
+    # check: (row, _quote_fixture keywords, clauses, facet or None, the exact refusal). Each input passes every
+    # other check, so the row fails when its own check (or its own part) is removed.
+    cases = tuple(wrong_type) + (
+        ("quote/data-unreadable", {"omit": ("applies.toml",)}, ids, None,
+         "quote data: cannot read .aiqt/core/applies.toml ({})".format(absent)),
+        ("quote/data-too-deep", {"vocabulary": too_deep}, ids, None,
+         "quote data: .aiqt/core/applicability.toml nests too deeply"),
+        ("quote/data-not-toml", {"register": not_toml}, ids, None,
+         "quote data: .aiqt/core/clauses.toml is not UTF-8 TOML ({})".format(toml_error)),
+        ("quote/data-not-utf8", {"applies": b"\xff"}, ids, None,
+         "quote data: .aiqt/core/applies.toml is not UTF-8 TOML ({})".format(utf8_error)),
+        ("quote/register-clause-not-a-list", {"register": "clause = 1\n"}, ids, None,
+         "quote data: clauses.toml clause is not an array of tables"),
+        # true is a TOML boolean, which Python's isinstance(True, int) would pass as line 1.
+        ("quote/register-start-line-boolean", {"rows": [first + ({"start-line": "true"},), second, third]}, ids,
+         None, "quote data: a clauses.toml row's start-line is not a whole number"),
+        ("quote/register-id-repeated", {"rows": [first, second, third, first]}, ids, None,
+         "quote data: clause id 'fxrule.1' appears twice in clauses.toml"),
+        ("quote/rule-unreadable", {"omit": ("rules/accur-fixture.md",)}, ids, None,
+         "fx: cannot read {} ({})".format(rel, absent)),
+        ("quote/rule-not-utf8", {"rule": b"\xff" + _QUOTE_FIXTURE_RULE.encode("utf-8")}, ids, None,
+         "fx: {} is not UTF-8 ({})".format(rel, utf8_error)),
+        # The line count is unchanged and the digest follows the edit, so only the H1 check refuses it.
+        ("quote/no-h1", {"rule": no_h1, "digest_of": no_h1}, ids, None, "fx: {} has no H1 heading".format(rel)),
+        ("quote/frontmatter-malformed", {"rule": bad_frontmatter, "digest_of": bad_frontmatter}, ids, None,
+         "fx: {} has malformed frontmatter (accur-fixture.md: bad frontmatter line 'tier 10')".format(rel)),
+        ("quote/facet-empty", {}, ids, "", "fx: facet must be a non-empty string"),
+        ("quote/facet-not-text", {}, ids, 1, "fx: facet must be a non-empty string"),
+        # An unlisted clause runs from the quoted paragraph into the next: only "ends by the paragraph end"
+        # refuses it (the next paragraph holds no named clause, so it is never checked).
+        ("quote/crosses-out-of-paragraph", {"rows": [first, second, third,
+                                                     ("fxrule.4", 13, 15, "third clause.\n\nLater")]},
+         ids, None, crosses),
+        # An unlisted clause runs into the quoted paragraph from the one before, which holds no named clause:
+        # only "starts at or after the paragraph start" refuses it.
+        ("quote/crosses-into-paragraph", {"rows": [first, second, third,
+                                                   ("fxrule.4", 13, 15, "third clause.\n\nLater"),
+                                                   ("fxrule.5", 15, 15, "paragraph.")]},
+         ["fxrule.5"], None, crosses),
+        ("quote/clauses-not-a-list", {}, "fxrule.1", None, listed),
+        ("quote/clauses-empty", {}, [], None, listed),
+        ("quote/clauses-not-text", {}, [1], None, listed),
+        ("quote/clauses-repeated", {}, ids + ["fxrule.1"], None, listed),
+        ("quote/unknown-id", {}, ["fxrule.9"], None, "fx: 'fxrule.9' is not in .aiqt/core/clauses.toml"),
+        ("quote/non-core", {"detail": ("fxrule.3",)}, ids, None, "fx: 'fxrule.3' is not a core clause"),
+        ("quote/two-files", {"rows": [first, second, third, ("fxrule.4", 15, 15, "Later paragraph.", {
+            "source-path": json.dumps(".aiqt/core/rules/accur-other.md")})],
+            "files": {".aiqt/core/rules/accur-other.md": _QUOTE_FIXTURE_RULE}},
+         ["fxrule.1", "fxrule.4"], None, "fx: one quote names clauses of one rule file"),
+        # The file exists outside the rules folder and matches its rows, so only the path check refuses it.
+        ("quote/path-outside-rules", {"rows": [row + ({"source-path": json.dumps(outside)},)
+                                               for row in _QUOTE_FIXTURE_ROWS],
+                                      "files": {"outside.md": _QUOTE_FIXTURE_RULE}},
+         ids, None, "fx: {!r} is not a rule file path".format(outside)),
+        # The edit is outside every clause text, so only the digest check can refuse this root.
+        ("quote/digest-mismatch",
+         {"rule": _QUOTE_FIXTURE_RULE.replace("Later paragraph.", "Later paragraph, edited.")},
+         ids, None, "fx: fxrule.1 source-digest does not match " + rel),
+        ("quote/window-start-zero", {"rows": [("fxrule.1", 0, 12, first[3]), second, third]}, ids, None, window),
+        ("quote/window-past-end", {"rows": [("fxrule.1", 12, 99, first[3]), second, third]}, ids, None, window),
+        ("quote/window-reversed", {"rows": [("fxrule.1", 13, 12, first[3]), second, third]}, ids, None, window),
+        ("quote/canonical-absent", {"rows": [("fxrule.1", 12, 12, "Absent text."), second, third]}, ids, None,
+         "fx: fxrule.1 canonical-text is not once in lines 12 to 12 of " + rel),
+        ("quote/canonical-twice", {"rows": [("fxrule.1", 12, 13, "here"), second, third]}, ids, None,
+         "fx: fxrule.1 canonical-text is not once in lines 12 to 13 of " + rel),
+        ("quote/crosses-paragraphs", {"rows": [first, second, ("fxrule.3", 13, 15, "third clause.\n\nLater "
+                                                                "paragraph.")]},
+         ids, None, "fx: a clause crosses a paragraph boundary in " + rel),
+        ("quote/unlisted-clause", {}, ids[:2], None,
+         "fx: the quoted paragraph also holds fxrule.3; list them or quote another paragraph"),
+        ("quote/outside-body", {"rows": list(_QUOTE_FIXTURE_ROWS) + [("fxrule.4", 10, 10, "Fixture rule")]},
+         ids + ["fxrule.4"], None, "fx: a named clause lies outside the rule body of " + rel),
+        # The rule file itself names the unknown facet, so only the facet list refuses it.
+        ("quote/facet-unknown", {"rule": bogus, "digest_of": bogus}, ids, "BOGUS",
+         "fx: facet 'BOGUS' is not one of ACCUR, INTEG, QUALI, TRUST, COST"),
+        ("quote/facet-mismatch", {}, ids, "TRUST", "fx: {} names facet 'ACCUR', not 'TRUST'".format(rel)),
+        ("quote/tags-missing", {"applies": '[assignments]\nother = ["always"]\n'}, ids, None, no_tags),
+        ("quote/tags-not-a-list", {"applies": '[assignments]\nfxrule = "always"\n'}, ids, None, no_tags),
+        ("quote/tags-empty", {"applies": "[assignments]\nfxrule = []\n"}, ids, None, no_tags),
+        ("quote/tags-not-text", {"applies": "[assignments]\nfxrule = [1]\n"}, ids, None, no_tags),
+        ("quote/tags-undeclared", {"applies": '[assignments]\nfxrule = ["no-such-condition"]\n'}, ids, None,
+         "fx: fxrule has tag 'no-such-condition', which is not a condition in .aiqt/core/applicability.toml"),
+        # The register row names another rule than the frontmatter does; the tags are still found through
+        # the frontmatter's corpus-id, so only the corpus-id comparison refuses it.
+        ("quote/corpus-id-mismatch", {"rows": [first + ({"corpus-id": '"zzzzzz"'},), second, third]}, ids, None,
+         "fx: fxrule.1 corpus-id 'zzzzzz' is not the corpus-id 'fxrule' of " + rel),
+        ("quote/overlap", {"rows": [first, ("fxrule.2", 12, 13, "here. Second\nclause `x` here"), third]},
+         ids, None, "fx: clauses fxrule.2 overlap another clause"),
+        # A clause that ends inside a word: the pieces, joined with spaces, split that word.
+        ("quote/pieces-rejoin", {"rows": [("fxrule.1", 12, 12, "First cla"), second, third]}, ids, None,
+         "fx: the quoted pieces do not give back the paragraph"),
+        ("quote/register-row-field", {"rows": [first, second, third + ({"layer": None},)]}, ids, None, lacks),
+        ("quote/register-row-not-a-table", {"register": "clause = [1]\n"}, ids, None, lacks),
+        ("quote/no-assignments", {"applies": "version = 1\n"}, ids, None,
+         "quote data: applies.toml has no [assignments] table"),
+    )
+    vocabulary = _QUOTE_FIXTURE_VOCABULARY
+    condition = '[[condition]]\nslug = "always"\nquestion = "Q?"\n\n'
+    profile = '[[profile]]\nname = "Chat"\nconditions = ["always"]\n'
+    union = "fx: applicability.toml no longer says {!r}".format(_QUOTE_UNION_LINE)
+    lists = "fx: applicability.toml lacks conditions or profiles"
+    bad_condition = "fx: a condition in applicability.toml is malformed"
+    bad_profile = "fx: a profile in applicability.toml is malformed"
+    # One refusal row per check in _conditions_html, and one per part of a compound check: (row,
+    # applicability.toml text, the exact refusal).
+    vocabulary_cases = (
+        ("quote/conditions-not-a-list", vocabulary.replace(condition, 'condition = "always"\n\n'), lists),
+        ("quote/profiles-not-a-list", vocabulary.replace(profile, "").replace(
+            "version = 1\n", 'version = 1\nprofile = "Chat"\n'), lists),
+        ("quote/condition-not-a-table", vocabulary.replace(condition, "condition = [1]\n\n"), bad_condition),
+        ("quote/profile-not-a-table", vocabulary.replace(profile, "").replace(
+            "version = 1\n", "version = 1\nprofile = [1]\n"), bad_profile),
+        ("quote/conditions-union-absent", vocabulary.replace("# " + _QUOTE_UNION_LINE + "\n", ""), union),
+        ("quote/conditions-union-twice", "# " + _QUOTE_UNION_LINE + "\n" + vocabulary, union),
+        ("quote/conditions-none", vocabulary.replace(condition, ""), lists),
+        ("quote/conditions-empty", vocabulary.replace(condition, "condition = []\n\n"), lists),
+        ("quote/profiles-none", vocabulary.replace(profile, ""), lists),
+        ("quote/profiles-empty", vocabulary.replace(profile, "").replace("version = 1\n",
+                                                                         "version = 1\nprofile = []\n"), lists),
+        ("quote/condition-slug-not-text", vocabulary.replace('slug = "always"', "slug = 3"), bad_condition),
+        ("quote/condition-slug-not-an-id", vocabulary.replace('slug = "always"', 'slug = "two words"'),
+         bad_condition),
+        ("quote/condition-question-missing", vocabulary.replace('question = "Q?"\n', ""), bad_condition),
+        ("quote/profile-name-missing", vocabulary.replace('name = "Chat"\n', ""), bad_profile),
+        ("quote/profile-conditions-not-a-list",
+         vocabulary.replace('conditions = ["always"]', 'conditions = "always"'), bad_profile),
+        # An empty slug: "cond-" alone matches ID_RE, so only the non-empty check refuses it.
+        ("quote/condition-slug-empty", vocabulary.replace('slug = "always"', 'slug = ""'), bad_condition),
+        ("quote/condition-question-empty", vocabulary.replace('question = "Q?"', 'question = " "'),
+         bad_condition),
+        ("quote/profile-name-empty", vocabulary.replace('name = "Chat"', 'name = ""'), bad_profile),
+        ("quote/profile-conditions-empty", vocabulary.replace('conditions = ["always"]', "conditions = []"),
+         bad_profile),
+        # A profile's conditions item that is not a string; 1 is hashable, so with this check gone the
+        # declared-slug check refuses it with its own message and the row still fails.
+        ("quote/profile-condition-not-text", vocabulary.replace('conditions = ["always"]', "conditions = [1]"),
+         "fx: profile 'Chat' in applicability.toml lists a condition that is not a string"),
+        ("quote/profile-condition-undeclared",
+         vocabulary.replace('conditions = ["always"]', 'conditions = ["always", "no-such-slug"]'),
+         "fx: profile 'Chat' in applicability.toml lists 'no-such-slug', which is not a declared condition"),
+    )
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-quote-") as tmp:
+        root = _quote_fixture(Path(tmp) / "ok")
+        out = accepted("quote/renders", _quote_html, None, {"clauses": ids, "facet": "ACCUR"}, "fx", root)
+        whole = "<p>First clause here. Second clause <code>x</code> here; third clause.</p>"
+        expect("quote/word-for-word", whole in out and "Later paragraph" not in out, out)
+        expect("quote/footer", "lines 12 to 13, paragraph 1 of 2" in out and 'href="#cond-always"' in out, out)
+        # Layout rows: the rule's own title leads, and the clause ids are a small secondary reference in the
+        # footer, each in a .mono span (white-space: nowrap in baseline.css), never a column beside the text.
+        expect("quote/title-leads", out.startswith('<p class="rule-name"><strong>Fixture rule</strong></p>\n<p>'),
+               out)
+        expect("quote/ids-secondary", 'Clause ids: <span class="mono">fxrule.1</span>, <span class="mono">'
+               'fxrule.2</span>, <span class="mono">fxrule.3</span>. Applies:' in out
+               and 'class="n"' not in out and "<ol" not in out, out)
+        css = (ROOT / "site" / "draft" / "assets" / "baseline" / "baseline.css").read_text(encoding="utf-8")
+        expect("quote/ids-nowrap", re.search(r"(?m)^td\.id, \.mono \{[^}]*white-space: nowrap;", css) is not None,
+               "baseline.css has no .mono rule with white-space: nowrap")
+        # The card: a card quote renders in the coloured callout, its opening ordering sentence as the
+        # coloured line (the same words once the spans are removed), and nothing else in the card.
+        ordered = _QUOTE_FIXTURE_RULE.replace("First clause here.", _QUOTE_ORDERING + " First clause here.")
+        card_root = _quote_fixture(Path(tmp) / "card", rule=ordered, digest_of=ordered)
+        card_out = accepted("quote/card-renders", _quote_html, None, {"clauses": ids, "card": True}, "fx",
+                            card_root)
+        expect("quote/card-coloured-ordering", '<div class="callout rule"><p class="ordering">'
+               + _QUOTE_ORDERING_HTML + "</p>" + whole + "</div>" in card_out, card_out)
+        expect("quote/card-ordering-words", re.sub(r"<[^>]*>", "", _QUOTE_ORDERING_HTML).replace("&gt;", ">")
+               == _QUOTE_ORDERING, _QUOTE_ORDERING_HTML)
+        expect("quote/card-no-status", all(word not in card_out for word in (
+            'class="control"', "Version", "Status", "Unreleased", "release")), card_out)
+        refused("quote/card-no-ordering", _quote_html, None, {"clauses": ids, "card": True}, "fx", root,
+                reason="fx: a card quote does not open with the ordering {!r}".format(_QUOTE_ORDERING))
+        refused("quote/card-not-boolean", _quote_html, None, {"clauses": ids, "card": "yes"}, "fx", root,
+                reason="fx: card must be a boolean")
+        cond = accepted("quote/conditions", _conditions_html, None, {}, "fx", root)
+        expect("quote/conditions-quoted", _QUOTE_UNION_LINE in cond and '<li id="cond-always">' in cond, cond)
+        for number, (name, keywords, clauses, facet, reason) in enumerate(cases):
+            spec = {"clauses": clauses} if facet is None else {"clauses": clauses, "facet": facet}
+            refused(name, _quote_html, None, spec, "fx", _quote_fixture(Path(tmp) / "case-{}".format(number),
+                                                                       **keywords), reason=reason)
+        for number, (name, text, reason) in enumerate(vocabulary_cases):
+            refused(name, _conditions_html, None, {}, "fx",
+                    _quote_fixture(Path(tmp) / "vocabulary-{}".format(number), vocabulary=text), reason=reason)
+        gap = _quote_fixture(Path(tmp) / "gap", rows=[("fxrule.1", 12, 12, "First clause"),
+                                                       ("fxrule.2", 12, 13, "Second\nclause `x` here"),
+                                                       ("fxrule.3", 13, 13, "third clause.")])
+        gap_out = accepted("quote/gap-kept", _quote_html, None, {"clauses": ids}, "fx", gap)
+        expect("quote/gap-kept-unlabelled", whole in gap_out, gap_out)
+    # The Markdown screen refuses each mark _quote_inline names, one row per mark (the "[" row holds no "](",
+    # and the "](" row no "["); other marks stay plain text, and the text is escaped inside and outside <code>.
+    marks = 'fx: quoted text holds "*", "[" or "](", or an odd number of backticks'
+    refused("quote/markdown-star", _quote_inline, "an *emphasis* word", "fx", reason=marks)
+    refused("quote/markdown-link", _quote_inline, "a [link](x) here", "fx", reason=marks)
+    refused("quote/markdown-bracket", _quote_inline, "a [b] c", "fx", reason=marks)
+    refused("quote/markdown-link-close", _quote_inline, "a ](x) c", "fx", reason=marks)
+    refused("quote/markdown-odd-backtick", _quote_inline, "a `code span", "fx", reason=marks)
+    plain = accepted("quote/markdown-other-plain", _quote_inline, "a _b_ c\n# d", "fx")
+    expect("quote/markdown-other-plain-text", plain == "a _b_ c # d", plain)
+    escaped = accepted("quote/escaped-text", _quote_inline, "a <b> & c", "fx")
+    expect("quote/escaped-text", escaped == "a &lt;b&gt; &amp; c", escaped)
+    escaped_code = accepted("quote/escaped-code", _quote_inline, "`<c> & d`", "fx")
+    expect("quote/escaped-code", escaped_code == "<code>&lt;c&gt; &amp; d</code>", escaped_code)
+    refused("quote/no-html-key", COMPONENTS["quote"], None,
+            {"component": "quote", "clauses": ids, "html": "<p>x</p>"}, "fx", reason="fx: unknown key(s) html")
+    refused("quote/missing-clauses-key", COMPONENTS["quote"], None, {"component": "quote"}, "fx",
+            reason="fx: missing key(s) clauses")
+    refused("quote/conditions-no-html-key", COMPONENTS["conditions"], None,
+            {"component": "conditions", "html": "<p>x</p>"}, "fx", reason="fx: unknown key(s) html")
+    refused("quote/conditions-missing-component-key", COMPONENTS["conditions"], None, {}, "fx",
+            reason="fx: missing key(s) component")
+
+
 def _self_test():
     """The self-test cases, with the fixture second site written to a temporary directory that lasts for
     the whole run."""
@@ -3551,10 +4211,15 @@ def _self_test_cases(fixture_root):
         if not ok:
             failures.append("{}: {!r}".format(name, detail))
 
-    def refused(name, callable_, *args):
+    def refused(name, callable_, *args, reason=None):
+        """The message of the RefusedPage callable_(*args) raises, or "" with a failure named `name` when it
+        raises none. With `reason`, a refusal whose message does not hold `reason` also fails the row, so the
+        row tests its own check and not whichever check refuses first."""
         try:
             callable_(*args)
         except RefusedPage as exc:
+            if reason is not None and reason not in str(exc):
+                failures.append("{}: expected a refusal holding {!r}, got {}".format(name, reason, exc))
             return str(exc)
         failures.append("{}: expected a refusal".format(name))
         return ""
@@ -3567,6 +4232,8 @@ def _self_test_cases(fixture_root):
         except RefusedPage as exc:
             failures.append("{}: expected no refusal, got {}".format(name, exc))
             return ""
+
+    _quote_self_test(expect, accepted)
 
     # The declared build is the promoted one (base "/", pages at each live root); most fixtures below are
     # the same pages built in their staged form (staged_sites), so the staging rules keep their cases. The
