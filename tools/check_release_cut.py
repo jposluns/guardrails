@@ -45,12 +45,16 @@ strings). Its shape is checked by opf/tools/_semver.unreleased_problem; a
 malformed table in either snapshot, a suffixed version such as "1.1.1-dev"
 included, cannot be evaluated (exit 2). Whenever the head carries [unreleased]
 and the release identities are unchanged, its version must be above the latest
-release (exit 1); adding, editing or removing it without a cut is otherwise
+release and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0, with no
+skip and no over-raise (exit 1; opf/tools/_semver.successor_problem, which
+exempts only the first aligned release pair 1.0.5 -> 1.1.1); adding, editing or removing it without a cut is otherwise
 allowed, under the declaration and date rules above. A cut folds [unreleased]
 into the release: when the base carries [unreleased], the appended identity
 must equal its version (exit 1), and on every cut the head must no longer carry
 [unreleased] (exit 1); development reopens in a later change, after RELEASING
-step 6b. A cut from a base without [unreleased] is judged as before. The
+step 6b. Every append cut, whether or not the base carried [unreleased], must
+append the direct successor of the base's latest release under the same rule
+and exemption (exit 1); an initialize cut has no latest release to follow. The
 declaration schema is unchanged and stays bare SemVer.
 
 A declaration is author-controlled intent, not authorization or readiness.
@@ -123,7 +127,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "opf" / "tools"))
-from _semver import _parse, unreleased_problem  # noqa: E402
+from _semver import _parse, successor_problem, unreleased_problem  # noqa: E402
 
 CHANGELOG = "changelog.toml"
 DECLARATION = ".aiqt/release-cut.toml"
@@ -222,15 +226,20 @@ def parse_changelog_document(raw, label):
 
 
 def unreleased_refusal(unreleased, rows):
-    """Return why a parsed [unreleased] table does not plan a version above the latest release
-    row, else None (also None when there is no table)."""
+    """Return why a parsed [unreleased] table does not plan the direct successor of the latest release
+    row, else None (also None when there is no table). The planned version must be above the latest
+    release and its direct successor (_semver.successor_problem: no skip, no over-raise), with the one
+    first-aligned-release pair that helper exempts."""
     if unreleased is None:
         return None
     value = unreleased.get("version")
     planned = _parse(value) if isinstance(value, str) else None
     latest = rows[-1]["version"]
     if planned is not None and planned > _parse(latest):
-        return None
+        skip = successor_problem(latest, value)
+        if skip is None:
+            return None
+        return "[unreleased] version {!r} {}; it must name the planned next release".format(value, skip)
     # The diagnostic stays total for any value, even with the shape guard mutated away.
     return ("[unreleased] version {!r} is not above the latest release {}; it must name the planned"
             " next release".format(value, latest))
@@ -389,6 +398,14 @@ def evaluate_transition(base_changelog_bytes_or_absent, head_changelog_bytes,
     if base_unreleased is not None and after[-1] != base_unreleased.get("version"):
         return 1, ("the cut must release the declared [unreleased] version "
                    + str(base_unreleased.get("version")) + "; it appends " + after[-1])
+    # The appended release itself is the direct successor of the base's latest release (no skip, no
+    # over-raise; _semver.successor_problem with its one exempt pair), whether or not the base carried
+    # [unreleased]: a base [unreleased] that entered without this check, and a cut from a base with no
+    # [unreleased], are judged here too. An initialize (empty base) has no latest release to follow.
+    if before:
+        skip = successor_problem(before[-1], after[-1])
+        if skip is not None:
+            return 1, "the cut appends " + after[-1] + ", which " + skip
     if head_unreleased is not None:
         return 1, "a cut folds [unreleased] into the release; reopen after step 6b"
     if head_pending is not None:
@@ -961,8 +978,11 @@ def test_cases():
     add("ci-base-ref", 0, tweak="ci-base-ref")
     add("ci-merge-cut", 0, after=cut, new=declaration, tweak="ci-merge")
     add("ci-merge-undeclared", 1, after=cut, tweak="ci-merge")
-    relabel = fixture_changelog(["1.0.0", "1.2.0"])
-    stale_declaration = fixture_declaration(base, following="1.2.0")
+    # The candidate appends a valid direct successor (1.0.1) of the stale base's latest release, so the
+    # stale comparison (first-parent-binding mutated away) is accepted and only the binding refuses it;
+    # against the advanced target (1.0.0, 1.1.0) it is still a relabel (exit 1).
+    relabel = fixture_changelog(["1.0.0", "1.0.1"])
+    stale_declaration = fixture_declaration(base, following="1.0.1")
     for name, expected in (("ci-stale-tracking", 2), ("ci-fresh-tracking", 1),
                            ("base-ref-only-stale", 2), ("base-ref-only-fresh", 1)):
         add(name, expected, after=relabel, new=stale_declaration, tweak=name)
@@ -1059,15 +1079,54 @@ def test_cases():
     # [unreleased]: the planned next release, folded into the appended release by a cut.
     planned = base + b'\n[unreleased]\nversion = "1.1.0"\ntitle = "Next"\nitems = ["planned note"]\n'
     add("unreleased-add", 0, after=planned)
+    # The edit raises the plan to another direct successor of 1.0.0 (an edit to 1.2.0 now skips 1.1.0).
     add("unreleased-edit", 0, before=planned,
-        after=planned.replace(b'"1.1.0"', b'"1.2.0"').replace(b'"planned note"', b'"curated"'))
+        after=planned.replace(b'"1.1.0"', b'"2.0.0"').replace(b'"planned note"', b'"curated"'))
+    # The planned version must be a direct successor of the latest release 1.0.0: 1.0.1, 1.1.0 or 2.0.0.
+    add("unreleased-successor-patch", 0, after=planned.replace(b'"1.1.0"', b'"1.0.1"'))
+    add("unreleased-successor-minor", 0, after=planned)
+    add("unreleased-successor-major", 0, after=planned.replace(b'"1.1.0"', b'"2.0.0"'))
+    add("unreleased-skip", 1, after=planned.replace(b'"1.1.0"', b'"1.0.2"'))
+    add("unreleased-edit-skip", 1, before=planned, after=planned.replace(b'"1.1.0"', b'"1.2.0"'))
+    add("unreleased-over-raise", 1, after=planned.replace(b'"1.1.0"', b'"1.1.1"'))
+    # The one exemption, the first aligned release (latest 1.0.5, planned 1.1.1), and its scope: the
+    # same planned version over another latest, and another planned version over 1.0.5, are refused.
+    aligned = fixture_changelog(["1.0.5"])
+    add("unreleased-exempt-first-aligned", 0, before=aligned,
+        after=aligned + b'\n[unreleased]\nversion = "1.1.1"\n')
+    add("unreleased-exempt-other-latest", 1, before=fixture_changelog(["1.0.4"]),
+        after=fixture_changelog(["1.0.4"]) + b'\n[unreleased]\nversion = "1.1.1"\n')
+    add("unreleased-exempt-other-planned", 1, before=aligned,
+        after=aligned + b'\n[unreleased]\nversion = "1.1.2"\n')
+    # A cut appends the direct successor of the base's latest release, with or without a base [unreleased]:
+    # each kind passes, a skip or an over-raise is refused (also when a base [unreleased] that entered
+    # without the check planned it), and the exempt pair is the only non-successor cut admitted.
+    add("cut-successor-patch", 0, after=fixture_changelog(["1.0.0", "1.0.1"]),
+        new=fixture_declaration(base, following="1.0.1"))
+    add("cut-successor-major", 0, after=fixture_changelog(["1.0.0", "2.0.0"]),
+        new=fixture_declaration(base, following="2.0.0"))
+    add("cut-skip", 1, after=fixture_changelog(["1.0.0", "1.2.0"]),
+        new=fixture_declaration(base, following="1.2.0"))
+    add("cut-over-raise", 1, after=fixture_changelog(["1.0.0", "1.1.1"]),
+        new=fixture_declaration(base, following="1.1.1"))
+    skipping_plan = base + b'\n[unreleased]\nversion = "1.2.0"\n'
+    add("cut-skip-from-unreleased", 1, before=skipping_plan, after=fixture_changelog(["1.0.0", "1.2.0"]),
+        new=fixture_declaration(skipping_plan, following="1.2.0"))
+    aligned_plan = aligned + b'\n[unreleased]\nversion = "1.1.1"\n'
+    add("cut-exempt-first-aligned", 0, before=aligned_plan, after=fixture_changelog(["1.0.5", "1.1.1"]),
+        new=fixture_declaration(aligned_plan, previous="1.0.5", following="1.1.1"))
+    add("cut-exempt-other-latest", 1, before=fixture_changelog(["1.0.4"]),
+        after=fixture_changelog(["1.0.4", "1.1.1"]),
+        new=fixture_declaration(fixture_changelog(["1.0.4"]), previous="1.0.4", following="1.1.1"))
     add("unreleased-remove-no-cut", 0, before=planned)
     add("unreleased-unchanged", 0, before=planned, after=planned)
     add("unreleased-equal-latest", 1, after=planned.replace(b'"1.1.0"', b'"1.0.0"'))
     add("unreleased-below-latest", 1, after=planned.replace(b'"1.1.0"', b'"0.9.0"'))
     add("unreleased-fold", 0, before=planned, after=cut, new=fixture_declaration(planned))
-    add("unreleased-fold-skips", 1, before=planned, after=fixture_changelog(["1.0.0", "1.2.0"]),
-        new=fixture_declaration(planned, following="1.2.0"))
+    # The cut appends 2.0.0, a valid direct successor of 1.0.0 above the declared 1.1.0, so only the fold
+    # check refuses it (a skip such as 1.2.0 would also meet the append-cut successor check).
+    add("unreleased-fold-skips", 1, before=planned, after=fixture_changelog(["1.0.0", "2.0.0"]),
+        new=fixture_declaration(planned, following="2.0.0"))
     add("unreleased-fold-keeps", 1, before=planned, after=cut + b'\n[unreleased]\nversion = "1.1.0"\n',
         new=fixture_declaration(planned))
     add("unreleased-reopen-in-cut", 1, after=cut + b'\n[unreleased]\nversion = "1.2.0"\n',
@@ -2797,9 +2856,10 @@ runpy.run_path(path, run_name="__main__")
 # Like the table's 680 s, these sums count bounds and post-kill waits only: each launch's fork and exec and each
 # wait's poll overshoot are not in them and are not bounded by them.
 # Outside the census, the fixture cases and the mutation replays run their children through observe, each
-# call under subprocess.run's TIMEOUT = 30 s bound: the 242 fixture cases of test_cases() make 243 observe
-# calls (one each, and push-protected's push-bare call), at most 243 * 30 = 7290 s, and the 29 mutation
-# replays, run only under --red-on-revert, make one observe call each, at most 29 * 30 = 870 s. A call that
+# call under subprocess.run's TIMEOUT = 30 s bound: the 326 fixture cases of test_cases() make 327 observe
+# calls (one each, and push-protected's push-bare call), at most 327 * 30 = 9810 s, and the 84 mutation
+# replays (59 listed entries and 25 release-date-off entries, one per refused date case), run only under
+# --red-on-revert, make one observe call each, at most 84 * 30 = 2520 s. A call that
 # reaches its bound raises and ends the run, so each call can spend at most just under its bound.
 # Not summed here, each with no bound summed above: the fixture builds' git calls (each under its own
 # TIMEOUT s bound, several per case, so their bounds would add thousands of seconds), observe's own git
@@ -2812,11 +2872,11 @@ runpy.run_path(path, run_name="__main__")
 # of 23.9 at its start and 29.6 at its end, took 367.0 s wall and passed, its replays (the close-sweep
 # reverts and the mutation replays) 12.1 s of it (from its entry-restore line to its last line).
 # The worst case over those terms: a --self-test run's bounded terms come to at most 680 (table) + 945 (census
-# rows) + 7290 (fixture observe calls) = 8915 s (BOUND, leaving out each launch's fork and exec and each wait's
-# poll overshoot, as above), and the parts not summed add about 171 s (MEASURED, with no bound), about 9086 s; a
-# --red-on-revert run's bounded terms come to at most 8915 + 880 (flips) + 870 (mutation replays) = 10665 s
+# rows) + 9810 (fixture observe calls) = 11435 s (BOUND, leaving out each launch's fork and exec and each wait's
+# poll overshoot, as above), and the parts not summed add about 171 s (MEASURED, with no bound), about 11606 s; a
+# --red-on-revert run's bounded terms come to at most 11435 + 880 (flips) + 2520 (mutation replays) = 14835 s
 # (BOUND, with the same exclusions), and the parts not summed add about 171 + 12.1 = 183.1 s (MEASURED), about
-# 10848.1 s. Neither total is a ceiling on a run's wall time: its measured parts have no bound. Both exceed the
+# 15018.1 s. Neither total is a ceiling on a run's wall time: its measured parts have no bound. Both exceed the
 # 1200 s default member bound, as do the census bounds alone (680 + 945 + 880 = 2505 s), so the member carries
 # its own 2700 s entry in tools/selftest_git_fixture_env.py. That entry is BELOW the worst case ON PURPOSE, a
 # deliberate shorter deadline under the kill-timeout rule: the 30 s observe bounds summed are a ceiling no run
@@ -4918,6 +4978,24 @@ def _self_test_isolated(red_on_revert):
                     "a cut folds [unreleased] into the release; reopen after step 6b",
                 "unreleased-equal-latest": "is not above the latest release 1.0.0",
                 "unreleased-below-latest": "is not above the latest release 1.0.0",
+                "unreleased-skip": "'1.0.2' is not a direct successor of the latest release 1.0.0 "
+                                   "(skips a version",
+                "unreleased-edit-skip": "'1.2.0' is not a direct successor of the latest release 1.0.0 "
+                                        "(skips a version",
+                "unreleased-over-raise": "'1.1.1' is not a direct successor of the latest release 1.0.0 "
+                                         "(over-raises",
+                "unreleased-exempt-other-latest": "'1.1.1' is not a direct successor of the latest "
+                                                  "release 1.0.4",
+                "unreleased-exempt-other-planned": "'1.1.2' is not a direct successor of the latest "
+                                                   "release 1.0.5",
+                "cut-skip": "the cut appends 1.2.0, which is not a direct successor of the latest release "
+                            "1.0.0 (skips a version",
+                "cut-over-raise": "the cut appends 1.1.1, which is not a direct successor of the latest "
+                                  "release 1.0.0 (over-raises",
+                "cut-skip-from-unreleased": "the cut appends 1.2.0, which is not a direct successor of the "
+                                            "latest release 1.0.0 (skips a version",
+                "cut-exempt-other-latest": "the cut appends 1.1.1, which is not a direct successor of the "
+                                           "latest release 1.0.4",
                 "head-unreleased-dev-suffix": "is not a bare SemVer X.Y.Z",
                 "base-unreleased-dev-suffix": "is not a bare SemVer X.Y.Z",
                 "head-unreleased-unknown": "unsupported key(s) extra",
@@ -5232,17 +5310,40 @@ def _self_test_isolated(red_on_revert):
                 ("unreleased-shape-base", "require(problem is None,", "require(True,",
                  "base-unreleased-dev-suffix", 0),
                 ("unreleased-above-latest",
-                 "if planned is not None and planned > _parse(latest):\n        return None",
-                 "if True:\n        return None", "unreleased-equal-latest", 0),
+                 "if planned is not None and planned > _parse(latest):\n        skip",
+                 "if True:\n        return None\n        skip", "unreleased-equal-latest", 0),
                 ("unreleased-below-latest",
-                 "if planned is not None and planned > _parse(latest):\n        return None",
-                 "if True:\n        return None", "unreleased-below-latest", 0),
+                 "if planned is not None and planned > _parse(latest):\n        skip",
+                 "if True:\n        return None\n        skip", "unreleased-below-latest", 0),
+                # Without the successor check, a skip and an over-raise above the latest pass again.
+                ("unreleased-successor-skip", "        if skip is None:\n            return None",
+                 "        if True:\n            return None", "unreleased-skip", 0),
+                ("unreleased-successor-edit-skip", "        if skip is None:\n            return None",
+                 "        if True:\n            return None", "unreleased-edit-skip", 0),
+                ("unreleased-successor-over-raise", "        if skip is None:\n            return None",
+                 "        if True:\n            return None", "unreleased-over-raise", 0),
+                # A successor check that also refused the exempt pair would turn the live tree red.
+                ("unreleased-successor-exempt", "        if skip is None:\n            return None",
+                 "        if False:\n            return None", "unreleased-exempt-first-aligned", 1),
                 ("unreleased-fold-version",
                  'if base_unreleased is not None and after[-1] != base_unreleased.get("version"):',
                  "if False:", "unreleased-fold-skips", 0),
                 ("unreleased-fold-refuses-declared",
                  'if base_unreleased is not None and after[-1] != base_unreleased.get("version"):',
                  "if base_unreleased is not None:", "unreleased-fold", 1),
+                # Without the append-cut successor check, a skip and an over-raise are cut again, with or
+                # without a base [unreleased], and a non-exempt pair over another latest release passes.
+                ("cut-successor-skip", '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-skip", 0),
+                ("cut-successor-over-raise",
+                 '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-over-raise", 0),
+                ("cut-successor-from-unreleased",
+                 '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-skip-from-unreleased", 0),
+                ("cut-successor-exempt-other-latest",
+                 '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-exempt-other-latest", 0),
                 ("unreleased-fold-keeps", "if head_unreleased is not None:", "if False:",
                  "unreleased-fold-keeps", 0),
                 ("unreleased-reopen-in-cut", "if head_unreleased is not None:", "if False:",
