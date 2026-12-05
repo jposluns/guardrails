@@ -448,7 +448,8 @@ def build_model(rows):
     for number, row in rows:
         kind = row["kind"]
         if kind == "pass":
-            _closed(row, PASS_KEYS, number)
+            _need(not set(row) - PASS_KEYS, number, "unknown key(s) {} for kind {!r}".format(
+                ", ".join(sorted(set(row) - PASS_KEYS)), row["kind"]))
             for key in PASS_KEYS:
                 _need(key in row, number, "pass row missing key {!r}".format(key))
             _need(_is_int(row["pass"]) and row["pass"] == len(passes) + 1, number,
@@ -471,7 +472,8 @@ def build_model(rows):
                 names.append(entry["name"])
             passes.append({"line": number, "revision": row["reviewed_revision"], "reviewers": names})
         elif kind == "finding":
-            _closed(row, FINDING_KEYS, number)
+            _need(not set(row) - FINDING_KEYS, number, "unknown key(s) {} for kind {!r}".format(
+                ", ".join(sorted(set(row) - FINDING_KEYS)), row["kind"]))
             for key in FINDING_KEYS:
                 _need(key in row, number, "finding row missing key {!r}".format(key))
             _need(_nonempty_str(row["id"]), number, "finding id must be a non-empty string")

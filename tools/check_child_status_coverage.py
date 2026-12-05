@@ -3078,8 +3078,9 @@ def _behaviour(probe, base, verdict=None):
     got = via("ignore", python + [str(canonical)], cwd=str(guardless))
     out.append(("revert/probe-guard-removed-red", verdict((got[0] == 0 and got[1].startswith("PASS"), got)), got))
     gate_tree = Path(base) / "guardless-gate"
-    for rel in ("tools/_selftest_exit_report.py", "tools/check_ci_parity.py", "tools/check_entry_guard.py",
-                "tools/check_python_floor.py", "tools/check_selftest_execution.py", CANONICAL_REL):
+    for rel in ("tools/_load_bound.py", "tools/_selftest_exit_report.py", "tools/check_ci_parity.py",
+                "tools/check_entry_guard.py", "tools/check_python_floor.py", "tools/check_selftest_execution.py",
+                CANONICAL_REL):
         _copy(rel, gate_tree)
     gate = _copy(COVERAGE_REL, gate_tree, _swap(Path(__file__).read_text(encoding="utf-8"),
                                                 "    if _live_refusal():\n        return 2\n", ""))
