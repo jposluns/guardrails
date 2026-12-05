@@ -32,8 +32,11 @@ Layouts. The registry gives each of the three targets exactly one:
             one BEGIN and one END, BEGIN first (a missing, duplicated, nested or out-of-order marker is
             refused by name); a line outside the region loosely matching a marker that names an AIQT-
             id, a registry block id or a retired id is refused as a stray pack block, while the
-            adopter's own marker pairs are not judged; and the region's inner bytes must be strict UTF-8
-            with no CR, BOM or NUL and pass the composed-layout guard. A file with no AIQT-PACK marker
+            adopter's own marker pairs are not judged. A region read from a target must also have inner
+            bytes that are strict UTF-8 with no CR, BOM or NUL and pass the composed-layout guard
+            (_managed_splice, not locate_region), and compose() applies the same strict-text check to the
+            region it builds, so an absent target is never written with a region a later read would
+            refuse. A file with no AIQT-PACK marker
             is rewritten as the region alone only when it is exactly the pack's own legacy or composed
             rendering; any other such file is refused, since the generator never decides where adopter
             text ends. The desired bytes are judged by locate_region before any write, so a refusal
@@ -206,10 +209,15 @@ REGION_END = b"<!-- AIQT-PACK:END -->"
 # naming AIQT-PACK in any letter case, with a hyphen, underscore or white space (or nothing) between the
 # two words, whatever follows (a missing colon, a misspelt BEGIN or END); a match that is not exactly
 # REGION_BEGIN or REGION_END is refused, so a malformed region marker is never read as adopter text.
-# NAME_LOOSE_RE: LOOSE_RE on bytes, capturing the name, for the stray-pack-block check outside the region.
+# NAME_LOOSE_RE: LOOSE_RE on bytes, capturing the name, for the stray-pack-block check outside the region,
+# as tolerant as REGION_LOOSE_RE of what may lead the opener (ASCII white space, a UTF-8 byte-order mark, a
+# no-break space, extra dashes) and also matching white space instead of the colon, so a pack-looking
+# block marker outside the region is never let through by its spelling alone.
 REGION_LOOSE_RE = re.compile(
     rb"(?:\s|\xef\xbb\xbf|\xc2\xa0)*<!--+(?:\s|\xc2\xa0)*AIQT[-_\s]*PACK(?![A-Za-z0-9])", re.IGNORECASE)
-NAME_LOOSE_RE = re.compile(rb"\s*<!--\s*([A-Za-z0-9_-]+)\s*:\s*(?:BEGIN|END)\b", re.IGNORECASE)
+NAME_LOOSE_RE = re.compile(
+    rb"(?:\s|\xef\xbb\xbf|\xc2\xa0)*<!--+(?:\s|\xc2\xa0)*([A-Za-z0-9_-]+)"
+    rb"(?:(?:\s|\xc2\xa0)*:(?:\s|\xc2\xa0)*|(?:\s|\xc2\xa0)+)(?:BEGIN|END)\b", re.IGNORECASE)
 
 Registry = namedtuple("Registry", "layouts blocks retired")
 # Every target legacy, no block: what an install that predates the registry renders (load_registry with
@@ -455,9 +463,10 @@ def _end(name):
 def compose(target_rel, header, bodies, registry):
     """The desired bytes of target_rel for the ordered rule bodies under registry (a Composed). Raises
     ComposeError on an unregistered target, for a composed or managed target on an empty corpus or a rule
-    body holding a marker-like line (_marker_like), and for a managed target whose region bytes would not
-    read back through locate_region as exactly that one region (a header line holding an AIQT-PACK
-    marker), so run() maps an uncomposable target to exit 2 in --check and write mode alike."""
+    body holding a marker-like line (_marker_like), and for a managed target whose inner bytes are not
+    strict text (a header holding a CR, byte-order mark or NUL) or whose region bytes would not read back
+    through locate_region as exactly that one region (a header line holding an AIQT-PACK marker), so run()
+    maps an uncomposable target to exit 2 in --check and write mode alike."""
     layout = registry.layouts.get(target_rel)
     if layout is None:
         raise ComposeError("{} is not a registered adapter target".format(target_rel))
@@ -491,6 +500,10 @@ def compose(target_rel, header, bodies, registry):
         out += ("\n" + _end(name)).encode("utf-8")
     out += b"\n"
     if layout == "managed":
+        # The inner bytes must pass the strict-text check _managed_splice applies when it reads the region
+        # back (the header is the one input not checked above), so an absent target is never written with
+        # a region the next --check would refuse as drift.
+        _strict_text(out, "{}: the composed {} region".format(target_rel, REGION_ID))
         head = REGION_BEGIN + b"\n"
         data = head + out + REGION_END + b"\n"
         # The region must read back as itself before any caller sees it (a header line, the one input not

@@ -54,9 +54,11 @@ such removal is printed with its reason. A [[removal]] row that is duplicated, a
 has an empty reason or carries an unknown key is exit 2. Removal rows may stay after the merge.
 
 The spans come from gen_first_pin_demo.measure, the ONE span algorithm the demonstration generator also
-uses: AGENTS.md must be byte-identical to a fresh composition of the rule corpus and the block registry
-(a stale AGENTS.md is exit 2, never measured), offsets are UTF-8 bytes made absolute against the composed
-rule region, a rule's span is its core body (its whole body when it has no split), and a rule is
+uses: AGENTS.md must be byte-identical to a fresh composition of the rule corpus and the block registry,
+or, for a managed AGENTS.md, hold that composition as its one AIQT-PACK region with adopter text (never
+decoded) around it (a stale AGENTS.md is exit 2, never measured), offsets are UTF-8 bytes made absolute
+against the composed rule region (plus the adopter bytes above a managed region, which count against the
+cap), a rule's span is its core body (its whole body when it has no split), and a rule is
 delivered only when its end offset (exclusive) is at most the cap. This gate
 never reads the demonstration's own lists; it recomputes everything. The cap is read from
 check_release_build.CAP_BYTES at call time, never copied here.

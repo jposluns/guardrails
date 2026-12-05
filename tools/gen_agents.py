@@ -370,12 +370,14 @@ def main():
 #   T47 a hand edit inside the region: --check 1, write 2 naming the region.
 #   T48 a missing END, a missing BEGIN, END before BEGIN, a duplicated region, a duplicated END, a nested
 #       region, a CRLF, trailing-text or lower-case marker, a stray pack block, AIQT- marker (one no
-#       registry row names, too) or retired block marker outside the region in any letter case, an
+#       registry row names, too) or retired block marker outside the region in any letter case, a stray
+#       AIQT- marker led by a byte-order mark or a no-break space or with no colon, an
 #       AIQT-PACK marker with no colon, a misspelt keyword, three dashes, an underscore or a no-break
 #       space, a byte-order mark before BEGIN on line 1, and a CR inside it: --check 1, write 2, nothing
 #       written, the cause named; a lower-case region marker in a block source and a header line that
 #       would break the region are refused before any write, nothing written; that header line is exit 2
-#       under --check too (absent file or in-sync region), and compose() refuses it; a near-miss region
+#       under --check too (absent file or in-sync region), and compose() refuses it; a header line holding
+#       a CR, a byte-order mark or a NUL is exit 2 in both modes on an absent file; a near-miss region
 #       marker (no colon, a misspelt keyword, three dashes, a space inside AIQT PACK) in a block source or
 #       a rule body is refused as a marker-like line, exit 2 in both modes for a managed target and on
 #       write for a composed one, nothing written, and compose() refuses the rule body.
@@ -524,6 +526,14 @@ def managed_layout_failures(ac, tmp):
         ("a stray unregistered AIQT- marker above", b"<!-- AIQT-EXTRA:END -->\n" + region, "stray"),
         ("a lower-case stray pack block marker above", b"<!-- OPF-A:end -->\n" + region, "stray"),
         ("a mixed-case stray AIQT- marker below", region + b"<!-- aiqt-extra:Begin -->\n", "stray"),
+        # Stray pack block markers led by what REGION_LOOSE_RE tolerates (a byte-order mark, a no-break space)
+        # or with white space for the colon: still stray (red when NAME_LOOSE_RE takes only ASCII white space
+        # before the opener and needs the colon: the region is in sync, so --check is 0 and write 0).
+        ("a byte-order mark before a stray AIQT- marker above",
+         b"\xef\xbb\xbf<!-- AIQT-RULES:END -->\n" + region, "stray"),
+        ("a no-break space before a stray AIQT- marker below",
+         region + b"\xc2\xa0<!-- AIQT-RULES:BEGIN -->\n", "stray"),
+        ("a stray AIQT- marker with no colon above", b"<!-- AIQT-RULES END -->\n" + region, "stray"),
         # Malformed AIQT-PACK markers beside a valid region, and a byte-order mark before BEGIN on line 1.
         ("a region marker with no colon", b"<!-- AIQT-PACK BEGIN (generated) -->\n" + region, "malformed"),
         ("a misspelt region marker", region + b"<!-- AIQT-PACK:ENDS -->\n", "malformed"),
@@ -575,6 +585,15 @@ def managed_layout_failures(ac, tmp):
                             "read-back: {}".format(exc))
     else:
         failures.append("T48: compose() composed a managed region a header line breaks")
+    # A header line holding a CR, a byte-order mark or a NUL, absent file: compose() refuses it, exit 2 in
+    # both modes with nothing written, since _managed_splice would refuse that region on the next read (red
+    # without compose()'s strict-text check: the write is exit 0 and the next --check is drift, exit 1).
+    for bad_label, bad_line, bad_says in (("a CR", "Header line" + chr(0x0D), "carriage return"),
+                                          ("a byte-order mark", chr(0xFEFF) + "Header line", "byte-order mark"),
+                                          ("a NUL", "Header" + chr(0) + " line", "NUL")):
+        for bad_check in (False, True):
+            drive("T48 a header line holding " + bad_label + ", absent file", tree(None), bad_check, 2,
+                  says=bad_says, header=tuple(HEADER) + (bad_line,))
     # A near-miss AIQT-PACK line (no colon, a misspelt keyword, three dashes, a space inside AIQT PACK),
     # which the block-marker pattern does not match, in a block source or a rule body: refused as a
     # marker-like line in both modes for a managed target and on write for a composed one, nothing written

@@ -24,8 +24,11 @@ closed), then the detail section (gen_agents.detail_body_of) of every split rule
 separated by blank lines; the block registry (.aiqt/core/adapter-blocks.toml, composed by tools/_adapter_compose.py)
 may wrap that rule region in an AIQT-RULES block with reviewed blocks before or after it. A rule's span is
 the byte range of its core body, UTF-8 encoded, inside the AGENTS.md bytes. It is located only after
-AGENTS.md is proven to be byte-identical to the composition of the same corpus and registry (so the file
-is that rendering and nothing else), by an in-order scan of the rule region alone that requires each core
+AGENTS.md is proven to be the composition of the same corpus and registry: byte-identical to it for a
+legacy or composed AGENTS.md (so the file is that rendering and nothing else), and for a managed one its
+one AIQT-PACK region byte-identical to the fresh region, the adopter bytes around it never decoded and the
+length of those above it added to every offset. The spans are found by an in-order scan of the rule region
+alone that requires each core
 body to occur EXACTLY ONCE in it and every gap between consecutive spans to be whitespace only, and the
 rest of the region after the last core body to be exactly the detail sections, in order, each once, with
 whitespace-only gaps; offsets are then made absolute, so a block before the rules moves every span against
@@ -856,7 +859,9 @@ def self_test_main():
         #     text below the region changes no span (exit 0, still delivered); adopter text above it, here not
         #     valid UTF-8 (adopter text is never decoded), shifts every span by its length, so ruleaa is pushed
         #     past the cap and is not delivered (exit 0, and --check then exits 0); an edit inside the region is
-        #     exit 2. Each adopter-text case is exit 2 if measure() compares or decodes the whole file.
+        #     exit 2, and so is a file with no region at all (the pack's own legacy rendering, which
+        #     locate_region reports with no refusal reason). The adopter text above and below is not valid
+        #     UTF-8, so each adopter-text case is exit 2 if measure() compares or decodes the whole file.
         managed_reg = adapter_compose.registry_text([(AGENTS_REL, "managed")])
         mg = tmp / "registry-managed"
         mg_spans = _tuned(mg, specs, "ruleaa", CAP_BYTES - 10, registry=managed_reg)
@@ -865,14 +870,24 @@ def self_test_main():
             failures.append("managed: the fixture is not a managed region with ruleaa ending at the cap - 10: "
                             "{}".format(mg_spans))
         above = b"# Adopter notes \xff\xfe\n\nOur own text.\n\n"
+        mg_pairs = [(src, fm) for src, fm, _ in load_corpus(mg.joinpath(*RULES_PARTS))]
+        mg_listed = _must_deliver.listed_ids(mg / _must_deliver.DECL_REL,
+                                             [str(fm["corpus-id"]) for _src, fm in mg_pairs])
+        mg_pairs.sort(key=lambda pf: gen_agents.agents_key(pf[1], mg_listed))
+        mg_legacy = adapter_compose.compose(AGENTS_REL, gen_agents.HEADER, gen_agents.bodies_of_pairs(mg_pairs),
+                                            adapter_compose.load_registry(mg)).legacy
         for label, raw, want_code, want in (
                 ("region alone", region, 0, ["prjint1", "ruleaa"]),
-                ("adopter text below", region + b"\nAdopter footer.\n", 0, ["prjint1", "ruleaa"]),
+                ("adopter text below", region + b"\nAdopter footer \xff\xfe.\n", 0, ["prjint1", "ruleaa"]),
                 ("adopter text above", above + region, 0, ["prjint1"]),
                 ("edited region", above + region.replace(adapter_compose.REGION_END,
-                                                         b"local edit\n" + adapter_compose.REGION_END, 1), 2, None)):
+                                                         b"local edit\n" + adapter_compose.REGION_END, 1), 2, None),
+                ("no region (the legacy rendering)", mg_legacy, 2, None)):
             (mg / AGENTS_REL).write_bytes(raw)
-            code, out = capture(mg, False)
+            try:
+                code, out = capture(mg, False)
+            except Exception as exc:  # noqa: BLE001  measure() must map every input to an exit code
+                code, out = "raised {}: {}".format(type(exc).__name__, exc), ""
             got = demo_of(mg).get("delivered-prefix-obligations") if code == 0 else None
             if code != want_code or got != want:
                 failures.append("managed ({}): expected exit {} delivering {}, got exit {} delivering {}\n{}".format(

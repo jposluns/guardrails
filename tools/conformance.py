@@ -1536,7 +1536,10 @@ def self_test_main():
         #       does: only the AIQT-PACK region. Adopter text above or below the region, UTF-8 or not, is
         #       C2 PASS on each surface (each case fails if C2 compares or decodes the whole file); an edit
         #       inside the region, a file with no region, and a CRLF conversion (the marker lines are then
-        #       not exact) are C2 FAIL (exit 1), never MALFORMED and never a pass.
+        #       not exact) are C2 FAIL (exit 1), never MALFORMED and never a pass. So are two drifts that
+        #       managed_desired gives no refusal reason for: a well-formed region of an older composition, and
+        #       the pack's own legacy rendering with no region (only the region compare and the found-is-None
+        #       term catch them).
         managed_reg = adapter_compose.registry_text([(rel, "managed") for rel in adapter_compose.TARGETS])
 
         def with_adopter(rel, above, below=b""):
@@ -1551,6 +1554,24 @@ def self_test_main():
             f.write_bytes(raw.replace(adapter_compose.REGION_END,
                                       b"local edit\n" + adapter_compose.REGION_END, 1))
 
+        def region_stale(b, corpus):
+            # A well-formed region of an older composition (a rule the corpus no longer holds), adopter text
+            # above it: every marker exact and every digest its own, so managed_desired gives no refusal
+            # reason and only the region compare finds the drift.
+            bodies = gen_agents.agents_ordered_bodies(corpus, _fixture_listed(b, corpus))
+            old = adapter_compose.compose(gen_agents.AGENTS_REL, gen_agents.HEADER,
+                                          bodies + ["## A retired rule\n\nText the corpus no longer holds."],
+                                          adapter_compose.load_registry(b)).data
+            (b / "AGENTS.md").write_bytes(b"Adopter notes.\n\n" + old)
+
+        def region_unwrapped(b, corpus):
+            # The pack's own legacy rendering with no region: managed_desired rewrites it cleanly (no refusal
+            # reason) and locate_region finds no region, so only the found-is-None term finds the drift.
+            (b / "AGENTS.md").write_bytes(adapter_compose.compose(
+                gen_agents.AGENTS_REL, gen_agents.HEADER,
+                gen_agents.agents_ordered_bodies(corpus, _fixture_listed(b, corpus)),
+                adapter_compose.load_registry(b)).legacy)
+
         managed_cases = [("managed", None, 0, PASS)]
         for rel in adapter_compose.TARGETS:
             tag = rel.replace("/", "_")
@@ -1564,7 +1585,10 @@ def self_test_main():
             ("managed-region-missing", lambda b, _c: (b / "AGENTS.md").write_bytes(b"Adopter text only.\n"), 1,
              FAIL),
             ("managed-crlf", lambda b, _c: (b / "GEMINI.md").write_bytes(
-                (b / "GEMINI.md").read_bytes().replace(b"\n", b"\r\n")), 1, FAIL)]
+                (b / "GEMINI.md").read_bytes().replace(b"\n", b"\r\n")), 1, FAIL),
+            # Drift with no refusal reason (each red when _managed_stale is reduced to its reason term).
+            ("managed-region-stale", region_stale, 1, FAIL),
+            ("managed-region-unwrapped-legacy", region_unwrapped, 1, FAIL)]
         for label, mutate, want_code, want in managed_cases:
             mtree = tmp / ("adapter-" + label)
             mtree.mkdir()
