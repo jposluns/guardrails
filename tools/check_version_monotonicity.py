@@ -24,45 +24,20 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      included, is fail-closed (exit 2), never read as absent.
   M5 (tree-version no decrease): the TREE VERSION is [unreleased].version + "-dev" when the side carries
      [unreleased], otherwise its latest release; its precedence (check_versions.tree_precedence, where
-     X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head. This refuses lowering [unreleased]
-     and removing it without a cut (a cut folds it into an appended release, X.Y.Z-dev -> X.Y.Z). On the
+     X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head, a finding (exit 1) otherwise.
+     So lowering [unreleased] is a finding, and so is removing it without folding it into an appended
+     release while its version is above the latest release (a plan at or below the latest release has
+     a tree version below that release, so removing it does not decrease the tree version). On the
      HEAD side only, a present [unreleased] version must also be strictly above the head latest release
      (a cut deletes the table it folds) and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0
-     (no skip, no over-raise; _semver.successor_problem, which exempts only the first aligned release
-     pair 1.0.5 -> 1.1.1), a finding (exit 1); a base that breaks this is compared as written.
-     For a base plan above its latest release that makes M5 stricter than the latest release alone;
-     for a plan at or below it, the tree version X.Y.Z-dev sorts below the latest release, and
-     removing [unreleased] without a cut, or raising it to a direct successor, repairs it in band.
-     A base that plans a skip or an over-raise is repairable in band only when a direct successor
-     of its latest release lies above its planned version (raise [unreleased] to it; over latest
-     1.0.5 the exempt 1.1.1 is also accepted), or when the base is pre-release (see the genesis
-     exemption below), where M5 is suspended and lowering [unreleased] to a direct successor, or
-     removing it without a cut, passes this gate. The release-cut gate passes such a change too only
-     when it can evaluate both snapshots (its stricter parse fails closed, exit 2, on some input this
-     gate accepts, such as a changelog with no release tables or a malformed pending-fixes record)
-     and refuses nothing else in it: each side's release identities must strictly increase, the
-     declaration must be unchanged, and every release entry must carry a valid date, because the
-     changelog bytes change. When neither holds (for example 3.0.0 or 2.0.1 planned over 1.0.0 on a
-     base that is not pre-release), M5 refuses every lowering, every removal without a cut and every
-     cut that folds the plan into a lower release, and every raise fails the successor check. Layer A
-     passes every change that keeps the base releases and their tags as a prefix, lowers neither the
-     latest release nor the tree version, and leaves no head [unreleased] or one that directly
-     succeeds the head latest release; for example, a cut that folds the plan into a release at or
-     above it, a cut that appends a release the kept [unreleased] plan directly succeeds (2.0.0 under
-     3.0.0), and, for 2.0.1 over 1.0.0, a cut that appends 2.0.0 and raises the plan to 2.1.0. The
-     release-cut gate (tools/check_release_cut.py) refuses every cut from such a base (a cut must
-     append exactly the planned version, and that version is not a direct successor of the latest
-     release), so the two gates together block its in-band repair. The HEAD-only check runs whenever
-     Layer A reads a base changelog, pre-release bases included. It does not run when HEAD is the
-     root commit with no --base or when changelog.toml is absent at the base (each NOT APPLICABLE),
-     or when the run fails closed (exit 2) before it, for example when the head changelog.toml
-     cannot be read or fails validation, the base cannot be resolved, a git command fails, the base
-     changelog.toml does not parse or fails validation (no [[release]] array, a release that is not
-     a table or has a malformed version, or a malformed [unreleased]), or the base releases.toml does
-     not parse, has invalid top-level keys or format-version, or has a release section that is not
-     an array of tables (a ledger whose rows are tables with malformed fields is non-genesis, and the
-     check runs). The other head inputs are read after Layer A, so a failure reading or validating
-     one of them discards the check's findings with exit 2 rather than preventing the check.
+     (no skip, no over-raise; _semver.successor_problem, whose one exemption is the exact string pair
+     latest 1.0.5, next 1.1.1), a finding (exit 1); a base that breaks this is compared as written.
+     Layer A runs this HEAD-only check on every base it compares and on a pre-release base (see the
+     genesis exemption below). It does not run when Layer A reports NOT APPLICABLE for a root HEAD
+     with no --base or for a base without changelog.toml, or when the run fails closed (exit 2)
+     before it, and any fail-closed exit (2) later in the run discards its findings. What another
+     gate, such as the release-cut gate (tools/check_release_cut.py), accepts or refuses is stated
+     by that gate, the authority for it; this docstring makes no claim about it.
 Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
 is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
 reactivating fully once the first release is recorded (a tag key or a ledger row); the head [unreleased]
@@ -340,25 +315,10 @@ def check_unreleased_above_latest(releases, unreleased):
     1.1.1): a stale [unreleased] left beside the release it was folded into (or one at or below a
     recorded release) would otherwise keep a tree version below what the changelog already records.
     Returns a list of finding strings; with no [unreleased] or no release there is nothing to judge.
-    HEAD only: a base that breaks this is still compared as written by M5. On a base that is not
-    pre-release, a base plan with no direct successor of its latest release above it (for example
-    3.0.0 over 1.0.0) has no in-band repair across this gate and the release-cut gate: M5 refuses
-    every lowering and every removal without a cut, this check refuses every raise, and
-    tools/check_release_cut.py refuses every cut (layer_a alone passes, for example, a cut that folds
-    the plan into a release at or above it, a cut that appends a release the kept plan directly
-    succeeds, such as 2.0.0 under 3.0.0, and, for 2.0.1 over 1.0.0, a cut that appends 2.0.0 and
-    raises the plan to 2.1.0; the module docstring states the general rule). On a pre-release base
-    layer_a suspends M5 and runs only this check, so lowering the plan to a direct successor, or
-    removing it without a cut, passes this gate; the release-cut gate passes it too, making it an
-    in-band repair, only when that gate can evaluate both snapshots and refuses nothing else in the
-    change (see the module docstring). layer_a does not reach this check when HEAD is the root commit
-    with no --base, when changelog.toml is absent at the base, or when the run fails closed (exit 2)
-    before it, for example when the head changelog.toml cannot be read or fails validation, the base
-    cannot be resolved, a git command fails, the base changelog.toml does not parse or fails
-    validation, or the base releases.toml does not parse, has invalid top-level keys or
-    format-version, or has a release section that is not an array of tables. The other head inputs
-    are read after layer_a, so a failure reading or validating one of them discards this check's
-    findings with exit 2 rather than preventing the check."""
+    HEAD only: a base that breaks this is still compared as written by M5. layer_a calls this check
+    on every base it compares and on a pre-release base, where it is the only check layer_a runs; the
+    module docstring states when it is not reached. What tools/check_release_cut.py accepts or
+    refuses is stated by that gate, the authority for it."""
     if unreleased is None or not releases:
         return []
     latest = releases[-1]["version"]
