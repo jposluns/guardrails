@@ -1557,14 +1557,21 @@ _QUOTE_PATH_RE = re.compile(r"\.aiqt/core/rules/[A-Za-z0-9][A-Za-z0-9_-]*\.md")
 # A Markdown ATX heading line (1 to 6 "#" then a space or the line end).
 _QUOTE_HEADING_RE = re.compile(r"#{1,6}(?: |$)")
 # The Markdown forms after a rule's H1 that the quote's paragraph split does not read, each refused rather than
-# split wrongly: inside a code fence or an HTML comment a "#" line is not a heading and a blank line does not
-# end a paragraph, and an indented, tab-separated or setext heading (or a thematic break) is not read as a
-# heading. A carriage return is refused on its own (the split reads "\n" line ends only).
+# split wrongly: inside a code fence, an HTML comment (opened anywhere on a line), an HTML block or an indented
+# code block a "#" line is not a heading and a blank line does not end a paragraph, and an indented,
+# tab-separated or setext heading, or a thematic break ("---", "***", "___" or a spaced form such as "- - -"),
+# is not read as a heading. A carriage return is refused on its own (the split reads "\n" line ends only). A
+# code fence or an HTML comment before the H1 is refused too (_QUOTE_UNREAD_BEFORE_H1), since a "# " line
+# inside one would otherwise be taken for the H1.
 _QUOTE_UNREAD = (("a code fence", re.compile(r" {0,3}(?:`{3,}|~{3,})")),
-                 ("an HTML comment", re.compile(r" {0,3}<!--")),
+                 ("an HTML comment", re.compile(r".*<!--")),
+                 ("an HTML block", re.compile(r" {0,3}<[A-Za-z/!?]")),
+                 ("an indented code block", re.compile(r"(?: {4,}| {0,3}\t)\S")),
                  ("an indented heading", re.compile(r" {1,3}#{1,6}(?:[ \t]|$)")),
                  ("a tab-separated heading", re.compile(r"#{1,6}\t")),
-                 ("a setext heading underline or thematic break", re.compile(r" {0,3}(?:=+|-+)[ \t]*$")))
+                 ("a setext heading underline or thematic break",
+                  re.compile(r" {0,3}(?:=+|-+|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*$")))
+_QUOTE_UNREAD_BEFORE_H1 = ("a code fence", "an HTML comment")
 # A quote with card = true renders in the coloured card (callout rule) and must open with this sentence, which
 # it shows as the coloured ordering line; the markup holds the same words, escaped, with each tier in its span.
 _QUOTE_ORDERING = "(Accuracy = Integrity = Quality = Trust) > Progress > Speed > Cost."
@@ -1734,6 +1741,9 @@ def _quote_html(site, spec, where, root=None):
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line) + 1)
+    # The file's content lines: a terminating "\n" leaves one empty element after it that is not a line, so a
+    # line window may not reach it (as check_crosswalk._whole_line_window drops it).
+    line_count = len(lines) - 1 if lines[-1] == "" else len(lines)
     # Every register row on this file: its digest must match, and its text must sit once in its window.
     spans = {}
     for cid, row in rows.items():
@@ -1742,7 +1752,7 @@ def _quote_html(site, spec, where, root=None):
         if row["source-digest"] != digest:
             raise RefusedPage("{}: {} source-digest does not match {}".format(where, cid, rel))
         first, last = row["start-line"], row["end-line"]  # whole numbers, checked by _quote_data
-        if not 1 <= first <= last <= len(lines):
+        if not 1 <= first <= last <= line_count:
             raise RefusedPage("{}: {} has a line window outside {}".format(where, cid, rel))
         window = text[offsets[first - 1]:offsets[last] - 1]
         canonical = row["canonical-text"]
@@ -1756,11 +1766,17 @@ def _quote_html(site, spec, where, root=None):
     # parse_source_text, below, refuses every frontmatter comment line (an earlier check may refuse the file
     # first). A Markdown heading line after the H1 (such as "## Detail") ends the paragraph before it and is
     # not a paragraph itself, so it neither joins a quote nor counts in "paragraph N of M". A line in a form
-    # of _QUOTE_UNREAD after the H1 is refused.
+    # of _QUOTE_UNREAD after the H1, or in a form of _QUOTE_UNREAD_BEFORE_H1 before it, is refused.
     try:
         heading = next(number for number, line in enumerate(lines) if line.startswith("# "))
     except StopIteration:
         raise RefusedPage("{}: {} has no H1 heading".format(where, rel)) from None
+    for number in range(heading):
+        kinds = [kind for kind, pattern in _QUOTE_UNREAD
+                 if kind in _QUOTE_UNREAD_BEFORE_H1 and pattern.match(lines[number])]
+        if kinds:
+            raise RefusedPage("{}: {} line {} holds {}, which the quote's paragraph split does not read".format(
+                where, rel, number + 1, kinds[0]))
     title = lines[heading][2:].strip()
     for number in range(heading + 1, len(lines)):
         kinds = [kind for kind, pattern in _QUOTE_UNREAD if pattern.match(lines[number])]
@@ -2578,11 +2594,11 @@ def _model_findings(html):
     return found
 
 
-def _kept_live_missing(site):
+def _kept_live_missing(site, tree=ROOT):
     """Every kept live path of the site with no target under its live root (in the site's fs_root directory
-    when it has one, else in the repository): the path as-is for a file target, or the path plus ".html" for
-    an extensionless page, matching how the live site serves it."""
-    live = Path(site.get("fs_root", ROOT)) / site["live"]
+    when it has one, else in `tree`, the repository by default): the path as-is for a file target, or the
+    path plus ".html" for an extensionless page, matching how the live site serves it."""
+    live = Path(site.get("fs_root", tree)) / site["live"]
     missing = []
     for path in site["kept"]:
         rel = path.lstrip("/")
@@ -2902,14 +2918,15 @@ def build(pages=None, sites=SITES, registered=True, tree=ROOT):
     `pages` list (a fixture) is rendered for every site in `sites`. Every kept live path of a site must
     exist under its live root before anything renders, and no 2 sites may build the same output path.
     `registered` false skips the declaration match, for a fixture build of the declared pages at another
-    base (promoted_sites). `tree` is the repository tree whose hooks manifest gives the $HOOK_COUNT value
-    and whose .aiqt/core quote inputs the quote and conditions components read (run() passes the root it is
-    given). A site with an fs_root key loads its page data from that directory
-    instead of the repository."""
+    base (promoted_sites). `tree` is the repository tree whose hooks manifest gives the $HOOK_COUNT value,
+    whose .aiqt/core quote inputs the quote and conditions components read, and under whose live roots the
+    kept live paths must exist (run() passes the root it is given, the tree the pages are written into). The
+    page data, VERSION and changelog.toml are read from the repository (ROOT), not `tree`. A site with an
+    fs_root key loads its page data, and finds its kept live paths, in that directory instead."""
     declared = pages is None
     outputs = {}
     for site in sites:
-        missing = _kept_live_missing(site)
+        missing = _kept_live_missing(site, tree)
         if missing:
             raise RefusedPage("kept live path(s) with no target under {}/: {}".format(
                 site["live"], ", ".join(missing)))
@@ -4048,6 +4065,19 @@ def _copy_link_inputs(tree):
         shutil.copytree(ROOT / site["live"], Path(tree) / site["live"], ignore=skipped, dirs_exist_ok=True)
 
 
+def _copy_kept_inputs(tree):
+    """Copy each site's kept live files (the targets _kept_live_missing looks for) from the live tree into
+    `tree`, so build(tree=tree) finds them there."""
+    for site in SITES:
+        for path in site["kept"]:
+            rel = path.lstrip("/")
+            for candidate in (rel, rel + ".html"):
+                source = ROOT / site["live"] / candidate
+                if source.is_file():
+                    (Path(tree) / site["live"] / candidate).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, Path(tree) / site["live"] / candidate)
+
+
 def _tree_files(tree):
     """Every file path under `tree`, relative and sorted."""
     return sorted(str(Path(folder, name).relative_to(tree)) for folder, _dirs, names in os.walk(tree)
@@ -4113,7 +4143,23 @@ def _quote_self_test(expect, accepted):
               ("quote/body-indented-heading", "\n  ## Detail\n", 17, "an indented heading"),
               ("quote/body-tab-heading", "\n##\tDetail\n", 17, "a tab-separated heading"),
               ("quote/body-setext-heading", "\nDetail\n======\n", 18, "a setext heading underline or thematic break"),
-              ("quote/body-carriage-return", "\nDetail\r\n", 17, "a carriage return"))
+              ("quote/body-carriage-return", "\nDetail\r\n", 17, "a carriage return"),
+              # One row per further branch of each pattern, each matched by that branch alone.
+              ("quote/body-indented-fence", "\n   ```\ncode\n   ```\n", 17, "a code fence"),
+              ("quote/body-html-comment-mid-line", "\nText <!-- note -->\n", 17, "an HTML comment"),
+              ("quote/body-html-block", "\n<details>\n", 17, "an HTML block"),
+              ("quote/body-indented-code", "\n    code\n", 17, "an indented code block"),
+              ("quote/body-tab-indented-code", "\n\tcode\n", 17, "an indented code block"),
+              ("quote/body-indented-heading-one", "\n ## Detail\n", 17, "an indented heading"),
+              ("quote/body-indented-heading-three", "\n   ## Detail\n", 17, "an indented heading"),
+              ("quote/body-setext-dash", "\nDetail\n--\n", 18, "a setext heading underline or thematic break"),
+              ("quote/body-break-spaced", "\n- - -\n", 17, "a setext heading underline or thematic break"),
+              ("quote/body-break-stars", "\n***\n", 17, "a setext heading underline or thematic break"),
+              ("quote/body-break-underscores", "\n___\n", 17, "a setext heading underline or thematic break"))
+    # A "# " line inside an HTML comment before the H1 would be taken for the H1: the comment is refused at its
+    # first line (10). The register rows move with the 3 added lines, so only that refusal applies.
+    commented_h1 = _QUOTE_FIXTURE_RULE.replace("---\n\n# Fixture rule", "---\n\n<!--\n# Fake\n-->\n# Fixture rule")
+    commented_rows = [("fxrule.1", 15, 15, first[3]), ("fxrule.2", 15, 16, second[3]), ("fxrule.3", 16, 16, third[3])]
     # One refusal row per RefusedPage check in _quote_data and _quote_html, and one per part of a compound
     # check: (row, _quote_fixture keywords, clauses, facet or None, the exact refusal). Each check, and each
     # part of a compound check, has a row whose input passes every other check, so that row fails when the
@@ -4182,6 +4228,13 @@ def _quote_self_test(expect, accepted):
          ids, None, "fx: fxrule.1 source-digest does not match " + rel),
         ("quote/window-start-zero", {"rows": [("fxrule.1", 0, 12, first[3]), second, third]}, ids, None, window),
         ("quote/window-past-end", {"rows": [("fxrule.1", 12, 99, first[3]), second, third]}, ids, None, window),
+        # The fixture rule has 15 lines and ends in "\n": line 16 is the empty element after that newline, not
+        # a line, and the window still holds the canonical text once, so only the line-count bound refuses it.
+        ("quote/window-past-end-by-one", {"rows": [("fxrule.1", 12, 16, first[3]), second, third]}, ids, None,
+         window),
+        ("quote/html-comment-before-h1", {"rule": commented_h1, "digest_of": commented_h1, "rows": commented_rows},
+         ids, None, "fx: {} line 10 holds an HTML comment, which the quote's paragraph split does not read".format(
+             rel)),
         ("quote/window-reversed", {"rows": [("fxrule.1", 13, 12, first[3]), second, third]}, ids, None, window),
         ("quote/canonical-absent", {"rows": [("fxrule.1", 12, 12, "Absent text."), second, third]}, ids, None,
          "fx: fxrule.1 canonical-text is not once in lines 12 to 12 of " + rel),
@@ -4253,6 +4306,7 @@ def _quote_self_test(expect, accepted):
         ("quote/condition-question-empty", vocabulary.replace('question = "Q?"', 'question = " "'),
          bad_condition),
         ("quote/profile-name-empty", vocabulary.replace('name = "Chat"', 'name = ""'), bad_profile),
+        ("quote/profile-name-blank", vocabulary.replace('name = "Chat"', 'name = " "'), bad_profile),
         ("quote/profile-conditions-empty", vocabulary.replace('conditions = ["always"]', "conditions = []"),
          bad_profile),
         # A profile's conditions item that is not a string; 1 is hashable, so with this check gone the
@@ -4309,6 +4363,11 @@ def _quote_self_test(expect, accepted):
                                                        ("fxrule.3", 13, 13, "third clause.")])
         gap_out = accepted("quote/gap-kept", _quote_html, None, {"clauses": ids}, "fx", gap)
         expect("quote/gap-kept-unlabelled", whole in gap_out, gap_out)
+        # A row whose window ends on the file's last line (15) is accepted: the bound drops only the empty
+        # element after the final newline.
+        last_line = _quote_fixture(Path(tmp) / "last-line", rows=list(_QUOTE_FIXTURE_ROWS) + [
+            ("fxrule.4", 15, 15, "Later paragraph.")])
+        accepted("quote/window-last-line", _quote_html, None, {"clauses": ids}, "fx", last_line)
         # The components read the site's tree (site["tree"], which build() sets to the tree it is given; ROOT
         # only for a site dict that has no "tree"): a fixture tree renders its own rule and vocabulary through
         # them, and a tree without .aiqt/core is refused rather than rendered from ROOT.
@@ -6435,6 +6494,26 @@ def _self_test_cases(fixture_root):
             run_codes.append(run(tmp, check=True, outputs={"site/standard/index.html": page_text}))
     expect("check/run-links-read-its-tree", run_codes[:1] == [0], run_codes)
     expect("check/run-named-paths-read-its-tree", run_codes[1:] == [0], run_codes)
+    # build() (and run() through it) looks for the kept live paths under the tree it is given, not ROOT: a tree
+    # with every other input but without one kept live file that ROOT holds is refused, naming that path.
+    kept_site = next(site for site in SITES if site["kept"])
+    kept_path = kept_site["kept"][0]
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-kept-tree-") as tmp:
+        os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
+        shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
+        _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
+        _copy_quote_inputs(tmp)
+        _copy_kept_inputs(tmp)
+        for candidate in (kept_path.lstrip("/"), kept_path.lstrip("/") + ".html"):
+            if (Path(tmp) / kept_site["live"] / candidate).is_file():
+                os.unlink(Path(tmp) / kept_site["live"] / candidate)
+        try:
+            build(tree=tmp)
+            kept_refusal = "no refusal"
+        except RefusedPage as exc:
+            kept_refusal = str(exc)
+    expect("kept/build-reads-its-tree", kept_refusal == "kept live path(s) with no target under {}/: {}".format(
+        kept_site["live"], kept_path), kept_refusal)
 
     # The status note: rendered from a table, its live wording checked, and its lines written and drift-checked.
     fixture_table = (("a", "available", ""), ("b", "partial", "x, y"), ("c", "in progress", ""),
@@ -6547,6 +6626,7 @@ def _self_test_cases(fixture_root):
         # counts are the live tree's, so only the hook count differs between the 2 builds.
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
         _copy_quote_inputs(tmp)
+        _copy_kept_inputs(tmp)
         recounted = build(tree=tmp)
     hook_changed = {target for target, text in live_outputs.items() if recounted.get(target) != text}
     expect("gensrc/hook-count-pages-found", hook_pages and hook_pages == hook_changed,
@@ -6572,6 +6652,7 @@ def _self_test_cases(fixture_root):
         shutil.copyfile(ROOT / HOOKS_SOURCE, where / HOOKS_SOURCE)
         _ENFORCEMENT_CACHE[str(where.resolve())] = enforcement_counts()
         _copy_quote_inputs(where, skip)
+        _copy_kept_inputs(where)
         if extra:
             _rows, assignments, _vocabulary, vocab_text = _quote_data()
             with open(where / ".aiqt/core/applicability.toml", "w", encoding="utf-8") as handle:
