@@ -119,7 +119,9 @@ def apply_minimums(classes):
 
 
 def load_manifest(root):
-    """Use the shared pack grammar; map every refusal to GateError/exit 2."""
+    """Use the shared pack grammar; map every refusal to GateError/exit 2. This gate reads this repository's
+    own working-tree manifest, which on main between cuts carries release-version X.Y.Z-dev (step 4 holds it
+    equal to VERSION), so it passes development_ok=True; the adopt path keeps the grammar's strict default."""
     from _opf_pack_manifest import parse_manifest, MAX_FILE_BYTES
     from _opf_adopt import VALID
 
@@ -131,7 +133,7 @@ def load_manifest(root):
             "cannot read the manifest ({})".format(exc)
         ) from exc
 
-    document, result = parse_manifest(raw)
+    document, result = parse_manifest(raw, development_ok=True)
     if result.status != VALID:
         raise gen_manifest.GateError(
             "manifest {}: {}".format(result.status, "; ".join(result.findings))

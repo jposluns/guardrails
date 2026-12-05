@@ -6555,7 +6555,8 @@ def verify_pack_member(plan, pack, source_member):
     which must equal the plan's own anchor_sha256 (two fields of the ONE approved plan, frozen at approval;
     observing the anchor at its independent source is the planner's b.5 capture, never re-done here); the
     observed root.txt and the sha256 of the exact manifest bytes must both equal that ROOT; the manifest
-    must parse VALID through the shipped _opf_pack_manifest grammar, its tree-sha256 must recompute from
+    must parse VALID through the shipped _opf_pack_manifest grammar with its default development_ok=False
+    (so a development manifest, release-version X.Y.Z-dev, refuses), its tree-sha256 must recompute from
     its own source rows (the consumer obligation that grammar leaves), it must state an opf-version, and
     that opf-version must BE the approved release's version, so the approved identity can never name one
     version while the digest-agreed pack carries another; and the member's bytes must match the size and
@@ -6582,7 +6583,8 @@ def verify_pack_member(plan, pack, source_member):
     if type(manifest) is not bytes or "sha256:" + pack_manifest.compute_root(manifest) != agreed:
         raise AdoptApplyError("the pack manifest bytes do not hash to the agreed ROOT (a substituted or "
                               "altered manifest)")
-    document, checked = pack_manifest.parse_manifest(manifest)
+    # A development manifest (release-version X.Y.Z-dev) is never a release: refused here, never admitted.
+    document, checked = pack_manifest.parse_manifest(manifest, development_ok=False)
     if checked.status != store.VALID:
         raise AdoptApplyError("the pack manifest is refused ({}): {}".format(
             checked.status, "; ".join(checked.findings)))
@@ -23377,10 +23379,10 @@ def _finish_ops_self_test(check):
     member = b"# Governance adapter\nRecords are written through opf record, never by hand.\n"
     source = schema.pack_source("AGENTS.md")
 
-    def manifest_bytes(data, tree=None, opf="1.3.0"):
+    def manifest_bytes(data, tree=None, opf="1.3.0", release_version="1.3.0"):
         rows = [dict(path=source, bytes=len(data), sha256=_sha256(data))]
         q = chr(34)
-        lines = ["format-version = 1", "release-version = " + q + "1.3.0" + q]
+        lines = ["format-version = 1", "release-version = " + q + release_version + q]
         lines += ["opf-version = " + q + opf + q] if opf is not None else []
         lines += ["genesis = true", "tree-sha256 = " + q + (tree or pack_manifest.compute_tree(rows)) + q,
                  "", "[[sources]]", "path = " + q + source + q, "bytes = " + str(len(data)),
@@ -23593,6 +23595,12 @@ def _finish_ops_self_test(check):
     version_plan["release"] = dict(plan["release"], version="9.9.9")
     refuses_untouched("plant-release-version-mismatch-refused", [plant],
                       "not the approved release version", plan=version_plan)
+    # a development manifest (release-version X.Y.Z-dev, main between release cuts) is never a release: the
+    # trust gate refuses it with nothing written, even with its digest agreed and its opf-version equal to the
+    # approved release version (red if the gate admits the shared grammar's development form).
+    dev_plan, dev_pack = release(manifest_bytes(member, release_version="1.3.0-dev"))
+    refuses_untouched("plant-development-manifest-refused", [plant], "release-version-development",
+                      plan=dev_plan, pack=dev_pack)
     # the version the gate binds is OPF's own (the manifest's opf-version, from opf/VERSION), never the pack
     # release version: over a release whose two versions differ, a plan naming OPF's version commits, one
     # naming only the pack version refuses, and a manifest stating no opf-version refuses, nothing written;

@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "ea12322705a9242e47ff0b9d1b036b29bbeedef582e2a1290b7cb2b9e57e2611"
+tree-sha256 = "246ba50b66547e49a7ca1412659c9da3631fe37731f5bfb5305dde3d14f98138"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2762,8 +2762,8 @@ sha256 = "2efb26e11dcc25049792ce7f0a2adaf4dccef94caa888390b69875f32983068a"
 
 [[sources]]
 path = "opf/tools/_opf_adopt_apply.py"
-bytes = 1580134
-sha256 = "2128ca4ecf551642a8bff0c0bfea7455f02ff556752e204d6539ca275222e9bc"
+bytes = 1580954
+sha256 = "efeb34c546d1ece4aa653ba6e7e71141945334beb1297809d16bac28b93e88cf"
 
 [[sources]]
 path = "opf/tools/_opf_adopt_complete.py"
@@ -2882,8 +2882,8 @@ sha256 = "6e4b5a6d4e031fe9974bfee1cae4931d622eb261a61007d3d07283003d7deb4a"
 
 [[sources]]
 path = "opf/tools/_opf_pack_manifest.py"
-bytes = 63173
-sha256 = "e71fe1d4f3c8a0d38039022336fcafaac16d22b248e1868e2856094ad8c4637c"
+bytes = 64908
+sha256 = "7c53a8b07883716ce5d621cdee55f00eaf4073ccfad5bebb9263d294d088b5d6"
 
 [[sources]]
 path = "opf/tools/_opf_record.py"
@@ -3987,8 +3987,8 @@ sha256 = "f2318f4b4d25216d9d6ad910f8114700ca209ed0eb2541f73914ffd28ebecef8"
 
 [[sources]]
 path = "tools/check_manifest.py"
-bytes = 50331
-sha256 = "5ffbf983038ca282c20c4721f65ac07bdd839ccefe4d6f16469b218c8eb67dff"
+bytes = 50603
+sha256 = "e3f668630e29ff04c28d7a42d047fdc2d506dc073380ca5e9ac9facd4207d802"
 
 [[sources]]
 path = "tools/check_mappings.py"
