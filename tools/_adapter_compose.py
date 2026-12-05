@@ -19,6 +19,34 @@ Layouts. The registry gives each of the three targets exactly one:
               <!-- NAME:END -->
             (the _gen_common._markers convention, with the digest inside the BEGIN parenthetical), where
             the digest is SHA-256 over the UTF-8 inner bytes, both marker lines and their LFs excluded.
+  managed   the file may hold adopter text; the pack owns exactly one region of it,
+              <!-- AIQT-PACK:BEGIN (generated) -->
+              the composed-layout bytes (header, then the segments, exactly as composed)
+              <!-- AIQT-PACK:END -->
+            and only that region is found, replaced and checked, on raw bytes (adopter text is never
+            decoded). Composed.data is the region bytes (both marker lines and their LFs included), which
+            is the whole desired file when the file is absent, and rules_start/rules_end are offsets
+            into that region; a caller adds the length of the adopter text above it. locate_region
+            judges the raw bytes: a line that loosely matches an AIQT-PACK marker must be exactly the
+            BEGIN or END line above (no CR, no other text, spacing or letter case); there must be exactly
+            one BEGIN and one END, BEGIN first (a missing, duplicated, nested or out-of-order marker is
+            refused by name); a line outside the region loosely matching a marker that names an AIQT-
+            id, a registry block id or a retired id is refused as a stray pack block, while the
+            adopter's own marker pairs are not judged; and the region's inner bytes must be strict UTF-8
+            with no CR, BOM or NUL and pass the composed-layout guard. A file with no AIQT-PACK marker
+            is rewritten as the region alone only when it is exactly the pack's own legacy or composed
+            rendering; any other such file is refused, since the generator never decides where adopter
+            text ends. The desired bytes are judged by locate_region before any write, so a refusal
+            the read-back would make happens with nothing written. A write is read back and must equal
+            the adopter text before the region, the fresh region and the adopter text after it, byte
+            for byte. Marker matching ignores letter case throughout (block sources, rule bodies, the
+            guard, and the stray check outside the region), and a line that starts (after white space,
+            a byte-order mark or a no-break space) with an HTML comment opener naming AIQT-PACK is an
+            AIQT-PACK marker however the rest of it is spelt; a block source or rule body holding such a
+            line is refused as a marker-like line, in every layout that checks them, before any target
+            is read. compose() judges the region it builds with locate_region and refuses one that would
+            not read back as itself (a header line holding an AIQT-PACK marker), so an uncomposable
+            managed target is exit 2 in --check and write mode alike, never drift.
 The AIQT rules are fixed in code (the AIQT-RULES segment), never a registry row, so deleting a row can
 never drop the rules while the drift check stays green.
 
@@ -28,7 +56,10 @@ nested, repeated or unknown marker, an edited header, or a block whose inner tex
 digest in its own marker, is refused (exit 2) with nothing written. The deliberate escape hatch is to
 delete the target file, which shows in the diff, and regenerate. --check never consults the guard for
 its verdict: it compares the full desired bytes with the raw bytes on disk (so a CRLF conversion is
-drift), and the guard only adds a diagnosis.
+drift), and the guard only adds a diagnosis. For a managed target --check compares only the region
+with the fresh region, so adopter text above or below it is never drift; an absent region, or any
+marker locate_region refuses in the target's bytes, is drift, while a composition that cannot be
+written at all (a refused block source, rule body or header) is exit 2, as in write mode.
 
 Target paths. A target is never read or written through a symlink: every directory between the root
 and the target is opened beneath the previous directory's descriptor (os.open with O_DIRECTORY and
@@ -81,9 +112,9 @@ before the unlink races the same way, so the leftover is for a reviewer to remov
 rename has completed, a failure to close the target's directory descriptor (the one step after it) is
 still exit 2, with that close error's own text, although the target already holds its new bytes and no
 temporary file remains: the old-bytes and left-file statements above cover only a failure before the
-rename completes. A colliding name at creation is retried, bounded, with a fresh random
-token, and the colliding file is kept. A process that replaces the temporary name before the rename has
-its own bytes renamed over the target; it could equally write the target directly, so this grants
+rename completes. For a managed target that close error also skips the read-back after the write. A
+colliding name at creation is retried, bounded, with a fresh random token, and the colliding file is kept.
+A process that replaces the temporary name before the rename has its own bytes renamed over the target; it could equally write the target directly, so this grants
 nothing (diff review is the control). Descriptors are closed exactly once on every ordinary success and
 error path. A KeyboardInterrupt (or another asynchronous exception) that lands between an open and its
 single close can leave that descriptor open in three windows: after the open returns and before the try
@@ -142,7 +173,7 @@ RULES_PARTS = (".aiqt", "core", "rules")
 # The three targets the registry must declare, exactly once each. Adding a target is a reviewed change
 # here and in the generator that renders it.
 TARGETS = ("AGENTS.md", "GEMINI.md", ".github/copilot-instructions.md")
-LAYOUTS = ("legacy", "composed")
+LAYOUTS = ("legacy", "composed", "managed")
 POSITIONS = ("before-rules", "after-rules")
 # Only pack-owned OPF blocks are accepted. AGENTS.md and GEMINI.md are pack-immutable, so adopter bytes
 # in them need a spec-level class change first.
@@ -162,16 +193,32 @@ ID_RE = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*")
 # A whole marker line as compose() writes it (fullmatch on one line, the LF already split off).
 STRICT_RE = re.compile(r"<!-- ([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*):(BEGIN \(generated sha256=([0-9a-f]{64})\)|END) -->")
 # Anything that looks like a marker; a loose match that is not a strict match is an error, so a malformed
-# or smuggled marker cannot pass as ordinary text.
-LOOSE_RE = re.compile(r"\s*<!--\s*[A-Za-z0-9_-]+\s*:\s*(?:BEGIN|END)\b")
+# or smuggled marker cannot pass as ordinary text. Any letter case: a lower-case BEGIN or END in a block
+# source or rule body would otherwise pass here and only be refused by locate_region after a write.
+LOOSE_RE = re.compile(r"\s*<!--\s*[A-Za-z0-9_-]+\s*:\s*(?:BEGIN|END)\b", re.IGNORECASE)
+# The managed layout's one pack region. The id is reserved (RESERVED_PREFIX), so no registry row can
+# claim it. The outer BEGIN carries no digest: the header and every inner segment are already checked.
+REGION_ID = "AIQT-PACK"
+REGION_BEGIN = b"<!-- AIQT-PACK:BEGIN (generated) -->"
+REGION_END = b"<!-- AIQT-PACK:END -->"
+# Raw-byte twins, matched on one LF-split line. REGION_LOOSE_RE: any line that starts (after ASCII white
+# space, a UTF-8 byte-order mark or a no-break space) with an HTML comment opener of two or more dashes
+# naming AIQT-PACK in any letter case, with a hyphen, underscore or white space (or nothing) between the
+# two words, whatever follows (a missing colon, a misspelt BEGIN or END); a match that is not exactly
+# REGION_BEGIN or REGION_END is refused, so a malformed region marker is never read as adopter text.
+# NAME_LOOSE_RE: LOOSE_RE on bytes, capturing the name, for the stray-pack-block check outside the region.
+REGION_LOOSE_RE = re.compile(
+    rb"(?:\s|\xef\xbb\xbf|\xc2\xa0)*<!--+(?:\s|\xc2\xa0)*AIQT[-_\s]*PACK(?![A-Za-z0-9])", re.IGNORECASE)
+NAME_LOOSE_RE = re.compile(rb"\s*<!--\s*([A-Za-z0-9_-]+)\s*:\s*(?:BEGIN|END)\b", re.IGNORECASE)
 
 Registry = namedtuple("Registry", "layouts blocks retired")
 # Every target legacy, no block: what an install that predates the registry renders (load_registry with
 # absent_is_legacy, for tools/conformance.py).
 LEGACY_REGISTRY = Registry({rel: "legacy" for rel in TARGETS}, (), frozenset())
 Block = namedtuple("Block", "id owner target position order source text")
-# data: the full desired bytes; rules_start/rules_end: byte offsets of the rule region (the AIQT-RULES
-# inner text when composed); prefix: the header bytes; legacy: the legacy rendering of the same corpus.
+# data: the full desired bytes (for a managed target, the region bytes: the whole file only when it holds
+# no adopter text); rules_start/rules_end: byte offsets into data of the rule region (the AIQT-RULES inner
+# text when composed or managed); prefix: the header bytes; legacy: the legacy rendering of the same corpus.
 Composed = namedtuple("Composed", "target layout prefix data rules_start rules_end legacy")
 
 
@@ -222,9 +269,17 @@ def _strict_text(raw, what):
     return text
 
 
+def _marker_like(line):
+    """True when a text line of a block source or rule body loosely matches a block marker (LOOSE_RE) or
+    an AIQT-PACK region marker (REGION_LOOSE_RE on its UTF-8 bytes, so a near-miss region marker that
+    LOOSE_RE misses, such as one with no colon, a misspelt keyword, extra dashes or a space inside AIQT
+    PACK, is refused here and never only by locate_region)."""
+    return LOOSE_RE.match(line) is not None or REGION_LOOSE_RE.match(line.encode("utf-8")) is not None
+
+
 def _check_source_text(text, rel):
     """A block source: non-empty, ending in exactly one LF, no leading or trailing blank line, and no
-    marker-like line."""
+    marker-like line (_marker_like)."""
     if not text:
         raise ComposeError("block source {} is empty".format(rel))
     if not text.endswith("\n") or text.endswith("\n\n"):
@@ -233,7 +288,7 @@ def _check_source_text(text, rel):
     if not lines[0].strip() or not lines[-1].strip():
         raise ComposeError("block source {} begins or ends with a blank line".format(rel))
     for n, line in enumerate(lines, 1):
-        if LOOSE_RE.match(line):
+        if _marker_like(line):
             raise ComposeError("block source {} line {} is a marker-like line".format(rel, n))
 
 
@@ -333,9 +388,9 @@ def load_registry(root, absent_is_legacy=False):
                 where, bid, owner, list(OWNERS)))
         if tgt not in layouts:
             raise ComposeError("{}: block {} names an unknown target {!r}".format(where, bid, tgt))
-        if layouts[tgt] != "composed":
+        if layouts[tgt] == "legacy":
             raise ComposeError("{}: block {} is declared for {}, whose layout is {}; a block needs the "
-                               "composed layout".format(where, bid, tgt, layouts[tgt]))
+                               "composed or managed layout".format(where, bid, tgt, layouts[tgt]))
         if position not in POSITIONS:
             raise ComposeError("{}: block {} position {!r} is not one of {}".format(
                 where, bid, position, POSITIONS))
@@ -399,8 +454,10 @@ def _end(name):
 
 def compose(target_rel, header, bodies, registry):
     """The desired bytes of target_rel for the ordered rule bodies under registry (a Composed). Raises
-    ComposeError on an unregistered target, or for a composed target on an empty corpus or a rule body
-    holding a marker-like line."""
+    ComposeError on an unregistered target, for a composed or managed target on an empty corpus or a rule
+    body holding a marker-like line (_marker_like), and for a managed target whose region bytes would not
+    read back through locate_region as exactly that one region (a header line holding an AIQT-PACK
+    marker), so run() maps an uncomposable target to exit 2 in --check and write mode alike."""
     layout = registry.layouts.get(target_rel)
     if layout is None:
         raise ComposeError("{} is not a registered adapter target".format(target_rel))
@@ -410,10 +467,10 @@ def compose(target_rel, header, bodies, registry):
         return Composed(target_rel, layout, prefix.encode("utf-8"), legacy,
                         len(prefix.encode("utf-8")), len(legacy), legacy)
     if not bodies:
-        raise ComposeError("{} is a composed target and the rule corpus holds no rule".format(target_rel))
+        raise ComposeError("{} is a {} target and the rule corpus holds no rule".format(target_rel, layout))
     for body in bodies:
         for line in body.split("\n"):
-            if LOOSE_RE.match(line):
+            if _marker_like(line):
                 raise ComposeError("a rule body holds a marker-like line {!r}; it cannot be composed into "
                                    "{}".format(line, target_rel))
     mine = sorted((b for b in registry.blocks if b.target == target_rel), key=lambda b: b.order)
@@ -433,7 +490,115 @@ def compose(target_rel, header, bodies, registry):
             end = len(out)
         out += ("\n" + _end(name)).encode("utf-8")
     out += b"\n"
+    if layout == "managed":
+        head = REGION_BEGIN + b"\n"
+        data = head + out + REGION_END + b"\n"
+        # The region must read back as itself before any caller sees it (a header line, the one input not
+        # checked above, can break it): uncomposable output is malformed input, never drift.
+        found, reason = locate_region(data, registry)
+        if reason is not None or found is None or found.region != data:
+            raise ComposeError("{}: the composed bytes would not read back as the one exact {} region{}; "
+                               "nothing is written".format(target_rel, REGION_ID,
+                                                           ": " + reason if reason else ""))
+        return Composed(target_rel, layout, prefix.encode("utf-8"), data,
+                        len(head) + start, len(head) + end, legacy)
     return Composed(target_rel, layout, prefix.encode("utf-8"), out, start, end, legacy)
+
+
+# A located managed region: prefix and suffix are the adopter bytes around it, region the bytes from the
+# start of the BEGIN line through the END line and its LF (if any), inner the bytes between the lines.
+Region = namedtuple("Region", "prefix region suffix inner")
+
+
+def locate_region(raw, registry):
+    """(Region, None) for the one well-formed AIQT-PACK region of raw bytes, (None, None) when raw holds
+    no line that looks like an AIQT-PACK marker, else (None, reason). Lines are split on LF only and
+    never decoded, so adopter bytes may be anything."""
+    lines, pos = [], 0
+    for n, line in enumerate(raw.split(b"\n"), 1):
+        lines.append((n, pos, line))
+        pos += len(line) + 1
+    begin = begin_n = inner_stop = stop = None
+    for n, start, line in lines:
+        if not REGION_LOOSE_RE.match(line):
+            continue
+        if line == REGION_BEGIN:
+            if begin is not None and stop is None:
+                return None, "line {}: a nested {} BEGIN inside the region opened at line {}".format(
+                    n, REGION_ID, begin_n)
+            if stop is not None:
+                return None, ("line {}: a duplicated {} BEGIN (a second region); a file holds exactly "
+                              "one".format(n, REGION_ID))
+            begin, begin_n = start, n
+        elif line == REGION_END:
+            if begin is None:
+                return None, "line {}: an out-of-order {} END with no BEGIN before it".format(n, REGION_ID)
+            if stop is not None:
+                return None, "line {}: a duplicated {} END".format(n, REGION_ID)
+            inner_stop, stop = start, min(start + len(line) + 1, len(raw))
+        else:
+            return None, ("line {} is a malformed {} marker (a CR, a byte-order mark, other text, spacing "
+                          "or letter case); only the exact lines {} and {} delimit the region".format(
+                              n, REGION_ID, REGION_BEGIN.decode("ascii"), REGION_END.decode("ascii")))
+    if begin is None:
+        return None, None
+    if stop is None:
+        return None, "line {}: the {} BEGIN has no END (a missing END)".format(begin_n, REGION_ID)
+    pack_ids = set(i.upper().encode("ascii") for i in
+                   set(b.id for b in registry.blocks) | set(registry.retired) | {RULES_ID})
+    for n, start, line in lines:
+        if begin <= start < stop:
+            continue
+        m = NAME_LOOSE_RE.match(line)
+        if m and (m.group(1).upper().startswith(RESERVED_PREFIX.encode("ascii"))
+                  or m.group(1).upper() in pack_ids):
+            return None, ("line {} outside the {} region is a stray pack block marker; pack text belongs "
+                          "inside the region".format(n, REGION_ID))
+    inner_start = begin + len(REGION_BEGIN) + 1
+    return Region(raw[:begin], raw[begin:stop], raw[stop:], raw[inner_start:inner_stop]), None
+
+
+def managed_desired(current, composed, registry):
+    """(desired bytes, None) for a managed target over current bytes (None when absent), or (None,
+    reason) for a refusal: the adopter bytes around the region are kept and only the region replaced.
+    The desired bytes are judged by locate_region before anything is written, so bytes the read-back
+    after the write would refuse (a marker-like line the composition let through) are refused now."""
+    desired, reason = _managed_splice(current, composed, registry)
+    if reason is not None:
+        return None, reason
+    found, reason = locate_region(desired, registry)
+    if reason is not None or found is None or found.region != composed.data:
+        return None, ("the composed bytes would not read back as the one exact {} region with the adopter "
+                      "text around it{}; nothing is written".format(REGION_ID, ": " + reason if reason else ""))
+    return desired, None
+
+
+def _managed_splice(current, composed, registry):
+    """managed_desired before its self-check: the desired bytes, or (None, reason)."""
+    if current is None:
+        return composed.data, None
+    found, reason = locate_region(current, registry)
+    if reason is not None:
+        return None, reason
+    head, tail = len(REGION_BEGIN) + 1, len(REGION_END) + 1
+    inner = Composed(composed.target, "composed", composed.prefix, composed.data[head:-tail],
+                     composed.rules_start - head, composed.rules_end - head, composed.legacy)
+    if found is None:
+        # A file with no region is pack-owned only when it is exactly the pack's own rendering.
+        if current in (composed.legacy, inner.data):
+            return composed.data, None
+        return None, ("holds no {} region and is not exactly the pack's own rendering; the generator never "
+                      "decides where adopter text ends: wrap the pack text in the region markers after "
+                      "review, or delete the file and regenerate".format(REGION_ID))
+    try:
+        _strict_text(found.inner, "the {} region".format(REGION_ID))
+    except ComposeError as exc:
+        return None, str(exc)
+    if found.inner and found.region != composed.data:  # an empty region holds nothing hand-made
+        reason = guard(found.inner, inner, registry)
+        if reason:
+            return None, "in the {} region: {}".format(REGION_ID, reason)
+    return found.prefix + composed.data + found.suffix, None
 
 
 def guard(current, composed, registry):
@@ -767,9 +932,11 @@ def _write_target(root, rel, data):
 def run(root, check, targets, regen, corpus_bodies):
     """The single check/write engine. targets: [(rel, header lines)]; regen: the command named on drift;
     corpus_bodies(src_dir): the ordered rule bodies. Registry, corpus and every target are read (never
-    through a symlink) and composed first; --check compares raw bytes (exit 1 on any difference); write
-    mode guards ALL targets whose bytes would change before writing any, so one refusal (exit 2) writes
-    nothing. No corpus is exit 2 with nothing written or deleted."""
+    through a symlink) and composed first; --check compares raw bytes (exit 1 on any difference; for a
+    managed target, the region's bytes only); write mode guards ALL targets whose bytes would change
+    before writing any, so one refusal (exit 2) writes nothing, and a managed target is read back after
+    its write (exit 2 when it is not the expected bytes). No corpus is exit 2 with nothing written or
+    deleted."""
     root = Path(root)
     try:
         registry = load_registry(root)
@@ -791,12 +958,27 @@ def run(root, check, targets, regen, corpus_bodies):
         for rel, header in targets:
             composed = compose(rel, header, bodies, registry)
             plans.append((rel, composed, _read_target(root, rel)))
+        # (rel, composed, current, desired, reason): a managed target's desired bytes keep its adopter
+        # text and its reason is decided now; any other target's desired bytes are composed.data and its
+        # reason is the guard's, asked only for a target whose bytes would change.
+        judged = []
+        for rel, composed, current in plans:
+            if composed.layout == "managed":
+                judged.append((rel, composed, current) + managed_desired(current, composed, registry))
+            else:
+                judged.append((rel, composed, current, composed.data, None))
         if check:
             drift = False
-            for rel, composed, current in plans:
-                if current != composed.data:
+            for rel, composed, current, desired, reason in judged:
+                if composed.layout == "managed":
+                    # Only the region is compared: adopter text around it is never drift.
+                    found = locate_region(current, registry)[0] if current is not None else None
+                    stale = reason is not None or found is None or found.region != composed.data
+                else:
+                    stale = current != desired
+                    reason = guard(current, composed, registry) if stale else None
+                if stale:
                     print("drift: {}".format(rel))
-                    reason = guard(current, composed, registry)
                     if reason:
                         print("  note: a regeneration would refuse {}: {}".format(rel, reason))
                     drift = True
@@ -805,16 +987,26 @@ def run(root, check, targets, regen, corpus_bodies):
                 return 1
             return 0
         # A target already in sync is not rewritten, so it is not judged: nothing hand-made can be lost.
-        changes = [(rel, composed, current) for rel, composed, current in plans if current != composed.data]
-        refusals = [(rel, guard(current, composed, registry)) for rel, composed, current in changes]
+        changes = [row for row in judged if row[4] is not None or row[2] != row[3]]
+        refusals = [(rel, reason if composed.layout == "managed" else guard(current, composed, registry))
+                    for rel, composed, current, _desired, reason in changes]
         refusals = [(rel, reason) for rel, reason in refusals if reason]
         if refusals:
             for rel, reason in refusals:
                 print("error: {}: {}".format(rel, reason))
             print("nothing was written")
             return 2
-        for rel, composed, _current in changes:
-            _write_target(root, rel, composed.data)
+        for rel, composed, _current, desired, _reason in changes:
+            _write_target(root, rel, desired)
+            if composed.layout == "managed":
+                # Read back: the adopter text on both sides and the fresh region, byte for byte, and
+                # the region found again exactly once.
+                back = _read_target(root, rel)
+                found, reason = locate_region(back, registry) if back is not None else (None, None)
+                if back != desired or found is None or found.region != composed.data:
+                    print("error: {}: the file read back after the write is not the adopter text around "
+                          "the fresh {} region{}".format(rel, REGION_ID, ": " + reason if reason else ""))
+                    return 2
         return 0
     except (ValueError, OSError) as exc:
         print("error: {}".format(exc))
