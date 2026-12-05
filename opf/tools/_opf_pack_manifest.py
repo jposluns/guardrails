@@ -4,9 +4,11 @@
 ROOT hashes exact bytes, never parsed/re-serialized TOML. TREE hashes source
 rows in their supplied order. VALID means schema-valid, not authenticated.
 TREE equality and actual content/ownership checks remain consumer obligations.
-release-version is X.Y.Z, or X.Y.Z-dev for a development build between release
-cuts; a copy of this module older than that widening refuses a development
-manifest (it fails closed). opf-version stays a bare X.Y.Z.
+release-version is X.Y.Z. A development build between release cuts carries
+X.Y.Z-dev, which parse_manifest refuses by default (a development manifest is
+never a release, so it must not present itself as one or be adopted); only a
+caller passing development_ok=True, one reading this repository's own working
+tree, admits it. opf-version stays a bare X.Y.Z.
 
 R6: coverage is bounded to the manifest and consumer contract; a managed-block
 digest covers only that block, never the whole containing file.
@@ -125,7 +127,7 @@ def parse_root_txt(raw):
     return text[7:-1]
 
 
-def _parse_manifest(raw):
+def _parse_manifest(raw, development_ok=False):
     _require(type(raw) is bytes, "manifest-bytes", CANNOT_EVALUATE)
     _require(
         all(type(n) is int and n > 0 for n in
@@ -145,12 +147,14 @@ def _parse_manifest(raw):
     _require(document["format-version"] == 1, "format-vocabulary", CANNOT_EVALUATE)
     _require(type(document["genesis"]) is bool, "genesis-type")
     # release-version is the tree version: a bare X.Y.Z on a cut or tag tree, or X.Y.Z-dev on main between
-    # cuts (exactly that suffix, no counter; _semver.parse_tree_version). opf-version stays bare.
-    _require(
-        type(document["release-version"]) is str
-        and _parse_tree_version(document["release-version"]) is not None,
-        "release-version",
-    )
+    # cuts (exactly that suffix, no counter; _semver.parse_tree_version). The development form is refused
+    # unless the caller passes development_ok=True, mirroring tools/_release_schema.strict_manifest: a
+    # development manifest is never a release. opf-version stays bare.
+    tree_version = (_parse_tree_version(document["release-version"])
+                    if type(document["release-version"]) is str else None)
+    _require(tree_version is not None, "release-version")
+    _require(tree_version is None or not tree_version[1] or development_ok is True,
+             "release-version-development")
     _require(
         "opf-version" not in document
         or (type(document["opf-version"]) is str
@@ -228,15 +232,18 @@ def _parse_manifest(raw):
     return document
 
 
-def parse_manifest(raw):
+def parse_manifest(raw, development_ok=False):
     """Return (document, VALID), or (None, INVALID/CANNOT_EVALUATE).
 
     Containers and unknown closed tokens are CANNOT_EVALUATE. Parseable schema
     violations, including empty required rosters and exceeded caps, are INVALID.
     A shape-valid but incorrect TREE is left to the consumer's recomputation.
+    A release-version of X.Y.Z-dev is INVALID (release-version-development)
+    unless development_ok is True; pass True only when reading this
+    repository's own working-tree manifest, never a release being adopted.
     """
     try:
-        return _parse_manifest(raw), AdoptValidation(VALID, [])
+        return _parse_manifest(raw, development_ok), AdoptValidation(VALID, [])
     except _Refusal as exc:
         return None, AdoptValidation(exc.status, [str(exc)])
     except Exception as exc:
@@ -305,10 +312,12 @@ def _test_vectors():
     for value in (b'"01.0.0"', b'"1.0.0\\n"', b'"1.0.0-beta"', b"1"):
         flip("version-" + value.decode(), base, b'release-version = "1.0.0"',
              b"release-version = " + value)
-    # Main between release cuts declares the development form X.Y.Z-dev (exactly that suffix, no counter);
-    # every other pre-release or build form stays INVALID, and opf-version stays bare.
+    # Main between release cuts declares the development form X.Y.Z-dev (exactly that suffix, no counter).
+    # By default it is INVALID: a development manifest must not present itself as a released version. Only
+    # a caller passing development_ok=True admits it (self_test checks that case beside these vectors);
+    # every other pre-release or build form stays INVALID either way, and opf-version stays bare.
     flip("version-development", base, b'release-version = "1.0.0"',
-         b'release-version = "1.0.0-dev"', VALID)
+         b'release-version = "1.0.0-dev"')
     for value in (b'"1.0.0-dev.0"', b'"1.0.0-rc1"', b'"1.0.0-DEV"', b'"1.0.0+dev"',
                   b'"1.0.0-dev\\n"', b'"01.0.0-dev"'):
         flip("version-" + value.decode(), base, b'release-version = "1.0.0"',
@@ -376,9 +385,9 @@ def _test_vectors():
     return cases
 
 
-def _case_passes(case):
+def _case_passes(case, **options):
     _, raw, expected = case
-    parsed, result = parse_manifest(raw)
+    parsed, result = parse_manifest(raw, **options)
     return (
         isinstance(result, AdoptValidation)
         and result.status == expected
@@ -1187,6 +1196,15 @@ def self_test(vectors_only=False):
             check("TG-24/" + case[0], _case_passes(case))
         by_name = {case[0]: case for case in cases}
         check("unique-case-names", len(by_name) == len(cases))
+        # development_ok=True (a caller reading this repository's own working-tree manifest) admits exactly
+        # X.Y.Z-dev and nothing else the default refuses: every other release-version vector stays INVALID.
+        development = by_name["version-development"][1]
+        check("TG-24/version-development-ok",
+              _case_passes(("version-development-ok", development, VALID), development_ok=True))
+        for name, raw, want in cases:
+            if name.startswith("version-") and name != "version-development":
+                check("TG-24/" + name + "/development-ok",
+                      _case_passes((name, raw, want), development_ok=True))
 
         # Inclusive caps, then one unit over; no huge allocations are needed.
         module = sys.modules[__name__]
@@ -1235,6 +1253,7 @@ def self_test(vectors_only=False):
         mutations = (
             ("manifest-keys", "unknown-top"),
             ("release-version", "version-\"1.0.0-rc1\""),
+            ("release-version-development", "version-development"),
             ("opf-version", "opf-version-\"2.0\""),
             ("format-vocabulary", "format-2"),
             ("source-size", "size-true"),

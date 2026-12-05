@@ -1484,7 +1484,7 @@ def _self_test_cases(tmp, expect, gen_skill):
                 "url", SITE_ORIGIN + "/downloads/plugins/1.1.0/" + archive_name("aiqt", v)),
              "names version 1.1.0 in its path, not VERSION 1.1.1"),
             ("archive-name", lambda e: e["source"].__setitem__("url", archive_url("aiqt", "1.1.0")),
-             "archive name 'aiqt-plugin-1.1.0.zip' is not aiqt-plugin-1.1.1.zip")):
+             "archive name {!r} is not {}".format(archive_name("aiqt", "1.1.0"), archive_name("aiqt", v)))):
         r = _released_tree(tmp / ("n3-" + label))
         n3_mutate(r, mutate)
         rc, lines = n3_check(r)

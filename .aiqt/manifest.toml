@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "314c5098e50ea39dd49e9125114e2c82404da881946581dc0d31a9b4f4510ffd"
+tree-sha256 = "bdad1440f2e6c3ba1fb6fa4fcf8d0bd2da100f6b27fb8f5890d3e1471cc6bc14"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -163,7 +163,7 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 [[sources]]
 path = ".aiqt/core/renderers.toml"
 bytes = 3527
-sha256 = "0bf025933fed1f6b3d1134421fc92dcf0545cc6d32b0267f4322957c61569022"
+sha256 = "30ec54c6d539f08dda1ea0c8b5b0be15148781fb9f774dcd310797c41bc3d303"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -2762,8 +2762,8 @@ sha256 = "2efb26e11dcc25049792ce7f0a2adaf4dccef94caa888390b69875f32983068a"
 
 [[sources]]
 path = "opf/tools/_opf_adopt_apply.py"
-bytes = 1580134
-sha256 = "2128ca4ecf551642a8bff0c0bfea7455f02ff556752e204d6539ca275222e9bc"
+bytes = 1580954
+sha256 = "efeb34c546d1ece4aa653ba6e7e71141945334beb1297809d16bac28b93e88cf"
 
 [[sources]]
 path = "opf/tools/_opf_adopt_complete.py"
@@ -2882,8 +2882,8 @@ sha256 = "6e4b5a6d4e031fe9974bfee1cae4931d622eb261a61007d3d07283003d7deb4a"
 
 [[sources]]
 path = "opf/tools/_opf_pack_manifest.py"
-bytes = 63173
-sha256 = "e71fe1d4f3c8a0d38039022336fcafaac16d22b248e1868e2856094ad8c4637c"
+bytes = 64908
+sha256 = "7c53a8b07883716ce5d621cdee55f00eaf4073ccfad5bebb9263d294d088b5d6"
 
 [[sources]]
 path = "opf/tools/_opf_record.py"
@@ -3852,8 +3852,8 @@ sha256 = "41a7916102ba0aa6956259b46da5441f6d623038fe70e3b3aef601725a716804"
 
 [[sources]]
 path = "tools/build_plugin_release.py"
-bytes = 97491
-sha256 = "9a170cb53fc94e5f0bc1b143cc66f64708392637d7b50f089b76633a5a0ce408"
+bytes = 97516
+sha256 = "232ae293b35153fc7dc0fc37d247350dfd2914289d78a9c2a30566e1ba5e197b"
 
 [[sources]]
 path = "tools/check_applies.py"
@@ -3862,8 +3862,8 @@ sha256 = "2938f2c7fd0aba7e5a56468771e03f1e75ae5af159f0e01bb5b1aa29607add4d"
 
 [[sources]]
 path = "tools/check_artifact_checksums.py"
-bytes = 54564
-sha256 = "3e62e5a5ccf89a3bd2d27b61a4c3722846419a862e6adb903d518abaf1795848"
+bytes = 54594
+sha256 = "ff4a0107ab572d209c042fb2909bc5a7140017ede2d4ca1e8aee41c921abf925"
 
 [[sources]]
 path = "tools/check_baseline_pin.py"
@@ -3992,8 +3992,8 @@ sha256 = "f2318f4b4d25216d9d6ad910f8114700ca209ed0eb2541f73914ffd28ebecef8"
 
 [[sources]]
 path = "tools/check_manifest.py"
-bytes = 50331
-sha256 = "5ffbf983038ca282c20c4721f65ac07bdd839ccefe4d6f16469b218c8eb67dff"
+bytes = 50603
+sha256 = "e3f668630e29ff04c28d7a42d047fdc2d506dc073380ca5e9ac9facd4207d802"
 
 [[sources]]
 path = "tools/check_mappings.py"
@@ -4332,8 +4332,8 @@ sha256 = "da46591c5eb6070ac9cf404c3a0680b8266b003a27ebfe625f5013575e569101"
 
 [[sources]]
 path = "tools/gen_skill.py"
-bytes = 255696
-sha256 = "5f24eb8aeee23e7dec4ed1a33bda9f642af45b231842dbd91fd4971038efcf72"
+bytes = 256395
+sha256 = "bfecb41fb6df486dea174d11b1a0fdbf85e2b1344c4dfffbebdbe0cb01decff8"
 
 [[sources]]
 path = "tools/gen_worker_pack.py"

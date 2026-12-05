@@ -3845,9 +3845,19 @@ def self_test_main():
             if versioned_zip_basename(version) != want:
                 failures.append("versioned_zip_basename({!r}) is {!r}, expected {!r}".format(
                     version, versioned_zip_basename(version), want))
-        for name, want in (("aiqt-1.1.1.zip", True), ("aiqt-skill-1.0.6.zip", True), ("aiqt-plugin-1.1.1.zip", False),
-                           ("aiqt-hooks-plugin-1.1.1.zip", False), ("aiqt-latest.zip", False),
-                           ("aiqt-instructions.md", False)):
+        # The plugin archive names come from the builder's archive_name (one source), so a change of the plugin
+        # archive spelling is tested here with no edit; the skill names in this list stay spelled independently,
+        # as the contract name above is. The import is lazy, as in _release_builder_downloads; a failed import is
+        # a failure, never a skip.
+        try:
+            import build_plugin_release  # noqa: PLC0415  lazy by design, see the comment above
+        except ImportError as exc:
+            failures.append("is_versioned_zip: the plugin release builder cannot be imported ({})".format(exc))
+            plugin_zips = ()
+        else:
+            plugin_zips = tuple((build_plugin_release.archive_name(p, "1.1.1"), False) for p in ("aiqt", "aiqt-hooks"))
+        for name, want in (("aiqt-1.1.1.zip", True), ("aiqt-skill-1.0.6.zip", True)) + plugin_zips + (
+                ("aiqt-latest.zip", False), ("aiqt-instructions.md", False)):
             if is_versioned_zip(name) != want:
                 failures.append("is_versioned_zip({!r}) expected {}".format(name, want))
         saved_parts = ZIP_VERSIONED_PARTS
