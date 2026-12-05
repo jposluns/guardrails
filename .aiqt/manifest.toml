@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "3a5348b32e97fb9da6382c4e6c006bbdc17f95ccf36a4802f7ae4634f45ef487"
+tree-sha256 = "1f2ad5bd524631038b8f34508cb8bfc9685527a894bf5aadf9fdf79d09dbce85"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -137,8 +137,8 @@ sha256 = "f1625261cc219e8a08ac893874d74d2f1e435683d9e552d877fefcdde6880f9d"
 
 [[sources]]
 path = ".aiqt/core/ownership.toml"
-bytes = 28638
-sha256 = "77ef479ec223a7a4f5057fd8cc252a1563bf8bfbeb880734f5249eae17b88ff8"
+bytes = 28702
+sha256 = "1a0c08c262ee7351b4a97b5ee453db8497aaa16c01e60348f63aeab17bdab930"
 
 [[sources]]
 path = ".aiqt/core/profiles/worker-pack.md"
@@ -2377,8 +2377,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 50732
-sha256 = "ec3c6af2cd11eb1d7a8f6651f3395d471d6c1f418f573cc4d0e0e2a2e17c32de"
+bytes = 50755
+sha256 = "34fede66f7553deae32f6e605624ccaa48b7c774c2608d0c37e962f14f8a3959"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -2471,6 +2471,11 @@ bytes = 126251
 sha256 = "2d25403c20ac50becb78283f7e051549c7584a89504b18eca52a65f549fba196"
 
 [[sources]]
+path = "INSTALL.md"
+bytes = 4543
+sha256 = "c819036bb0cb3e94fd7665caf1bd335f9055a4eece7e4b93cebd7a70b0715cbc"
+
+[[sources]]
 path = "INSTRUCTION-BUDGET.md"
 bytes = 6207
 sha256 = "80811d5d1adeef664693fda1e90821957565c17ddd693091fa6dd12e60f0dff1"
@@ -2532,8 +2537,8 @@ sha256 = "4638c2d91a7c0a0e9525d46674218f4c715e76be0492c53ed54a21bb7edb0a32"
 
 [[sources]]
 path = "disclosure.toml"
-bytes = 14459
-sha256 = "c81fdd8f360cabde0194dfa5f9865d340d28fb586c03650682bc18c4313854a3"
+bytes = 14494
+sha256 = "1cf6e4e1ad1e5d894a1518bab49378f4d4a00e5ae468d8303d733cb89ffc7007"
 
 [[sources]]
 path = "docs/_shell.html"
