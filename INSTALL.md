@@ -18,6 +18,10 @@ The assistant proposes a plan for you to approve first. The plan includes OPFile
 project's records by default. OPF is optional: say so in your plan review and the adoption skips it. You
 can add it later.
 
+Google users: Gemini CLI eligibility changed for some Google plans, and those users are directed to
+Antigravity CLI, whose command is `agy`. See the
+[Gemini CLI notice](https://github.com/google-gemini/gemini-cli/discussions/27274).
+
 ## Claude Code plugins
 
 A plugin is an add-on that Claude Code installs. A plugin marketplace is a list of plugins it can
