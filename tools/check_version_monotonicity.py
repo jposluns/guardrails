@@ -33,7 +33,8 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      written, which only makes the comparison stricter, so it never blocks its own repair.
 Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
 is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
-reactivating fully once the first release is recorded (a tag key or a ledger row). The tag-created-but-
+reactivating fully once the first release is recorded (a tag key or a ledger row); the head [unreleased]
+plan is judged from HEAD alone, so its above-latest and direct-successor check still runs. The tag-created-but-
 unrecorded first-release window is a disclosed residual documented at _base_is_genesis.
 Soundness: the protected branch forbids force-push and every change to main passes through this gate at its
 merge, so base-vs-head prefix checking composes inductively into monotonicity across all of main's history;
@@ -90,7 +91,8 @@ Three distinguishable NON-error states are each printed explicitly and contribut
     a HEAD^ that fails for any reason other than a genuine root (a shallow clone, a broken-parent history)
     is a fail-closed error, never a silent root.
   - the base snapshot is pre-release genesis (no changelog release tag AND a releases.toml present with zero
-    rows): Layer A reports NOT APPLICABLE and suspends M1/M2/M5, per the genesis exemption above.
+    rows): Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (bar the HEAD-only [unreleased] plan
+    check), per the genesis exemption above.
 Everything else that prevents the comparison (an unresolvable ref, a git failure, unparseable TOML on either
 side) is exit 2; every git return code is checked and a nonzero exit is never treated as an empty result.
 
@@ -560,7 +562,9 @@ def layer_a(root, base, head_releases, head_unreleased=None):
               "tag and {} has zero release rows; append-only release identity is enforced from the first "
               "recorded release. See the tag-created-but-unrecorded residual at "
               "_base_is_genesis)".format(base, RELEASES_REL))
-        return []
+        # The head [unreleased] plan is judged from HEAD alone (check_unreleased_above_latest), so a
+        # pre-release base suspends only the base-to-head comparisons, never the direct-successor rule.
+        return check_unreleased_above_latest(head_releases, head_unreleased)
     base_versions = [r["version"] for r in base_releases]
     head_versions = [r["version"] for r in head_releases]
     findings = check_prefix(base_versions, head_versions) + check_no_decrease(base_versions, head_versions)
@@ -3149,6 +3153,25 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             _write(g2, _changelog_text(["1.0.5"]))
             if _run_quiet(g2, "HEAD") != 0:
                 failures.append("git case G2: genesis consolidation to a lower latest expected exit 0")
+
+            # G2b a genesis base suspends only the base-to-head comparisons: the head [unreleased] plan is
+            # judged from HEAD alone, so over an untagged [1.0.0] with a header-only ledger a skip 1.0.2 is
+            # exit 1 (red with layer_a's genesis return back to []), the direct successor 1.0.1 exit 0.
+            g2b = base_tmp / "genesis-unreleased-plan"
+            _init(g2b)
+            _root(g2b)
+            _write(g2b, _changelog_text(["1.0.0"]))
+            _write_ledger(g2b)
+            _write_id_history(g2b)
+            _commit(g2b, "genesis: 1.0.0 draft, header-only ledger")
+            _write(g2b, _changelog_text(["1.0.0"], unreleased="1.0.2"))
+            if _run_quiet(g2b, "HEAD") != 1:
+                failures.append("git case G2b: a genesis base with a head [unreleased] skip 1.0.0 -> 1.0.2 "
+                                "expected exit 1")
+            _write(g2b, _changelog_text(["1.0.0"], unreleased="1.0.1"))
+            if _run_quiet(g2b, "HEAD") != 0:
+                failures.append("git case G2b: a genesis base with a head [unreleased] direct successor "
+                                "1.0.0 -> 1.0.1 expected exit 0")
 
             # G3 a ledger ROW makes the base non-genesis, so relabel fails: base [1.0.0] untagged with a
             # one-row ledger; head relabels the changelog to [1.0.5] (ledger row untouched) -> exit 1.

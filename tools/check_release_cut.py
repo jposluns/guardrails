@@ -52,7 +52,9 @@ allowed, under the declaration and date rules above. A cut folds [unreleased]
 into the release: when the base carries [unreleased], the appended identity
 must equal its version (exit 1), and on every cut the head must no longer carry
 [unreleased] (exit 1); development reopens in a later change, after RELEASING
-step 6b. A cut from a base without [unreleased] is judged as before. The
+step 6b. Every append cut, whether or not the base carried [unreleased], must
+append the direct successor of the base's latest release under the same rule
+and exemption (exit 1); an initialize cut has no latest release to follow. The
 declaration schema is unchanged and stays bare SemVer.
 
 A declaration is author-controlled intent, not authorization or readiness.
@@ -396,6 +398,14 @@ def evaluate_transition(base_changelog_bytes_or_absent, head_changelog_bytes,
     if base_unreleased is not None and after[-1] != base_unreleased.get("version"):
         return 1, ("the cut must release the declared [unreleased] version "
                    + str(base_unreleased.get("version")) + "; it appends " + after[-1])
+    # The appended release itself is the direct successor of the base's latest release (no skip, no
+    # over-raise; _semver.successor_problem with its one exempt pair), whether or not the base carried
+    # [unreleased]: a base [unreleased] that entered without this check, and a cut from a base with no
+    # [unreleased], are judged here too. An initialize (empty base) has no latest release to follow.
+    if before:
+        skip = successor_problem(before[-1], after[-1])
+        if skip is not None:
+            return 1, "the cut appends " + after[-1] + ", which " + skip
     if head_unreleased is not None:
         return 1, "a cut folds [unreleased] into the release; reopen after step 6b"
     if head_pending is not None:
@@ -1085,6 +1095,26 @@ def test_cases():
         after=fixture_changelog(["1.0.4"]) + b'\n[unreleased]\nversion = "1.1.1"\n')
     add("unreleased-exempt-other-planned", 1, before=aligned,
         after=aligned + b'\n[unreleased]\nversion = "1.1.2"\n')
+    # A cut appends the direct successor of the base's latest release, with or without a base [unreleased]:
+    # each kind passes, a skip or an over-raise is refused (also when a base [unreleased] that entered
+    # without the check planned it), and the exempt pair is the only non-successor cut admitted.
+    add("cut-successor-patch", 0, after=fixture_changelog(["1.0.0", "1.0.1"]),
+        new=fixture_declaration(base, following="1.0.1"))
+    add("cut-successor-major", 0, after=fixture_changelog(["1.0.0", "2.0.0"]),
+        new=fixture_declaration(base, following="2.0.0"))
+    add("cut-skip", 1, after=fixture_changelog(["1.0.0", "1.2.0"]),
+        new=fixture_declaration(base, following="1.2.0"))
+    add("cut-over-raise", 1, after=fixture_changelog(["1.0.0", "1.1.1"]),
+        new=fixture_declaration(base, following="1.1.1"))
+    skipping_plan = base + b'\n[unreleased]\nversion = "1.2.0"\n'
+    add("cut-skip-from-unreleased", 1, before=skipping_plan, after=fixture_changelog(["1.0.0", "1.2.0"]),
+        new=fixture_declaration(skipping_plan, following="1.2.0"))
+    aligned_plan = aligned + b'\n[unreleased]\nversion = "1.1.1"\n'
+    add("cut-exempt-first-aligned", 0, before=aligned_plan, after=fixture_changelog(["1.0.5", "1.1.1"]),
+        new=fixture_declaration(aligned_plan, previous="1.0.5", following="1.1.1"))
+    add("cut-exempt-other-latest", 1, before=fixture_changelog(["1.0.4"]),
+        after=fixture_changelog(["1.0.4", "1.1.1"]),
+        new=fixture_declaration(fixture_changelog(["1.0.4"]), previous="1.0.4", following="1.1.1"))
     add("unreleased-remove-no-cut", 0, before=planned)
     add("unreleased-unchanged", 0, before=planned, after=planned)
     add("unreleased-equal-latest", 1, after=planned.replace(b'"1.1.0"', b'"1.0.0"'))
@@ -4952,6 +4982,14 @@ def _self_test_isolated(red_on_revert):
                                                   "release 1.0.4",
                 "unreleased-exempt-other-planned": "'1.1.2' is not a direct successor of the latest "
                                                    "release 1.0.5",
+                "cut-skip": "the cut appends 1.2.0, which is not a direct successor of the latest release "
+                            "1.0.0 (skips a version",
+                "cut-over-raise": "the cut appends 1.1.1, which is not a direct successor of the latest "
+                                  "release 1.0.0 (over-raises",
+                "cut-skip-from-unreleased": "the cut appends 1.2.0, which is not a direct successor of the "
+                                            "latest release 1.0.0 (skips a version",
+                "cut-exempt-other-latest": "the cut appends 1.1.1, which is not a direct successor of the "
+                                           "latest release 1.0.4",
                 "head-unreleased-dev-suffix": "is not a bare SemVer X.Y.Z",
                 "base-unreleased-dev-suffix": "is not a bare SemVer X.Y.Z",
                 "head-unreleased-unknown": "unsupported key(s) extra",
