@@ -54,8 +54,8 @@ Each hook has written limits on what it catches. Its entry in
 [the enforcement register](https://aiqt.ai/enforcement) gives its technical limits.
 
 The hooks plugin also ships one hook that is off when you install it: `console-prefix-pretool`. Once
-on, it checks that the assistant's recent text starts with a pattern you set. By default it only adds a
-note and does not block. Turning it on is not a switch: you edit a Claude Code settings file by hand.
+on, it checks that the assistant's recent text starts with a pattern you set. By default, the hook adds
+an informational note. To enable it, edit your Claude Code settings file.
 [Its entry in the enforcement register](https://aiqt.ai/enforcement#mechanism-hook-console-prefix-pretool)
 says exactly what to add, and gives its technical limits.
 
@@ -68,9 +68,10 @@ other is your standalone copy. You can remove the standalone copy, or keep it if
 ### Plugin manifests
 
 The plugin manifests are `plugin/aiqt/.claude-plugin/plugin.json` and
-`plugin/aiqt-hooks/.claude-plugin/plugin.json`. Read a plugin's current version in its manifest:
-`tools/gen_hooks.py` writes both manifests, and the plugin marketplace file
+`plugin/aiqt-hooks/.claude-plugin/plugin.json`. Read a plugin's current version in its manifest. In
+this repository, `tools/gen_hooks.py` writes both manifests, and the plugin marketplace file
 `.claude-plugin/marketplace.json`, from the `[plugin]` `version` in `.aiqt/core/hooks/manifest.toml`.
+In your own tree, it writes only the `aiqt-hooks` manifest.
 Both manifests give the licence Apache-2.0 and the repository https://github.com/jposluns/guardrails.
 The `aiqt-hooks` manifest lists `aiqt` as a dependency.
 
@@ -80,15 +81,23 @@ The hooks plugin `aiqt-guardrails-hooks` is renamed `aiqt-hooks`, and its folder
 `plugin/aiqt-guardrails-hooks/` to `plugin/aiqt-hooks/`. `aiqt-hooks` no longer carries a copy of the
 chat skill: the skill reaches you once, from the `aiqt` plugin. If you publish `aiqt-hooks` in a plugin
 marketplace of your own, list `aiqt` in that same marketplace, since the dependency names it by its bare
-name. No pack tool reads or writes the old folder any more, so an old copy left in place is neither
-updated nor checked.
+name. The pack tools work with `plugin/aiqt-hooks/`. Follow the steps below to retire the old folder.
 
-If your tree still holds plugin/aiqt-guardrails-hooks/, run these steps in this order.
+If your tree still holds `plugin/aiqt-guardrails-hooks/`, run these steps in this order.
 
-1. Run python3 tools/gen_hooks.py. It creates plugin/aiqt-hooks/ with .claude-plugin/plugin.json, hooks/hooks.json and hooks/scripts/aiqt_hooks.py.
-2. If plugin/aiqt-hooks/skills/ exists (an earlier version of tools/gen_skill.py wrote the chat skill there), remove it: git rm -r plugin/aiqt-hooks/skills if it is tracked, or rm -r plugin/aiqt-hooks/skills if it is not. tools/gen_skill.py no longer writes a copy there and never deletes one: until the folder is gone, python3 tools/gen_skill.py exits 2 and --check exits 1, each naming it, and the adopter conformance suite reports it as a failure, since a copy left there would load the skill a second time. Then run python3 tools/gen_skill.py.
-3. Change any hook command, setting or plugin reference of your own that names the old folder or the old plugin name to plugin/aiqt-hooks/ or aiqt-hooks.
-4. Delete plugin/aiqt-guardrails-hooks/.
+1. Run `python3 tools/gen_hooks.py`. From the hooks source in `.aiqt/core/hooks/`, it creates
+   `plugin/aiqt-hooks/` with `.claude-plugin/plugin.json`, `hooks/hooks.json` and
+   `hooks/scripts/aiqt_hooks.py`.
+2. If `plugin/aiqt-hooks/skills/` exists (an earlier version of `tools/gen_skill.py` wrote the chat
+   skill there), remove it: `git rm -r plugin/aiqt-hooks/skills` if it is tracked, or
+   `rm -r plugin/aiqt-hooks/skills` if it is not. `tools/gen_skill.py` no longer writes a copy there
+   and never deletes one. Until the folder is gone, `python3 tools/gen_skill.py` exits 2 and
+   `python3 tools/gen_skill.py --check` exits 1, each naming it. The adopter conformance suite also
+   reports it as a failure, since a copy left there would load the skill a second time. Then run
+   `python3 tools/gen_skill.py`.
+3. Change any hook command, setting or plugin reference of your own that names the old folder or the
+   old plugin name to `plugin/aiqt-hooks/` or `aiqt-hooks`.
+4. Delete `plugin/aiqt-guardrails-hooks/`.
 
 ## Gemini CLI
 

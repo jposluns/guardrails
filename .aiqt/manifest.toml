@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "b6c4878f21e1ebb2a06fef8e00f8c352b3079e292b01b937e42bdb90585b0b5e"
+tree-sha256 = "25172657b20c052bb18690ae051a993a6f6405424aaebef112181de63b2ded00"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2472,8 +2472,8 @@ sha256 = "2d25403c20ac50becb78283f7e051549c7584a89504b18eca52a65f549fba196"
 
 [[sources]]
 path = "INSTALL.md"
-bytes = 6435
-sha256 = "acb956841246fd7850beb6ac60cb51278e32f696f224237730be599f4d1b20b3"
+bytes = 6603
+sha256 = "9e2214bd0bf1601451b559eda9ae7832823bbb6fdf46eca520b2476430163fcb"
 
 [[sources]]
 path = "INSTRUCTION-BUDGET.md"
