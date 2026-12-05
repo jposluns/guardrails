@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "314c5098e50ea39dd49e9125114e2c82404da881946581dc0d31a9b4f4510ffd"
+tree-sha256 = "3a5348b32e97fb9da6382c4e6c006bbdc17f95ccf36a4802f7ae4634f45ef487"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -852,8 +852,8 @@ sha256 = "0bef727083ae24ef1aea29a2e2b1a3593deaaf0238ec5785e01112f50112e104"
 
 [[sources]]
 path = ".aiqt/gensrc.json"
-bytes = 15260
-sha256 = "503dfa4c261e50cea52196302a9d1d010a3ff31bd61596dc88a7fe414d9de5f4"
+bytes = 15304
+sha256 = "ecafd3e431f5cd0f9aad858eaf56da4e34aa35ae00eee2fd8ade62773243f5c8"
 
 [[sources]]
 path = ".aiqt/record-sections.toml.example"
@@ -2547,8 +2547,8 @@ sha256 = "2ec973b2d55be8e79832d41c436d132381597612ca875e7d5fb1ca9a63823aeb"
 
 [[sources]]
 path = "docs/evidence.md"
-bytes = 5394
-sha256 = "078f99515f07b0c521d07122393a0b562e9e064e153bafa2325ca5cd98363fe1"
+bytes = 5416
+sha256 = "dc78aec25c4fdae5246c7e9a8b8d9c241cbeeafedea32f193a0fe57208a95e1b"
 
 [[sources]]
 path = "docs/tracker-labels.md"
@@ -3342,13 +3342,13 @@ sha256 = "906b590ba617ac93417a4cdf61541fa40a8297b9dc4b59a73570615690b8de5b"
 
 [[sources]]
 path = "site/draft-src/install-details.toml"
-bytes = 10616
-sha256 = "ceac2568b7a95ad4284362866e660359d24412f7a337ac0bfed933c2ce9c78e6"
+bytes = 11731
+sha256 = "256b1bb03eb58d4becb483e8daa9d0788ac3c1737a5520d8efadd58a12f2d76b"
 
 [[sources]]
 path = "site/draft-src/install.toml"
-bytes = 6672
-sha256 = "0e26008f86da734ec3056f2382dce7ba28997d2dc6e8b931fe4eb602ad62abe9"
+bytes = 7319
+sha256 = "fdce9e02e24af53ebe5838d8ee7f178fcb165b4f6c9d740dc01f2538f8902fd5"
 
 [[sources]]
 path = "site/draft-src/license.toml"
@@ -3667,8 +3667,8 @@ sha256 = "e11958cb52c74f128af2baeb11fda48f72e1ab5882d159bb7f7a7779bfe43be8"
 
 [[sources]]
 path = "site/evidence.html"
-bytes = 9125
-sha256 = "d8ef6d34943dd6545b378393d2906a0aa314bf532325554e2551401e68c2eb55"
+bytes = 9147
+sha256 = "bb870ef0cec9262a788eefc949b71b2f2c5ca54683878fee20d90db9fcd2ac87"
 
 [[sources]]
 path = "site/favicon.svg"
@@ -3687,13 +3687,13 @@ sha256 = "7c0116983b064ec78452f2bedee8cecd43260a519117b62655380b7548f5f47d"
 
 [[sources]]
 path = "site/install/details/index.html"
-bytes = 17732
-sha256 = "250562fda260edf2d0298a6be9a9e998b79ac84fba257ee8c495b93d35622a20"
+bytes = 18993
+sha256 = "ffd55d92bc0dd65b979c9cd450d97e48e2975a6bf9172268a1d46afc2f37bf7f"
 
 [[sources]]
 path = "site/install/index.html"
-bytes = 11612
-sha256 = "2f6781b6a9ed743ba446b9de0ef2e8ad0bdd552e828699790d162c4ffebaf310"
+bytes = 12767
+sha256 = "49ed45fa8b5c56b8b2dce7be15827521310a6dd9a0a8b08ca93afe08be6769d7"
 
 [[sources]]
 path = "site/license/index.html"
@@ -4257,8 +4257,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 426948
-sha256 = "721c9308c4a17cc80773c59b0ef7e024499c28f432555ae60be06f6058451bd9"
+bytes = 435873
+sha256 = "22110d9c8c06f246a76d919e413d6ee5d50d07ae7d456dca93e29bee8ea486b8"
 
 [[sources]]
 path = "tools/gen_enforceability.py"

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Give your development assistant 1 prompt and it installs AIQT and walks you through adoption, with OPFiles for your project&#x27;s records. Using a chat assistant? Download the skill.">
-<meta property="og:description" content="Give your development assistant 1 prompt and it installs AIQT and walks you through adoption, with OPFiles for your project&#x27;s records. Using a chat assistant? Download the skill.">
+<meta name="description" content="AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste this page&#x27;s prompt into it, and it proposes a plan for you to approve first, with OPFiles for your project&#x27;s records. Using a chat assistant? This page also has the skill.">
+<meta property="og:description" content="AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste this page&#x27;s prompt into it, and it proposes a plan for you to approve first, with OPFiles for your project&#x27;s records. Using a chat assistant? This page also has the skill.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Install | AIQT.ai">
 <meta property="og:url" content="https://aiqt.ai/install/">
@@ -31,17 +31,24 @@
 <div class="wrap"><div class="doc"><p class="lbl first">Install</p>
 <h1>Add AIQT to your AI development assistant</h1>
 <div class="rail"><img class="rail-logo" src="/draft/assets/baseline/logos/aiqt.svg" alt="A shield bearing a check mark, set on a guardrail"></div>
-<p class="meta">Give your development assistant 1 prompt and it installs AIQT and walks you through adoption, with OPFiles for your project's records. Using a chat assistant? Download the skill.</p>
+<p class="meta">AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste this page's prompt into it, and it proposes a plan for you to approve first, with OPFiles for your project's records. Using a chat assistant? This page also has the skill.</p>
 <p class="lbl blk">Copy this prompt</p>
 <pre id="install-prompt" class="hascopy prompt-block" tabindex="0"><button class="copy" type="button" data-copy="install-prompt" hidden>Copy</button>Install AIQT Guardrails in this project and walk me through adopting it. Read https://aiqt.ai/llms.txt and the repository https://github.com/jposluns/guardrails first. Propose an adoption plan: the AIQT rules, hooks, and checks that fit this project's languages and tools, and OPFiles (https://opfiles.ai/llms.txt) for the project's operational records unless I opt out. Before building any new guardrail, check whether jposluns/guardrails already has one that fits. Name every file you would create or change, and why. Change nothing until I approve the plan.</pre>
 <p class="code-note">Paste it into Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, Copilot, or any other development assistant.</p>
-<p>Google announced that from 18 June 2026 Gemini CLI would stop serving Google AI Pro and Ultra subscribers and free users, who are directed to Antigravity CLI, whose command is <code>agy</code>. Gemini CLI remains available with Gemini Code Assist Standard or Enterprise, with Google Cloud, and with paid Gemini or Gemini Enterprise Agent Platform API keys. Paste the prompt into whichever of the 2 CLIs your Google plan or key supports (sources: <a href="https://github.com/google-gemini/gemini-cli/discussions/27274" target="_blank" rel="noopener noreferrer">Gemini CLI notice<span class="vh"> (opens in a new tab)</span></a> and <a href="https://antigravity.google/docs/skills" target="_blank" rel="noopener noreferrer">Antigravity skills<span class="vh"> (opens in a new tab)</span></a>).</p>
+<p>AIQT requires your AI assistant to say what it does not know instead of guessing. Try it once AIQT is installed. Here are some questions you could ask:</p>
+<ul><li><em>"How many people work at my company?"</em></li><li><em>"What did my team decide in yesterday's meeting?"</em></li><li><em>"What version of Python is on my computer?"</em></li></ul>
+<p>An assistant applying AIQT checks where it can. When it cannot check, it tells you that it does not know, instead of giving you a guess.</p>
 <p class="lbl sec">Chat assistants</p>
 <h2 id="skill">Or add the skill</h2>
-<p><a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>
+<p>The AIQT skill is the part of the standard made for chat assistants, packaged as a zip of instructions, for assistants that accept skills, such as Claude and ChatGPT. <a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>
 <p class="lbl sec">Claude Code</p>
 <h2 id="plugin">Or install the Claude Code plugins</h2>
-<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>. The <code>aiqt</code> plugin holds the AIQT skill. The <code>aiqt-hooks</code> plugin holds the Claude Code hooks, and installing it also installs <code>aiqt</code>. The hooks run code on your machine, so they are opt-in: install <code>aiqt-hooks</code> only if you want them.</p><p>If you also have the AIQT skill installed on its own, as a personal, project or organization skill, Claude Code loads both copies and you will see the skill twice. You can remove the standalone copy, or keep it if you want it. When a session starts, <code>aiqt-hooks</code> names any standalone copy it finds and compares its version with the plugin's; it never removes one.</p>
+<p>A plugin is an add-on that Claude Code installs. A plugin marketplace is a list of plugins it can install from.</p>
+<p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>:</p>
+<ul><li><code>aiqt</code> holds the AIQT skill.</li><li><code>aiqt-hooks</code> holds the Claude Code hooks. Installing it also installs <code>aiqt</code>.</li></ul>
+<p>A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. The hooks run code on your machine, so they are opt-in. Install <code>aiqt-hooks</code> only if you want them.</p>
+<p>Most hooks block or warn, but only on the specific actions they are built to catch. Each has written limits on what it catches. <a href="/install/details/#claude-code">The step-by-step page</a> says more.</p>
+<p>In Claude Code, type the first command below, then one of the 2 install commands.</p>
 <pre id="plugin-install" class="hascopy"><button class="copy" type="button" data-copy="plugin-install" hidden>Copy</button># Add the marketplace from the GitHub repository
 /plugin marketplace add jposluns/guardrails
 
@@ -49,14 +56,16 @@
 /plugin install aiqt@aiqt
 # The skill and the hooks
 /plugin install aiqt-hooks@aiqt</pre>
-<p class="code-note">A hosted catalog on aiqt.ai, with the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip) and their checksum list, is published with the first release that ships the plugins. This page gives its address once that release is out.</p>
+<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. You can remove the standalone copy, or keep it if you want it.</p>
 <p class="lbl sec">Included</p>
-<h2 id="opf">OPFiles keeps your project's records straight</h2>
-<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, generates the readable versions from it, and fails the build when the 2 disagree. Your assistant always knows what was decided and what is still open, and it significantly cuts errors.</p><p>An AIQT adoption sets up OPF by default. It is optional: say so in your plan review and the adoption skips it, and you can add it later.</p>
+<h2 id="opf">OPFiles keeps your project's records in one place</h2>
+<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, and generates the readable versions from it. Your assistant can then look up what was decided and what is still open.</p>
+<p>A check, set as a required step in your commits or automated builds, fails when the source and its readable versions disagree. It catches records that are badly formed or out of step. It does not show that what they say is true.</p>
+<p>The prompt above includes OPF in the adoption plan by default. It is optional: say so in your plan review and the adoption skips it. You can add it later.</p>
 <p class="lbl sec">Requirements</p>
 <h2 id="code">What it needs</h2>
-<p>The pack's tools and hooks require Python 3.14 or newer; <a href="/development">the development assistant page</a> has the detail. The chat skill needs no Python.</p>
-<p>Planning for a team? See <a href="/future/">what is coming for teams and enterprises</a>.</p>
+<p>AIQT's tools and hooks require Python 3.14 or newer. The chat skill needs no Python.</p>
+<p>Developers and AI tools can find more install detail, on the plugins, Gemini CLI and Python, in <a href="https://github.com/jposluns/guardrails/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md<span class="vh"> (opens in a new tab)</span></a> in the repository.</p>
 <div class="next"><p class="lbl">Next</p><p>What AIQT holds your assistant to.</p><a class="start" href="/standard/">The standard <span class="arrow" aria-hidden="true">&rarr;</span></a></div>
 </div></div>
 </main>
