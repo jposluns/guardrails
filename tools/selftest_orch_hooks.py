@@ -2823,8 +2823,28 @@ def _growth_unless_timed_out(results, call, texts):
 # doubles and every size is timed again, so the least time of every size that decides is at or over the
 # floor, short of _GROWTH_MAX_REPEATS (citeledger/linear-growth-calibration pins the three cases: one
 # lifted calibration block, every calibration block lifted, and a middle size under the floor).
+# The floor is 0.1 CPU seconds; it was 0.02. A burst of stray work of a fixed CPU length lifts a short block
+# by a larger share of its time than a long one, so at 0.02 a burst that lifts the largest size's block in
+# every round could fail linear code, and one that lifts the smaller sizes' blocks could pass quadratic
+# code. At 0.1 every block is several times longer (the count still doubles, so the factor lies between
+# 2.5 and 10; 4 on the host below), and the same burst moves each ratio as many times less, in both
+# directions (citeledger/linear-growth-floor). The growth rule (_growth_decision) is
+# unchanged. A load that slows every instruction by the same factor through a whole block is not
+# diluted: it cancels only when it lifts every size alike, as the docstring of _linear_growth says. A
+# GitHub runner failed citeledger/cd-allowlist-raw-linear at the old floor on its body-dollar shape,
+# 0.0231 CPU seconds at 262167 characters to 0.1866 at 1048576 over 16 repeats (main-red-1eeb792f-
+# shard11.log, line 1067), a growth of about 8.08 against the endpoint bound of about 8.00; that a
+# burst rather than a steady per-character step (a cache spill, say) lifted the largest size is an
+# inference, not an observation, and a steady step is not diluted by a longer block. On one host (96
+# CPUs, Python 3.14.4, load average about 38 to 61 from other work) the real match on that shape read
+# "linear" in 40 of 40 growths at either floor, its endpoint growth 3.01 to 4.63 at 0.02 (8 repeats,
+# about 1.4 CPU seconds a growth) and 3.49 to 4.39 at 0.1 (32 repeats, about 4.9), and its quadratic
+# stand-in (_quadratic_mutant) read "not linear" in 20 of 20 at either floor, growth 14.87 to 20.28 at
+# 0.02 (about 4.0 CPU seconds a growth) and 15.74 to 19.08 at 0.1 (about 14.2). That host never failed
+# the row, so these runs show the new floor keeps both verdicts there, not that it would have passed the
+# runner's group; no run is kept in the repository.
 _GROWTH_ROUNDS = 5
-_GROWTH_FLOOR = 0.02
+_GROWTH_FLOOR = 0.1
 _GROWTH_MAX_REPEATS = 1 << 12
 _GROWTH_CALIBRATION_TRIES = 3
 
@@ -14069,12 +14089,15 @@ def _citechk_linear_regression_cases(hook_url):
           (("wall timeout", "not timed: the result check ran over the wall-clock backstop"), []))
 
 
-def _growth_stub_run(cost, extra=None, timeout_at=None):
+def _growth_stub_run(cost, extra=None, timeout_at=None, floor=0.02):
     """(verdict, blocks) of _linear_growth over a stubbed clock and backstop, nothing really timed: inputs
     of 1000, 2000 and 4000 characters, each call advancing the clock by cost(characters) (exact rationals),
     the block at index i lifted by extra[i] more, and the block at index timeout_at ended by the backstop
-    without running. blocks lists each block as (characters, calls), None for the one ended. The clock and
-    the backstop are restored in a finally."""
+    without running. blocks lists each block as (characters, calls), None for the one ended. floor is
+    _linear_growth's floor: 0.02 CPU seconds by default, the floor the block counts of the cases that pass
+    none were derived at, so they pin the calibration and the rounds, not the value of _GROWTH_FLOOR
+    (citeledger/linear-growth-floor runs at _GROWTH_FLOOR as well). The clock and the backstop are
+    restored in a finally."""
     global time, _hang_backstopped
     extra = extra or {}
     state = {"now": Fraction(0), "calls": 0, "characters": 0}
@@ -14103,7 +14126,7 @@ def _growth_stub_run(cost, extra=None, timeout_at=None):
     saved = (time, _hang_backstopped)
     try:
         time, _hang_backstopped = _Clock, _backstop
-        verdict = _linear_growth(_call, {size: "x" * size for size in (1000, 2000, 4000)})
+        verdict = _linear_growth(_call, {size: "x" * size for size in (1000, 2000, 4000)}, floor=floor)
     finally:
         time, _hang_backstopped = saved
     return (verdict, blocks)
@@ -14123,6 +14146,10 @@ def _linear_growth_cases():
     calibration block was lifted, a smallest size's least time under the floor doubles the count and times
     every size again until it reaches the floor, and so does a middle size's least time under the floor
     when the smallest size's is over it.
+    citeledger/linear-growth-floor: at _GROWTH_FLOOR, against the old floor of 0.02, a burst of a fixed
+    CPU length in every round no longer fails linear code by lifting its largest size, nor passes the
+    quadratic stand-in by lifting its smaller sizes as it did at 0.02; unlifted, linear code reads linear
+    and the stand-in not linear at both floors.
     citeledger/linear-growth-wall-timeout: a block the backstop ends, in calibration or in a round, ends the
     growth at once with no further block, reported as a wall timeout at that block's size, naming the CPU
     seconds it measured, not a hang."""
@@ -14166,6 +14193,39 @@ def _linear_growth_cases():
     check("citeledger/linear-growth-calibration", calibration,
           [("one-noisy-sample", "linear", [32], 33), ("every-calibration-sample-noisy", "linear", [32], 93),
            ("middle-size-under-floor", "not linear", [64], 48)])
+    # The floor (_GROWTH_FLOOR against the old 0.02). Both costs calibrate on the smallest size at 1
+    # millisecond a call: to 32 calls at 0.02 (18 blocks, then 15 timed, 33 in all) and to 128 at 0.1 (24
+    # blocks, then 15 timed, 39). A burst lifts a block by a fixed CPU length in every round:
+    # linear-largest-lifted adds 0.15 seconds to every timed block at 4000 characters (0.02: 32, 64 and 278
+    # milliseconds, about 8.69 over the fourfold length, at least the endpoints' 8; 0.1: 128, 256 and 662,
+    # about 5.17, steps about 2 and 2.59), and quadratic-smaller-lifted adds 0.05 seconds to every timed
+    # block at 1000 and 2000 characters of the quadratic stand-in (1, 4 and 16 milliseconds a call; 0.02:
+    # 82, 178 and 512, about 6.24, steps about 2.17 and 2.88, all under their bounds, so it read linear;
+    # 0.1: 178, 562 and 2048, about 11.5, over 8). Unlifted, linear code reads linear and the stand-in not
+    # linear at both floors.
+    def _round_lift(first, lifted, seconds):
+        lift = {}
+        for round_number in range(_GROWTH_ROUNDS):
+            order = (1000, 2000, 4000) if round_number % 2 == 0 else (4000, 2000, 1000)
+            for offset, size in enumerate(order):
+                if size in lifted:
+                    lift[first + 3 * round_number + offset] = seconds
+        return lift
+    quadratic = {1000: 1, 2000: 4, 4000: 16}
+    floors = []
+    for case, per_call, lifted, seconds in (("linear", linear, (), 0), ("quadratic", quadratic, (), 0),
+                                            ("linear-largest-lifted", linear, (4000,), Fraction(3, 20)),
+                                            ("quadratic-smaller-lifted", quadratic, (1000, 2000), Fraction(1, 20))):
+        row = [case]
+        for floor in (0.02, _GROWTH_FLOOR):
+            first = len(_growth_stub_run(_cost(per_call), floor=floor)[1]) - 3 * _GROWTH_ROUNDS
+            verdict, blocks = _growth_stub_run(_cost(per_call), _round_lift(first, lifted, seconds), floor=floor)
+            row += [verdict.split(":")[0], len(blocks)]
+        floors.append(tuple(row))
+    check("citeledger/linear-growth-floor", floors,
+          [("linear", "linear", 33, "linear", 39), ("quadratic", "not linear", 33, "not linear", 39),
+           ("linear-largest-lifted", "not linear", 33, "linear", 39),
+           ("quadratic-smaller-lifted", "linear", 33, "not linear", 39)])
     ended = []
     for case, index in (("calibration-second-block", 1), ("middle-size-timed-block", 19)):
         verdict, blocks = _growth_stub_run(_cost(linear), timeout_at=index)
