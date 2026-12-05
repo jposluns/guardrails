@@ -37,8 +37,8 @@ Scope (deliberately narrow, an honest partial currency catcher, not a per-page c
   - It enforces set-membership (is this version currently valid?), NOT per-page context correctness
     (whether THIS page should name THIS version). It is a partial (class c) currency catcher: it holds
     the public text's product-version tokens to the current-version set and no more.
-  - The declared public Markdown files are the published repository documents README.md, ROADMAP.md and
-    DISCLOSURE.md. Their sources (roadmap.toml, disclosure.toml, docs/evidence.md, site/draft-src/*.toml)
+  - The declared public Markdown files are the published repository documents README.md, ROADMAP.md,
+    DISCLOSURE.md and INSTALL.md (hand-authored, so it is its own source). Their sources (roadmap.toml, disclosure.toml, docs/evidence.md, site/draft-src/*.toml)
     are not scanned directly; their text reaches a scanned output. CHANGELOG.md (and changelog.toml) is
     NOT declared: its release rows are historical record, and how historical quotations are treated is an
     open maintainer decision, so a bare token there is neither a currency nor a qualification finding.
@@ -131,7 +131,7 @@ QUALIFIED_ROOTS = ("site",)
 # Declared guardrails public Markdown files (repository-relative). Each is a REQUIRED input for both rules:
 # absent, symlinked, non-regular, unreadable or non-UTF-8 is cannot-evaluate (exit 2). CHANGELOG.md is
 # deliberately not declared (historical release rows; see the module docstring).
-PUBLIC_TEXT_FILES = ("README.md", "ROADMAP.md", "DISCLOSURE.md")
+PUBLIC_TEXT_FILES = ("README.md", "ROADMAP.md", "DISCLOSURE.md", "INSTALL.md")
 
 # Qualification mode. False = REPORT-ONLY: bare-token findings are printed with their count and
 # do not change the exit code. The public text is reworded at the 1.1.1 cut; setting this to True is part of
@@ -540,9 +540,9 @@ def _self_test_cases():
     failures = []
     # The declared public Markdown files are pinned literally, so narrowing the set is a deliberate edit of this
     # suite too, and a dropped file is named here rather than only by the legs that plant it.
-    if PUBLIC_TEXT_FILES != ("README.md", "ROADMAP.md", "DISCLOSURE.md"):
-        failures.append("PUBLIC_TEXT_FILES must be ('README.md', 'ROADMAP.md', 'DISCLOSURE.md'), got {!r}".format(
-            PUBLIC_TEXT_FILES))
+    if PUBLIC_TEXT_FILES != ("README.md", "ROADMAP.md", "DISCLOSURE.md", "INSTALL.md"):
+        failures.append("PUBLIC_TEXT_FILES must be ('README.md', 'ROADMAP.md', 'DISCLOSURE.md', 'INSTALL.md'), "
+                        "got {!r}".format(PUBLIC_TEXT_FILES))
     for label, toml_bytes, pages, want in cases:
         with tempfile.TemporaryDirectory() as tmp:
             got, _ = run_quiet(build(tmp, toml_bytes, pages))
@@ -577,6 +577,8 @@ def _self_test_cases():
          {"DISCLOSURE.md": b"AIQT pack 1.0.0 \xff\xfe\n"}, False, 2),
         ("ql: a missing declared Markdown file cannot be evaluated when enforcing either",
          {"i.html": "<p>ok</p>"}, {"README.md": None}, True, 2),
+        ("qq: stale bare 'AIQT 9.9.9' in INSTALL.md fails (report-only)",
+         {"i.html": "<p>ok</p>"}, {"INSTALL.md": "AIQT 9.9.9\n"}, False, 1),
     ]
     for label, pages, files, enforced, want in qcases:
         with tempfile.TemporaryDirectory() as tmp:

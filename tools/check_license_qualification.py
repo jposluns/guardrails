@@ -116,7 +116,7 @@ but malformed one is cannot-evaluate (exit 2), never a clean pass.
 
 SCANNED SURFACES (relative to the repo root): every *.html under site/ (recursively),
 every *.md under docs/ and under opf/spec/ (recursively), and the named files disclosure.toml, DISCLOSURE.md,
-README.md. Raw file text is scanned (not visible-text-stripped): a claim in a meta attribute or an SEO
+README.md, INSTALL.md. Raw file text is scanned (not visible-text-stripped): a claim in a meta attribute or an SEO
 snippet ships the same overstatement as one in the body, and the qualifier convention holds identically
 there. The EXCLUDED surfaces the brief names (LICENSE, NOTICE, anything under tools/, .aiqt/, licenses/,
 opf/tools/, and the pure first-party site/downloads/aiqt-instructions*.md bundles) fall outside the scanned
@@ -126,8 +126,8 @@ excludes them without a separate skip list. The .md bundles carry the pure-first
 Apache License 2.0" line correctly and unqualified; the verb `licensed` is in class-1 scope, so those
 bundles stay honest only because they are outside the scanned surfaces, not because the verb is excluded.
 
-FAIL CLOSED (exit 2): each of site/, docs/, opf/spec/, disclosure.toml, DISCLOSURE.md, README.md
-is a REQUIRED surface; an absent, unwalkable, or wrong-type one is a fail-closed error, never a silent clean
+FAIL CLOSED (exit 2): each of site/, docs/, opf/spec/, disclosure.toml, DISCLOSURE.md, README.md,
+INSTALL.md is a REQUIRED surface; an absent, unwalkable, or wrong-type one is a fail-closed error, never a silent clean
 pass (check-fails-closed-on-unreadable). A UTF-8 decode failure on a scanned file is a FINDING (the surface
 exists but is unreadable as text), not a crash and not a skip. For class 3 the licence file is likewise
 required (exactly one of LICENSE, LICENSE.md, LICENSE.txt, COPYING). PRESENCE of a licence candidate and of
@@ -285,10 +285,10 @@ class _FailClosed(Exception):
 
 
 # The required public-facing surfaces. site/ (aiqt.ai) is scanned for *.html; docs/ and opf/spec/ for
-# *.md; the three named files whole. Every one is REQUIRED (absent -> exit 2).
+# *.md; the four named files whole. Every one is REQUIRED (absent -> exit 2).
 SITE_HTML_DIRS = ("site",)
 DOCS_MD_DIRS = ("docs", "opf/spec")
-NAMED_FILES = ("disclosure.toml", "DISCLOSURE.md", "README.md")
+NAMED_FILES = ("disclosure.toml", "DISCLOSURE.md", "README.md", "INSTALL.md")
 
 
 # ----- CLASS 3: licence-waiver contradiction ------------------------------------------------------------
@@ -1720,6 +1720,7 @@ _TREE_BASE = {
     "disclosure.toml": "name = \"fixture\"\n",
     "DISCLOSURE.md": "Nothing to disclose.\n",
     "README.md": "A quiet fixture readme.\n",
+    "INSTALL.md": "A quiet fixture install note.\n",
     "LICENSE": _LIC_APACHE,
 }
 
@@ -1853,6 +1854,12 @@ def _self_test_files():
                 got[4] is None and len(got[0]) == 1 and "second" in got[0][0]
                 and CLASS3_LABEL in got[0][0]):
             failures.append("FILES ONE ROW: expected exactly the second occurrence, got {!r}".format(got))
+        # 2b. INSTALL.md is a named surface: a class-1 and a class-2 claim in it are two findings that
+        # name it. MUTATION: dropping INSTALL.md from NAMED_FILES leaves it unscanned and this fails.
+        got = run_collect("INSTALL NAMED", make_tree(td, "install-named", {"INSTALL.md": _README_FINDINGS}))
+        if got is not None and not (
+                got[4] is None and len(got[0]) == 2 and all("INSTALL.md" in f for f in got[0])):
+            failures.append("FILES INSTALL NAMED: expected two findings naming INSTALL.md, got {!r}".format(got))
         # 3. the licence READ fails (EACCES) while class-1 and class-2 findings exist: both findings
         # survive into the rendered stdout, the class-3 error maps to stderr, the exit stays 2.
         root = make_tree(td, "lic-read-denied", {"README.md": _README_FINDINGS})

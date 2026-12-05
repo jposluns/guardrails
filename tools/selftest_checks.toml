@@ -4252,6 +4252,7 @@ expected-check-ids = [
   "documentation/on-missing-phrase-finding",
   "documentation/on-present-passes",
   "documentation/on-absent-file-cannot-evaluate",
+  "documentation/install-md-missing-phrase-finding",
   "claims/older-beside-phrase-finding",
   "claims/older-forms-findings",
   "claims/floor-newer-and-other-versions-pass",

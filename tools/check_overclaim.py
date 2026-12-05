@@ -37,8 +37,8 @@ THREE SURFACE COLLECTORS (VER-CORE 4.4c; replaces the former site-only scan):
      residues it renders are kept marketing-clean AT THEIR SOURCE (see the source-side residue-cleanliness
      leg below), so no per-page carve-out is needed. This is robust by construction: a plain scan over the
      whole page cannot be fooled by an exemption heuristic.
-  2. The hand-authored repo prose roster (README.md, INSTRUCTION-BUDGET.md, SCOPE.md, SYSTEM-HARDENING.md,
-     aiqt-barebones.md, the gates manifest, opf/spec/OPF-SPEC.md, opf/spec/OPF-IMPLEMENTATION-PROMPT.md):
+  2. The hand-authored repo prose roster (README.md, INSTALL.md, INSTRUCTION-BUDGET.md, SCOPE.md,
+     SYSTEM-HARDENING.md, aiqt-barebones.md, the gates manifest, opf/spec/OPF-SPEC.md, opf/spec/OPF-IMPLEMENTATION-PROMPT.md):
      RELEASE_PATTERNS. The spec's other named prose surfaces (DISCLOSURE.md, CHANGELOG.md, ROADMAP.md,
      CLAUDE.md) are gensrc-REGISTERED generated outputs and so arrive through collector 3; the roster
      carries the hand-authored remainder, including the shipped starter file aiqt-barebones.md. Every rostered path is REQUIRED; an absent one is exit 2. Nothing is dormant
@@ -429,8 +429,10 @@ THIRD_PARTY_TITLES = (
 # The git-side hooks manifest .aiqt/core/githooks/manifest.toml is rostered on the same ground as the gates
 # manifest: it is a hand-authored source (not a gensrc target) whose githook RESIDUE strings ship verbatim
 # into the ledger and the enforcement register, so it is scanned as raw text here too.
-REPO_PROSE_ROSTER = ("README.md", "INSTRUCTION-BUDGET.md", "SCOPE.md", "SYSTEM-HARDENING.md",
-                     "aiqt-barebones.md", ".aiqt/core/gates/manifest.toml",
+# The developer install detail INSTALL.md is rostered on the same ground as README.md: it is hand-authored,
+# not gensrc-registered, ships as release-class root prose, and the install page links to it.
+REPO_PROSE_ROSTER = ("README.md", "INSTALL.md", "INSTRUCTION-BUDGET.md", "SCOPE.md",
+                     "SYSTEM-HARDENING.md", "aiqt-barebones.md", ".aiqt/core/gates/manifest.toml",
                      ".aiqt/core/githooks/manifest.toml", "opf/spec/OPF-SPEC.md",
                      "opf/spec/OPF-IMPLEMENTATION-PROMPT.md")
 
@@ -3013,6 +3015,16 @@ def _collector_cases():
         f = _collect(r, [], set())
         if not any(".aiqt/core/githooks/manifest.toml" in x for x in f):
             failures.append("COLLECTOR: an overclaim appended to .aiqt/core/githooks/manifest.toml must be a finding")
+
+        # (b6) the roster covers the developer install detail INSTALL.md: an overclaim appended to it is a
+        # finding with an EMPTY registry. MUTATION: dropping INSTALL.md from REPO_PROSE_ROSTER leaves the
+        # file unscanned and this case fails.
+        r = _make_root("install-roster")
+        with (r / "INSTALL.md").open("a", encoding="utf-8") as fh:
+            fh.write("The release is tamper-evident.\n")
+        f = _collect(r, [], set())
+        if not any("INSTALL.md" in x for x in f):
+            failures.append("COLLECTOR: an overclaim appended to INSTALL.md must be a finding")
 
         # (c) a registered file target absent -> _FailClosed.
         r = _make_root("absentfile")

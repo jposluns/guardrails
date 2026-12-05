@@ -463,7 +463,7 @@ SKIPPED_DIR_NAMES = {".git", "__pycache__", ".venv", "venv", "node_modules"}
 GITLINK_MODE = b"160000"
 # The install page is generated (tools/gen_draft_site.py), an index.html under its page directory.
 DECLARATION_FILES = ("README.md", "docs/development.md", "site/development.html", "site/install/index.html",
-                     "opf/spec/OPF-QUICKSTART.md", ".preview/README.md")
+                     "INSTALL.md", "opf/spec/OPF-QUICKSTART.md", ".preview/README.md")
 # How many times a declaration file states the floor phrase, where that is more than once: each copy is
 # counted, so changing or removing one of them is a finding.
 # .preview/README.md states it once and quotes it once in the hooks' refusal line.
@@ -3964,6 +3964,11 @@ def _self_test_cases(base):
     check("documentation/on-present-passes", evaluate(_fixture(base, files=_declared()))[0], 0)
     check("documentation/on-absent-file-cannot-evaluate",
           evaluate(_fixture(base, declarations=False))[0], 2)
+    # INSTALL.md is a declaration file: dropping its floor statement is a finding naming it.
+    code, lines = evaluate(_fixture(base, files={"INSTALL.md": "Requires Python.\n"}))
+    check("documentation/install-md-missing-phrase-finding",
+          (code, [line for line in lines if "does not state" in line]),
+          (1, ["FAIL: INSTALL.md: does not state 'Python 3.14 or newer'"]))
     # An older claim beside the floor statement: the visible sentence names 3.11, a comment the floor.
     code, lines = evaluate(_fixture(base, files={DECLARATION_FILES[3]: (
         "<!-- Python 3.14 or newer -->\n<p>The hooks require Python 3.11 or newer.</p>\n")}))
