@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "f652d079f7debe62e4849fd87d1c22f3a2f38a7fed9cced91ebc47270e83ee2f"
+tree-sha256 = "cc0c1306b8b1076d6c754afc10bc0b22c2bd1e8ee99cb712c64d5f8644e26fd6"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2452,8 +2452,8 @@ sha256 = "de1454053882f0e9b19111e0c8927aa0d167a0ad104241b5c6b629d9bdabd24a"
 
 [[sources]]
 path = "CHANGELOG.md"
-bytes = 1806
-sha256 = "935d93d71c4a40f354f991fcc4c6420e3442152e01efb3febc237e8bbb7314d5"
+bytes = 1283
+sha256 = "3c0e9f12666c825230d32a0b6a7a7a093240013001cef388bfcd82a60234d8e5"
 
 [[sources]]
 path = "DISCLOSURE.md"
@@ -2527,8 +2527,8 @@ sha256 = "79f4539151ecb22ab0bca929f9d0ec7b6efc2541dd8da708b259ea8642d3ec5a"
 
 [[sources]]
 path = "changelog.toml"
-bytes = 4817
-sha256 = "b8bd763fcfac1d718991a401e32de399ebaf546ce78fa75376052936baa7745a"
+bytes = 4289
+sha256 = "f6cece8d10cc2d8e4a55b7f1b95419c5a55510415be21484395528365c34e235"
 
 [[sources]]
 path = "disclosure.toml"
