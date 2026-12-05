@@ -29,12 +29,26 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      HEAD side only, a present [unreleased] version must also be strictly above the head latest release
      (a cut deletes the table it folds) and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0
      (no skip, no over-raise; _semver.successor_problem, which exempts only the first aligned release
-     pair 1.0.5 -> 1.1.1), a finding (exit 1); a base that breaks this is compared as
-     written, which only makes the comparison stricter. Such a base is repairable in band only when
-     a direct successor of its latest release lies above its planned version (raise [unreleased] to
-     it); when none does (for example 3.0.0 or 2.0.1 planned over 1.0.0), its tree version refuses
-     every lowering and removal, every raise fails the successor check, and the release-cut gate
-     refuses every cut, so this gate blocks its in-band repair.
+     pair 1.0.5 -> 1.1.1), a finding (exit 1); a base that breaks this is compared as written.
+     For a base plan above its latest release that makes M5 stricter than the latest release alone;
+     for a plan at or below it, the tree version X.Y.Z-dev sorts below the latest release, and
+     removing [unreleased] without a cut, or raising it to a direct successor, repairs it in band.
+     A base that plans a skip or an over-raise is repairable in band only when a direct successor
+     of its latest release lies above its planned version (raise [unreleased] to it; over latest
+     1.0.5 the exempt 1.1.1 is also accepted), or when the base is pre-release (see the genesis
+     exemption below), where M5 is suspended and lowering [unreleased] to a direct successor, or
+     removing it without a cut, passes this gate and the release-cut gate. When neither holds (for
+     example 3.0.0 or 2.0.1 planned over 1.0.0 on a base that is not pre-release), M5 refuses every
+     lowering, every removal without a cut and every cut that folds the plan into a lower release,
+     and every raise fails the successor check. This gate alone passes a cut that folds the plan into
+     a release at or above it, and a cut that appends a release the kept [unreleased] plan directly
+     succeeds (2.0.0 under 3.0.0); the release-cut gate (tools/check_release_cut.py) refuses every
+     such cut, so the two gates together block its in-band repair. The HEAD-only check runs whenever
+     Layer A reads a base changelog, pre-release bases included. It does not run when HEAD is the
+     root commit with no --base or when changelog.toml is absent at the base (each NOT APPLICABLE),
+     or when the run fails closed (exit 2) before it: a head input that cannot be read or validated,
+     an unresolvable base, a git failure, a base changelog that does not parse, or a base
+     releases.toml that is malformed.
 Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
 is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
 reactivating fully once the first release is recorded (a tag key or a ledger row); the head [unreleased]
@@ -88,7 +102,8 @@ Baseline resolution (Layer A), in precedence order:
   1. an explicit --base REF flag (what CI passes);
   2. with no flag, `git merge-base HEAD origin/main`;
   3. if no baseline resolves, exit 2 with a remediation message (never a silent "nothing to compare, pass").
-Three distinguishable NON-error states are each printed explicitly and contribute exit 0:
+Three distinguishable NON-error states are each printed explicitly. The first two contribute exit 0;
+the third contributes exit 0 unless the HEAD-only [unreleased] plan check finds a problem (exit 1):
   - the baseline ref resolves but changelog.toml is absent there (introduced since base);
   - HEAD is the root commit (no parent) AND no explicit --base was given. An explicit --base is always
     resolved and compared, even on a root HEAD, so an unresolvable explicit base fails closed (exit 2);
@@ -306,11 +321,18 @@ def check_unreleased_above_latest(releases, unreleased):
     """M5 (head side). A head [unreleased] version must be strictly above the head latest release: a
     stale [unreleased] left beside the release it was folded into (or one at or below a recorded release)
     would otherwise keep a tree version below what the changelog already records. Returns a list of
-    finding strings. HEAD only: a base that breaks this is still compared as written by M5. A base plan
-    with no direct successor of its latest release above it (for example 3.0.0 over 1.0.0) has no
-    in-band repair: M5 refuses every lowering and removal, and this check refuses every raise.
-    layer_a does not reach this check when HEAD is the root commit with no --base, or when
-    changelog.toml is absent at the base."""
+    finding strings. HEAD only: a base that breaks this is still compared as written by M5. On a base
+    that is not pre-release, a base plan with no direct successor of its latest release above it (for
+    example 3.0.0 over 1.0.0) has no in-band repair across this gate and the release-cut gate: M5
+    refuses every lowering and every removal without a cut, this check refuses every raise, and
+    tools/check_release_cut.py refuses every cut (this gate alone passes a cut that folds the plan
+    into a release at or above it, and a cut that appends a release the kept plan directly succeeds,
+    such as 2.0.0 under 3.0.0). On a pre-release base layer_a suspends M5 and runs only this check,
+    so lowering the plan to a direct successor, or removing it without a cut, passes this gate and
+    the release-cut gate, which is an in-band repair. layer_a does not reach this check when HEAD is
+    the root commit with no --base, when changelog.toml is absent at the base, or when the run fails
+    closed (exit 2) before it: a head input that cannot be read or validated, an unresolvable base, a
+    git failure, a base changelog that does not parse, or a base releases.toml that is malformed."""
     if unreleased is None or not releases:
         return []
     latest = releases[-1]["version"]
