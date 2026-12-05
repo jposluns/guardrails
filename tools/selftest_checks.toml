@@ -2286,6 +2286,7 @@ expected-check-ids = [
   "citeledger/linear-growth-decision",
   "citeledger/linear-growth-calibration",
   "citeledger/linear-growth-floor",
+  "citeledger/linear-growth-default-floor",
   "citeledger/linear-growth-wall-timeout",
   # ---------- the citation hooks together ----------
   "citeledger/roadmap-pairs-recorder-with-check",

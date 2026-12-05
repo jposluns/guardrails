@@ -2826,9 +2826,20 @@ def _growth_unless_timed_out(results, call, texts):
 # The floor is 0.1 CPU seconds; it was 0.02. A burst of stray work of a fixed CPU length lifts a short block
 # by a larger share of its time than a long one, so at 0.02 a burst that lifts the largest size's block in
 # every round could fail linear code, and one that lifts the smaller sizes' blocks could pass quadratic
-# code. At 0.1 every block is several times longer (the count still doubles, so the factor lies between
-# 2.5 and 10; 4 on the host below), and the same burst moves each ratio as many times less, in both
-# directions (citeledger/linear-growth-floor). The growth rule (_growth_decision) is
+# code. Raising the floor does not always lengthen a block, since the count stays a power of two from 1
+# to _GROWTH_MAX_REPEATS. Take calls whose CPU time is the same on every call, t at the smallest size and
+# no less at a larger one: the count is then the least power of two whose block at the smallest size
+# reaches the floor, or _GROWTH_MAX_REPEATS. As 0.1 is between 4 and 8 times 0.02, the count at 0.1 is 4
+# or 8 times the count at 0.02 when the count at 0.02 is over 1 and the count at 0.1 is under
+# _GROWTH_MAX_REPEATS. Where one call already reaches 0.02 (a count of 1 at 0.02), it is 8 times for t
+# under a quarter of 0.1, 4 for t under half of it, 2 for t under 0.1 and 1 from 0.1 on (each floor
+# being the binary float its literal gives); where _GROWTH_MAX_REPEATS holds the count at 0.1, it is that
+# cap over the count at 0.02, so 1 when the count at 0.02 is already the cap and 2 when it is half of it.
+# So raising the floor multiplies a block by 1, 2, 4 or 8, and by 1 or 2 only at those two boundaries (4
+# on the host below, 8 repeats to 32). The share of a block that a burst of a fixed CPU length adds falls
+# by that factor, in both directions, and does not fall where it is 1 (citeledger/linear-growth-floor pins
+# a case at a factor of 4, 32 calls to 128; citeledger/linear-growth-default-floor pins the floor the
+# timed rows really run at, the default of _linear_growth). The growth rule (_growth_decision) is
 # unchanged. A load that slows every instruction by the same factor through a whole block is not
 # diluted: it cancels only when it lifts every size alike, as the docstring of _linear_growth says. A
 # GitHub runner failed citeledger/cd-allowlist-raw-linear at the old floor on its body-dollar shape,
@@ -14089,15 +14100,17 @@ def _citechk_linear_regression_cases(hook_url):
           (("wall timeout", "not timed: the result check ran over the wall-clock backstop"), []))
 
 
-def _growth_stub_run(cost, extra=None, timeout_at=None, floor=0.02):
+def _growth_stub_run(cost, extra=None, timeout_at=None, floor=0.02, through=None):
     """(verdict, blocks) of _linear_growth over a stubbed clock and backstop, nothing really timed: inputs
     of 1000, 2000 and 4000 characters, each call advancing the clock by cost(characters) (exact rationals),
     the block at index i lifted by extra[i] more, and the block at index timeout_at ended by the backstop
     without running. blocks lists each block as (characters, calls), None for the one ended. floor is
     _linear_growth's floor: 0.02 CPU seconds by default, the floor the block counts of the cases that pass
     none were derived at, so they pin the calibration and the rounds, not the value of _GROWTH_FLOOR
-    (citeledger/linear-growth-floor runs at _GROWTH_FLOOR as well). The clock and the backstop are
-    restored in a finally."""
+    (citeledger/linear-growth-floor runs at _GROWTH_FLOOR as well). through, when given, is called with
+    the call and the inputs in place of that call to _linear_growth, floor then unused, so a case can reach
+    _linear_growth by the timed rows' own call forms (citeledger/linear-growth-default-floor). The clock
+    and the backstop are restored in a finally."""
     global time, _hang_backstopped
     extra = extra or {}
     state = {"now": Fraction(0), "calls": 0, "characters": 0}
@@ -14126,7 +14139,8 @@ def _growth_stub_run(cost, extra=None, timeout_at=None, floor=0.02):
     saved = (time, _hang_backstopped)
     try:
         time, _hang_backstopped = _Clock, _backstop
-        verdict = _linear_growth(_call, {size: "x" * size for size in (1000, 2000, 4000)}, floor=floor)
+        texts = {size: "x" * size for size in (1000, 2000, 4000)}
+        verdict = _linear_growth(_call, texts, floor=floor) if through is None else through(_call, texts)
     finally:
         time, _hang_backstopped = saved
     return (verdict, blocks)
@@ -14150,6 +14164,10 @@ def _linear_growth_cases():
     CPU length in every round no longer fails linear code by lifting its largest size, nor passes the
     quadratic stand-in by lifting its smaller sizes as it did at 0.02; unlifted, linear code reads linear
     and the stand-in not linear at both floors.
+    citeledger/linear-growth-default-floor: the timed rows call _linear_growth with floor omitted, directly
+    or through _growth_unless_timed_out, so its default decides their floor; by both call forms linear code
+    at 1 millisecond a call calibrates to 128 calls as at 0.1 (39 blocks), not to 32 as at 0.02 (33), the
+    default equals _GROWTH_FLOOR and _GROWTH_FLOOR is 0.1, so a changed default or floor fails the row.
     citeledger/linear-growth-wall-timeout: a block the backstop ends, in calibration or in a round, ends the
     growth at once with no further block, reported as a wall timeout at that block's size, naming the CPU
     seconds it measured, not a hang."""
@@ -14226,6 +14244,18 @@ def _linear_growth_cases():
           [("linear", "linear", 33, "linear", 39), ("quadratic", "not linear", 33, "not linear", 39),
            ("linear-largest-lifted", "not linear", 33, "linear", 39),
            ("quadratic-smaller-lifted", "linear", 33, "not linear", 39)])
+    # The floor the timed rows really run at: their two call forms, floor omitted. At 1 millisecond a call
+    # the smallest size calibrates to 128 calls at 0.1 (24 blocks, then 15 timed, 39 in all), to 32 at 0.02.
+    defaults = []
+    for case, through in (
+            ("linear-growth", lambda call, texts: _linear_growth(call, texts)),
+            ("growth-unless-timed-out", lambda call, texts: _growth_unless_timed_out([True], call, texts))):
+        verdict, blocks = _growth_stub_run(_cost(linear), through=through)
+        defaults.append((case, verdict.split(":")[0], sorted({calls for _characters, calls in blocks[-15:]}),
+                         len(blocks)))
+    default = inspect.signature(_linear_growth).parameters["floor"].default
+    check("citeledger/linear-growth-default-floor", (defaults, default == _GROWTH_FLOOR, _GROWTH_FLOOR),
+          ([("linear-growth", "linear", [128], 39), ("growth-unless-timed-out", "linear", [128], 39)], True, 0.1))
     ended = []
     for case, index in (("calibration-second-block", 1), ("middle-size-timed-block", 19)):
         verdict, blocks = _growth_stub_run(_cost(linear), timeout_at=index)
