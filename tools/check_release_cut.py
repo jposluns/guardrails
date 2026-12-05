@@ -978,8 +978,11 @@ def test_cases():
     add("ci-base-ref", 0, tweak="ci-base-ref")
     add("ci-merge-cut", 0, after=cut, new=declaration, tweak="ci-merge")
     add("ci-merge-undeclared", 1, after=cut, tweak="ci-merge")
-    relabel = fixture_changelog(["1.0.0", "1.2.0"])
-    stale_declaration = fixture_declaration(base, following="1.2.0")
+    # The candidate appends a valid direct successor (1.0.1) of the stale base's latest release, so the
+    # stale comparison (first-parent-binding mutated away) is accepted and only the binding refuses it;
+    # against the advanced target (1.0.0, 1.1.0) it is still a relabel (exit 1).
+    relabel = fixture_changelog(["1.0.0", "1.0.1"])
+    stale_declaration = fixture_declaration(base, following="1.0.1")
     for name, expected in (("ci-stale-tracking", 2), ("ci-fresh-tracking", 1),
                            ("base-ref-only-stale", 2), ("base-ref-only-fresh", 1)):
         add(name, expected, after=relabel, new=stale_declaration, tweak=name)
@@ -1120,8 +1123,10 @@ def test_cases():
     add("unreleased-equal-latest", 1, after=planned.replace(b'"1.1.0"', b'"1.0.0"'))
     add("unreleased-below-latest", 1, after=planned.replace(b'"1.1.0"', b'"0.9.0"'))
     add("unreleased-fold", 0, before=planned, after=cut, new=fixture_declaration(planned))
-    add("unreleased-fold-skips", 1, before=planned, after=fixture_changelog(["1.0.0", "1.2.0"]),
-        new=fixture_declaration(planned, following="1.2.0"))
+    # The cut appends 2.0.0, a valid direct successor of 1.0.0 above the declared 1.1.0, so only the fold
+    # check refuses it (a skip such as 1.2.0 would also meet the append-cut successor check).
+    add("unreleased-fold-skips", 1, before=planned, after=fixture_changelog(["1.0.0", "2.0.0"]),
+        new=fixture_declaration(planned, following="2.0.0"))
     add("unreleased-fold-keeps", 1, before=planned, after=cut + b'\n[unreleased]\nversion = "1.1.0"\n',
         new=fixture_declaration(planned))
     add("unreleased-reopen-in-cut", 1, after=cut + b'\n[unreleased]\nversion = "1.2.0"\n',
@@ -2851,9 +2856,10 @@ runpy.run_path(path, run_name="__main__")
 # Like the table's 680 s, these sums count bounds and post-kill waits only: each launch's fork and exec and each
 # wait's poll overshoot are not in them and are not bounded by them.
 # Outside the census, the fixture cases and the mutation replays run their children through observe, each
-# call under subprocess.run's TIMEOUT = 30 s bound: the 242 fixture cases of test_cases() make 243 observe
-# calls (one each, and push-protected's push-bare call), at most 243 * 30 = 7290 s, and the 29 mutation
-# replays, run only under --red-on-revert, make one observe call each, at most 29 * 30 = 870 s. A call that
+# call under subprocess.run's TIMEOUT = 30 s bound: the 326 fixture cases of test_cases() make 327 observe
+# calls (one each, and push-protected's push-bare call), at most 327 * 30 = 9810 s, and the 84 mutation
+# replays (59 listed entries and 25 release-date-off entries, one per refused date case), run only under
+# --red-on-revert, make one observe call each, at most 84 * 30 = 2520 s. A call that
 # reaches its bound raises and ends the run, so each call can spend at most just under its bound.
 # Not summed here, each with no bound summed above: the fixture builds' git calls (each under its own
 # TIMEOUT s bound, several per case, so their bounds would add thousands of seconds), observe's own git
@@ -2866,11 +2872,11 @@ runpy.run_path(path, run_name="__main__")
 # of 23.9 at its start and 29.6 at its end, took 367.0 s wall and passed, its replays (the close-sweep
 # reverts and the mutation replays) 12.1 s of it (from its entry-restore line to its last line).
 # The worst case over those terms: a --self-test run's bounded terms come to at most 680 (table) + 945 (census
-# rows) + 7290 (fixture observe calls) = 8915 s (BOUND, leaving out each launch's fork and exec and each wait's
-# poll overshoot, as above), and the parts not summed add about 171 s (MEASURED, with no bound), about 9086 s; a
-# --red-on-revert run's bounded terms come to at most 8915 + 880 (flips) + 870 (mutation replays) = 10665 s
+# rows) + 9810 (fixture observe calls) = 11435 s (BOUND, leaving out each launch's fork and exec and each wait's
+# poll overshoot, as above), and the parts not summed add about 171 s (MEASURED, with no bound), about 11606 s; a
+# --red-on-revert run's bounded terms come to at most 11435 + 880 (flips) + 2520 (mutation replays) = 14835 s
 # (BOUND, with the same exclusions), and the parts not summed add about 171 + 12.1 = 183.1 s (MEASURED), about
-# 10848.1 s. Neither total is a ceiling on a run's wall time: its measured parts have no bound. Both exceed the
+# 15018.1 s. Neither total is a ceiling on a run's wall time: its measured parts have no bound. Both exceed the
 # 1200 s default member bound, as do the census bounds alone (680 + 945 + 880 = 2505 s), so the member carries
 # its own 2700 s entry in tools/selftest_git_fixture_env.py. That entry is BELOW the worst case ON PURPOSE, a
 # deliberate shorter deadline under the kill-timeout rule: the 30 s observe bounds summed are a ceiling no run
@@ -5325,6 +5331,19 @@ def _self_test_isolated(red_on_revert):
                 ("unreleased-fold-refuses-declared",
                  'if base_unreleased is not None and after[-1] != base_unreleased.get("version"):',
                  "if base_unreleased is not None:", "unreleased-fold", 1),
+                # Without the append-cut successor check, a skip and an over-raise are cut again, with or
+                # without a base [unreleased], and a non-exempt pair over another latest release passes.
+                ("cut-successor-skip", '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-skip", 0),
+                ("cut-successor-over-raise",
+                 '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-over-raise", 0),
+                ("cut-successor-from-unreleased",
+                 '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-skip-from-unreleased", 0),
+                ("cut-successor-exempt-other-latest",
+                 '        if skip is not None:\n            return 1, "the cut appends "',
+                 '        if False:\n            return 1, "the cut appends "', "cut-exempt-other-latest", 0),
                 ("unreleased-fold-keeps", "if head_unreleased is not None:", "if False:",
                  "unreleased-fold-keeps", 0),
                 ("unreleased-reopen-in-cut", "if head_unreleased is not None:", "if False:",

@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "715c57a0e597f486ae7f351a9b973d4164786ecd3cb3ebf2f5377522100ec81d"
+tree-sha256 = "8c3d41943da7c71affd4eb5900c5a491c241ef8c3b45f7565e5c252163970b78"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 700448
-sha256 = "ecc21bddaeb1d21de05dd6c3ead69cea9806824685e233c4fab9e1da99967372"
+bytes = 702623
+sha256 = "94465c227edefe6e78646f0b5a090fa5c42244bf3ddb42a5b43d4f62ded7662a"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -842,8 +842,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1600717
-sha256 = "b97d68e3eba4c3912f65ae87778cd52520353eedbd157f124abe5137f391e9fe"
+bytes = 1601294
+sha256 = "f9efeba31d9c39a32e9cd2bc3969ad8717e6c09c209a49fa2cebe0772d4ec4df"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -2462,8 +2462,8 @@ sha256 = "9a674a5a647e22ec2f6db67fa6f7de16a34a1030e9761fcbf70bb087aee086fb"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 910979
-sha256 = "de045be1511e729b1c570c05605e63f0fba9aced7d28e8ac67b272fff69717ee"
+bytes = 911556
+sha256 = "65360e1f67d47c1d202487eac0a6322b3b503ce4f23217b821bba87fde556df0"
 
 [[sources]]
 path = "GEMINI.md"
@@ -3662,8 +3662,8 @@ sha256 = "dd0e5f2a6402329e70ad8e81e5cd63557683e24044cd3eb16686a60eaf81cae6"
 
 [[sources]]
 path = "site/enforcement.html"
-bytes = 980841
-sha256 = "c0f86d4b4c9b9b00d81c8f296094fb5dc271c63a97bdaa880fd5e8284db915d2"
+bytes = 981418
+sha256 = "3a5cecdac71e4155a62d33e3abb80d846e43fcd9855abfc6577877f2d23b79c6"
 
 [[sources]]
 path = "site/evidence.html"
@@ -4092,8 +4092,8 @@ sha256 = "a279ed109e8777ab6f99dd03c247d8528d5595ab9aff09ecf4e9bae851bbd3a4"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 338072
-sha256 = "17dba72db6c7a7aedf540a146ee93b063f65fec791806142b429eaf8b6487ac2"
+bytes = 339814
+sha256 = "b42faf8b223d7d17049d467b0933f53842bc57e1a53d38a3fbecadc252d6dd9c"
 
 [[sources]]
 path = "tools/check_release_delta.py"
@@ -4452,8 +4452,8 @@ sha256 = "98c28f9eecf4615363e90f0db4e0a2876aecf2ac0a6c0a20b703827289c4135b"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env.py"
-bytes = 509664
-sha256 = "bb298aa9da350a1a28f891035b97b1db8ea9bf3a2afd307993cec4f8f204879b"
+bytes = 509665
+sha256 = "439692b8df9d06e9516e0cee7abf54e38c7d55884fc2848a37a020464ccd4dcd"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_config_combined.py"
