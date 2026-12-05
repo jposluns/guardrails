@@ -8,8 +8,8 @@ The user-facing changes for each public release.
 
 ## Unreleased (toward 1.1.1)
 
-- AGENTS.md generation and validation now enforce the priority-rule ordering and require a valid priority-rule list, so existing installations must include one.
-- Renamed the Claude Code hooks plugin from aiqt-guardrails-hooks to aiqt-hooks, and packaged the chat skill as a Claude Code plugin of its own, aiqt. Both plugins are listed in one plugin marketplace named aiqt, and installing aiqt-hooks also installs aiqt. Existing installs of the old hooks plugin must move to aiqt-hooks; INSTALL.md in the repository gives the steps.
+- AGENTS.md generation and validation now require a valid priority-rule list and enforce its ordering.
+- Renamed the Claude Code hooks plugin from aiqt-guardrails-hooks to aiqt-hooks, and packaged the chat skill as a Claude Code plugin of its own, aiqt. Both plugins are listed in one plugin marketplace named aiqt, and installing aiqt-hooks also installs aiqt. Adopters of the old aiqt-guardrails-hooks plugin must move to aiqt-hooks; the steps are in [INSTALL.md](https://github.com/jposluns/guardrails/blob/main/INSTALL.md).
 - The aiqt-hooks plugin now flags duplicate AIQT skills in Claude Code at session start.
 - Updated the cryptography guidance for post-quantum key exchange.
 - Record an outcome for every finding before merging. A new validation tool checks that each finding has a recorded outcome.
