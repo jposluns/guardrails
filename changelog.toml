@@ -51,9 +51,9 @@ tag = "v1.0.5"
 [unreleased]
 version = "1.1.1"
 items = [
-  "AGENTS.md generation and validation now enforce the priority-rule ordering and require a valid priority-rule list (.aiqt/core/must-deliver.toml), so existing installations must include one.",
+  "AGENTS.md generation and validation now enforce the priority-rule ordering and require a valid priority-rule list, so existing installations must include one.",
   "Renamed the Claude Code hooks plugin from aiqt-guardrails-hooks to aiqt-hooks, and packaged the chat skill as a Claude Code plugin of its own, aiqt. Both plugins are listed in one plugin marketplace named aiqt, and installing aiqt-hooks also installs aiqt. Existing installs of the old hooks plugin must move to aiqt-hooks; INSTALL.md in the repository gives the steps.",
   "The aiqt-hooks plugin now flags duplicate AIQT skills in Claude Code at session start.",
-  "The cryptography guidance recommends, but does not require, hybrid post-quantum key exchange where supported, and also accepts pure ML-KEM key exchange. A home-grown combination of classical and post-quantum key material is never acceptable.",
+  "Updated the cryptography guidance for post-quantum key exchange.",
   "Record an outcome for every finding before merging. A new validation tool checks that each finding has a recorded outcome.",
 ]
