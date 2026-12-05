@@ -12,7 +12,8 @@ rule); only the header and location differ. The layout
 of each file comes from the block registry .aiqt/core/adapter-blocks.toml through
 tools/_adapter_compose.py, the engine shared with gen_agents.py; both adapters are composed and judged
 in one run, so a refused target means neither is written.
---check drift-gates both files byte for byte; exit 2 on a malformed source or registry, a read/write
+--check drift-gates both files byte for byte (a managed target: its AIQT-PACK region only, so adopter
+text around it is never drift); exit 2 on a malformed source or registry, a read/write
 failure, a symlinked target or parent directory, an absent rule corpus (nothing is deleted), or a write
 that would erase a hand edit in a composed-layout target. A legacy-layout target is refused only when it
 holds a pasted marker-like line; any other hand edit in it is lost on regeneration, though --check still

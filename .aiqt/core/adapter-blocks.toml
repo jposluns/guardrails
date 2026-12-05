@@ -7,8 +7,13 @@
 # Each [[target]] row names one of the three adapter files and its layout:
 #   legacy    the header and the AIQT-ordered rule bodies, exactly as before this registry existed;
 #   composed  the header, then marker-delimited blocks: the before-rules blocks by order, the AIQT-RULES
-#             block (fixed in code, never a row here), then the after-rules blocks by order.
-# A [[block]] row may name only a composed target. Its keys, all required:
+#             block (fixed in code, never a row here), then the after-rules blocks by order;
+#   managed   the composed bytes inside one AIQT-PACK region (its BEGIN and END marker lines); the file
+#             may hold adopter text above and below the region, which is never decoded or rewritten, and
+#             only the region is replaced and drift-checked (tools/_adapter_compose.py). All three targets
+#             are pack-immutable in .aiqt/core/ownership.toml, so no target here may be set to managed
+#             until a spec-level class change there lets that file hold adopter bytes.
+# A [[block]] row may name only a composed or managed target. Its keys, all required:
 #   id        ^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$; the prefix "AIQT-" is reserved
 #   owner     "opf" (adopter blocks are refused until the ownership class of the target allows them)
 #   target    one of the [[target]] paths

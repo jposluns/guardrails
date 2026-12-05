@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "225d8d2ea5af17e5785732e59f159f9e2819591f5981bd2ef00f9d8e1d173841"
+tree-sha256 = "f48fd7116d7b57c74ed217c40899491277081df3eb4fd63ddea028106780e266"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -32,8 +32,8 @@ sha256 = "e1f3a75d64f5810988d3221f2107d925956fd156539dab23fbbd4bd4b9ec9643"
 
 [[sources]]
 path = ".aiqt/core/adapter-blocks.toml"
-bytes = 1742
-sha256 = "d586f4b462cb65a5abe88e8db05b36fb21eb16a435d671daf75d679980f37af0"
+bytes = 2259
+sha256 = "09f141851654e32e312c9df09e280500eddf451629d58c39f79be87fb3016c10"
 
 [[sources]]
 path = ".aiqt/core/applicability.toml"
@@ -163,7 +163,7 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 [[sources]]
 path = ".aiqt/core/renderers.toml"
 bytes = 3527
-sha256 = "693201dfc8086b54ed6ae8695aec33dfd91d8378462c015a123041cf16c8e384"
+sha256 = "086f78968346f0d4a40315a257eed7ebaa66fca9551cff20921375999e11a3a3"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -4207,8 +4207,8 @@ sha256 = "803221bcda72252eac0cfe7ca0749310219d151698f548891415545714880168"
 
 [[sources]]
 path = "tools/conformance.py"
-bytes = 150808
-sha256 = "4e3a3c4da4e92c81f760eaff360f79cd50b835b9da19324d4c18320af125d68a"
+bytes = 155433
+sha256 = "5cba77f8b08b31974a775cecbc439f00ff13d3fe37bfc5586720a673617038f9"
 
 [[sources]]
 path = "tools/doctor.py"
@@ -4217,8 +4217,8 @@ sha256 = "4bff9773c362af400f5428765fb6add272548b259b9059021f70fa523cbb4a4b"
 
 [[sources]]
 path = "tools/gen_adapters.py"
-bytes = 5328
-sha256 = "cebcaa8e761a5f54349418da332d185c27da974ddd4796bbffcb81868e009acf"
+bytes = 5416
+sha256 = "8b701e30b76a0c61408774babd8dd448d5753170a771413f331b3edf7f33f649"
 
 [[sources]]
 path = "tools/gen_agents.py"
@@ -4272,8 +4272,8 @@ sha256 = "a2ccae213705544b131f517459bc714c4619c3bbc598356e33686ab1bc272af0"
 
 [[sources]]
 path = "tools/gen_first_pin_demo.py"
-bytes = 66635
-sha256 = "39d0b6b421805b27592a96f169b440e9eb296dd99efee1b55673eafeb62c7ab3"
+bytes = 70702
+sha256 = "9f236d34202ae372ba125cff574ecb3a0b9ff84525e2119a31aa5a3a2fa01154"
 
 [[sources]]
 path = "tools/gen_gensrc.py"
