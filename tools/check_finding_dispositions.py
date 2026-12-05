@@ -714,50 +714,57 @@ def evaluate(ledger, anchor, candidate, repo, backlog=None):
                 continue
             number, row = effective[fid]
             if row["state"] == "duplicate":
+                # Every finding about the chain is about fid alone and names fid and its pass. Each other
+                # finding on the chain is judged, and reported, in its own turn of this loop, so a link
+                # further along is named with the chain that reaches it (never as a repeat of that finding's
+                # own message), and the canonical row is checked against fid only (never against another
+                # linked finding, which would report that finding twice or under fid's name).
                 seen, cur, cur_row = [fid], fid, row
                 while cur_row is not None and cur_row["state"] == "duplicate":
                     target = cur_row.get("of")
+                    if cur == fid:
+                        link = "duplicate of {!r}".format(target)
+                    else:
+                        link = "duplicate chain {} links {!r} to {!r}".format(" -> ".join(seen), cur, target)
                     if not _nonempty_str(target) or target not in findings:
-                        out.append("{}: duplicate of {!r}, which no finding row holds".format(named(cur), target))
+                        out.append("{}: {}, which no finding row holds".format(named(fid), link))
                         break
                     if target in seen:
                         out.append("{}: duplicate links loop ({})".format(
                             named(fid), " -> ".join(seen + [target])))
                         break
                     if SEVERITY_RANK[findings[target]["severity"]] < SEVERITY_RANK[findings[cur]["severity"]]:
-                        out.append("{}: duplicate of {!r}, a less severe finding ({} is not as severe "
-                                   "as {})".format(named(cur), target, findings[target]["severity"],
-                                                   findings[cur]["severity"]))
+                        out.append("{}: {}, a less severe finding ({} is not as severe as {})".format(
+                            named(fid), link, findings[target]["severity"], findings[cur]["severity"]))
                         break
                     seen.append(target)
                     cur = target
                     cur_row = effective.get(target, (None, None))[1]
+                    if len(seen) == 2:
+                        end = "duplicate of {!r}".format(target)
+                    else:
+                        end = "duplicate chain {} ends at {!r}".format(" -> ".join(seen), target)
                     if cur_row is None:
-                        out.append("{}: duplicate of {!r}, which has no disposition".format(named(fid), target))
+                        out.append("{}: {}, which has no disposition".format(named(fid), end))
                     elif cur_row["state"] == "fixed" and isinstance(cur_row.get("commit"), str) \
                             and COMMIT_ID.fullmatch(cur_row["commit"]):
-                        # The canonical fix closes every finding linked to it, so it must come after each
-                        # of them, as its own fixed disposition would; the canonical row itself is judged
-                        # when the loop reaches it.
+                        # The canonical fix closes fid, so it must come after fid, as fid's own fixed
+                        # disposition would; the canonical row itself is judged when the loop reaches it.
                         resolved = resolve_commit(repo, cur_row["commit"])
-                        for linked in seen[:-1]:
-                            if not fix_postdates(ctx, resolved, findings[linked]):
-                                out.append("{}: duplicate of {!r}, whose fix commit {} does not come after "
-                                           "the revision {} {!r} was raised against".format(
-                                               named(fid), target, cur_row["commit"], findings[linked]["revision"],
-                                               linked))
+                        if not fix_postdates(ctx, resolved, findings[fid]):
+                            out.append("{}: {}, whose fix commit {} does not come after the revision {} {!r} was "
+                                       "raised against".format(named(fid), end, cur_row["commit"],
+                                                               findings[fid]["revision"], fid))
                     elif cur_row["state"] == "refuted" and isinstance(cur_row.get("evidence"), dict):
-                        # The canonical refutation closes every finding linked to it, so it must cite the
-                        # revision each of them was raised against, as its own refutation would (a later
-                        # pass over a different diff never closes an earlier finding, nor an earlier pass a
-                        # later one); the canonical row itself is judged when the loop reaches it.
+                        # The canonical refutation closes fid, so it must cite the revision fid was raised
+                        # against, as fid's own refutation would (a later pass over a different diff never
+                        # closes an earlier finding, nor an earlier pass a later one); the canonical row
+                        # itself is judged when the loop reaches it.
                         cited = resolve_commit(repo, cur_row["evidence"]["revision"])
-                        for linked in seen[:-1]:
-                            if cited != resolve_commit(repo, findings[linked]["revision"]):
-                                out.append("{}: duplicate of {!r}, whose refutation cites {}, not the revision {} "
-                                           "{!r} was raised against".format(
-                                               named(fid), target, cur_row["evidence"]["revision"],
-                                               findings[linked]["revision"], linked))
+                        if cited != resolve_commit(repo, findings[fid]["revision"]):
+                            out.append("{}: {}, whose refutation cites {}, not the revision {} {!r} was raised "
+                                       "against".format(named(fid), end, cur_row["evidence"]["revision"],
+                                                        findings[fid]["revision"], fid))
             else:
                 judge_disposition(ctx, fid, number, row, out)
         messages.extend("FINDING: " + m for m in out)
@@ -1234,7 +1241,81 @@ def _cases(c):
                                                      "rationale": "r"}], 2,
          "disposition row missing key 'finding_id'", {}),
     ]
+    cases.extend(_chain_cases(base, fix, head, pass_row, finding, disp, evidence))
     return cases
+
+
+def _chain_cases(base, fix, head, pass_row, finding, disp, evidence):
+    """Duplicate chains of two and three links (green twin: duplicate-linked-canonical-fixed, one link), each
+    pinned by its whole message list, in order. Every message names the finding being evaluated and the
+    pass that raised it; a link further along the chain is named with the chain that reaches it; and each
+    finding on the chain is judged against the canonical finding in its own turn, never again under
+    another finding's name (so no message is repeated and no finding is blamed for another's revision)."""
+    def link(fid, n, severity="major"):
+        return finding(fid, n, base if n == 1 else head, summary="chain problem " + fid, severity=severity)
+
+    def dup(fid, of):
+        return disp(fid, "duplicate", of=of)
+
+    def named(fid, n):
+        return "FINDING: finding {!r} raised in pass {}: ".format(fid, n)
+
+    p1, p2 = pass_row(1, base), pass_row(2, head)
+    less = "a less severe finding (note is not as severe as blocker)"
+    late_fix = "whose fix commit {} does not come after the revision {} 'c2' was raised against".format(fix, head)
+    late_cite = "whose refutation cites {}, not the revision {} 'c2' was raised against".format(base, head)
+    minor = [p1, link("c1", 1, "minor"), link("c3", 1, "minor"), link("c4", 1, "minor"), p2, link("c2", 2, "minor")]
+    chains = [
+        ("duplicate-chain2-missing", [p1, link("c1", 1), p2, link("c2", 2), dup("c1", "c2"), dup("c2", "nobody")], [
+            named("c1", 1) + "duplicate chain c1 -> c2 links 'c2' to 'nobody', which no finding row holds",
+            named("c2", 2) + "duplicate of 'nobody', which no finding row holds"]),
+        ("duplicate-chain3-missing", [p1, link("c1", 1), link("c2", 1), p2, link("c3", 2), dup("c1", "c2"),
+                                      dup("c2", "c3"), dup("c3", "nobody")], [
+            named("c1", 1) + "duplicate chain c1 -> c2 -> c3 links 'c3' to 'nobody', which no finding row holds",
+            named("c2", 1) + "duplicate chain c2 -> c3 links 'c3' to 'nobody', which no finding row holds",
+            named("c3", 2) + "duplicate of 'nobody', which no finding row holds"]),
+        ("duplicate-chain2-less-severe", [p1, link("c1", 1, "blocker"), p2, link("c2", 2, "blocker"),
+                                          link("c3", 2, "note"), dup("c1", "c2"), dup("c2", "c3"),
+                                          disp("c3", "accepted", maintainer="m", rationale="r")], [
+            named("c1", 1) + "duplicate chain c1 -> c2 links 'c2' to 'c3', " + less,
+            named("c2", 2) + "duplicate of 'c3', " + less]),
+        ("duplicate-chain3-less-severe", [p1, link("c1", 1, "blocker"), link("c2", 1, "blocker"), p2,
+                                          link("c3", 2, "blocker"), link("c4", 2, "note"), dup("c1", "c2"),
+                                          dup("c2", "c3"), dup("c3", "c4"),
+                                          disp("c4", "accepted", maintainer="m", rationale="r")], [
+            named("c1", 1) + "duplicate chain c1 -> c2 -> c3 links 'c3' to 'c4', " + less,
+            named("c2", 1) + "duplicate chain c2 -> c3 links 'c3' to 'c4', " + less,
+            named("c3", 2) + "duplicate of 'c4', " + less]),
+        ("duplicate-chain2-loop", [p1, link("c1", 1), p2, link("c2", 2), dup("c1", "c2"), dup("c2", "c2")], [
+            named("c1", 1) + "duplicate links loop (c1 -> c2 -> c2)",
+            named("c2", 2) + "duplicate links loop (c2 -> c2)"]),
+        ("duplicate-chain3-loop", [p1, link("c1", 1), link("c2", 1), p2, link("c3", 2), dup("c1", "c2"),
+                                   dup("c2", "c3"), dup("c3", "c2")], [
+            named("c1", 1) + "duplicate links loop (c1 -> c2 -> c3 -> c2)",
+            named("c2", 1) + "duplicate links loop (c2 -> c3 -> c2)",
+            named("c3", 2) + "duplicate links loop (c3 -> c2 -> c3)"]),
+        # c2, raised at head, sits inside the chain; the canonical fix comes after base (c1 and c3) only.
+        ("duplicate-chain2-fix-before-linked", [p1, link("c1", 1), link("c3", 1), p2, link("c2", 2), dup("c1", "c2"),
+                                                dup("c2", "c3"), disp("c3", "fixed", commit=fix)], [
+            named("c2", 2) + "duplicate of 'c3', " + late_fix]),
+        ("duplicate-chain3-fix-before-linked", [p1, link("c1", 1), link("c3", 1), link("c4", 1), p2, link("c2", 2),
+                                                dup("c1", "c2"), dup("c2", "c3"), dup("c3", "c4"),
+                                                disp("c4", "fixed", commit=fix)], [
+            named("c2", 2) + "duplicate chain c2 -> c3 -> c4 ends at 'c4', " + late_fix]),
+        # The canonical refutation cites base, the revision c1, c3 and c4 were raised against, not c2's head.
+        ("duplicate-chain2-refuted-other-revision", minor[:3] + minor[4:] + [
+            dup("c1", "c2"), dup("c2", "c3"), disp("c3", "refuted", evidence=evidence)], [
+            named("c2", 2) + "duplicate of 'c3', " + late_cite]),
+        ("duplicate-chain3-refuted-other-revision", minor + [
+            dup("c1", "c2"), dup("c2", "c3"), dup("c3", "c4"), disp("c4", "refuted", evidence=evidence)], [
+            named("c2", 2) + "duplicate chain c2 -> c3 -> c4 ends at 'c4', " + late_cite]),
+        ("duplicate-chain2-canonical-undisposed", [p1, link("c1", 1), p2, link("c2", 2), link("c3", 2),
+                                                   dup("c1", "c2"), dup("c2", "c3")], [
+            named("c1", 1) + "duplicate chain c1 -> c2 -> c3 ends at 'c3', which has no disposition",
+            named("c2", 2) + "duplicate of 'c3', which has no disposition",
+            "FINDING: finding 'c3' raised in pass 2 by reviewer-a has no disposition"]),
+    ]
+    return [(name, rows, 1, None, {"exact": exact}) for name, rows, exact in chains]
 
 
 def self_test():
@@ -1242,8 +1323,9 @@ def self_test():
     from _git_fixture_env import fixture_git_lifecycle
     failures, ran = [], 0
 
-    def expect(name, got, want_code, want_text, forbid=None):
-        # forbid, when given, is text no message may hold (a finding printed ahead of a cannot-evaluate).
+    def expect(name, got, want_code, want_text, forbid=None, exact=None):
+        # forbid, when given, is text no message may hold (a finding printed ahead of a cannot-evaluate);
+        # exact, when given, is the whole message list, in order (no message missing, added or repeated).
         code, messages = got
         joined = "\n".join(messages)
         if code != want_code or (want_text is not None and want_text not in joined) \
@@ -1251,6 +1333,8 @@ def self_test():
             failures.append("{}: want exit {} with {!r}{}, got exit {}: {}".format(
                 name, want_code, want_text, "" if forbid is None else " and no {!r}".format(forbid), code,
                 joined[:400]))
+        elif exact is not None and list(messages) != list(exact):
+            failures.append("{}: want exactly {!r}, got {!r}".format(name, list(exact), list(messages)))
 
     with fixture_git_lifecycle(), tempfile.TemporaryDirectory(prefix="aiqt-finding-dispositions-") as tmp:
         repo, c = _fixture(tmp)
@@ -1279,7 +1363,7 @@ def self_test():
         cases = _cases(c)
         for name, rows, want, reason, opts in cases:
             ran += 1
-            expect(name, run(rows, backlog=opts.get("backlog")), want, reason, opts.get("forbid"))
+            expect(name, run(rows, backlog=opts.get("backlog")), want, reason, opts.get("forbid"), opts.get("exact"))
         clean = next(rows for name, rows, *_rest in cases if name == "clean-two-passes")
         raw = _ledger_bytes(clean)
         lines = raw.split(b"\n")[:-1]
