@@ -195,8 +195,8 @@ mechanisms = ["hook:git-discard", "hook:git-explicit-binding", "hook:git-stash-r
 
 [[rule]]
 corpus-id = "fndfix"
-status = "none"
-mechanisms = []
+status = "partial"
+mechanisms = ["gate:finding-dispositions-selftest"]
 
 [[rule]]
 corpus-id = "gatdis"

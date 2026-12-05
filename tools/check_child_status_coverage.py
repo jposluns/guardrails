@@ -401,7 +401,8 @@ DIRECT_LAUNCH_CHECK = False
 # entry leaves it except by gaining a guard, and stage 2 empties it; until then a NEW entry point that the
 # classification places here is added in the change that creates it, named in that change's review. Added
 # since the list was first computed: tools/build_plugin_release.py (packaging change 3; this gate places it here
-# through its imports, gen_skill among them).
+# through its imports, gen_skill among them), and tools/check_finding_dispositions.py (it reads the exit status of
+# git and of the backlog enumerator it launches).
 DIRECT_LAUNCH_RESIDUAL = (
     ".github/check_cited_standards_contract.py",
     ".preview/char-policy-write.py",
@@ -467,6 +468,7 @@ DIRECT_LAUNCH_RESIDUAL = (
     "tools/check_clauses.py",
     "tools/check_crosswalk.py",
     "tools/check_entry_guard.py",
+    "tools/check_finding_dispositions.py",
     "tools/check_footer.py",
     "tools/check_gensrc_failclose.py",
     "tools/check_git_option_table.py",

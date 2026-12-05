@@ -2485,7 +2485,7 @@ source-path = ".aiqt/core/rules/quali-findings-are-fixed-not-argued.md"
 start-line = 17
 end-line = 17
 canonical-text = "A finding raised by an adversarial verification pass is fixed, not argued away."
-source-digest = "cb878ce64e396647e5d8d7a3c7a882106ff6800fdbcdef900900d68a95091ab4"
+source-digest = "9c22eabd6c8f8f4d724dcd00b616de84e39378118de87e4eca08fae09f6dec33"
 layer = "core"
 
 [[clause]]
@@ -2495,7 +2495,7 @@ source-path = ".aiqt/core/rules/quali-findings-are-fixed-not-argued.md"
 start-line = 17
 end-line = 19
 canonical-text = "A real blocker or major\nfinding from any independent verifier blocks the change, fail-closed, until it is fixed or the maintainer\nexplicitly reclassifies it with a recorded rationale."
-source-digest = "cb878ce64e396647e5d8d7a3c7a882106ff6800fdbcdef900900d68a95091ab4"
+source-digest = "9c22eabd6c8f8f4d724dcd00b616de84e39378118de87e4eca08fae09f6dec33"
 layer = "core"
 
 [[clause]]
@@ -2505,7 +2505,7 @@ source-path = ".aiqt/core/rules/quali-findings-are-fixed-not-argued.md"
 start-line = 17
 end-line = 19
 canonical-text = "A real blocker or major\nfinding from any independent verifier blocks the change, fail-closed, until it is fixed or the maintainer\nexplicitly reclassifies it with a recorded rationale."
-source-digest = "cb878ce64e396647e5d8d7a3c7a882106ff6800fdbcdef900900d68a95091ab4"
+source-digest = "9c22eabd6c8f8f4d724dcd00b616de84e39378118de87e4eca08fae09f6dec33"
 layer = "core"
 
 [[clause]]
@@ -2515,7 +2515,27 @@ source-path = ".aiqt/core/rules/quali-findings-are-fixed-not-argued.md"
 start-line = 17
 end-line = 19
 canonical-text = "A real blocker or major\nfinding from any independent verifier blocks the change, fail-closed, until it is fixed or the maintainer\nexplicitly reclassifies it with a recorded rationale."
-source-digest = "cb878ce64e396647e5d8d7a3c7a882106ff6800fdbcdef900900d68a95091ab4"
+source-digest = "9c22eabd6c8f8f4d724dcd00b616de84e39378118de87e4eca08fae09f6dec33"
+layer = "core"
+
+[[clause]]
+clause-id = "fndfix.5"
+corpus-id = "fndfix"
+source-path = ".aiqt/core/rules/quali-findings-are-fixed-not-argued.md"
+start-line = 20
+end-line = 23
+canonical-text = "Every finding, of any severity and from any verification pass, carries exactly one recorded disposition\nbefore the change is called merge-ready: fixed (naming the commit), refuted (with cited evidence),\naccepted by the maintainer (with a rationale), deferred to a named follow-up item that exists, or marked a\nduplicate of another finding."
+source-digest = "9c22eabd6c8f8f4d724dcd00b616de84e39378118de87e4eca08fae09f6dec33"
+layer = "core"
+
+[[clause]]
+clause-id = "fndfix.6"
+corpus-id = "fndfix"
+source-path = ".aiqt/core/rules/quali-findings-are-fixed-not-argued.md"
+start-line = 23
+end-line = 23
+canonical-text = "A later pass over a different diff never closes an earlier finding."
+source-digest = "9c22eabd6c8f8f4d724dcd00b616de84e39378118de87e4eca08fae09f6dec33"
 layer = "core"
 
 [[clause]]

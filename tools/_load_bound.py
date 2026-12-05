@@ -172,6 +172,12 @@ copy of the git binary under another name. git launches stay on a direct subproc
 maintenance-pin scan in tools/selftest_git_fixture_env.py reads and enforces their pins; a call site of
 run() answers for what its own interpreter code launches.
 
+Shared helpers. run_queue_seconds (the calling thread's run-queue delay, from schedstat) and
+fifo_open_evidence (whether a process is blocked opening a FIFO, from /proc) were lifted unchanged from
+tools/selftest_aiqt_hooks.py and tools/check_entry_guard.py, whose old names are now bound to them.
+bounded_call bounds an in-process call by a LoadClock budget and returns one of three outcomes:
+completed, failed with evidence, or cannot-evaluate; no call site uses it yet.
+
 The shared vectors (vector_failures) run in two places: this module's own `--self-test` entry
 (_self_test_main) and the check_gensrc_failclose.py self-test; each other adopting self-test carries
 vectors for its own call site.
@@ -220,6 +226,7 @@ import select
 import shutil
 import signal
 import subprocess
+import threading
 import time
 import types
 
@@ -1354,9 +1361,395 @@ def _stat_entry(pid, proc_table=None):
     return entry
 
 
+# Shared helpers lifted from their first call sites so later changes can reuse them; each lifted one
+# keeps the behaviour it had there (its old name there is now bound to it). run_queue_seconds was
+# _deadline_run_queue_seconds in tools/selftest_aiqt_hooks.py, and fifo_open_evidence was
+# _fifo_open_evidence in tools/check_entry_guard.py (with OPEN_SYSCALLS, the open family of that file's
+# _SYSCALLS table, and FIFO_OPEN_WAITS). bounded_call is new: an in-process bound with three outcomes,
+# which no call site uses yet. Each takes optional stand-ins (opener, machine, clock, pause), so the
+# vectors in _helper_vector_failures drive every branch with injected readings, an injected load factor
+# and a fake clock; a call that passes none of them behaves exactly as the lifted code did.
+
+# The open-family syscall numbers (open, creat, openat, openat2) per machine (os.uname().machine), as the
+# kernel UAPI headers give them: asm/unistd_64.h for x86_64, and asm-generic/unistd.h, which arm64 uses,
+# for aarch64. A process blocked opening a FIFO shows one of them in /proc/<pid>/syscall. On any other
+# machine fifo_open_evidence carries no evidence.
+OPEN_SYSCALLS = dict(x86_64=frozenset((2, 85, 257, 437)), aarch64=frozenset((56, 437)))
+# What /proc/<pid>/wchan names while a process waits in the open of a FIFO for its other end: fifo_open in
+# fs/pipe.c waits in wait_for_partner, which this check was written against; fifo_open is accepted for a
+# kernel that inlines it.
+FIFO_OPEN_WAITS = frozenset(("wait_for_partner", "fifo_open"))
+_MACHINE = os.uname().machine if hasattr(os, "uname") else None
+# The three outcomes of bounded_call.
+COMPLETED, FAILED, CANNOT_EVALUATE = "completed", "failed", "cannot-evaluate"
+
+
+def run_queue_seconds(opener=None):
+    """The calling thread's run-queue delay so far, in seconds: the second field of
+    /proc/thread-self/schedstat (nanoseconds it spent runnable but waiting for a CPU), or None where that
+    cannot be read: no such file (not Linux, or a kernel before 3.17), an unreadable or malformed one, or
+    one whose first field (the thread's time on a CPU) is 0, which a kernel without scheduler statistics
+    reports for every thread. opener stands in for open."""
+    opener = open if opener is None else opener
+    try:
+        with opener("/proc/thread-self/schedstat", "rb") as handle:
+            fields = handle.read(256).split()
+        on_cpu, queued = int(fields[0]), int(fields[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    if on_cpu <= 0 or queued < 0:
+        return None
+    return queued / 1e9
+
+
+def fifo_open_evidence(pid, opener=None, machine=None):
+    """Whether process pid is blocked opening a FIFO, read from /proc while it still runs: (True or False, what was
+    read). True only when the machine is one whose syscall numbers were verified (OPEN_SYSCALLS),
+    /proc/<pid>/syscall shows it inside an open-family call (open, creat, openat, openat2), and /proc/<pid>/wchan
+    names a FIFO open wait (FIFO_OPEN_WAITS). Anything unreadable, or another call or wait, is False: no evidence.
+    opener and machine stand in for open and os.uname().machine."""
+    machine = _MACHINE if machine is None else machine
+    opener = open if opener is None else opener
+    numbers = OPEN_SYSCALLS.get(machine)
+    if numbers is None:
+        return False, "machine {!r} has no verified syscall numbers".format(machine)
+    try:
+        with opener("/proc/{}/syscall".format(pid), encoding="ascii") as handle:
+            call = handle.read().split()
+        with opener("/proc/{}/wchan".format(pid), encoding="ascii") as handle:
+            wait = handle.read().strip()
+    except (OSError, ValueError) as exc:
+        return False, "unreadable ({})".format(exc)
+    seen = "syscall {}; wchan {}".format(" ".join(call[:4]), wait)
+    return bool(call) and call[0].isdigit() and int(call[0]) in numbers and wait in FIFO_OPEN_WAITS, seen
+
+
+def _bound_fired(evidence):
+    """The outcome of a bounded_call whose bound fired before the call finished: FAILED only when the
+    evidence reader returns exactly True as its verdict, else CANNOT_EVALUATE. The reader is called once;
+    a reader that raises, or returns anything but a pair, is no evidence."""
+    if evidence is None:
+        return CANNOT_EVALUATE, None, "the bound fired and no evidence reader was given"
+    try:
+        verdict, seen = evidence()
+    except Exception as exc:  # noqa: BLE001  a failed evidence read is no evidence, never a verdict
+        return CANNOT_EVALUATE, None, "the evidence reader failed ({}: {})".format(type(exc).__name__, exc)
+    if verdict is True:
+        return FAILED, None, seen
+    return CANNOT_EVALUATE, None, seen
+
+
+def bounded_call(call, budget_s, evidence=None, clock=None, poll_s=None, pause=None):
+    """Run call() in-process under a load-adjusted bound and return one of three outcomes, each a
+    (kind, value, evidence) triple:
+
+      (COMPLETED, result, None)     call() returned before the bound fired; the caller judges result.
+      (FAILED, None, evidence)      call() raised an Exception (evidence is that exception), or the bound
+                                    fired and evidence() returned (True, seen) (evidence is seen).
+      (CANNOT_EVALUATE, None, why)  the bound fired with no evidence: no reader, a reader that raised,
+                                    or a verdict other than True (why is what the reader saw, or the
+                                    reason).
+
+    The bound is budget_s seconds of clock, a LoadClock by default, so a budget stretches while the
+    host is overloaded (at most MAX_LOAD_FACTOR times) and still fires for a call that never returns.
+    A call already finished when its spent budget is read counts as completed. An interrupt the call raises
+    (an exception that is not an Exception, such as KeyboardInterrupt or SystemExit) is re-raised here.
+    evidence is a no-argument reader returning (verdict, seen), called once, while the call still
+    runs, only when the bound fires (fifo_open_evidence bound to a pid has that shape).
+
+    Limits: call() runs in a daemon worker thread, so code that must run on the main thread (a signal
+    handler or signal.alarm) cannot be bounded this way. A thread cannot be stopped, so when the bound
+    fires the call keeps running in the background; the caller must not rely on state it shares with
+    that call, and the process exit does not wait for it.
+
+    clock, poll_s and pause stand in for the LoadClock, POLL_S and the wait between bound checks:
+    pause(done, seconds) is called with the threading.Event the worker sets when call() ends and
+    returns whether it is set (by default done.wait(seconds)), so a fake clock drives the bound without
+    waiting on the host."""
+    clock = LoadClock() if clock is None else clock
+    poll_s = POLL_S if poll_s is None else poll_s
+    done, box = threading.Event(), {}
+
+    def worker():
+        try:
+            box["value"] = call()
+        except BaseException as exc:  # noqa: BLE001  carried to the caller and judged there
+            box["error"] = exc
+        finally:
+            done.set()
+    start = clock()
+    threading.Thread(target=worker, name="bounded_call", daemon=True).start()
+    while not (done.wait(poll_s) if pause is None else pause(done, poll_s)):
+        if clock() - start >= budget_s and not done.is_set():
+            return _bound_fired(evidence)
+    error = box.get("error")
+    if error is None:
+        return COMPLETED, box.get("value"), None
+    if not isinstance(error, Exception):
+        raise error
+    return FAILED, None, error
+
+
+def _helper_vector_failures():
+    """The vectors of the shared helpers above, run first by vector_failures; returns a list of failure
+    strings. run_queue_seconds is driven over injected schedstat readings, fifo_open_evidence over
+    injected /proc readings and machines, and bounded_call through a LoadClock read from a fake wall
+    clock with an injected load factor, so none of them reads the host: each of the three outcomes, a
+    bound that fires at exactly budget times load factor fake seconds (1 and 4), a load factor that
+    lets a late call complete, an evidence verdict credited only when it is exactly True, and an
+    evidence reader never read for a call that ends within its bound (one already finished when its
+    bound is reached included) and read once, at the fake second the bound fires and before any wait
+    that lets the call end, for one that does not. A vector that runs a bounded_call scenario also fails
+    when the event is not the scenario's stand-in Done, when the Event that bounded_call's global
+    threading names is not Done, or when bounded_call waits on its event through Done.wait (done.wait, a
+    bound done.wait kept from earlier, or threading.Event.wait looked up while bounded_call runs); a
+    wait that reaches the plain Event.wait or the event's condition without going through Done.wait
+    (an Event alias bound before the swap, as a module-level alias or from threading import Event
+    leaves, super(), or the event's own condition) is not seen. The only real waits are for a worker
+    thread to finish once the vector lets it (at most 30 s per wait, 300 s in the pause that does not report the
+    call ended); a pause whose wait runs out returns to bounded_call, which may pause again."""
+    failures = []
+
+    def note(name, got, want):
+        if got != want:
+            failures.append("_load_bound vector ({}): got {!r}, want {!r}".format(name, got, want))
+
+    def schedstat(data, fail=None, seen=None):
+        def opener(path, mode):
+            if seen is not None:
+                seen.append((path, mode))
+            if fail is not None:
+                raise fail
+            return io.BytesIO(data)
+        return opener
+    for name, data, want in (
+            ("a schedstat reading", b"123 456000000 7\n", 0.456),
+            ("no queueing yet", b"5 0 1\n", 0.0),
+            ("no scheduler statistics (time on a CPU 0)", b"0 456000000 7\n", None),
+            ("a negative delay", b"5 -1 1\n", None),
+            ("a malformed field", b"5 x 1\n", None),
+            ("a short record", b"5\n", None),
+            ("an empty schedstat", b"", None)):
+        try:
+            got = run_queue_seconds(opener=schedstat(data))
+        except Exception as exc:  # noqa: BLE001  an escape is this vector failing
+            got = "{}: {}".format(type(exc).__name__, exc)
+        note("run_queue_seconds over " + name, got, want)
+    paths = []
+    try:
+        got = run_queue_seconds(opener=schedstat(b"", PermissionError("refused"), paths))
+    except Exception as exc:  # noqa: BLE001  an escape is this vector failing
+        got = "{}: {}".format(type(exc).__name__, exc)
+    note("run_queue_seconds over an unreadable schedstat", got, None)
+    note("run_queue_seconds reads the calling thread's schedstat", paths, [("/proc/thread-self/schedstat", "rb")])
+
+    def procfs(call, wait, fail=None):
+        def opener(path, encoding):
+            if fail is not None:
+                raise fail
+            text = {"/proc/7/syscall": call, "/proc/7/wchan": wait}.get(path)
+            if text is None or encoding != "ascii":
+                raise FileNotFoundError(path)
+            return io.StringIO(text)
+        return opener
+    for name, machine, call, wait, want in (
+            ("an open-family call in a FIFO open wait", "x86_64", "257 0x1 0x2 0x3 0x4", "wait_for_partner\n",
+             (True, "syscall 257 0x1 0x2 0x3; wchan wait_for_partner")),
+            ("an inlined FIFO open wait on aarch64", "aarch64", "56 0x1", "fifo_open",
+             (True, "syscall 56 0x1; wchan fifo_open")),
+            ("an open-family call in another wait", "x86_64", "257 0x1", "hrtimer_nanosleep",
+             (False, "syscall 257 0x1; wchan hrtimer_nanosleep")),
+            ("another call in a FIFO open wait", "x86_64", "438 0x1", "wait_for_partner",
+             (False, "syscall 438 0x1; wchan wait_for_partner")),
+            ("an empty syscall field", "x86_64", "", "wait_for_partner", (False, "syscall ; wchan wait_for_partner")),
+            ("a running process", "x86_64", "running", "wait_for_partner",
+             (False, "syscall running; wchan wait_for_partner")),
+            ("another machine's open number", "aarch64", "257 0x1", "wait_for_partner",
+             (False, "syscall 257 0x1; wchan wait_for_partner")),
+            ("an unverified machine", "riscv64", "257 0x1", "wait_for_partner",
+             (False, "machine 'riscv64' has no verified syscall numbers"))):
+        try:
+            got = fifo_open_evidence(7, opener=procfs(call, wait), machine=machine)
+        except Exception as exc:  # noqa: BLE001  an escape is this vector failing
+            got = "{}: {}".format(type(exc).__name__, exc)
+        note("fifo_open_evidence over " + name, got, want)
+    try:
+        got = fifo_open_evidence(7, opener=procfs("", "", PermissionError("refused")), machine="x86_64")
+    except Exception as exc:  # noqa: BLE001  an escape is this vector failing
+        got = "{}: {}".format(type(exc).__name__, exc)
+    note("fifo_open_evidence over unreadable /proc files", got, (False, "unreadable (refused)"))
+
+    def scenario(factor, budget_s, release_at=None, outcome="late", raised=None, evidence=None, watch=None,
+                 stale=False):
+        """One bounded_call under a LoadClock on a fake wall clock that each pause advances by POLL_S,
+        with factor as the injected load factor: (the outcome, the fake wall reading when bounded_call
+        returned). The call blocks until the fake wall reaches release_at (0: released before the
+        call starts; None: never, until this scenario ends), then returns outcome or raises raised;
+        once released, the pause waits for the worker for real instead of advancing the fake wall.
+        When stale, the pause that releases the call waits until the call has ended and still returns
+        False, as a pause cut short just as the call ended would, so only bounded_call's own check
+        that the call has not finished keeps it from firing the bound for a call already done.
+        While bounded_call runs, this module's name threading is a stand-in that forwards every name
+        but Event to the threading module, so done is made as a Done, an Event whose own wait is never
+        part of the pause contract: pause waits on done through the plain Event.wait, and every call of
+        Done.wait (done.wait before the first pause, between pauses or after the bound fired, a bound
+        done.wait kept from before the first pause, or threading.Event.wait looked up while
+        bounded_call runs) is recorded, then releases the call and lets it end before that wait goes
+        on, so a reader run after such a wait sees the call ended and, once the call has ended, a wait
+        with no timeout still returns. A scenario with any recorded wait returns another item, ("waits
+        on done outside pause", each wait's (fake wall reading, timeout)). Only those routes are seen:
+        a wait that reaches the plain Event.wait or the event's condition without calling Done.wait
+        (an Event alias bound before the swap, as a module-level alias or from threading import Event
+        leaves, super(), or the event's own condition) is not recorded, and neither is a wait not made
+        on done (time.sleep, or another event). That the stand-in took effect is itself checked: when
+        the Event named by bounded_call's global threading is not Done, the scenario returns another
+        item, ("Event for bounded_call is not the stand-in Done", what it names), and when an event
+        pause is handed is not a Done (or pause is never called), another, ("done is not the stand-in
+        Done", the type of each event pause was handed). No vector wants any of these items. The
+        stand-in is this module's global for that time, so other code of this module run on another
+        thread then would see it too; the helper vectors run alone, first in vector_failures.
+        When watch is a list, each read of evidence first appends to it (the fake wall reading, whether
+        the call had already returned or raised), so a vector sees when the reader ran."""
+        global threading
+        real = threading
+        wall, release, finished, strays, paused = [0.0], real.Event(), real.Event(), [], []
+        if release_at is not None and release_at <= 0:
+            release.set()
+
+        def call():
+            try:
+                release.wait()
+                if raised is not None:
+                    raise raised
+                return outcome
+            finally:
+                finished.set()
+
+        def watched(read=evidence):
+            watch.append((wall[0], finished.is_set()))
+            return read()
+        if watch is not None:
+            evidence = watched
+
+        class Done(real.Event):
+            def wait(self, timeout=None):
+                strays.append((wall[0], timeout))
+                release.set()
+                finished.wait(30)
+                return real.Event.wait(self, timeout)
+
+        class StandIn:
+            Event = Done
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+        def named(kind):
+            return "{}.{}".format(getattr(kind, "__module__", "?"), getattr(kind, "__qualname__", repr(kind)))
+
+        def pause(done, seconds):
+            def wait(timeout):
+                return real.Event.wait(done, timeout)
+            if type(done) not in paused:
+                paused.append(type(done))
+            if release.is_set():
+                return wait(30)
+            wall[0] += seconds
+            if release_at is not None and wall[0] >= release_at:
+                release.set()
+                if stale:
+                    wait(300)
+                    return False
+                return wait(30)
+            return done.is_set()
+        clock = LoadClock(wall=lambda: wall[0], factor=lambda: factor)
+        seen_event = None
+        threading = StandIn()
+        try:
+            seen_event = getattr(bounded_call.__globals__.get("threading"), "Event", None)
+            got = bounded_call(call, budget_s, evidence=evidence, clock=clock, poll_s=POLL_S, pause=pause), wall[0]
+        except Exception as exc:  # noqa: BLE001  an escape is this vector failing
+            got = "{}: {}".format(type(exc).__name__, exc), wall[0]
+        finally:
+            threading = real
+            release.set()
+        if strays:
+            got += (("waits on done outside pause", strays),)
+        if seen_event is not Done:
+            got += (("Event for bounded_call is not the stand-in Done", named(seen_event)),)
+        if paused != [Done]:
+            got += (("done is not the stand-in Done", [named(kind) for kind in paused]),)
+        return got
+    note("bounded_call of a call that returns at once completes", scenario(1.0, 5, release_at=0, outcome=42),
+         ((COMPLETED, 42, None), 0.0))
+    boom = ValueError("boom")
+    note("bounded_call of a call that raises fails with that exception",
+         scenario(1.0, 5, release_at=0, raised=boom), ((FAILED, None, boom), 0.0))
+    no_reader = (CANNOT_EVALUATE, None, "the bound fired and no evidence reader was given")
+    note("bounded_call at load factor 1 fires at its budget with no evidence (cannot evaluate)",
+         scenario(1.0, 10, release_at=30), (no_reader, 10.0))
+    note("bounded_call at load factor 4 lets a call released at 30 fake seconds complete",
+         scenario(4.0, 10, release_at=30), ((COMPLETED, "late", None), 30.0))
+    note("bounded_call at load factor 4 fires at four times its budget",
+         scenario(4.0, 10, release_at=50), (no_reader, 40.0))
+    reads = []
+
+    def reader(verdict, seen):
+        def read():
+            reads.append(seen)
+            return verdict, seen
+        return read
+    note("bounded_call credits evidence whose verdict is True as a failure",
+         scenario(1.0, 3, evidence=reader(True, "blocked opening a FIFO")),
+         ((FAILED, None, "blocked opening a FIFO"), 3.0))
+    note("bounded_call reads a False verdict as cannot evaluate",
+         scenario(1.0, 3, evidence=reader(False, "another wait")), ((CANNOT_EVALUATE, None, "another wait"), 3.0))
+    note("bounded_call reads a truthy verdict that is not True as cannot evaluate",
+         scenario(1.0, 3, evidence=reader("yes", "not a verdict")), ((CANNOT_EVALUATE, None, "not a verdict"), 3.0))
+    note("bounded_call reads each evidence reader once, only when its bound fires", reads,
+         ["blocked opening a FIFO", "another wait", "not a verdict"])
+
+    def failing():
+        raise OSError("unreadable")
+    note("bounded_call reads a failing evidence reader as cannot evaluate", scenario(1.0, 3, evidence=failing),
+         ((CANNOT_EVALUATE, None, "the evidence reader failed (OSError: unreadable)"), 3.0))
+
+    def unread():
+        return True, "read although the bound did not fire"
+    # When the evidence reader runs: never for a call that ends within its bound (returning at once,
+    # raising, returning late inside a load-stretched bound, or ending at the fake second its bound is
+    # reached, under a pause that does not report it ended), and exactly once, at the fake second the
+    # bound fires and before any wait that lets the call end, for a call that outlives it. Each watch
+    # entry is (fake wall reading, whether the call had ended) at one read.
+    for name, args, kwargs, want in (
+            ("a call that returns at once", (1.0, 5), dict(release_at=0, outcome=42), ((COMPLETED, 42, None), 0.0)),
+            ("a call that raises", (1.0, 5), dict(release_at=0, raised=boom), ((FAILED, None, boom), 0.0)),
+            ("a call released at 30 fake seconds under load factor 4", (4.0, 10), dict(release_at=30),
+             ((COMPLETED, "late", None), 30.0)),
+            ("a call already finished when its bound is reached, though the pause did not report it", (1.0, 3),
+             dict(release_at=3, stale=True), ((COMPLETED, "late", None), 3.0))):
+        watch = []
+        got = scenario(*args, evidence=unread, watch=watch, **kwargs)
+        note("bounded_call never reads the evidence of " + name, (got, watch), (want, []))
+
+    def blocked():
+        return True, "blocked opening a FIFO"
+    # The call here is never released by the fake wall, only by a call of Done.wait that bounded_call
+    # makes (which scenario also records, failing this vector) or by the scenario's end, so (3.0, False)
+    # shows the reader ran before any such wait. A wait that does not call Done.wait (one on done by a
+    # route scenario does not see, time.sleep, or another event) is not seen by any vector here.
+    watch = []
+    got = scenario(1.0, 3, evidence=blocked, watch=watch)
+    note("bounded_call reads the evidence once, when its bound fires, while the call still runs", (got, watch),
+         (((FAILED, None, "blocked opening a FIFO"), 3.0), [(3.0, False)]))
+    return failures
+
+
 def vector_failures(python):
     """The shared vectors, run by this module's --self-test and the check_gensrc_failclose.py
-    self-test; returns a list of failure strings. A child that outlives its bound while making CPU or output progress must pass; a silent child
+    self-test; returns a list of failure strings. The vectors of the shared helpers (run_queue_seconds,
+    fifo_open_evidence, bounded_call) run first (_helper_vector_failures).
+    A child that outlives its bound while making CPU or output progress must pass; a silent child
     must be stopped by the stall bound and a spinning one by the load-adjusted budget, each as Hung; a load
     reading that is malformed, or a CPU reading that turns unreadable, must not break either bound; any
     fault after the launch must still stop and reap the child, a monitoring fault keeps the streams
@@ -1489,7 +1882,7 @@ def vector_failures(python):
     import tempfile
     import threading
 
-    failures = []
+    failures = _helper_vector_failures()
     vector_tag = "load-bound-vector-{}".format(os.getpid())
     has_proc = os.path.isdir("/proc")
     unobservable_noted = []

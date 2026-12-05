@@ -211,6 +211,12 @@ disposition = "switch"
 reason = "It parses the backlog file named by --backlog, and backlog items move into the store."
 
 [[reader]]
+path = "tools/check_finding_dispositions.py"
+records = ["backlog"]
+disposition = "indirect-via:tools/aei_backlog_md.py"
+reason = "It passes the path named by --backlog to tools/aei_backlog_md.py and reads only the item ids and states that enumerator prints; it never opens the backlog file itself."
+
+[[reader]]
 path = "tools/orch_doctor.py"
 records = ["backlog", "mode record"]
 disposition = "switch"

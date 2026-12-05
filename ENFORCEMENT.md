@@ -11,13 +11,13 @@ This register lists every rule and the shipped mechanical controls linked to it.
 | Gate-linked (class a) | 8 |
 | Gate-linked (class a), partial | 0 |
 | Gate-linked (class c only) | 1 |
-| Gate-linked (class c only), partial | 8 |
+| Gate-linked (class c only), partial | 9 |
 | Hook-linked | 18 |
 | Hook-linked, partial | 9 |
 | Preview only | 1 |
 | Preview only, partial | 1 |
 | Pending | 0 |
-| No control | 87 |
+| No control | 86 |
 
 ## Rules
 
@@ -71,7 +71,7 @@ This register lists every rule and the shipped mechanical controls linked to it.
 | Confirm the execution target before a side-effectful operation | `exetgt` | Gate-linked (class c only), partial | `gate:derived-command-parameters`, class c; `hook:dispatch-brief-present`, class c; `hook:write-scope`, class c |
 | Defence in depth by default | `dfdpth` | No control | No shipped control cites this rule. |
 | A borrowed process timer is restored elapsed-aware | `tmrrst` | No control | No shipped control cites this rule. |
-| A verification finding is fixed, not argued away | `fndfix` | No control | No shipped control cites this rule. |
+| A verification finding is fixed, not argued away | `fndfix` | Gate-linked (class c only), partial | `gate:finding-dispositions-selftest`, class c |
 | Goal fidelity across a long trajectory | `goalfd` | No control | No shipped control cites this rule. |
 | High-assurance verification | `hiasrv` | No control | No shipped control cites this rule. |
 | A kill timeout outlives the wait it bounds | `kltwat` | No control | No shipped control cites this rule. |
@@ -401,6 +401,20 @@ Technical limits (from the enforcement ledger):
 
 ```
 Total over its declared surface: every Python script the local check roster launches and every runner the self-test execution manifest registers. Each must parse from its raw bytes and carry exactly one top-level test of the bare name __name__ against the exact string "__main__", as its last top-level statement, with no else, whose body ends in a call statement (an expression statement whose value is a call, or raise SystemExit of a call) with no raise anywhere before it in that body (at any depth, and conservatively inside a definition too); a deleted, duplicated, displaced, nested, misnamed, misspelled, or empty entry, and one whose only call is dormant (inside a definition, a lambda, a nested branch, or a try) or follows a raise, always fails. Every control input (the roster, the manifest, and each script) is opened non-blocking without following a final symlink and must be a regular file: a missing, unreadable, or unparsable script, a symlink, FIFO, directory, or other non-regular path, an unreadable, malformed, or schema-invalid roster or manifest (the manifest is held to the execution gate's own schema validator), and a roster that launches no Python script cannot be evaluated (exit 2). No gate can hold its own entry (with its guard lost, both of its steps exit 0 silently), so its self-test is registered as the suite entry-guard-selftest and both rosters launch it only through the execution gate, which reads the missing execution report of a child that ran nothing as cannot-evaluate (exit 2); the self-test reproduces this on a scratch copy with its own guard deleted, and launches its own live step as a child and requires its PASS line. That holds only while its registry row and both suite roster lines stay; a coordinated removal of them is outside it. It proves only that the entry exists in that form. A static check cannot see a neutralization that keeps that form: the final call running something that does not reach the checks or exiting with a constant status (sys.exit(0), print(), a bare main() whose failure status is dropped); an earlier statement in the guard body that exits or raises through a call, rebinds the called name (main = lambda: 0), or replaces the exit function (sys.exit = print); a top-level statement before the guard that exits, raises, or never returns (raise SystemExit(0), sys.exit, os._exit, an endless loop), rebinds __name__, rebinds or shadows the called name, or registers a hook that overrides the exit status (atexit.register(os._exit, 0), a signal handler, sys.excepthook); an import whose side effect exits or replaces sys.exit or a builtin; a dispatch or check deleted inside a function the entry calls, which is caught for a registered suite only by the execution gate; and any other statement that changes control flow or the exit status before or during the final call. A symlinked parent directory is followed. It does not read the CI workflow (the parity gate holds the two rosters equal), does not see a script the roster never launches, and cannot tell a legitimate from an illegitimate coordinated removal of an entry and its roster line in one reviewed change. Its self-test proves each vector discriminating against its own table of single-check removal mutants, not against every possible regression, and the execution gate accounts for its checks by family (every vector, every mutant, each launch leg), not per vector.
+```
+
+### `gate:finding-dispositions-selftest`
+
+- Platform: `ci`
+- Default: `block`
+- Entry point: `tools/check_finding_dispositions.py`
+- Class: `c`
+- Channel: `repository gate`
+
+Technical limits (from the enforcement ledger):
+
+```
+Runs only the self-test of tools/check_finding_dispositions.py, the pre-merge check that every finding recorded in a change's findings ledger has exactly one valid disposition: it proves that tool's refusals on fixture ledgers and fixture repositories and judges no real change. The check itself reads an orchestrator ledger kept outside the tracked tree, so no CI step runs it; it binds a merge only where the orchestrator runs it before landing (from a declared landing command, say). It reads the rule's blocker sentence as governing its disposition list: a blocker or major finding closes only by a fix or the maintainer's acceptance, is never refuted or deferred, and is a duplicate only of a finding at least as severe; a refutation cites the revision the finding was raised against; a fix commit must come after the revision the finding was raised against, and a deferral names an item the backlog lists as open. Even then it does not see a finding never written into the ledger; whether a fix, a refutation, a duplicate link or a severity is right; whether a maintainer acceptance is genuine; a ledger replaced whole, or edited, together with its anchor (the anchor comes from the same caller as the ledger, and nothing binds a ledger to one change or to the passes run for it, so a fresh ledger that leaves out earlier passes and their findings passes under its own anchor); which backlog file the caller names; a follow-up item closed or deleted after merge; or a ledger at an untracked path inside the work tree that a later change commits.
 ```
 
 ### `gate:first-pin-demo-drift`
