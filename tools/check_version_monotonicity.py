@@ -30,7 +30,11 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      (a cut deletes the table it folds) and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0
      (no skip, no over-raise; _semver.successor_problem, which exempts only the first aligned release
      pair 1.0.5 -> 1.1.1), a finding (exit 1); a base that breaks this is compared as
-     written, which only makes the comparison stricter, so it never blocks its own repair.
+     written, which only makes the comparison stricter. Such a base is repairable in band only when
+     a direct successor of its latest release lies above its planned version (raise [unreleased] to
+     it); when none does (for example 3.0.0 or 2.0.1 planned over 1.0.0), its tree version refuses
+     every lowering and removal, every raise fails the successor check, and the release-cut gate
+     refuses every cut, so this gate blocks its in-band repair.
 Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
 is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
 reactivating fully once the first release is recorded (a tag key or a ledger row); the head [unreleased]
@@ -302,8 +306,11 @@ def check_unreleased_above_latest(releases, unreleased):
     """M5 (head side). A head [unreleased] version must be strictly above the head latest release: a
     stale [unreleased] left beside the release it was folded into (or one at or below a recorded release)
     would otherwise keep a tree version below what the changelog already records. Returns a list of
-    finding strings. HEAD only: a base that breaks this is still compared as written (its tree version
-    is then lower, so the comparison only gets stricter), so a bad base never blocks its own repair."""
+    finding strings. HEAD only: a base that breaks this is still compared as written by M5. A base plan
+    with no direct successor of its latest release above it (for example 3.0.0 over 1.0.0) has no
+    in-band repair: M5 refuses every lowering and removal, and this check refuses every raise.
+    layer_a does not reach this check when HEAD is the root commit with no --base, or when
+    changelog.toml is absent at the base."""
     if unreleased is None or not releases:
         return []
     latest = releases[-1]["version"]
