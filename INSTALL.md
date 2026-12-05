@@ -75,7 +75,7 @@ The plugin manifests are `plugin/aiqt/.claude-plugin/plugin.json` and
 `plugin/aiqt-hooks/.claude-plugin/plugin.json`. Read a plugin's current version in its manifest. In
 this repository, `tools/gen_hooks.py` writes both manifests, and the plugin marketplace file
 `.claude-plugin/marketplace.json`, from the `[plugin]` `version` in `.aiqt/core/hooks/manifest.toml`.
-In your own tree, it writes only the `aiqt-hooks` manifest.
+Of those three files, the generator writes only the `aiqt-hooks` manifest in an adopter's tree.
 Both manifests give the licence Apache-2.0 and the repository https://github.com/jposluns/guardrails.
 The `aiqt-hooks` manifest lists `aiqt` as a dependency.
 
@@ -103,10 +103,22 @@ If your tree still holds `plugin/aiqt-guardrails-hooks/`, run these steps in thi
    old plugin name to `plugin/aiqt-hooks/` or `aiqt-hooks`.
 4. Delete `plugin/aiqt-guardrails-hooks/`.
 
+If you installed `aiqt-guardrails-hooks` as a plugin in Claude Code, move that install with these steps.
+
+1. In Claude Code, uninstall the plugin `aiqt-guardrails-hooks` from the marketplace you installed it
+   from. The `aiqt` marketplace does not list it: it lists only `aiqt` and `aiqt-hooks`.
+2. Add the `aiqt` marketplace, then install `aiqt-hooks`. Installing it also installs `aiqt`.
+
+   ```text
+   /plugin marketplace add jposluns/guardrails
+   /plugin install aiqt-hooks@aiqt
+   ```
+
 ## Gemini CLI
 
 Gemini CLI is one of the development assistants the prompt above is written for: paste the prompt into
-it, and it proposes an adoption plan for you to approve first.
+the CLI your plan or key supports, and it proposes an adoption plan for you to approve first. Google
+users, see the [notice above](#start-with-the-prompt).
 
 For a Gemini CLI session, the repository ships `GEMINI.md`, the Gemini surface. It is one of the
 generated adapters: `tools/gen_adapters.py` generates it from the same rule corpus as the Claude rules,

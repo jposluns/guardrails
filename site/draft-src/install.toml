@@ -93,7 +93,7 @@ id = "opf"
 [[body]]
 component = "prose"
 html = '''<p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, and generates the readable versions from it. Your assistant can then look up what was decided and what is still open.</p>
-<p>A check, set as a required step in your commits or automated builds, fails when the source and its readable versions disagree. It catches records that are badly formed or out of step. It does not show that what they say is true.</p>
+<p>A check, set as a required step in your commits or automated builds, fails when the source and its readable versions disagree. It catches records that are badly formed or out of step. The check verifies record format and agreement with the source.</p>
 <p>The prompt above includes OPF in the adoption plan by default. It is optional: say so in your plan review and the adoption skips it. You can add it later.</p>'''
 
 [[body]]
