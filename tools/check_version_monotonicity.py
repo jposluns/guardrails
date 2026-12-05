@@ -24,25 +24,16 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      included, is fail-closed (exit 2), never read as absent.
   M5 (tree-version no decrease): the TREE VERSION is [unreleased].version + "-dev" when the side carries
      [unreleased], otherwise its latest release; its precedence (check_versions.tree_precedence, where
-     X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head, a finding (exit 1) otherwise.
-     So lowering [unreleased] is a finding, and so is removing it without folding it into an appended
-     release while its version is above the latest release (a plan at or below the latest release has
-     a tree version below that release, so removing it does not decrease the tree version). On the
-     HEAD side only, a present [unreleased] version must also be strictly above the head latest release
-     (a cut deletes the table it folds) and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0
-     (no skip, no over-raise; _semver.successor_problem, whose one exemption is the exact string pair
-     latest 1.0.5, next 1.1.1), a finding (exit 1); a base that breaks this is compared as written.
-     Layer A runs this HEAD-only check on every base it compares and on a pre-release base (see the
-     genesis exemption below). It does not run when Layer A reports NOT APPLICABLE for a root HEAD
-     with no --base or for a base without changelog.toml, or when the run fails closed (exit 2)
-     before it, and any fail-closed exit (2) later in the run discards its findings. What another
-     gate, such as the release-cut gate (tools/check_release_cut.py), accepts or refuses is stated
-     by that gate, the authority for it; this docstring makes no claim about it.
-Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
-is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
-reactivating fully once the first release is recorded (a tag key or a ledger row); the head [unreleased]
-plan is judged from HEAD alone, so its above-latest and direct-successor check still runs. The tag-created-but-
-unrecorded first-release window is a disclosed residual documented at _base_is_genesis.
+     X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head. On the HEAD side only, a
+     present [unreleased] version must also be strictly above the head latest release and its direct
+     successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0 (_semver.successor_problem, whose one exemption is
+     the exact string pair latest 1.0.5, next 1.1.1). layer_a shows on which bases this check runs.
+     What another gate, such as the release-cut gate (tools/check_release_cut.py), accepts or refuses
+     is stated by that gate, the authority for it; this docstring makes no claim about it.
+Pre-release genesis exemption: on a base for which _base_is_genesis holds, Layer A reports NOT APPLICABLE
+and does not apply its base-to-head comparisons (layer_a shows which check it still runs there).
+_base_is_genesis defines the predicate and documents the tag-created-but-unrecorded first-release window
+as a disclosed residual.
 Soundness: the protected branch forbids force-push and every change to main passes through this gate at its
 merge, so base-vs-head prefix checking composes inductively into monotonicity across all of main's history;
 no full-history walk is needed.
@@ -98,9 +89,7 @@ the third contributes exit 0 unless the HEAD-only [unreleased] plan check finds 
     resolved and compared, even on a root HEAD, so an unresolvable explicit base fails closed (exit 2);
     a HEAD^ that fails for any reason other than a genuine root (a shallow clone, a broken-parent history)
     is a fail-closed error, never a silent root.
-  - the base snapshot is pre-release genesis (no changelog release tag AND a releases.toml present with zero
-    rows): Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (bar the HEAD-only [unreleased] plan
-    check), per the genesis exemption above.
+  - the base snapshot is pre-release genesis (_base_is_genesis), per the genesis exemption above.
 Everything else that prevents the comparison (an unresolvable ref, a git failure, unparseable TOML on either
 side) is exit 2; every git return code is checked and a nonzero exit is never treated as an empty result.
 
@@ -108,9 +97,9 @@ side) is exit 2; every git return code is checked and a nonzero exit is never tr
   check_version_monotonicity.py --self-test    deterministic self-test (no wall clock, no randomness)
 
 Exit convention (matches the repo's gates):
-  0  clean, or a printed NOT APPLICABLE
-  1  a real finding (append-only violation, decrease, or a tag-layer finding)
-  2  malformed input, an unresolvable ref, or a git/read error (fail-closed)
+  0  no finding and no fail-closed condition
+  1  at least one finding and no fail-closed condition (see run)
+  2  fail-closed: a condition could not be evaluated (GateError; see run)
 """
 import sys
 
@@ -315,10 +304,8 @@ def check_unreleased_above_latest(releases, unreleased):
     1.1.1): a stale [unreleased] left beside the release it was folded into (or one at or below a
     recorded release) would otherwise keep a tree version below what the changelog already records.
     Returns a list of finding strings; with no [unreleased] or no release there is nothing to judge.
-    HEAD only: a base that breaks this is still compared as written by M5. layer_a calls this check
-    on every base it compares and on a pre-release base, where it is the only check layer_a runs; the
-    module docstring states when it is not reached. What tools/check_release_cut.py accepts or
-    refuses is stated by that gate, the authority for it."""
+    HEAD only. layer_a shows when it is called. What tools/check_release_cut.py accepts or refuses
+    is stated by that gate, the authority for it."""
     if unreleased is None or not releases:
         return []
     latest = releases[-1]["version"]
@@ -778,10 +765,9 @@ def _relabel_window_reason(root, base_commit, head_releases, old_version, new_ve
     _HeadInputs, so each head input is read at most once per run; a direct call without it reads through a
     fresh one. The release-cut declaration is REQUIRED here, not optional: the relabel is granted only when
     check_release_cut.evaluate_transition accepts this exact base-to-head changelog transition under
-    the present declaration (full five-field schema, operation, previous-version, next-version and the
-    digest of the complete base changelog blob all matching, exactly one appended release, and the
-    declaration absent or different at base, so a stale declaration counts for nothing). The
-    declaration is a required matching input, not proof of authorization or review."""
+    the present declaration; what that evaluator accepts is stated by tools/check_release_cut.py, the
+    authority for it. The declaration is a required matching input, not proof of authorization or
+    review."""
     if head is None:
         head = _HeadInputs(root)
     # The pre-first-release window: the release-order record exists on BOTH sides with ZERO rows (the
@@ -902,10 +888,9 @@ def layer_d(root, base_commit, head_data, head_releases, head):
     files and the relabel is refused there); the old version is well-formed and recorded as no base or
     head changelog release or tag version; the new version is the newly appended head changelog latest,
     strictly above the base latest; and a PRESENT release-cut declaration matches this exact
-    transition under check_release_cut.evaluate_transition (five-field schema, operation,
-    previous-version, next-version and complete-base-changelog digest all checked, exactly one appended
-    release, never a declaration left unchanged from base; the declaration is a required matching
-    input, not proof of authorization or review). A condition that cannot be read is
+    transition under check_release_cut.evaluate_transition (what that evaluator accepts is stated by
+    tools/check_release_cut.py, the authority for it; the declaration is a required matching input,
+    not proof of authorization or review). A condition that cannot be read is
     fail-closed (GateError, exit 2); one that reads false leaves the plain append-only findings
     (exit 1) exactly as without the exception. head_releases is the validated HEAD changelog release
     list run() already loaded, and head is the run's _HeadInputs, through which the relabel conditions
