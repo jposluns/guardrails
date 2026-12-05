@@ -620,11 +620,11 @@ def _pkg_layout(target, earlier=None):
         table = {ARTIFACT_ROOT + n: "sha256:" + hashlib.sha256(b).hexdigest() for n, b in content.items()}
         specs.append((v, table))
         for n, b in content.items():
-            if v == target or n.startswith(tuple(p + "-plugin-" for p in PLUGINS)):
+            if v == target or n in {plugin_archive(p, v) for p in PLUGINS}:
                 files[ARTIFACT_ROOT + n] = b
         if v != target:
             retained.update({n: hashlib.sha256(b).hexdigest() for n, b in content.items()
-                             if n.endswith(".zip") and "-plugin-" in n})
+                             if n in {plugin_archive(p, v) for p in PLUGINS}})
     table = specs[-1][1]
     hexes = {path[len(ARTIFACT_ROOT):]: value[len("sha256:"):] for path, value in table.items()}
     files[EVIDENCE_PATH] = ("<ul>\n" + "".join(
@@ -638,7 +638,7 @@ def _pkg_layout(target, earlier=None):
     listed.update({n: h for n, h in hexes.items() if n.endswith(".zip")})
     files[SUMS_PATH] = "".join("{}  {}\n".format(h, n) for n, h in sorted(listed.items())).encode()
     files[REDIRECTS_PATH] = ("/rule1 /rules/#rule1 301\n" + "".join(
-        "/downloads/{}-plugin-latest.zip /downloads/{} 302\n".format(p, plugin_archive(p, target))
+        "/downloads/{} /downloads/{} 302\n".format(build_plugin_release.latest_name(p), plugin_archive(p, target))
         for p in PLUGINS)).encode()
     return files, specs
 
@@ -744,7 +744,7 @@ def _packaging_vectors(base_tmp, failures):
             files[SUMS_PATH] += "{}  {}\n".format("1" * 64, name).encode()
         return apply
     vector("S1-unversioned-listed", 1, "S1", sums_extra("aiqt-instructions.md"))
-    vector("S1-alias-listed", 1, "S1", sums_extra("aiqt-plugin-latest.zip"))
+    vector("S1-alias-listed", 1, "S1", sums_extra(build_plugin_release.latest_name("aiqt")))
     vector("S1-skill-alias-listed", 1, "S1", sums_extra(build_plugin_release.SKILL_LATEST_NAME))
     vector("S1-retained-omitted", 1, "S1",
            lambda files, table, specs: files.update({SUMS_PATH: b"".join(
