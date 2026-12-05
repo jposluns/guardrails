@@ -1556,6 +1556,15 @@ _QUOTE_DATA = {}
 _QUOTE_PATH_RE = re.compile(r"\.aiqt/core/rules/[A-Za-z0-9][A-Za-z0-9_-]*\.md")
 # A Markdown ATX heading line (1 to 6 "#" then a space or the line end).
 _QUOTE_HEADING_RE = re.compile(r"#{1,6}(?: |$)")
+# The Markdown forms after a rule's H1 that the quote's paragraph split does not read, each refused rather than
+# split wrongly: inside a code fence or an HTML comment a "#" line is not a heading and a blank line does not
+# end a paragraph, and an indented, tab-separated or setext heading (or a thematic break) is not read as a
+# heading. A carriage return is refused on its own (the split reads "\n" line ends only).
+_QUOTE_UNREAD = (("a code fence", re.compile(r" {0,3}(?:`{3,}|~{3,})")),
+                 ("an HTML comment", re.compile(r" {0,3}<!--")),
+                 ("an indented heading", re.compile(r" {1,3}#{1,6}(?:[ \t]|$)")),
+                 ("a tab-separated heading", re.compile(r"#{1,6}\t")),
+                 ("a setext heading underline or thematic break", re.compile(r" {0,3}(?:=+|-+)[ \t]*$")))
 # A quote with card = true renders in the coloured card (callout rule) and must open with this sentence, which
 # it shows as the coloured ordering line; the markup holds the same words, escaped, with each tier in its span.
 _QUOTE_ORDERING = "(Accuracy = Integrity = Quality = Trust) > Progress > Speed > Cost."
@@ -1595,24 +1604,32 @@ def _quote_read(root, rel):
 
 
 def _quote_data(root=None):
-    """(rows by clause id, assignments, vocabulary, vocabulary text) for `root` (ROOT by default), loaded once
-    per root (keyed by its resolved path, as enforcement_counts keys its cache); RefusedPage on an unreadable
-    or malformed file or a malformed register row. Each file is read through _quote_read (bounded, no
-    symbolic link, no FIFO) and decoded with universal newlines, as a text-mode read would. Every register
-    row field is checked for its type here (start-line and end-line a whole number, never a boolean; every
-    other field a string), so _quote_html reads the rows without type checks of its own."""
+    """(rows by clause id, assignments, vocabulary, vocabulary text) for `root` (ROOT by default); RefusedPage
+    on an unreadable or malformed file or a malformed register row. The 3 files are read on every call; the
+    parsed tables are kept per root (keyed by its resolved path, as enforcement_counts keys its cache) with
+    the sha256 of each file's bytes, and reused only while those bytes are unchanged, so a file edited in the
+    same process is parsed again rather than served stale. Callers read the tables and never change them.
+    Each file is read through _quote_read (bounded, no symbolic link, no FIFO) and decoded with universal
+    newlines, as a text-mode read would. Every register row field is checked for its type here (start-line
+    and end-line a whole number, never a boolean; every other field a string), so _quote_html reads the rows
+    without type checks of its own."""
     root = ROOT if root is None else Path(root)
     key = str(root.resolve())
-    if key not in _QUOTE_DATA:
+    raw = {}
+    for name in ("clauses.toml", "applies.toml", "applicability.toml"):
+        try:
+            raw[name] = _quote_read(root, ".aiqt/core/" + name)
+        except OSError as exc:
+            raise RefusedPage("quote data: cannot read .aiqt/core/{} ({})".format(
+                name, exc.strerror or exc)) from exc
+    digests = tuple(hashlib.sha256(raw[name]).hexdigest() for name in sorted(raw))
+    if key not in _QUOTE_DATA or _QUOTE_DATA[key][0] != digests:
         loaded = {}
         for name in ("clauses.toml", "applies.toml", "applicability.toml"):
             try:
-                text = _quote_read(root, ".aiqt/core/" + name).decode("utf-8")
+                text = raw[name].decode("utf-8")
                 text = text.replace("\r\n", "\n").replace("\r", "\n")
                 loaded[name] = (text, tomllib.loads(text))
-            except OSError as exc:
-                raise RefusedPage("quote data: cannot read .aiqt/core/{} ({})".format(
-                    name, exc.strerror or exc)) from exc
             except RecursionError:
                 raise RefusedPage("quote data: .aiqt/core/{} nests too deeply".format(name)) from None
             except ValueError as exc:  # a decode error (UnicodeDecodeError) is a ValueError too
@@ -1641,8 +1658,8 @@ def _quote_data(root=None):
         assignments = applies.get("assignments")
         if not isinstance(assignments, dict):
             raise RefusedPage("quote data: applies.toml has no [assignments] table")
-        _QUOTE_DATA[key] = (rows, assignments, vocabulary, vocab_text)
-    return _QUOTE_DATA[key]
+        _QUOTE_DATA[key] = (digests, (rows, assignments, vocabulary, vocab_text))
+    return _QUOTE_DATA[key][1]
 
 
 def _quote_inline(text, where):
@@ -1734,15 +1751,24 @@ def _quote_html(site, spec, where, root=None):
                 where, cid, first, last, rel))
         at = offsets[first - 1] + window.index(canonical)
         spans[cid] = (at, at + len(canonical))
-    # The rule's title (its H1) and its body paragraphs, split at blank lines after the H1. A frontmatter line
-    # cannot be taken for the H1: gen_rules.parse_source_text, below, refuses a frontmatter comment line in
-    # the pack's rules. A Markdown heading line after the H1 (such as "## Detail") ends the paragraph before it
-    # and is not a paragraph itself, so it neither joins a quote nor counts in "paragraph N of M".
+    # The rule's title (its H1) and its body paragraphs, split at blank lines after the H1. A "# " comment line
+    # in the frontmatter would be taken for the H1 here, but such a file never renders: gen_rules.
+    # parse_source_text, below, refuses every frontmatter comment line (an earlier check may refuse the file
+    # first). A Markdown heading line after the H1 (such as "## Detail") ends the paragraph before it and is
+    # not a paragraph itself, so it neither joins a quote nor counts in "paragraph N of M". A line in a form
+    # of _QUOTE_UNREAD after the H1 is refused.
     try:
         heading = next(number for number, line in enumerate(lines) if line.startswith("# "))
     except StopIteration:
         raise RefusedPage("{}: {} has no H1 heading".format(where, rel)) from None
     title = lines[heading][2:].strip()
+    for number in range(heading + 1, len(lines)):
+        kinds = [kind for kind, pattern in _QUOTE_UNREAD if pattern.match(lines[number])]
+        if "\r" in lines[number]:
+            kinds.append("a carriage return")
+        if kinds:
+            raise RefusedPage("{}: {} line {} holds {}, which the quote's paragraph split does not read".format(
+                where, rel, number + 1, kinds[0]))
     paragraphs, open_at = [], None
     for number in range(heading + 1, len(lines)):
         if _QUOTE_HEADING_RE.match(lines[number]):
@@ -2384,7 +2410,13 @@ def _description(site, page):
 
 def render_page(site, pages, page):
     rel, title = page["rel"], page["title"]
-    head = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">']
+    # _page_from_doc's conditions check, again for a page model built or changed after parsing
+    # (build(pages=...)), so no page carries a #cond- link without the key it points at.
+    components = {component["component"] for component in page["body"]}
+    if "quote" in components and "conditions" not in components:
+        raise RefusedPage("{}/{} ({}): a quote links its tags to the conditions key, so the page needs a "
+                          "conditions component".format(site["root"], rel, page["where"]))
+    head =['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">']
     if site["base"] == DRAFT_BASE or (site["base"] == "/" and rel.startswith(DRAFT_DIR)):
         head.append('<meta name="robots" content="noindex, nofollow">')
     # The page's meta text, as plain text, is also its search and link-preview description. Specification
@@ -3136,7 +3168,8 @@ def _existing(path):
 
 def run(root, check, outputs=None):
     """Write (or with `check`, compare) the built pages under root. `outputs` (a self-test's prebuilt pages)
-    defaults to build(tree=root)."""
+    defaults to build(tree=root). The links and named paths are checked against root too (its asset folder,
+    _redirects files and live roots), the tree the pages are written into."""
     try:
         if outputs is None:
             outputs = build(tree=root)
@@ -3144,7 +3177,7 @@ def run(root, check, outputs=None):
         print("error: refused: {}".format(exc), file=sys.stderr)
         return 2
     try:
-        unresolved = unresolved_links(outputs) + named_path_findings(outputs)
+        unresolved = unresolved_links(outputs, tree=root) + named_path_findings(outputs, tree=root)
     except (OSError, ValueError) as exc:
         print("error: cannot read a redirects file ({}); fail-closed".format(exc), file=sys.stderr)
         return 2
@@ -4001,6 +4034,26 @@ def _copy_quote_inputs(tree, skip=()):
         shutil.copyfile(ROOT / rel, Path(tree) / rel)
 
 
+def _copy_link_inputs(tree):
+    """Copy what run()'s link and named-path checks read into `tree`: each site's live root as the live tree
+    holds it (its asset folder, its _redirects file and the files its pages name), apart from the generated
+    pages (the page targets of GENSRC_OUTPUTS), so run() against `tree` resolves the links the live pages hold
+    and still finds every page missing."""
+    targets = page_targets()
+
+    def skipped(folder, names):
+        here = Path(folder).relative_to(ROOT).as_posix()
+        return {name for name in names if "{}/{}".format(here, name) in targets}
+    for site in SITES:
+        shutil.copytree(ROOT / site["live"], Path(tree) / site["live"], ignore=skipped, dirs_exist_ok=True)
+
+
+def _tree_files(tree):
+    """Every file path under `tree`, relative and sorted."""
+    return sorted(str(Path(folder, name).relative_to(tree)) for folder, _dirs, names in os.walk(tree)
+                  for name in names)
+
+
 def _quote_self_test(expect, accepted):
     """Rows for the quote and conditions components against fixture roots (never the live register; the four
     key rows at the end are refused before any register is read)."""
@@ -4052,10 +4105,24 @@ def _quote_self_test(expect, accepted):
             return
         expect(name, False, "expected the refusal {!r}, got none".format(reason))
 
+    # The Markdown forms of _QUOTE_UNREAD and a carriage return, each after the fixture's last paragraph: (row,
+    # text appended, line number, the form named in the refusal).
+    unread = (("quote/body-code-fence", "\n```\ncode\n```\n", 17, "a code fence"),
+              ("quote/body-tilde-fence", "\n~~~\ncode\n~~~\n", 17, "a code fence"),
+              ("quote/body-html-comment", "\n<!-- note -->\n", 17, "an HTML comment"),
+              ("quote/body-indented-heading", "\n  ## Detail\n", 17, "an indented heading"),
+              ("quote/body-tab-heading", "\n##\tDetail\n", 17, "a tab-separated heading"),
+              ("quote/body-setext-heading", "\nDetail\n======\n", 18, "a setext heading underline or thematic break"),
+              ("quote/body-carriage-return", "\nDetail\r\n", 17, "a carriage return"))
     # One refusal row per RefusedPage check in _quote_data and _quote_html, and one per part of a compound
-    # check: (row, _quote_fixture keywords, clauses, facet or None, the exact refusal). Each input passes every
-    # other check, so the row fails when its own check (or its own part) is removed.
-    cases = tuple(wrong_type) + (
+    # check: (row, _quote_fixture keywords, clauses, facet or None, the exact refusal). Each check, and each
+    # part of a compound check, has a row whose input passes every other check, so that row fails when the
+    # check (or the part) is removed; a few rows (quote/tags-missing, quote/crosses-paragraphs) meet more than
+    # one part, and the part each leaves unheld has a row of its own beside it.
+    cases = tuple(wrong_type) + tuple(
+        (name, {"rule": _QUOTE_FIXTURE_RULE + extra, "digest_of": _QUOTE_FIXTURE_RULE + extra}, ids, None,
+         "fx: {} line {} holds {}, which the quote's paragraph split does not read".format(rel, number, kind))
+        for name, extra, number, kind in unread) + (
         ("quote/data-unreadable", {"omit": ("applies.toml",)}, ids, None,
          "quote data: cannot read .aiqt/core/applies.toml ({})".format(absent)),
         ("quote/data-too-deep", {"vocabulary": too_deep}, ids, None,
@@ -4069,6 +4136,8 @@ def _quote_self_test(expect, accepted):
         # true is a TOML boolean, which Python's isinstance(True, int) would pass as line 1.
         ("quote/register-start-line-boolean", {"rows": [first + ({"start-line": "true"},), second, third]}, ids,
          None, "quote data: a clauses.toml row's start-line is not a whole number"),
+        ("quote/register-end-line-boolean", {"rows": [first + ({"end-line": "true"},), second, third]}, ids,
+         None, "quote data: a clauses.toml row's end-line is not a whole number"),
         ("quote/register-id-repeated", {"rows": [first, second, third, first]}, ids, None,
          "quote data: clause id 'fxrule.1' appears twice in clauses.toml"),
         ("quote/rule-unreadable", {"omit": ("rules/accur-fixture.md",)}, ids, None,
@@ -4240,9 +4309,9 @@ def _quote_self_test(expect, accepted):
                                                        ("fxrule.3", 13, 13, "third clause.")])
         gap_out = accepted("quote/gap-kept", _quote_html, None, {"clauses": ids}, "fx", gap)
         expect("quote/gap-kept-unlabelled", whole in gap_out, gap_out)
-        # The components read the site's tree (site["tree"], the tree build() is given), never ROOT: a
-        # fixture tree renders its own rule and vocabulary through them, and a tree without .aiqt/core is
-        # refused rather than rendered from ROOT.
+        # The components read the site's tree (site["tree"], which build() sets to the tree it is given; ROOT
+        # only for a site dict that has no "tree"): a fixture tree renders its own rule and vocabulary through
+        # them, and a tree without .aiqt/core is refused rather than rendered from ROOT.
         spec = {"component": "quote", "clauses": ids, "facet": "ACCUR"}
         via_site = accepted("quote/component-reads-site-tree", COMPONENTS["quote"], {"tree": root}, spec, "fx")
         expect("quote/component-reads-site-tree-same", out and via_site == out, via_site)
@@ -4264,6 +4333,41 @@ def _quote_self_test(expect, accepted):
         detail_out = accepted("quote/heading-renders", _quote_html, None, {"clauses": ids}, "fx",
                               _quote_fixture(Path(tmp) / "heading", rule=detailed, digest_of=detailed))
         expect("quote/heading-not-a-paragraph", "lines 12 to 13, paragraph 1 of 3." in detail_out, detail_out)
+        # The heading line right after a paragraph line (no blank line between) ends that paragraph itself: the
+        # quoted "Later paragraph." stays its own paragraph 2 of 3 and never takes in the heading or the text
+        # after it.
+        abutting = _QUOTE_FIXTURE_RULE + "## Detail\nDetail paragraph.\n"
+        abut_out = accepted("quote/heading-abuts-renders", _quote_html, None, {"clauses": ["fxrule.4"]}, "fx",
+                            _quote_fixture(Path(tmp) / "abutting", rule=abutting, digest_of=abutting,
+                                           rows=list(_QUOTE_FIXTURE_ROWS) + [("fxrule.4", 15, 15,
+                                                                               "Later paragraph.")]))
+        expect("quote/heading-abuts-ends-paragraph", "<p>Later paragraph.</p>" in abut_out
+               and "line 15, paragraph 2 of 3." in abut_out and "Detail" not in abut_out, abut_out)
+        # The data files are read on every call: an edit to a tree already read in this process is read again
+        # (the conditions key shows the new question), and a rule edited with its register rows renders rather
+        # than failing a stale source-digest.
+        edited = _quote_fixture(Path(tmp) / "edited")
+        before = accepted("quote/data-before-edit", _conditions_html, None, {}, "fx", edited)
+        (edited / ".aiqt" / "core" / "applicability.toml").write_text(
+            _QUOTE_FIXTURE_VOCABULARY.replace('question = "Q?"', 'question = "R?"'), encoding="utf-8")
+        after = accepted("quote/data-after-edit", _conditions_html, None, {}, "fx", edited)
+        expect("quote/data-reread-after-edit", "<p>Q?</p>" in before and "<p>R?</p>" in after
+               and "Q?" not in after, (before, after))
+        changed = _QUOTE_FIXTURE_RULE.replace("Later paragraph.", "Later paragraph, edited.")
+        accepted("quote/rule-before-edit", _quote_html, None, {"clauses": ids}, "fx", edited)
+        source = _quote_fixture(Path(tmp) / "edited-source", rule=changed, digest_of=changed)
+        for name in ("clauses.toml", "rules/accur-fixture.md"):
+            shutil.copyfile(source / ".aiqt" / "core" / name, edited / ".aiqt" / "core" / name)
+        accepted("quote/rule-reread-after-edit", _quote_html, None, {"clauses": ids}, "fx", edited)
+        # The data files are decoded with universal newlines: files whose lines end in a lone carriage return
+        # (which TOML does not read as a line end) render as the "\n" ones do.
+        returns = _quote_fixture(Path(tmp) / "returns")
+        for name in ("clauses.toml", "applies.toml", "applicability.toml"):
+            data_file = returns / ".aiqt" / "core" / name
+            data_file.write_bytes(data_file.read_bytes().replace(b"\n", b"\r"))
+        returns_out = accepted("quote/data-universal-newlines", _quote_html, None,
+                               {"clauses": ids, "facet": "ACCUR"}, "fx", returns)
+        expect("quote/data-universal-newlines-same", out and returns_out == out, returns_out)
         # The reads are bounded and refuse a symbolic link (at the file or at a folder on its path), as
         # hook_count's are; each input passes every other check.
         linked = _quote_fixture(Path(tmp) / "linked", omit=("rules/accur-fixture.md",),
@@ -4309,6 +4413,19 @@ def _quote_self_test(expect, accepted):
         with mock.patch.object(os, "open", open_fifo_instead):
             refused("quote/fstat-refuses-opened-fifo", _quote_html, None, {"clauses": ids}, "fx", fed,
                     reason="fx: cannot read {} (the opened entry is not a regular file)".format(rel))
+        # The open of the rule file passes O_NONBLOCK (and O_NOFOLLOW) itself: the FIFO row above opens its
+        # FIFO with its own flags, so this row holds the flag. Without it, an entry swapped for a FIFO with no
+        # writer after the lstat would block the build.
+        flags_seen = []
+
+        def record_flags(path, flags, *args, **kwargs):
+            if os.fspath(path) == os.fspath(root / rel):
+                flags_seen.append(flags)
+            return real_open(path, flags, *args, **kwargs)
+        with mock.patch.object(os, "open", record_flags):
+            accepted("quote/open-flags-renders", _quote_html, None, {"clauses": ids}, "fx", root)
+        expect("quote/open-nonblocking-nofollow", len(flags_seen) == 1 and all(
+            flags & os.O_NONBLOCK and flags & os.O_NOFOLLOW for flags in flags_seen), flags_seen)
         large = _quote_fixture(Path(tmp) / "large",
                                vocabulary=_QUOTE_FIXTURE_VOCABULARY + "#" * MAX_PAGE_BYTES + "\n")
         refused("quote/data-too-large", _conditions_html, None, {}, "fx", large,
@@ -4319,8 +4436,17 @@ def _quote_self_test(expect, accepted):
             "body": [{"component": "quote", "clauses": ["x"]}]}
     refused("quote/page-needs-conditions", _page_from_doc, page, "fx",
             reason="fx: a quote links its tags to the conditions key, so the page needs a conditions component")
-    accepted("quote/page-with-conditions", _page_from_doc,
-             dict(page, body=page["body"] + [{"component": "conditions"}]), "fx")
+    model = accepted("quote/page-with-conditions", _page_from_doc,
+                     dict(page, body=page["body"] + [{"component": "conditions"}]), "fx")
+    # A page model changed after parsing (as build(pages=...) is given) is checked again by render_page.
+    if model:
+        changed = dict(model, body=[component for component in model["body"]
+                                    if component["component"] != "conditions"])
+        refused("quote/render-page-needs-conditions", render_page, SITES[0], [changed], changed,
+                reason="site/index.html (fx): a quote links its tags to the conditions key, so the page needs "
+                       "a conditions component")
+    else:
+        expect("quote/render-page-needs-conditions", False, "the page with conditions was refused")
     # The Markdown screen refuses each mark _quote_inline names, one row per mark (the "[" row holds no "](",
     # and the "](" row no "["); other marks stay plain text, and the text is escaped inside and outside <code>.
     marks = 'fx: quoted text holds "*", "[" or "](", or an odd number of backticks'
@@ -6263,8 +6389,10 @@ def _self_test_cases(fixture_root):
         # The register's inputs (the ledger's whole input set) are not copied; the tree's register counts
         # are seeded with the live tree's (enforcement_counts keeps one result per tree).
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
-        # The quote and conditions components read the tree too, so it carries the live quote inputs.
+        # The quote and conditions components read the tree too, so it carries the live quote inputs; run()
+        # checks the links and named paths against it, so it carries the live root's other files.
         _copy_quote_inputs(tmp)
+        _copy_link_inputs(tmp)
         first = run(tmp, check=True)
         second = run(tmp, check=False)
         third = run(tmp, check=True)
@@ -6284,13 +6412,29 @@ def _self_test_cases(fixture_root):
     codes = [first, second, third, fourth, fifth, sixth, seventh, eighth]
     expect("check/codes", codes == [1, 0, 0, 1, 2, 0, 1, 1], codes)
     # An unresolved link refuses both the check and the normal run (exit 2) before anything is written; the
-    # same prebuilt pages without it only drift against the empty tree.
+    # same prebuilt pages without it only drift against the tree, which holds no page.
     broken = with_link(live_outputs, "site/index.html", '<a href="/absent/">x</a>')
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-unresolved-") as tmp:
+        _copy_link_inputs(tmp)
+        seeded = _tree_files(tmp)
         codes = [run(tmp, check=True, outputs=broken), run(tmp, check=False, outputs=broken)]
-        written = sorted(os.listdir(tmp))
+        written = [rel for rel in _tree_files(tmp) if rel not in seeded]
         codes.append(run(tmp, check=True, outputs=live_outputs))
     expect("check/unresolved-link-refused", codes == [2, 2, 1] and written == [], (codes, written))
+    # run() checks the links and named paths against the tree it is given (its _redirects file and live root),
+    # not ROOT: a redirect source and a named file that only the given tree holds resolve there (exit 0).
+    run_codes = []
+    for page_text in ('<p><a href="/fixture-only-moved">moved</a></p>\n',
+                      "<p>See /fixture-only/named.txt here.</p>\n"):
+        with tempfile.TemporaryDirectory(prefix="gen-draft-site-run-tree-") as tmp:
+            os.makedirs(Path(tmp) / "site" / "fixture-only")
+            os.makedirs(Path(tmp) / "site" / "standard")
+            (Path(tmp) / "site" / "_redirects").write_text("/fixture-only-moved /standard/ 301\n", encoding="utf-8")
+            (Path(tmp) / "site" / "fixture-only" / "named.txt").write_text("x\n", encoding="utf-8")
+            (Path(tmp) / "site" / "standard" / "index.html").write_text(page_text, encoding="utf-8")
+            run_codes.append(run(tmp, check=True, outputs={"site/standard/index.html": page_text}))
+    expect("check/run-links-read-its-tree", run_codes[:1] == [0], run_codes)
+    expect("check/run-named-paths-read-its-tree", run_codes[1:] == [0], run_codes)
 
     # The status note: rendered from a table, its live wording checked, and its lines written and drift-checked.
     fixture_table = (("a", "available", ""), ("b", "partial", "x, y"), ("c", "in progress", ""),
@@ -7221,6 +7365,7 @@ def _self_test_cases(fixture_root):
         # The register's inputs are not copied to this tree; its register counts are seeded with the live tree's.
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
         _copy_quote_inputs(tmp)
+        _copy_link_inputs(tmp)
         with contextlib.redirect_stdout(io.StringIO()):
             code = run(tmp, check=False)
         written = ""
