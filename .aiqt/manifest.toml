@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "40f5a98d425189def476b806af238311ae0835f9cddf0e4b682411cb2f8ef552"
+tree-sha256 = "7fa4484b14d1e8089aa26f456151bdeabb16cacc12b8ec6032333f04b0691217"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 701470
-sha256 = "34def13ee240c257b48c023b45bfbb6ec3f6eb847e9ef221bb1a7d234ac1b0c4"
+bytes = 702027
+sha256 = "baf248d438b3ceb6dfaa1937c031993e915b52a445b4dbba1bd02931cbd790be"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -4177,8 +4177,8 @@ sha256 = "e131caaff9af4252901a7dcad13193d6f07bf1d7ba30f8e5ee6044ade26e5532"
 
 [[sources]]
 path = "tools/check_version_monotonicity.py"
-bytes = 279772
-sha256 = "0daa991c9d09f1ab3cc2a3b3565dd14e889d2e5f3e6c745699ff29ace188b884"
+bytes = 279762
+sha256 = "fd19cba6f2e193bd63caa2309fa5d9da590e502e96d6afe9bd5c51aeb6428ab5"
 
 [[sources]]
 path = "tools/check_versions.py"

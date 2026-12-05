@@ -65,9 +65,9 @@ either. Layer D carries ONE
 disclosed, self-expiring exception: before the first recorded release (the release-order record present
 with ZERO rows at base AND head), and only against a base changelog that already records a tagged
 release (so the changelog stays append-only in every later gated transition and the relabel cannot
-recur), EVERY [[born]] row may change its born-release once, all moving from one shared never-released
-version (recorded as no base or head changelog release or tag version) to the version being cut (the
-newly appended head changelog version, strictly above the base latest), accompanied by a PRESENT
+recur), EVERY base [[born]] row may change its born-release once, all moving from one shared
+well-formed never-released version (recorded as no base or head changelog release or tag version) to
+the version being cut (the newly appended head changelog version, strictly above the base latest), accompanied by a PRESENT
 .aiqt/release-cut.toml declaration that check_release_cut's transition evaluator accepts for this exact
 base-to-head changelog transition (the declaration is a required matching input and author-controlled
 intent, not proof of authorization or review; review stays with the protected branch), with the id,
@@ -90,16 +90,20 @@ the third contributes exit 0 unless the HEAD-only [unreleased] plan check finds 
     a HEAD^ that fails for any reason other than a genuine root (a shallow clone, a broken-parent history)
     is a fail-closed error, never a silent root.
   - the base snapshot is pre-release genesis (_base_is_genesis), per the genesis exemption above.
-Everything else that prevents the comparison (an unresolvable ref, a git failure, unparseable TOML on either
-side) is exit 2; every git return code is checked and a nonzero exit is never treated as an empty result.
+Every other condition the gate detects that prevents the comparison (an unresolvable ref, a git failure,
+unparseable TOML on either side) is raised as GateError, which run() reports as exit 2; run() catches no
+other exception type. Every git return code is checked and a nonzero exit is never treated as an empty
+result.
 
   check_version_monotonicity.py [--base REF]   check the invariants (default base: merge-base with origin/main)
   check_version_monotonicity.py --self-test    deterministic self-test (no wall clock, no randomness)
 
-Exit convention (matches the repo's gates):
+Exit convention of run() (matches the repo's gates):
   0  no finding and no fail-closed condition
-  1  at least one finding and no fail-closed condition (see run)
-  2  fail-closed: a condition could not be evaluated (GateError; see run)
+  1  at least one finding and no fail-closed condition
+  2  fail-closed: a condition could not be evaluated (GateError)
+Outside run(): main() returns 2 on a usage error and, under --self-test, returns what self_test_main
+returns (1 when it records a failure); the interpreter-version and tomllib guards at import exit 2.
 """
 import sys
 
@@ -277,13 +281,10 @@ def tree_version(releases, unreleased):
 
 
 def check_tree_no_decrease(base_tree, head_tree):
-    """M5. The tree-version precedence must not decrease from base to head, with X.Y.Z-dev below X.Y.Z
-    (tree_precedence). Lowering [unreleased] lowers the tree version and is a finding, and so is
-    removing it without folding it into an appended release while its version is above the latest
-    release; removing a plan at or below the latest release raises the tree version (X.Y.Z-dev sorts
-    below X.Y.Z) and passes. Returns a list of finding strings; a side without a tree
-    version compares nothing. Callers guarantee both sides are well-formed (M3); a tree version that
-    still does not parse is fail-closed (GateError), never a pass."""
+    """M5. Returns a finding when the head tree-version precedence is below the base one, with X.Y.Z-dev
+    below X.Y.Z (tree_precedence); the tree version of each side is tree_version's. Returns a list of
+    finding strings; a side without a tree version compares nothing. Callers guarantee both sides are
+    well-formed (M3); a tree version that still does not parse is fail-closed (GateError), never a pass."""
     if base_tree is None or head_tree is None:
         return []
     base_parsed, head_parsed = parse_tree_version(base_tree), parse_tree_version(head_tree)
@@ -304,7 +305,8 @@ def check_unreleased_above_latest(releases, unreleased):
     1.1.1): a stale [unreleased] left beside the release it was folded into (or one at or below a
     recorded release) would otherwise keep a tree version below what the changelog already records.
     Returns a list of finding strings; with no [unreleased] or no release there is nothing to judge.
-    HEAD only. layer_a shows when it is called. What tools/check_release_cut.py accepts or refuses
+    HEAD only. layer_a shows when it is called, and passes the validated HEAD release list and
+    [unreleased] table (M3). What tools/check_release_cut.py accepts or refuses
     is stated by that gate, the authority for it."""
     if unreleased is None or not releases:
         return []
@@ -837,12 +839,10 @@ def _relabel_window_reason(root, base_commit, head_releases, old_version, new_ve
     # base blob, the head side from the bytes _HeadInputs captured through the release-cut gate's own
     # working-file reader (check_release_cut.working_blob): a symlink at any path component, or a
     # final component that is not a regular file, is refused (exit 2) before any read, never
-    # followed, and the head changelog bytes judged here are the ones run() already parsed. The
-    # five-field schema, the operation, the previous and next versions, the
-    # complete-base-changelog digest, the single-append shape, and the staleness rule (a
-    # declaration already present unchanged at base counts for nothing) are all the release-cut gate's
-    # own rules; a matching declaration is a required input, not proof of authorization or review. An
-    # ABSENT declaration refuses the relabel; an unreadable or schema-invalid input on either side is
+    # followed, and the head changelog bytes judged here are the ones run() already parsed. What the
+    # declaration and the transition must satisfy is stated by tools/check_release_cut.py, the
+    # authority for it; a matching declaration is a required input, not proof of authorization or
+    # review. An ABSENT declaration refuses the relabel; an unreadable or schema-invalid input on either side is
     # fail-closed.
     head_cut_bytes = head.raw(RELEASE_CUT_REL)
     if head_cut_bytes is None:
