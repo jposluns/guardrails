@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "ea12322705a9242e47ff0b9d1b036b29bbeedef582e2a1290b7cb2b9e57e2611"
+tree-sha256 = "e5a65afbafe60d3f21a66305267ac3949374fb58003c92b47791250b633e3c4c"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2942,8 +2942,8 @@ sha256 = "7abce74077b68f9509982f7f111db120faf6048ceb806909e0c3e62fd476655e"
 
 [[sources]]
 path = "opf/tools/_semver.py"
-bytes = 5870
-sha256 = "643420afb5a5254dda8eb23dbf4bd95b20f50a6a9b27825caa71079d5ef12dde"
+bytes = 8082
+sha256 = "d77bf118aaeae91d632cf6bdd2544328814ba522fd31b9480666944879a7b275"
 
 [[sources]]
 path = "opf/tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json"
@@ -4092,13 +4092,13 @@ sha256 = "a279ed109e8777ab6f99dd03c247d8528d5595ab9aff09ecf4e9bae851bbd3a4"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 331286
-sha256 = "9b235f066c36193d17264849d1210df6deef43a12ac3ec4ec1dccb4d952900fb"
+bytes = 335066
+sha256 = "5b52295e4b0692e4d96d8f988bbbe63f57d6fc05b751a57c2c0c8de079e45dfc"
 
 [[sources]]
 path = "tools/check_release_delta.py"
-bytes = 603835
-sha256 = "3a99aab255d395cf6880e8f23633e86f17569c6340bc32a48f38ff10ad315d28"
+bytes = 608754
+sha256 = "4ca2943f4289b79cad796d6210bd92e6a3624f9a274b14b3c36ab0adad3747b1"
 
 [[sources]]
 path = "tools/check_relied_exit_pipes.py"
@@ -4177,8 +4177,8 @@ sha256 = "e131caaff9af4252901a7dcad13193d6f07bf1d7ba30f8e5ee6044ade26e5532"
 
 [[sources]]
 path = "tools/check_version_monotonicity.py"
-bytes = 274907
-sha256 = "a1f01b14a2c74a778cd9daa9dd9242c16f78fca796901d5540604cb352b114ec"
+bytes = 278394
+sha256 = "c740e8380a7a4954cfbf3b6b7ecde93ad5729d1fac6385aafbea04774d1c05ae"
 
 [[sources]]
 path = "tools/check_versions.py"

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Whole-surface release-delta gate (VER-CORE 6.5): computes the minimum required SemVer bump from
-machine-readable deltas over the governance surface and FAILs a claimed bump below it. Offline except
+machine-readable deltas over the governance surface and FAILs a claimed bump below it or above it (an
+over-raise; _bump_findings). Once the newest release is attested, a checkout with no [unreleased] that is
+not the committed post-release head is refused with the reopen remedy (_reopen_refusal; genesis, with no
+release rows, is reported NOT APPLICABLE). Offline except
 git, stdlib only, fail-closed.
 
 Surfaces diffed HEAD vs the previous anchored release (read via `git show <commit>:<path>`, the
@@ -52,7 +55,7 @@ holds against child code that installs a tracing, profiling, monitoring or audit
 firing once or repeatedly, can defeat the result writer's exit 2, so exit 0 can stand beside a
 success record (the same child-controlled-code class; see _stage2_arm_result).
 
-Exit: 0 clean / genesis / NOT APPLICABLE legs; 1 a real finding (an under-claimed bump, a rowless
+Exit: 0 clean / genesis / NOT APPLICABLE legs; 1 a real finding (an under- or over-claimed bump, a rowless
 change, an unconsumed or wrong row, a register incompleteness); 2 malformed or unreadable input
 (a predecessor artifact, the dispositions record, a stale renderer declaration, a git failure).
 """
@@ -1581,6 +1584,42 @@ def _claimed_rank(prev_v, head_v):
     return PATCH
 
 
+def _bump_findings(claimed, floor, prev_v, head_v):
+    """The claimed-bump verdict against the computed floor, shared by the live delta in run() and the
+    post-release replay (_release_checks_at_commit) so they cannot drift: a claim below the floor
+    under-claims the change, and a claim above it over-raises the version past what the change
+    requires; only a claim equal to the floor passes."""
+    if claimed < floor:
+        return ["claimed bump {} ({} -> {}) is below the required {} floor".format(
+            BUMP_NAME[claimed], prev_v, head_v, BUMP_NAME[floor])]
+    if claimed > floor:
+        return ["claimed bump {} ({} -> {}) is above the computed {} floor; the planned version must "
+                "raise only the rank the change requires".format(
+                    BUMP_NAME[claimed], prev_v, head_v, BUMP_NAME[floor])]
+    return []
+
+
+def _reopen_refusal(release_rows, head_version, unreleased_v):
+    """The reopen rule over the checkout (RELEASING step 8): once the newest release is attested (the
+    changelog's newest [[release]] equals the newest release row), a tree with no [unreleased] table may
+    only be the post-release head, which routes from COMMITTED objects alone (_committed_post_release_state
+    then _post_release_head, whose extra-path refusal names the same remedy). Any other change on such a
+    tree must first reopen development. Returns the refusal text, else None.
+
+    GENESIS is explicit: with no release rows no release is attested, so the rule does not apply (None);
+    run() reports it NOT APPLICABLE on its genesis branch. An open [unreleased], or a newest [[release]]
+    above the newest row (a cut awaiting its attestation), is not refused here."""
+    if not release_rows:
+        return None
+    if unreleased_v is None and head_version == release_rows[-1]["version"]:
+        return ("the checkout's newest release {} is attested (it equals the newest release row) and "
+                "{} carries no [unreleased] table, but HEAD's COMMITTED records do not route to the "
+                "post-release branch; the post-release branch routes from committed objects only, so a "
+                "post-release change must commit the post-release records, and any other change must "
+                "reopen development first: {}".format(head_version, CHANGELOG_REL, DECLARE_NEW_VERSION))
+    return None
+
+
 # --- post-release head (RELEASING steps 6a/6b) -------------------------------------------------------
 
 def _git_raw(root, args):
@@ -2183,9 +2222,7 @@ def _release_checks_at_commit(root, release_rows, newest_manifest):
         findings += fs
     floor = max((e.floor for e in events), default=PATCH)
     findings += _disposition_findings(events, n_rows, version)
-    if claimed < floor:
-        findings.append("claimed bump {} ({} -> {}) is below the required {} floor".format(
-            BUMP_NAME[claimed], prev_row["version"], version, BUMP_NAME[floor]))
+    findings += _bump_findings(claimed, floor, prev_row["version"], version)
     return findings
 
 
@@ -2666,6 +2703,9 @@ def run(root):
             print("release-delta: GENESIS (zero release rows, manifest genesis = true); consumed records "
                   "validate their internal structure (dispositions, inventory, id-history register, "
                   "renderer freshness); no delta computed")
+            # Genesis is handled explicitly by the reopen rule: no release is attested yet.
+            if _reopen_refusal(release_rows, None, None) is None:
+                print("release-delta: reopen rule NOT APPLICABLE at genesis (no attested release yet)")
             return 0
         prev_row = release_rows[-1]
         commit = prev_row["commit_sha"]
@@ -2707,12 +2747,11 @@ def run(root):
         # checkout inputs: refuse. Refusal-only: this can never accept a state the committed routing
         # rejected, and a head version BELOW the row still fails at _claimed_rank. With [unreleased]
         # open the head is a development head, never a post-release claim, so an [unreleased] version
-        # not above the newest row is left to _claimed_rank's "does not increase" refusal.
-        if unreleased_v is None and head_version == prev_row["version"]:
-            raise GateError("the checkout claims the post-release state (head version {} equals the "
-                            "newest attested release row) but HEAD's COMMITTED records do not; the "
-                            "post-release branch routes from committed objects only; commit the "
-                            "post-release records".format(head_version))
+        # not above the newest row is left to _claimed_rank's "does not increase" refusal. The reopen
+        # rule (_reopen_refusal) names both remedies: commit the post-release records, or reopen.
+        reopen_refused = _reopen_refusal(release_rows, head_version, unreleased_v)
+        if reopen_refused is not None:
+            raise GateError(reopen_refused)
         claimed = _claimed_rank(prev_row["version"], head_version)
         # Strict-validate the consumed records on BOTH the predecessor object and the head object BEFORE any
         # delta computation (round-2 findings 1/4): a duplicate or incomplete clause row, a malformed
@@ -2796,9 +2835,7 @@ def run(root):
               "yet defined; arms or fail-closes when it ships)")
         floor = max((e.floor for e in events), default=PATCH)
         findings += _disposition_findings(events, rows, head_version)
-        if claimed < floor:
-            findings.append("claimed bump {} ({} -> {}) is below the required {} floor".format(
-                BUMP_NAME[claimed], prev_row["version"], head_version, BUMP_NAME[floor]))
+        findings += _bump_findings(claimed, floor, prev_row["version"], head_version)
     except (GateError, OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
         # ValueError is the defensive backstop for an oversized SemVer component: _parse guards its int()
         # conversion and returns None, but a component that exceeds CPython's integer-string digit limit is
@@ -8470,6 +8507,34 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent cl
                 _hv, _pv))
         except GateError:
             pass
+    # The claimed bump must EQUAL the computed floor: under-claim and over-claim (an over-raise) are each
+    # one finding naming its direction; a claim at the floor is clean, for each rank.
+    for _rank in (PATCH, MINOR, MAJOR):
+        if _bump_findings(_rank, _rank, "1.0.0", "1.0.1"):
+            failures.append("_bump_findings: a claim at the {} floor must be clean".format(BUMP_NAME[_rank]))
+    _under = _bump_findings(PATCH, MINOR, "1.0.0", "1.0.1")
+    if len(_under) != 1 or "is below the required MINOR floor" not in _under[0]:
+        failures.append("_bump_findings: a PATCH claim under a MINOR floor must be one under-claim finding "
+                        "(got {})".format(_under))
+    for _claim, _floor, _hv in ((MINOR, PATCH, "1.1.0"), (MAJOR, PATCH, "2.0.0"), (MAJOR, MINOR, "2.0.0")):
+        _over = _bump_findings(_claim, _floor, "1.0.0", _hv)
+        if len(_over) != 1 or "is above the computed {} floor".format(BUMP_NAME[_floor]) not in _over[0]:
+            failures.append("_bump_findings: a {} claim over a {} floor must be one over-claim finding "
+                            "(got {})".format(BUMP_NAME[_claim], BUMP_NAME[_floor], _over))
+    # The reopen rule (pure): once the newest release is attested, a checkout with no [unreleased] at that
+    # release is refused naming the reopen remedy (the missing-reopen case); genesis (no release rows) is
+    # explicitly not applicable; an open [unreleased], or a cut awaiting attestation, is not refused.
+    _rows111 = [{"version": "1.1.0"}, {"version": "1.1.1"}]
+    _missing = _reopen_refusal(_rows111, "1.1.1", None)
+    if _missing is None or DECLARE_NEW_VERSION not in _missing or "is attested" not in _missing:
+        failures.append("_reopen_refusal: an attested newest release with no [unreleased] (a missing reopen) "
+                        "must be refused naming {!r} (got {!r})".format(DECLARE_NEW_VERSION, _missing))
+    for _why, _rrows, _rhv, _ruv in (("genesis (no release rows)", [], "1.0.5", None),
+                                     ("genesis with [unreleased]", [], "1.0.5", "1.1.1"),
+                                     ("an open [unreleased]", _rows111, "1.1.1", "1.1.2"),
+                                     ("a cut awaiting attestation", _rows111, "1.1.2", None)):
+        if _reopen_refusal(_rrows, _rhv, _ruv) is not None:
+            failures.append("_reopen_refusal: {} must not be refused".format(_why))
     # (round-4 codex finding 1) _parse GUARDS its int() conversion: a component within the SemVer grammar can
     # still exceed CPython's integer-string-conversion digit limit (default 4300) and raise ValueError. An
     # oversized component is malformed input, so _parse returns None (a cannot-evaluate every gate handles as

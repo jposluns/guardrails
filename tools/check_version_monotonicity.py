@@ -27,7 +27,9 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head. This refuses lowering [unreleased]
      and removing it without a cut (a cut folds it into an appended release, X.Y.Z-dev -> X.Y.Z). On the
      HEAD side only, a present [unreleased] version must also be strictly above the head latest release
-     (a cut deletes the table it folds), a finding (exit 1); a base that breaks this is compared as
+     (a cut deletes the table it folds) and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0
+     (no skip, no over-raise; _semver.successor_problem, which exempts only the first aligned release
+     pair 1.0.5 -> 1.1.1), a finding (exit 1); a base that breaks this is compared as
      written, which only makes the comparison stricter, so it never blocks its own repair.
 Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
 is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
@@ -141,6 +143,9 @@ from check_versions import _parse  # noqa: E402  reuse the shipped bare-SemVer p
 # the same single source (_semver, re-exported by check_versions), never a local copy (M3, M5).
 from check_versions import (  # noqa: E402
     DEV_SUFFIX, parse_tree_version, tree_precedence, unreleased_problem)
+# The direct-successor rule, from the same single source (opf/tools/_semver.py, on sys.path through the
+# check_versions import above), never a local copy.
+from _semver import SUCCESSOR_EXEMPT_PAIR, successor_problem  # noqa: E402
 # Reuse the release-cut declaration parser and transition evaluator (one reading of the declaration,
 # one schema): the relabel exception grants nothing without a declaration that evaluator accepts.
 # Every working-tree input is read through that gate's own no-follow reader (see _HeadInputs).
@@ -304,6 +309,11 @@ def check_unreleased_above_latest(releases, unreleased):
         return ["the head [unreleased] version {} is not above the head latest release {} (a cut must "
                 "delete the [unreleased] table it folds into the release, and the planned next version "
                 "must be above every recorded release)".format(unreleased["version"], latest)]
+    # The planned version is the DIRECT successor of the latest release: no skip, no over-raise (the
+    # one shared rule and its single first-aligned-release exemption, _semver.successor_problem).
+    skip = successor_problem(latest, unreleased["version"])
+    if skip is not None:
+        return ["the head [unreleased] version {} {}".format(unreleased["version"], skip)]
     return []
 
 
@@ -2692,6 +2702,43 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
         if not check_unreleased_above_latest(rel105, {"version": stale}):
             failures.append("check_unreleased_above_latest: [unreleased] {} at or below the latest 1.0.5 "
                             "expected a finding".format(stale))
+    # The direct-successor rule (head side): (latest, planned, expected finding text or None). A valid
+    # successor of each kind passes; a skip and an over-raise are findings; the first aligned release
+    # (1.0.5 -> 1.1.1) is the one exemption, and the same planned version over another latest, or another
+    # planned version over 1.0.5, is not exempt.
+    successor_cases = (
+        ("1.0.5", "1.0.6", None),                     # patch successor
+        ("1.0.5", "1.1.0", None),                     # minor successor
+        ("1.0.5", "2.0.0", None),                     # major successor
+        ("1.0.5", "1.0.7", "(skips a version"),       # skip
+        ("1.0.5", "1.2.0", "(skips a version"),       # skip
+        ("1.0.5", "2.0.1", "(over-raises"),           # over-raise
+        ("1.0.5", "1.1.1", None),                     # the exemption
+        ("1.0.4", "1.1.1", "(over-raises"),           # exemption scope: another latest
+        ("1.0.5", "1.1.2", "(over-raises"),           # exemption scope: another planned version
+    )
+    for latest_s, planned_s, want_s in successor_cases:
+        got_s = check_unreleased_above_latest([{"version": latest_s}], {"version": planned_s})
+        if want_s is None and got_s:
+            failures.append("check_unreleased_above_latest: [unreleased] {} over the latest {} expected no "
+                            "finding (got {})".format(planned_s, latest_s, got_s))
+        elif want_s is not None and not (
+                len(got_s) == 1 and want_s in got_s[0]
+                and "is not a direct successor of the latest release {}".format(latest_s) in got_s[0]):
+            failures.append("check_unreleased_above_latest: [unreleased] {} over the latest {} expected one "
+                            "direct-successor finding naming {!r} (got {})".format(
+                                planned_s, latest_s, want_s, got_s))
+    # The exemption is the first aligned release: its planned member is tools/gen_skill.py's
+    # PACK_ALIGN_FIRST_VERSION (read as text, so this gate's import closure stays unchanged).
+    align_line = 'PACK_ALIGN_FIRST_VERSION = "{}"\n'.format(SUCCESSOR_EXEMPT_PAIR[1])
+    try:
+        align_text = (Path(__file__).resolve().parent / "gen_skill.py").read_text(encoding="utf-8")
+    except OSError as exc:
+        align_text = ""
+        failures.append("successor exemption: cannot read tools/gen_skill.py ({})".format(exc))
+    if align_text and align_text.count("\n" + align_line) != 1:
+        failures.append("successor exemption: the planned member {} of SUCCESSOR_EXEMPT_PAIR is not "
+                        "tools/gen_skill.py PACK_ALIGN_FIRST_VERSION".format(SUCCESSOR_EXEMPT_PAIR[1]))
     # M3 for [unreleased] (pure): an absent table reads None; a malformed one, an authored -dev version
     # and a non-table value included, is GateError, never read as absent.
     if _unreleased_from_data({"release": []}, "base") is not None:

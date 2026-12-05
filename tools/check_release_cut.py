@@ -45,7 +45,9 @@ strings). Its shape is checked by opf/tools/_semver.unreleased_problem; a
 malformed table in either snapshot, a suffixed version such as "1.1.1-dev"
 included, cannot be evaluated (exit 2). Whenever the head carries [unreleased]
 and the release identities are unchanged, its version must be above the latest
-release (exit 1); adding, editing or removing it without a cut is otherwise
+release and its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0, with no
+skip and no over-raise (exit 1; opf/tools/_semver.successor_problem, which
+exempts only the first aligned release pair 1.0.5 -> 1.1.1); adding, editing or removing it without a cut is otherwise
 allowed, under the declaration and date rules above. A cut folds [unreleased]
 into the release: when the base carries [unreleased], the appended identity
 must equal its version (exit 1), and on every cut the head must no longer carry
@@ -123,7 +125,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "opf" / "tools"))
-from _semver import _parse, unreleased_problem  # noqa: E402
+from _semver import _parse, successor_problem, unreleased_problem  # noqa: E402
 
 CHANGELOG = "changelog.toml"
 DECLARATION = ".aiqt/release-cut.toml"
@@ -222,15 +224,20 @@ def parse_changelog_document(raw, label):
 
 
 def unreleased_refusal(unreleased, rows):
-    """Return why a parsed [unreleased] table does not plan a version above the latest release
-    row, else None (also None when there is no table)."""
+    """Return why a parsed [unreleased] table does not plan the direct successor of the latest release
+    row, else None (also None when there is no table). The planned version must be above the latest
+    release and its direct successor (_semver.successor_problem: no skip, no over-raise), with the one
+    first-aligned-release pair that helper exempts."""
     if unreleased is None:
         return None
     value = unreleased.get("version")
     planned = _parse(value) if isinstance(value, str) else None
     latest = rows[-1]["version"]
     if planned is not None and planned > _parse(latest):
-        return None
+        skip = successor_problem(latest, value)
+        if skip is None:
+            return None
+        return "[unreleased] version {!r} {}; it must name the planned next release".format(value, skip)
     # The diagnostic stays total for any value, even with the shape guard mutated away.
     return ("[unreleased] version {!r} is not above the latest release {}; it must name the planned"
             " next release".format(value, latest))
@@ -1059,8 +1066,25 @@ def test_cases():
     # [unreleased]: the planned next release, folded into the appended release by a cut.
     planned = base + b'\n[unreleased]\nversion = "1.1.0"\ntitle = "Next"\nitems = ["planned note"]\n'
     add("unreleased-add", 0, after=planned)
+    # The edit raises the plan to another direct successor of 1.0.0 (an edit to 1.2.0 now skips 1.1.0).
     add("unreleased-edit", 0, before=planned,
-        after=planned.replace(b'"1.1.0"', b'"1.2.0"').replace(b'"planned note"', b'"curated"'))
+        after=planned.replace(b'"1.1.0"', b'"2.0.0"').replace(b'"planned note"', b'"curated"'))
+    # The planned version must be a direct successor of the latest release 1.0.0: 1.0.1, 1.1.0 or 2.0.0.
+    add("unreleased-successor-patch", 0, after=planned.replace(b'"1.1.0"', b'"1.0.1"'))
+    add("unreleased-successor-minor", 0, after=planned)
+    add("unreleased-successor-major", 0, after=planned.replace(b'"1.1.0"', b'"2.0.0"'))
+    add("unreleased-skip", 1, after=planned.replace(b'"1.1.0"', b'"1.0.2"'))
+    add("unreleased-edit-skip", 1, before=planned, after=planned.replace(b'"1.1.0"', b'"1.2.0"'))
+    add("unreleased-over-raise", 1, after=planned.replace(b'"1.1.0"', b'"1.1.1"'))
+    # The one exemption, the first aligned release (latest 1.0.5, planned 1.1.1), and its scope: the
+    # same planned version over another latest, and another planned version over 1.0.5, are refused.
+    aligned = fixture_changelog(["1.0.5"])
+    add("unreleased-exempt-first-aligned", 0, before=aligned,
+        after=aligned + b'\n[unreleased]\nversion = "1.1.1"\n')
+    add("unreleased-exempt-other-latest", 1, before=fixture_changelog(["1.0.4"]),
+        after=fixture_changelog(["1.0.4"]) + b'\n[unreleased]\nversion = "1.1.1"\n')
+    add("unreleased-exempt-other-planned", 1, before=aligned,
+        after=aligned + b'\n[unreleased]\nversion = "1.1.2"\n')
     add("unreleased-remove-no-cut", 0, before=planned)
     add("unreleased-unchanged", 0, before=planned, after=planned)
     add("unreleased-equal-latest", 1, after=planned.replace(b'"1.1.0"', b'"1.0.0"'))
@@ -4918,6 +4942,16 @@ def _self_test_isolated(red_on_revert):
                     "a cut folds [unreleased] into the release; reopen after step 6b",
                 "unreleased-equal-latest": "is not above the latest release 1.0.0",
                 "unreleased-below-latest": "is not above the latest release 1.0.0",
+                "unreleased-skip": "'1.0.2' is not a direct successor of the latest release 1.0.0 "
+                                   "(skips a version",
+                "unreleased-edit-skip": "'1.2.0' is not a direct successor of the latest release 1.0.0 "
+                                        "(skips a version",
+                "unreleased-over-raise": "'1.1.1' is not a direct successor of the latest release 1.0.0 "
+                                         "(over-raises",
+                "unreleased-exempt-other-latest": "'1.1.1' is not a direct successor of the latest "
+                                                  "release 1.0.4",
+                "unreleased-exempt-other-planned": "'1.1.2' is not a direct successor of the latest "
+                                                   "release 1.0.5",
                 "head-unreleased-dev-suffix": "is not a bare SemVer X.Y.Z",
                 "base-unreleased-dev-suffix": "is not a bare SemVer X.Y.Z",
                 "head-unreleased-unknown": "unsupported key(s) extra",
@@ -5232,11 +5266,21 @@ def _self_test_isolated(red_on_revert):
                 ("unreleased-shape-base", "require(problem is None,", "require(True,",
                  "base-unreleased-dev-suffix", 0),
                 ("unreleased-above-latest",
-                 "if planned is not None and planned > _parse(latest):\n        return None",
-                 "if True:\n        return None", "unreleased-equal-latest", 0),
+                 "if planned is not None and planned > _parse(latest):\n        skip",
+                 "if True:\n        return None\n        skip", "unreleased-equal-latest", 0),
                 ("unreleased-below-latest",
-                 "if planned is not None and planned > _parse(latest):\n        return None",
-                 "if True:\n        return None", "unreleased-below-latest", 0),
+                 "if planned is not None and planned > _parse(latest):\n        skip",
+                 "if True:\n        return None\n        skip", "unreleased-below-latest", 0),
+                # Without the successor check, a skip and an over-raise above the latest pass again.
+                ("unreleased-successor-skip", "        if skip is None:\n            return None",
+                 "        if True:\n            return None", "unreleased-skip", 0),
+                ("unreleased-successor-edit-skip", "        if skip is None:\n            return None",
+                 "        if True:\n            return None", "unreleased-edit-skip", 0),
+                ("unreleased-successor-over-raise", "        if skip is None:\n            return None",
+                 "        if True:\n            return None", "unreleased-over-raise", 0),
+                # A successor check that also refused the exempt pair would turn the live tree red.
+                ("unreleased-successor-exempt", "        if skip is None:\n            return None",
+                 "        if False:\n            return None", "unreleased-exempt-first-aligned", 1),
                 ("unreleased-fold-version",
                  'if base_unreleased is not None and after[-1] != base_unreleased.get("version"):',
                  "if False:", "unreleased-fold-skips", 0),
