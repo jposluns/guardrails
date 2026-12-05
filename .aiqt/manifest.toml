@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "a7d6a5e27794eac7242b3700ef0373023b3b0e142ac59c95429a9bdfbdeb2755"
+tree-sha256 = "a562568ec6a15bc11df16712930a10cfb974ea0b89af2994f58fe2b1a8894c3d"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4257,8 +4257,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 472394
-sha256 = "440efa749e6242bbbc6e3fa9c91ee496339a5cde100d484ff69f0cb37f3d4c8e"
+bytes = 486498
+sha256 = "f4caac56b4e3bfdc0a229cb10da47a8e0ea8d9af1b236c093ffa30502f632743"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
