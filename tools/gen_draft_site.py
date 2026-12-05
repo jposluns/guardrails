@@ -1639,6 +1639,8 @@ def _quote_data(root=None):
                 loaded[name] = (text, tomllib.loads(text))
             except RecursionError:
                 raise RefusedPage("quote data: .aiqt/core/{} nests too deeply".format(name)) from None
+            except MemoryError:
+                raise RefusedPage("quote data: .aiqt/core/{} exhausts memory when parsed".format(name)) from None
             except ValueError as exc:  # a decode error (UnicodeDecodeError) is a ValueError too
                 raise RefusedPage("quote data: .aiqt/core/{} is not UTF-8 TOML ({})".format(name, exc)) from exc
         register = loaded["clauses.toml"][1]
@@ -4106,6 +4108,8 @@ def _quote_self_test(expect, accepted):
     try:
         tomllib.loads(not_toml)
         toml_error = "(the fixture parsed)"
+    except (RecursionError, MemoryError) as exc:
+        toml_error = "(the fixture raised {})".format(type(exc).__name__)
     except ValueError as exc:
         toml_error = str(exc)
     try:
