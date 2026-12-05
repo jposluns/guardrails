@@ -1343,6 +1343,15 @@ default = "block"
 class = "a"
 residue = "The reference enumerator's own grammar and fail-closed vectors: a malformed item-shaped line, an unknown token or blocker kind, and a duplicate id are enumeration errors (exit 3), never silently dropped items, and a backlog that yields ZERO items is a cannot-evaluate enumeration error (exit 3, no --aei JSON emitted), NOT an empty enumeration, unless it affirms emptiness with the sentinel line '<!-- aei: empty backlog -->' (a non-empty file the grammar does not recognize, such as a markdown table, and an unaffirmed empty file both fail closed, so an unrecognized backlog can never read as a drained actionable set), while a sentinel-affirmed empty backlog is a valid empty enumeration distinct from a parse failure. It proves the reference provider's contract, not any adopter's provider; the doctor probes those live."
 
+[[gate]]
+id = "finding-dispositions-selftest"
+script = "tools/check_finding_dispositions.py"
+rules = ["fndfix"]
+platform = "ci"
+default = "block"
+class = "c"
+residue = "Runs only the self-test of tools/check_finding_dispositions.py, the pre-merge check that every finding recorded in a change's findings ledger has exactly one valid disposition: it proves that tool's refusals on fixture ledgers and fixture repositories and judges no real change. The check itself reads an orchestrator ledger kept outside the tracked tree, so no CI step runs it; it binds a merge only where the orchestrator runs it before landing (from a declared landing command, say). It reads the rule's blocker sentence as governing its disposition list: a blocker or major finding closes only by a fix or the maintainer's acceptance, is never refuted or deferred, and is a duplicate only of a finding at least as severe; a refutation cites the revision the finding was raised against; a fix commit must come after the revision the finding was raised against, and a deferral names an item the backlog lists as open. Even then it does not see a finding never written into the ledger; whether a fix, a refutation, a duplicate link or a severity is right; whether a maintainer acceptance is genuine; a ledger replaced whole, or edited, together with its anchor (the anchor comes from the same caller as the ledger, and nothing binds a ledger to one change or to the passes run for it, so a fresh ledger that leaves out earlier passes and their findings passes under its own anchor); which backlog file the caller names; a follow-up item closed or deleted after merge; or a ledger at an untracked path inside the work tree that a later change commits."
+
 # --- VER-CORE Section 12 step 7 (VC-7): pin lifecycle and the core doctor ------------------------------
 
 [[gate]]

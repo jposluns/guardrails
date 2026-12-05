@@ -14707,21 +14707,10 @@ def _lex_cost_problems(name, guard, length, cpu, runs, want):
     return out
 
 
-def _deadline_run_queue_seconds():
-    """The calling thread's run-queue delay so far, in seconds: the second field of
-    /proc/thread-self/schedstat (nanoseconds it spent runnable but waiting for a CPU), or None where that
-    cannot be read: no such file (not Linux, or a kernel before 3.17), an unreadable or malformed one, or
-    one whose first field (the thread's time on a CPU) is 0, which a kernel without scheduler statistics
-    reports for every thread."""
-    try:
-        with open("/proc/thread-self/schedstat", "rb") as handle:
-            fields = handle.read(256).split()
-        on_cpu, queued = int(fields[0]), int(fields[1])
-    except (OSError, ValueError, IndexError):
-        return None
-    if on_cpu <= 0 or queued < 0:
-        return None
-    return queued / 1e9
+# The calling thread's run-queue delay so far, in seconds, from /proc/thread-self/schedstat, or None where
+# that cannot be read: the shared reader in tools/_load_bound.py (run_queue_seconds, lifted from here
+# unchanged), whose vectors run in that module's self-test.
+_deadline_run_queue_seconds = _load_bound.run_queue_seconds
 
 
 def _deadline_timed_call(call):

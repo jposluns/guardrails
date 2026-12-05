@@ -3044,6 +3044,10 @@ jobs:
         shell: bash
         run: python3 -I -B tools/aei_backlog_md.py --self-test
 
+      - name: Finding-dispositions self-test
+        shell: bash
+        run: python3 -I -B tools/check_finding_dispositions.py --self-test
+
       - name: Skill self-test
         shell: bash
         run: python3 -I -B tools/gen_skill.py --self-test

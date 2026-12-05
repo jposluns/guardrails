@@ -144,6 +144,7 @@ import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _load_bound  # noqa: E402  (the shared FIFO open evidence reader and its syscall numbers)
 import _selftest_exit_report  # noqa: E402  (the execution report, finalized at interpreter exit)
 import check_ci_parity  # noqa: E402  (the validated roster loader)
 import check_selftest_execution  # noqa: E402  (the authoritative registry schema)
@@ -865,10 +866,11 @@ def _late_read(closed):
 # The syscall numbers this self-test makes through ctypes, per machine (os.uname().machine), as the kernel UAPI
 # headers give them: asm/unistd_64.h for x86_64, and asm-generic/unistd.h, which arm64 uses, for aarch64.
 # pidfd_getfd(2) duplicates a descriptor of another process into this one; CPython exposes no wrapper for it. The
-# open family (open, creat, openat, openat2) is what a gate run blocked opening a FIFO shows in /proc/<pid>/syscall.
+# open family (open, creat, openat, openat2) is what a gate run blocked opening a FIFO shows in /proc/<pid>/syscall;
+# its numbers are the shared table in tools/_load_bound.py (OPEN_SYSCALLS), which _fifo_open_evidence reads.
 # On any other machine the binding is refused (NOT EVALUATED, named) and a hang carries no evidence.
-_SYSCALLS = dict(x86_64=dict(pidfd_getfd=438, open=frozenset((2, 85, 257, 437))),
-                 aarch64=dict(pidfd_getfd=438, open=frozenset((56, 437))))
+_SYSCALLS = dict(x86_64=dict(pidfd_getfd=438, open=_load_bound.OPEN_SYSCALLS["x86_64"]),
+                 aarch64=dict(pidfd_getfd=438, open=_load_bound.OPEN_SYSCALLS["aarch64"]))
 _MACHINE = os.uname().machine
 _libc = ctypes.CDLL(None, use_errno=True)
 # The syscall entry, named so the self-test can refuse a binding without a foreign process.
@@ -3751,7 +3753,8 @@ OWN_REL = "tools/" + Path(__file__).name
 
 def _guardless_copy(base):
     """A scratch repository holding this checker with its own entry deleted, beside the execution gate, the
-    report finalizer, the roster loader, the real registry, every other runner it registers and the real
+    report finalizer, the roster loader, the shared load-bound module this checker imports, the real
+    registry, every other runner it registers and the real
     launch rosters (before it launches any suite, the execution gate resolves every registered runner strictly
     and requires every registered suite to have a launch line in both rosters), or None when this file does
     not end in its own entry."""
@@ -3763,7 +3766,7 @@ def _guardless_copy(base):
     (root / ".git").write_text("gitdir: absent\n", encoding="ascii")
     (root / OWN_REL).write_text(head + "\n", encoding="utf-8")
     for rel in ("tools/check_selftest_execution.py", "tools/_selftest_exit_report.py", "tools/check_ci_parity.py",
-                REGISTRY_REL, check_ci_parity.LOCAL_SOURCE, check_ci_parity.CI_SOURCE,
+                "tools/_load_bound.py", REGISTRY_REL, check_ci_parity.LOCAL_SOURCE, check_ci_parity.CI_SOURCE,
                 *sorted(registry_runners(ROOT) - {OWN_REL})):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes((ROOT / rel).read_bytes())
@@ -3921,29 +3924,15 @@ BLOCK_CONFIRM = 10
 # mutant that drops O_NONBLOCK leaves the open of a FIFO control input waiting for a writer. A hang of any other
 # pair cannot evaluate.
 BLOCK_CREDIT = frozenset(("open-nonblock", vector) for vector in ("script/fifo", "roster/fifo", "registry/fifo"))
-# What /proc/<pid>/wchan names while a process waits in the open of a FIFO for its other end: fifo_open in
-# fs/pipe.c waits in wait_for_partner, which is what this check was written against; fifo_open is accepted for a
-# kernel that inlines it.
-FIFO_OPEN_WAITS = frozenset(("wait_for_partner", "fifo_open"))
-
-
-def _fifo_open_evidence(pid):
-    """Whether process pid is blocked opening a FIFO, read from /proc while it still runs: (True or False, what was
-    read). True only when the machine is one whose syscall numbers were verified (_SYSCALLS), /proc/<pid>/syscall
-    shows it inside an open-family call (open, creat, openat, openat2), and /proc/<pid>/wchan names a FIFO open wait
-    (FIFO_OPEN_WAITS). Anything unreadable, or another call or wait, is False: no evidence."""
-    numbers = _SYSCALLS.get(_MACHINE)
-    if numbers is None:
-        return False, "machine {!r} has no verified syscall numbers".format(_MACHINE)
-    try:
-        with open("/proc/{}/syscall".format(pid), encoding="ascii") as handle:
-            call = handle.read().split()
-        with open("/proc/{}/wchan".format(pid), encoding="ascii") as handle:
-            wait = handle.read().strip()
-    except (OSError, ValueError) as exc:
-        return False, "unreadable ({})".format(exc)
-    seen = "syscall {}; wchan {}".format(" ".join(call[:4]), wait)
-    return bool(call) and call[0].isdigit() and int(call[0]) in numbers["open"] and wait in FIFO_OPEN_WAITS, seen
+# What /proc/<pid>/wchan names while a process waits in the open of a FIFO for its other end (wait_for_partner,
+# or fifo_open for a kernel that inlines it): the shared set in tools/_load_bound.py.
+FIFO_OPEN_WAITS = _load_bound.FIFO_OPEN_WAITS
+# Whether process pid is blocked opening a FIFO, read from /proc while it still runs: (True or False, what was
+# read); True only for an open-family call (_SYSCALLS) in a FIFO open wait (FIFO_OPEN_WAITS) on a machine whose
+# numbers were verified, anything unreadable or any other call or wait False. The shared reader in
+# tools/_load_bound.py (fifo_open_evidence, lifted from here unchanged), whose vectors run in that module's
+# self-test; it opens its /proc files through builtins.open, so _evidence_halves still drives it.
+_fifo_open_evidence = _load_bound.fifo_open_evidence
 
 
 def _evidence_halves():

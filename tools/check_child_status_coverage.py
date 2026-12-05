@@ -401,7 +401,8 @@ DIRECT_LAUNCH_CHECK = False
 # entry leaves it except by gaining a guard, and stage 2 empties it; until then a NEW entry point that the
 # classification places here is added in the change that creates it, named in that change's review. Added
 # since the list was first computed: tools/build_plugin_release.py (packaging change 3; this gate places it here
-# through its imports, gen_skill among them).
+# through its imports, gen_skill among them), and tools/check_finding_dispositions.py (it reads the exit status of
+# git and of the backlog enumerator it launches).
 DIRECT_LAUNCH_RESIDUAL = (
     ".github/check_cited_standards_contract.py",
     ".preview/char-policy-write.py",
@@ -467,6 +468,7 @@ DIRECT_LAUNCH_RESIDUAL = (
     "tools/check_clauses.py",
     "tools/check_crosswalk.py",
     "tools/check_entry_guard.py",
+    "tools/check_finding_dispositions.py",
     "tools/check_footer.py",
     "tools/check_gensrc_failclose.py",
     "tools/check_git_option_table.py",
@@ -3076,8 +3078,9 @@ def _behaviour(probe, base, verdict=None):
     got = via("ignore", python + [str(canonical)], cwd=str(guardless))
     out.append(("revert/probe-guard-removed-red", verdict((got[0] == 0 and got[1].startswith("PASS"), got)), got))
     gate_tree = Path(base) / "guardless-gate"
-    for rel in ("tools/_selftest_exit_report.py", "tools/check_ci_parity.py", "tools/check_entry_guard.py",
-                "tools/check_python_floor.py", "tools/check_selftest_execution.py", CANONICAL_REL):
+    for rel in ("tools/_load_bound.py", "tools/_selftest_exit_report.py", "tools/check_ci_parity.py",
+                "tools/check_entry_guard.py", "tools/check_python_floor.py", "tools/check_selftest_execution.py",
+                CANONICAL_REL):
         _copy(rel, gate_tree)
     gate = _copy(COVERAGE_REL, gate_tree, _swap(Path(__file__).read_text(encoding="utf-8"),
                                                 "    if _live_refusal():\n        return 2\n", ""))

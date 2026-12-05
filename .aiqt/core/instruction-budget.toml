@@ -311,12 +311,20 @@
 #                        PACK 141860 at main 3c39293a -> 142619 with this change (+759 units); rule files
 #                        125237 -> 125996; managed block 360 and file headers 16263 unchanged. The ratchet is
 #                        set to the measured PACK.
+#                        Raised 142619 -> 143027 on 2026-12-05 under the same authorization of 2026-11-08
+#                        (raises up to 148000), when findings-are-fixed-not-argued gained its sentences that
+#                        every finding, of any severity and from any verification pass, carries exactly one
+#                        recorded disposition before the change is called merge-ready (fndfix.5) and that a
+#                        later pass over a different diff never closes an earlier finding (fndfix.6), refreshed
+#                        onto main 80926c42: measured PACK 143027 on the refreshed tree, 408 units over the
+#                        ratchet 142619; rule files 126404; managed block 360 and file headers 16263. The
+#                        ratchet is set to the measured PACK.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 142619
+ratchet = 143027
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"
