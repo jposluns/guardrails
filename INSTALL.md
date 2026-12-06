@@ -5,6 +5,18 @@ Python. For a chat assistant, use the skill or an instruction file instead: the
 [install page](https://aiqt.ai/install/) links the skill, and the
 [step-by-step page](https://aiqt.ai/install/details/) has a short guide for each assistant.
 
+## Which package to install
+
+| Package | For which assistant | What it contains |
+| --- | --- | --- |
+| The prompt below | A development assistant, such as Claude Code, Codex, Cursor or Copilot | Text you paste into the assistant. It proposes a plan to add the full AIQT rule set, with the hooks and checks that fit your project, and changes nothing until you approve the plan. |
+| The AIQT skill (zip download) | A chat assistant that accepts skills, such as Claude or ChatGPT | The chat skill: a zip of instructions holding AIQT's main principle and its chat security rules. |
+| The `aiqt` plugin | Claude Code | The same chat skill, installed as a Claude Code plugin. |
+| The `aiqt-hooks` plugin | Claude Code | Enforcement hooks: programs that check some of the assistant's actions and block or warn. Installing it also installs `aiqt`. |
+
+Do not install the AIQT skill on its own beside the `aiqt` plugin. In Claude Code, install one or the
+other, not both.
+
 ## Start with the prompt
 
 Paste this prompt into Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, Copilot, or any other
@@ -30,6 +42,9 @@ install from. AIQT ships 2 Claude Code plugins in 1 plugin marketplace named `ai
 - `aiqt` holds the AIQT skill.
 - `aiqt-hooks` holds the Claude Code hooks. Installing it also installs `aiqt`.
 
+Neither plugin holds the full AIQT rule set. For that, paste [the prompt](#start-with-the-prompt) into
+Claude Code.
+
 A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a
 command or edits a file. The hooks run code on your machine, so they are opt-in. Install `aiqt-hooks`
 only if you want them. The hooks need the Python version that [Python](#python) gives.
@@ -50,6 +65,11 @@ In Claude Code, type the first command below, then one of the 2 install commands
 
 ### What the hooks do
 
+Most hooks are on as soon as you install `aiqt-hooks`. You do not need to turn them on. One hook,
+`console-prefix-pretool`, stays off until you turn it on (see below). Some hooks do nothing until your
+project has a file or setting that the hook names. To remove the hooks, uninstall the `aiqt-hooks`
+plugin in Claude Code, from the `aiqt` marketplace you installed it from.
+
 - Most hooks block or warn, but only on the specific actions they are built to catch.
 - Some act only in projects that have committed a file they read.
 - A few only keep records or add context.
@@ -65,9 +85,12 @@ says exactly what to add, and gives its technical limits.
 
 ### If you also have the skill installed on its own
 
+Do not install the AIQT skill on its own beside the `aiqt` plugin.
+
 Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code
 loads both copies, and you will see the skill twice. The plugin copy is the one named `/aiqt:aiqt`. The
-other is your standalone copy. You can remove the standalone copy, or keep it if you want it.
+other is your standalone copy. With `aiqt-hooks` installed, a notice at the start of each session names
+each standalone copy it finds. You can remove the standalone copy, or keep it if you want it.
 
 ### Plugin manifests
 

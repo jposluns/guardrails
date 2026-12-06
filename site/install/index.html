@@ -32,6 +32,8 @@
 <h1>Add AIQT to your AI development assistant</h1>
 <div class="rail"><img class="rail-logo" src="/draft/assets/baseline/logos/aiqt.svg" alt="A shield bearing a check mark, set on a guardrail"></div>
 <p class="meta">AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste this page's prompt into it, and it proposes a plan for you to approve first, with OPFiles for your project's records. Using a chat assistant? This page also has the skill.</p>
+<p>Not sure what to install? This table shows each AIQT package, the assistant it is for, and what it holds.</p>
+<div class="wide"><div class="tablewrap" tabindex="0"><table class=""><caption class="vh">AIQT packages: the assistant each is for and what it holds</caption><thead><tr><th>Package</th><th>For which assistant</th><th>What it contains</th></tr></thead><tbody><tr><td>The prompt below</td><td>A development assistant, such as Claude Code, Codex, Cursor or Copilot</td><td>Text you paste into the assistant. It proposes a plan to add the full AIQT rule set, with the hooks and checks that fit your project, and changes nothing until you approve the plan.</td></tr><tr><td>The AIQT skill (zip download)</td><td>A chat assistant that accepts skills, such as Claude or ChatGPT</td><td>The chat skill: a zip of instructions holding AIQT's main principle and its chat security rules.</td></tr><tr><td>The <code>aiqt</code> plugin</td><td>Claude Code</td><td>The same chat skill, installed as a Claude Code plugin.</td></tr><tr><td>The <code>aiqt-hooks</code> plugin</td><td>Claude Code</td><td>Enforcement hooks: programs that check some of the assistant's actions and block or warn. Installing it also installs <code>aiqt</code>.</td></tr></tbody></table></div></div>
 <p class="lbl blk">Copy this prompt</p>
 <pre id="install-prompt" class="hascopy prompt-block" tabindex="0"><button class="copy" type="button" data-copy="install-prompt" hidden>Copy</button>Install AIQT Guardrails in this project and walk me through adopting it. Read https://aiqt.ai/llms.txt and the repository https://github.com/jposluns/guardrails first. Propose an adoption plan: the AIQT rules, hooks, and checks that fit this project's languages and tools, and OPFiles (https://opfiles.ai/llms.txt) for the project's operational records unless I opt out. Before building any new guardrail, check whether jposluns/guardrails already has one that fits. Name every file you would create or change, and why. Change nothing until I approve the plan.</pre>
 <p class="code-note">Paste it into Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, Copilot, or any other development assistant.</p>
@@ -42,12 +44,15 @@
 <p class="lbl sec">Chat assistants</p>
 <h2 id="skill">Or add the skill</h2>
 <p>The AIQT skill is the part of the standard made for chat assistants, packaged as a zip of instructions, for assistants that accept skills, such as Claude and ChatGPT. <a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>
+<p>The <code>aiqt</code> Claude Code plugin below holds this same skill. In Claude Code, install one or the other, not both.</p>
 <p class="lbl sec">Claude Code</p>
 <h2 id="plugin">Or install the Claude Code plugins</h2>
 <p>A plugin is an add-on that Claude Code installs. A plugin marketplace is a list of plugins it can install from.</p>
 <p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>:</p>
 <ul><li><code>aiqt</code> holds the AIQT skill.</li><li><code>aiqt-hooks</code> holds the Claude Code hooks. Installing it also installs <code>aiqt</code>.</li></ul>
+<p>Neither plugin holds the full AIQT rule set. For that, paste the prompt at the top of this page into Claude Code.</p>
 <p>A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. The hooks run code on your machine, so they are opt-in. Install <code>aiqt-hooks</code> only if you want them.</p>
+<p>Most hooks are on as soon as you install <code>aiqt-hooks</code>. You do not need to turn them on. One hook, <code>console-prefix-pretool</code>, stays off until you turn it on in your Claude Code settings file. Some hooks do nothing until your project has a file or setting that the hook names. To remove the hooks, uninstall the <code>aiqt-hooks</code> plugin in Claude Code.</p>
 <p>Most hooks block or warn, but only on the specific actions they are built to catch. Each has written limits on what it catches. <a href="/install/details/#claude-code">The step-by-step page</a> says more.</p>
 <p>In Claude Code, type the first command below, then one of the 2 install commands.</p>
 <pre id="plugin-install" class="hascopy"><button class="copy" type="button" data-copy="plugin-install" hidden>Copy</button># Add the marketplace from the GitHub repository
@@ -57,7 +62,8 @@
 /plugin install aiqt@aiqt
 # The skill and the hooks
 /plugin install aiqt-hooks@aiqt</pre>
-<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. You can remove the standalone copy, or keep it if you want it.</p>
+<p>Do not install the AIQT skill on its own beside the <code>aiqt</code> plugin.</p>
+<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. With <code>aiqt-hooks</code> installed, a notice at the start of each session names each standalone copy it finds. You can remove the standalone copy, or keep it if you want it.</p>
 <p class="lbl sec">Included</p>
 <h2 id="opf">OPFiles keeps your project's records in one place</h2>
 <p>OPFiles (OPF) is part of AIQT Guardrails, with its own site at <a href="https://opfiles.ai" target="_blank" rel="noopener noreferrer">opfiles.ai<span class="vh"> (opens in a new tab)</span></a>. It keeps your backlog, findings, decisions, and handoffs in one machine-written source, and generates the readable versions from it. Your assistant can then look up what was decided and what is still open.</p>

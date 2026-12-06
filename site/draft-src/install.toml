@@ -1,12 +1,33 @@
-# The aiqt.ai draft install page: the prompt for a development assistant first, then the skill download in
-# 1 line with a link to the step-by-step page (install/details/, not in the nav), then the Claude Code plugin
-# install commands, then OPF.
+# The aiqt.ai draft install page: a short table of the packages first (each package, the assistant it is for
+# and what it holds), then the prompt for a development assistant, then the skill download in 1 line with a
+# link to the step-by-step page (install/details/, not in the nav), then the Claude Code plugin install
+# commands, then OPF.
 path = "install/index.html"
 title = "Install"
 kind = "document"
 label = "Install"
 heading = "Add AIQT to your AI development assistant"
 meta = "AIQT Guardrails is an open-source standard that asks your AI assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who builds software with an AI development assistant. Paste this page's prompt into it, and it proposes a plan for you to approve first, with OPFiles for your project's records. Using a chat assistant? This page also has the skill."
+
+[[body]]
+component = "prose"
+# The package table (the maintainer's decisions of 2026-12-05, (a) to (d)). Sources: the prompt and the
+# assistants it names (the code block and its note below); the skill download and the chat assistants it is
+# for (the skill section below); the aiqt plugin's skill, "the apex principle, the four facets and the chat
+# security rules" (.aiqt/core/hooks/manifest.toml, the [skill-plugin] description), which in 1.1.1 is the
+# same skill as the download (decision a); aiqt-hooks and its dependency on aiqt (the plugin section below).
+html = '''<p>Not sure what to install? This table shows each AIQT package, the assistant it is for, and what it holds.</p>'''
+
+[[body]]
+component = "table"
+caption = "AIQT packages: the assistant each is for and what it holds"
+head = ["Package", "For which assistant", "What it contains"]
+rows = [
+  ["The prompt below", "A development assistant, such as Claude Code, Codex, Cursor or Copilot", "Text you paste into the assistant. It proposes a plan to add the full AIQT rule set, with the hooks and checks that fit your project, and changes nothing until you approve the plan."],
+  ["The AIQT skill (zip download)", "A chat assistant that accepts skills, such as Claude or ChatGPT", "The chat skill: a zip of instructions holding AIQT's main principle and its chat security rules."],
+  ["The <code>aiqt</code> plugin", "Claude Code", "The same chat skill, installed as a Claude Code plugin."],
+  ["The <code>aiqt-hooks</code> plugin", "Claude Code", "Enforcement hooks: programs that check some of the assistant's actions and block or warn. Installing it also installs <code>aiqt</code>."],
+]
 
 [[body]]
 component = "label"
@@ -41,7 +62,8 @@ id = "skill"
 
 [[body]]
 component = "prose"
-html = '''<p>The AIQT skill is the part of the standard made for chat assistants, packaged as a zip of instructions, for assistants that accept skills, such as Claude and ChatGPT. <a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="$BASE/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
+html = '''<p>The AIQT skill is the part of the standard made for chat assistants, packaged as a zip of instructions, for assistants that accept skills, such as Claude and ChatGPT. <a href="/downloads/aiqt-skill-1.0.6.zip">Download the AIQT skill</a> (zip, 28 KB) and install it the way your AI assistant installs any skill. <a href="$BASE/install/details/">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>
+<p>The <code>aiqt</code> Claude Code plugin below holds this same skill. In Claude Code, install one or the other, not both.</p>'''
 
 [[body]]
 component = "section"
@@ -57,10 +79,19 @@ component = "prose"
 # add, a bare name resolving in the same marketplace) and on plugin skills being namespaced (/aiqt:aiqt), so a
 # plugin skill and a personal, project or organization-synced skill of the same name all load, and no plugin
 # field disables another skill. aiqt-hooks declares "dependencies": ["aiqt"] and carries no copy of the skill.
+# Neither plugin holds the full rule set (decision b): the skill plugin holds only its manifest, LICENSE, NOTICE
+# and SKILL.md (.aiqt/core/hooks/manifest.toml, the comment above [skill-plugin]). The hooks are on by default
+# (decision c, the maintainer's ruling of 2026-12-05 at 18:57 Toronto), read from the same manifest: every
+# [[hook]] but one is registered in the plugin's hooks.json; console-prefix-pretool carries registration =
+# "opt-in" and is not registered; some registered hooks are inert until a named file or setting exists (for
+# example gensrc-edit-guard without .aiqt/gensrc.json, the orch-* hooks without an orchestration registry, and
+# future-stamp-write without AIQT_STORE_ROOT). How to remove the plugin: INSTALL.md (uninstall it in Claude Code).
 html = '''<p>A plugin is an add-on that Claude Code installs. A plugin marketplace is a list of plugins it can install from.</p>
 <p>AIQT ships 2 Claude Code plugins in 1 plugin marketplace named <code>aiqt</code>:</p>
 <ul><li><code>aiqt</code> holds the AIQT skill.</li><li><code>aiqt-hooks</code> holds the Claude Code hooks. Installing it also installs <code>aiqt</code>.</li></ul>
+<p>Neither plugin holds the full AIQT rule set. For that, paste the prompt at the top of this page into Claude Code.</p>
 <p>A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. The hooks run code on your machine, so they are opt-in. Install <code>aiqt-hooks</code> only if you want them.</p>
+<p>Most hooks are on as soon as you install <code>aiqt-hooks</code>. You do not need to turn them on. One hook, <code>console-prefix-pretool</code>, stays off until you turn it on in your Claude Code settings file. Some hooks do nothing until your project has a file or setting that the hook names. To remove the hooks, uninstall the <code>aiqt-hooks</code> plugin in Claude Code.</p>
 <p>Most hooks block or warn, but only on the specific actions they are built to catch. Each has written limits on what it catches. <a href="$BASE/install/details/#claude-code">The step-by-step page</a> says more.</p>
 <p>In Claude Code, type the first command below, then one of the 2 install commands.</p>'''
 
@@ -82,7 +113,11 @@ text = """# Add the marketplace from the GitHub repository
 
 [[body]]
 component = "prose"
-html = '''<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. You can remove the standalone copy, or keep it if you want it.</p>'''
+# Decision (d): do not install the standalone skill beside the aiqt plugin. The session-start notice is the
+# skill-copy-notice hook in aiqt-hooks (.aiqt/core/hooks/manifest.toml): it names each standalone copy it finds
+# and never tells the user to delete it.
+html = '''<p>Do not install the AIQT skill on its own beside the <code>aiqt</code> plugin.</p>
+<p>Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code loads both copies, and you will see the skill twice. The plugin copy is the one named <code>/aiqt:aiqt</code>. The other is your standalone copy. With <code>aiqt-hooks</code> installed, a notice at the start of each session names each standalone copy it finds. You can remove the standalone copy, or keep it if you want it.</p>'''
 
 [[body]]
 component = "section"
