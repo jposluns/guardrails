@@ -9654,20 +9654,38 @@ def _raw_scope_lossy(command):
 # any other variable can stand before git); with no ambient GIT_* variable in the hook's environment other than
 # the cosmetic ones (_ambient_repo_view_override, _COSMETIC_GIT_VARS), since the command inherits that
 # environment and an ambient GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT setting of core.hooksPath, a
-# GIT_TEMPLATE_DIR or a GIT_DIR acts on git as an inline one would; whose global options are only '-C <dir>'
-# pairs (no -c or --config-env, so no core.editor, sequence.editor, hook or alias setting, and no other option
-# whose value git could take for the subcommand); whose subcommand is literally commit or tag (built-ins, which
-# no git alias replaces); and whose every option word is one the reading positively recognizes
-# (_GIT_MESSAGE_FLAGS, _git_message_option), up to a '--' word, after which every word is a pathspec or a tag
-# pattern and is kept. Only the value of -m or --message (a short cluster ending in m such as -am, with an
-# attached or next-word value) is removed; the option word stays. Every other word stays: git, the -C pairs, the
-# subcommand, every recognized flag and every operand (a pathspec, a tag name, the object a tag points at), so
+# GIT_TEMPLATE_DIR or a GIT_DIR acts on git as an inline one would; whose global options are only the path
+# options of _GIT_PATH_VALUE_OPTS with their values ('-C <dir>', '--git-dir <dir>' or '--git-dir=<dir>',
+# '--work-tree <dir>' or '--work-tree=<dir>'; no -c or --config-env, so no core.editor, sequence.editor, hook or
+# alias setting, and no other option whose value git could take for the subcommand); whose subcommand is
+# literally commit or tag (built-ins, which no git alias replaces); and whose every option word is one the
+# reading positively recognizes (_GIT_MESSAGE_FLAGS, _git_message_option), up to a '--' word, after which every
+# word is a pathspec or a tag pattern and is kept. Only the value of -m or --message (a short cluster ending in m
+# such as -am, with an attached or next-word value) and the value of each path option (A REPOSITORY PATH IS
+# DATA, below) are removed; each option word stays. Every other word stays: git, the subcommand, every
+# recognized flag and every operand (a pathspec, a tag name, the object a tag points at), so
 # 'git -C <repo> commit -m ok reset' and 'git log --grep=reset' are in scope as before. A command outside these
 # bounds keeps the full scan (a message holding a metacharacter such as '!', '?' or ';', a wrapped or compound
 # command, a leading assignment, a non-cosmetic ambient GIT_* variable, an inline -c, '--end-of-options', any
 # '--no-' option, any option the reading does not recognize, or any word with an unquoted character outside the
 # plain literal class, such as a tilde, '^' or a non-ASCII letter), the over-refusal direction. None when the
-# command is outside the bounds or carries no message option.
+# command is outside the bounds or carries neither a message option nor a path option.
+# A REPOSITORY PATH IS DATA TOO, ON THE SAME BOUNDED COMMAND. The value of a -C, --git-dir or --work-tree global
+# option names a directory git changes into or reads as the git dir or the worktree; git runs nothing from the
+# text of that value, so a work-losing keyword that stands only as a component of it
+# ('git -C /tmp/x/clean-wt commit -m msg') does not by itself bring the command into git_discard's scope. Before
+# this reading such a command made raw_lossy true and denied as a redirected subcommand outside the recognized
+# lossy-verb set. The reading removes the value word (or, for '--git-dir=<dir>' and '--work-tree=<dir>', the
+# text after the '='), keeps the option word, and is taken only inside every bound above: the value is a plain
+# literal word (_pristine_word_plain, as every word of the command must be), the command is a pristine single
+# bare git commit or tag with no leading assignment, no non-cosmetic ambient GIT_* variable, no other global
+# option and only recognized options. Every case the raw scan exists for keeps the full scan and its deny: a
+# keyword in eval, 'bash -c' or 'sh -c' text or any wrapped or compound command (not pristine), a fragmented or
+# quoted verb or any subcommand other than commit or tag (a real lossy subcommand under -C included), an alias
+# (-c or --config-env), a path value with an unquoted character outside the plain literal class (a tilde, '^',
+# a non-ASCII letter) or a shell metacharacter, a keyword anywhere outside the removed values, and a cd-first
+# spelling (not read here; its grammar decides). A path option with no value word keeps the full scan.
+_GIT_PATH_VALUE_OPTS = frozenset(("-C", "--git-dir", "--work-tree"))
 # The options of git commit and git tag the reading positively recognizes, each read as taking no value except m:
 # commit's -a/--all and --amend, tag's -a/--annotate, and -m/--message on both. git reads a short cluster letter
 # by letter, so '-am' is -a then -m, and the rest of the word after its m, or else the next word, is the message.
@@ -9768,8 +9786,9 @@ def _pristine_word_plain(word):
 
 
 def _git_message_free_text(command, segments):
-    """The command's text with the value of each commit or tag message option removed, or None (A COMMIT OR TAG
-    MESSAGE IS DATA, above)."""
+    """The command's text with the value of each commit or tag message option, and of each -C, --git-dir and
+    --work-tree global option, removed, or None (A COMMIT OR TAG MESSAGE IS DATA and A REPOSITORY PATH IS DATA,
+    above)."""
     if _ambient_repo_view_override():
         return None  # a non-cosmetic ambient GIT_* variable, which the command inherits
     if _lex_uncertain(command):
@@ -9785,14 +9804,29 @@ def _git_message_free_text(command, segments):
     if _command_word_index(tokens) != 0:
         return None  # a leading assignment (an editor, a GIT_CONFIG_* setting or any other variable)
     n = len(tokens)
+    kept = [raw[0]]
+    found = False
     i = 1
-    while i + 1 < n and tokens[i] == "-C":
-        i += 2
+    while i < n:
+        tok = tokens[i]
+        if tok in _GIT_PATH_VALUE_OPTS:
+            if i + 1 >= n:
+                return None  # a path option with no value word (git refuses it): the full scan is kept
+            kept.append(raw[i])  # the option word stays; its path value word is removed (A REPOSITORY PATH)
+            found = True
+            i += 2
+            continue
+        name, eq, _value = tok.partition("=")
+        if eq and name in _GIT_PATH_VALUE_OPTS and name != "-C":
+            kept.append(name + eq)  # an attached value ('--git-dir=PATH'): keep the option text before it
+            found = True
+            i += 1
+            continue
+        break
     if i >= n or tokens[i] not in _GIT_MESSAGE_FLAGS:
         return None
     sub = tokens[i]
-    kept = list(raw[:i + 1])
-    found = False
+    kept.append(raw[i])
     j = i + 1
     while j < n:
         tok = tokens[j]
@@ -15850,7 +15884,8 @@ def git_discard(data):
     # A commit's or a tag's message value is data git runs nothing from: on a pristine single bare git
     # commit or tag the scan is rerun over the text with each -m/--message value removed, so a keyword there
     # no longer brings the command into scope while one in any other word still does (A COMMIT OR TAG
-    # MESSAGE IS DATA, above _git_message_free_text).
+    # MESSAGE IS DATA, above _git_message_free_text). The plain value of a -C, --git-dir or --work-tree
+    # option is removed on the same bounded command (A REPOSITORY PATH IS DATA TOO, above it).
     raw_lossy = _raw_scope_lossy(command)
     if raw_lossy:
         message_free = _git_message_free_text(command, segments)
