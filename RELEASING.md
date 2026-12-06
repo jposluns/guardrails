@@ -413,7 +413,9 @@ within the windows above.
    itself touch `opf/VERSION` or `release`. `python3 -I -B
    tools/check_opf_declaration.py` must then exit 0. It refuses a restatement that differs from the file
    and a release other than the version in `opf/VERSION`; a pack release that leaves OPF's version
-   unchanged changes none of these places. `RELEASE_IDENTITY` is read from `opf/VERSION` when the module
+   unchanged changes none of these places. Every place named above, this file included, is release
+   manifest content, so the same change then runs `python3 tools/gen_manifest.py` after its last edit,
+   and `python3 tools/gen_manifest.py --check` must exit 0. `RELEASE_IDENTITY` is read from `opf/VERSION` when the module
    loads, and a missing or malformed `opf/VERSION` leaves the build without one, so every gated verb
    refuses. Adoption is bound to OPF's own version: `python3 tools/gen_manifest.py` records `opf/VERSION`
    as the release manifest's `opf-version`, and the `opf adopt` trust gate checks the plan's release
@@ -451,14 +453,25 @@ within the windows above.
    latest aliases are not recorded: they are rendered from these digests.
 3. Record. Add a `[release.artifacts]` sub-table to the latest `[[release]]` in `changelog.toml`,
    listing every release artifact from step 2 with its `sha256:<64 lowercase hex>` digest. This arms the
-   artifact-checksum gate, which hashes the latest recorded release's artifacts and fails if any recorded
-   digest does not match its file. Two things are this protocol's responsibility, not the gate's:
+   artifact-checksum gate (`tools/check_artifact_checksums.py`), which reads the latest release that
+   carries this table, hashes each artifact it lists and fails if any recorded digest does not match its
+   file. It also fails while the 64 lowercase hexadecimal characters of any recorded digest are missing
+   from `site/evidence.html`, so it keeps failing after this edit until step 4 regenerates that page. A
+   path outside `site/downloads/`, a value not in the `sha256:<64 lowercase hex>` form or a missing
+   artifact file is refused (exit 2). Two things are this protocol's responsibility, not the gate's:
    recording the complete release-artifact set (the gate does not establish completeness), and the
    integrity of earlier releases' recorded digests (the gate checks only the latest recorded release, so
    rewriting an older release's table is outside its scope). From the 1.1.1 pack release on the gate
    does establish completeness (it refuses a table that is not exactly the four files of step 2, check
    C1) and re-hashes the plugin archives of earlier 1.1.1-or-later releases (R2); older skill zip and
-   instruction digests stay outside its scope. Then run `python3 -I -B tools/build_plugin_release.py`
+   instruction digests stay outside its scope. Adding only the `[release.artifacts]` table
+   needs no `python3 tools/gen_changelog.py` run: that generator writes `CHANGELOG.md` from each release's
+   title, version, date and items and `VERSION` from the latest release's version, and ignores the table,
+   so neither file changes.
+   `python3 tools/gen_changelog.py --check` in step 5 still confirms this; if it reports drift, something
+   other than the table changed, so investigate that change rather than regenerating over it. The table
+   edit needs no manifest run of its own: the `python3 tools/gen_manifest.py` run at the end of step 4
+   comes after every regeneration below and records it. Then run `python3 -I -B tools/build_plugin_release.py`
    again: it copies the recorded archive digests into `site/marketplace.json` (each plugin entry's
    source becomes `{"source": "archive", "url": "https://aiqt.ai/downloads/<plugin>-plugin-N.zip",
    "sha256": "<hex>"}`), writes `site/downloads/SHA256SUMS` (the versioned zips only, never an alias or
@@ -507,24 +520,51 @@ within the windows above.
    serves at its root). Reword the block's note to name the published catalog, then run
    `python3 tools/gen_draft_site.py` (exit 0) and regenerate the manifest last as above. Later releases keep
    the route and change nothing there.
-4. Evidence. Fill the "Built from" and "Checksum" fields on the evidence page with the release tag and
-   the per-artifact digests, each digest reproduced verbatim. This reproduction is a manual step: the
-   gate confirms only that each recorded digest string appears somewhere on the page (a best-effort
-   staleness check), not that it is shown in the correct field or bound to its artifact, so place each
-   digest in its proper Checksum field by hand. From the 1.1.1 pack release on the gate also requires
-   each recorded file in one list item of exactly this form, outside any HTML comment, with the digest
-   lowercase (check P1):
+4. Evidence. Edit the release section of `docs/evidence.md`, the source of the evidence page: fill the
+   "Built from" field with the release tag (`vX.Y.Z`, see the note at the end of this file) and the
+   "Checksum" field with each artifact's filename beside its digest, each digest reproduced verbatim in
+   its `sha256:<64 lowercase hex>` form and unsplit inside one element. `site/evidence.html` is generated
+   from `docs/evidence.md` by `tools/gen_site.py` and is never edited by hand: `gen_site.py --check`
+   reports a hand edit as `drift: site/evidence.html`, and the next regeneration overwrites it. This
+   reproduction is a manual step. The checksum gate drops the `sha256:` prefix of each recorded digest and
+   confirms that its 64 lowercase hexadecimal characters appear somewhere in the raw HTML of
+   `site/evidence.html` (a best-effort staleness check: a plain substring match that also counts text
+   inside an HTML comment). Before the 1.1.1 pack release that is all it checks on the page: it does not
+   check the `sha256:` prefix, the Checksum field or the filename beside the digest. From the 1.1.1 pack
+   release on the gate also requires each recorded file in one list item of exactly this form, outside
+   any HTML comment, with the digest lowercase (check P1), so write each such item in `docs/evidence.md`:
    `<li><code>/downloads/<file name></code> <code>sha256:<64 lowercase hex></code></li>`.
    The page lists the target release's files only, each exactly once: replace the previous release's list
    rather than adding to it. P1 refuses a second pairing for a file, so a previous release's line for the
    unversioned `aiqt-instructions.md` left beside the new one fails; earlier plugin archives stay
-   published and listed in `SHA256SUMS`, not on this page. Then run `python3 -I -B
+   published and listed in `SHA256SUMS`, not on this page. P1 accepts such an item anywhere on the page
+   outside a comment, not only in the Checksum field. Publishing each full `sha256:` value beside its
+   filename in the Checksum field is therefore this protocol's requirement, not the gate's, so place each
+   one there by hand. Then, from the
+   repository root, run `python3 tools/gen_site.py` and then `python3 tools/gen_manifest.py`, in that
+   order. The first rewrites `site/evidence.html` from the edited source; the second rehashes the
+   tracked content, including `changelog.toml`, `docs/evidence.md` and `site/evidence.html`, into
+   `.aiqt/manifest.toml`, `.aiqt/release/root.txt` and `.aiqt/release/announce-snippet.txt`; it also
+   rewrites `.gitattributes` and `.aiqt/frozen.json`, which derive from `.aiqt/core/ownership.toml` and
+   the tracked paths, not file content, so these edits leave them byte-identical. The manifest run comes
+   last: run before the site, it records the stale page bytes, and any later content
+   edit needs another `python3 tools/gen_manifest.py` run. Then run `python3 -I -B
    tools/check_artifact_checksums.py` and keep its output as the step 4 evidence: it must print the
    `ARMED` line for release `N` and exit 0.
-5. Verify. `python3 tools/check_artifact_checksums.py` must report armed and passing,
-   `python3 -I -B tools/build_plugin_release.py --check` must pass, and
-   `bash tools/run_all_checks.sh` must be green end to end. Steps 3, 4, and 5 land as one pull request,
-   merged on green. Main stays frozen from this merge until step 6b has merged: the freeze covers the
+5. Verify. After the step 4 regeneration, run each of these from the repository root and require exit 0
+   from every one: `python3 tools/gen_changelog.py --check`, `python3 tools/gen_site.py --check`,
+   `python3 tools/check_artifact_checksums.py`, `python3 -I -B tools/build_plugin_release.py --check`,
+   `python3 tools/gen_manifest.py --check`, and
+   `bash tools/run_all_checks.sh`, which must be green end to end. The checksum gate must report armed and
+   passing (its `artifact-checksums: ARMED` line, then `PASS:`); its `NOT APPLICABLE` line also exits 0
+   but means no table was recorded, so it fails this step. Steps 3, 4, and 5 land as one pull request,
+   merged on green, that changes exactly `changelog.toml`, `docs/evidence.md`, `site/evidence.html`,
+   `.aiqt/manifest.toml`, `.aiqt/release/root.txt` and `.aiqt/release/announce-snippet.txt`, plus the
+   files step 3 renders (`site/marketplace.json`, `site/downloads/SHA256SUMS` and `site/_redirects`) and,
+   at 1.1.1 only, `.aiqt/core/ownership.toml`, `site/draft-src/install.toml`, the pages
+   `python3 tools/gen_draft_site.py` rewrites from it and the `.gitattributes` lines
+   `python3 tools/gen_manifest.py` adds for the new tracked files; investigate
+   any other changed file before merging. Main stays frozen from this merge until step 6b has merged: the freeze covers the
    tag and BOTH post-release pull requests (6a and 6b), which is what makes the release-delta gate print
    its `release-delta: POST-RELEASE` line on each of them. Reopening development (step 8) declares a later
    version, so it waits for step 6b too. If the freeze is broken and a commit declaring
