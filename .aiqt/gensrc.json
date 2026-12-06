@@ -582,8 +582,11 @@
       "sources": [
         "tools/gen_draft_site.py",
         "site/draft-src/standard.toml",
-        "VERSION",
-        "changelog.toml"
+        ".aiqt/core/clauses.toml",
+        ".aiqt/core/rules/",
+        ".aiqt/core/applies.toml",
+        ".aiqt/core/applicability.toml",
+        "tools/gen_rules.py"
       ],
       "target": "site/standard/index.html"
     },
