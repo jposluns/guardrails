@@ -1861,16 +1861,17 @@ def _quote_html(site, spec, where, root=None):
         body = '<div class="callout rule">{}</div>'.format("".join(paragraphs_html))
     else:
         body = "\n".join(paragraphs_html)
-    span_first, span_last = chosen[0][1], chosen[-1][2]
-    where_text = "line {}".format(span_first) if span_first == span_last else "lines {} to {}".format(
-        span_first, span_last)
+    # The footer names no line numbers: the link goes to the file on the moving main branch (_QUOTE_BLOB),
+    # while line numbers would come from the copy this build read, so they could drift from the linked file.
+    # A quote of part of the rule body still says which paragraph or paragraphs it is.
+    where_text = ""
     numbers = [str(item[0] + 1) for item in chosen]
     if len(chosen) < len(paragraphs):
-        where_text += ", paragraph{} {} of {}".format("" if len(numbers) == 1 else "s", " and ".join(numbers),
-                                                      len(paragraphs))
+        where_text = ", paragraph{} {} of {}".format("" if len(numbers) == 1 else "s", " and ".join(numbers),
+                                                     len(paragraphs))
     tag_html = ", ".join('<a href="#cond-{}">{}</a>'.format(_attr(tag), _t(tag)) for tag in tags)
     id_html = ", ".join('<span class="mono">{}</span>'.format(_t(cid)) for cid in cited)
-    return ('<p class="rule-name"><strong>{}</strong></p>\n{}\n<p class="code-note">Quoted from {}, {}. '
+    return ('<p class="rule-name"><strong>{}</strong></p>\n{}\n<p class="code-note">Quoted from {}{}. '
             'Clause ids: {}. Applies: {}.</p>').format(
                 _t(title), body,
                 _external(_QUOTE_BLOB.format(rel), "<code>{}</code>".format(_t(rel))), _t(where_text), id_html,
@@ -1915,7 +1916,12 @@ def _conditions_html(site, spec, where, root=None):
                 or not isinstance(question, str) or not question.strip():
             raise RefusedPage("{}: a condition in applicability.toml is malformed".format(where))
         declared.add(slug)
-        items.append('<li id="cond-{}"><span class="n">{}</span><div><p>{}</p></div></li>'.format(
+        # Each condition is a plain list item: its slug in a .mono span (white-space: nowrap in baseline.css),
+        # then its question in the same text flow, so the slug takes its own width and never breaks inside a
+        # word. The ol.clauses layout put the slug in a fixed 2.8rem column, where the inherited overflow-wrap
+        # rule split slugs such as tools-retrieval even on a desktop. The baseline is a pinned copy
+        # (tools/check_baseline_pin.py), so this markup, not a stylesheet change, carries the fix.
+        items.append('<li id="cond-{}"><span class="mono">{}</span>: {}</li>'.format(
             _attr(slug), _t(slug), _t(question)))
     listed = []
     for profile in profiles:
@@ -1932,7 +1938,7 @@ def _conditions_html(site, spec, where, root=None):
                 raise RefusedPage("{}: profile {!r} in applicability.toml lists {!r}, which is not a declared "
                                   "condition".format(where, name, value))
         listed.append("<li>{}: {}</li>".format(_t(name), _t(", ".join(names))))
-    return ('<p>{}</p>\n<ol class="clauses">{}</ol>\n<p>Profiles:</p>\n<ul>{}</ul>\n'
+    return ('<p>{}</p>\n<ul>{}</ul>\n<p>Profiles:</p>\n<ul>{}</ul>\n'
             '<p class="code-note">Quoted from {}.</p>').format(
                 _t(_QUOTE_UNION_LINE), "".join(items), "".join(listed),
                 _external(_QUOTE_BLOB.format(".aiqt/core/applicability.toml"),
@@ -4326,7 +4332,17 @@ def _quote_self_test(expect, accepted):
         out = accepted("quote/renders", _quote_html, None, {"clauses": ids, "facet": "ACCUR"}, "fx", root)
         whole = "<p>First clause here. Second clause <code>x</code> here; third clause.</p>"
         expect("quote/word-for-word", whole in out and "Later paragraph" not in out, out)
-        expect("quote/footer", "lines 12 to 13, paragraph 1 of 2" in out and 'href="#cond-always"' in out, out)
+        expect("quote/footer", "</a>, paragraph 1 of 2. Clause ids:" in out and 'href="#cond-always"' in out, out)
+        # The footer prints no line numbers (they come from the build's copy, the link from the moving main
+        # branch, so they could drift from the linked file).
+        expect("quote/footer-no-line-numbers", re.search(r"\blines? \d", out) is None, out)
+        # A rule body of 1 paragraph, quoted whole: the footer names no paragraph and no line either.
+        single = _QUOTE_FIXTURE_RULE[:-len("\nLater paragraph.\n")]
+        whole_quote = accepted("quote/whole-body-renders", _quote_html, None, {"clauses": ids}, "fx",
+                               _quote_fixture(Path(tmp) / "whole", rule=single, digest_of=single))
+        expect("quote/footer-whole-body", "</a>. Clause ids:" in whole_quote
+               and "paragraph" not in whole_quote.split('class="code-note"')[1]
+               and re.search(r"\blines? \d", whole_quote) is None, whole_quote)
         # Layout rows: the rule's own title leads, and the clause ids are a small secondary reference in the
         # footer, each in a .mono span (white-space: nowrap in baseline.css), never a column beside the text.
         expect("quote/title-leads", out.startswith('<p class="rule-name"><strong>Fixture rule</strong></p>\n<p>'),
@@ -4355,6 +4371,10 @@ def _quote_self_test(expect, accepted):
                 reason="fx: card must be a boolean")
         cond = accepted("quote/conditions", _conditions_html, None, {}, "fx", root)
         expect("quote/conditions-quoted", _QUOTE_UNION_LINE in cond and '<li id="cond-always">' in cond, cond)
+        # Layout row: each slug is a nowrap .mono span in a plain list item, never the fixed 2.8rem column of
+        # ol.clauses, where the inherited overflow-wrap rule broke slugs inside a word.
+        expect("quote/conditions-slug-nowrap", '<ul><li id="cond-always"><span class="mono">always</span>: Q?</li>'
+               '</ul>' in cond and "clauses" not in cond and 'class="n"' not in cond, cond)
         for number, (name, keywords, clauses, facet, reason) in enumerate(cases):
             spec = {"clauses": clauses} if facet is None else {"clauses": clauses, "facet": facet}
             refused(name, _quote_html, None, spec, "fx", _quote_fixture(Path(tmp) / "case-{}".format(number),
@@ -4395,7 +4415,7 @@ def _quote_self_test(expect, accepted):
         detailed = _QUOTE_FIXTURE_RULE + "\n## Detail\n\nDetail paragraph.\n"
         detail_out = accepted("quote/heading-renders", _quote_html, None, {"clauses": ids}, "fx",
                               _quote_fixture(Path(tmp) / "heading", rule=detailed, digest_of=detailed))
-        expect("quote/heading-not-a-paragraph", "lines 12 to 13, paragraph 1 of 3." in detail_out, detail_out)
+        expect("quote/heading-not-a-paragraph", "</a>, paragraph 1 of 3." in detail_out, detail_out)
         # The heading line right after a paragraph line (no blank line between) ends that paragraph itself: the
         # quoted "Later paragraph." stays its own paragraph 2 of 3 and never takes in the heading or the text
         # after it.
@@ -4405,7 +4425,7 @@ def _quote_self_test(expect, accepted):
                                            rows=list(_QUOTE_FIXTURE_ROWS) + [("fxrule.4", 15, 15,
                                                                                "Later paragraph.")]))
         expect("quote/heading-abuts-ends-paragraph", "<p>Later paragraph.</p>" in abut_out
-               and "line 15, paragraph 2 of 3." in abut_out and "Detail" not in abut_out, abut_out)
+               and "</a>, paragraph 2 of 3." in abut_out and "Detail" not in abut_out, abut_out)
         # The data files are read on every call: an edit to a tree already read in this process is read again
         # (the conditions key shows the new question), and a rule edited with its register rows renders rather
         # than failing a stale source-digest.
@@ -4414,7 +4434,7 @@ def _quote_self_test(expect, accepted):
         (edited / ".aiqt" / "core" / "applicability.toml").write_text(
             _QUOTE_FIXTURE_VOCABULARY.replace('question = "Q?"', 'question = "R?"'), encoding="utf-8")
         after = accepted("quote/data-after-edit", _conditions_html, None, {}, "fx", edited)
-        expect("quote/data-reread-after-edit", "<p>Q?</p>" in before and "<p>R?</p>" in after
+        expect("quote/data-reread-after-edit", "</span>: Q?</li>" in before and "</span>: R?</li>" in after
                and "Q?" not in after, (before, after))
         changed = _QUOTE_FIXTURE_RULE.replace("Later paragraph.", "Later paragraph, edited.")
         accepted("quote/rule-before-edit", _quote_html, None, {"clauses": ids}, "fx", edited)

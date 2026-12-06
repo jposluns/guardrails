@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "1198fd48093f432fbbfe09e363dd8d94577585714c615f8e5c140698a9c93d3a"
+tree-sha256 = "56ef94d6ba2345f31ae03548b83730d38ae2266ad6ce73ff4eec8a152eb15487"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3727,8 +3727,8 @@ sha256 = "c0402bd8eefbdea30d79a35f2aa4390732fd505033ec65ea2b9733e8176bb377"
 
 [[sources]]
 path = "site/standard/index.html"
-bytes = 23244
-sha256 = "876d4b3d2407e24d2141510fef101964818a1cc00aa228f227dc8c6bc5513cf5"
+bytes = 22926
+sha256 = "104452b384b883056be6c0513597679d6af95910a9064478b3f78d1d9f61b05f"
 
 [[sources]]
 path = "site/styles.css"
@@ -4257,8 +4257,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 503897
-sha256 = "fc4eed6e4b9906e1762639a32d09c723c14b02cd59a9fae36f707976baf9843b"
+bytes = 505806
+sha256 = "8e487e7095cd6f11e7be50f740a89de9f046d7c80d973c502a1e68630038ee6f"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
