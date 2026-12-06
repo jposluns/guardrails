@@ -862,41 +862,61 @@ def self_test_main():
         #     exit 2, and so is a file with no region at all (the pack's own legacy rendering, which
         #     locate_region reports with no refusal reason). The adopter text above and below is not valid
         #     UTF-8, so each adopter-text case is exit 2 if measure() compares or decodes the whole file.
+        #     AGENTS.md is pack-immutable, so the registry refuses the managed layout (exit 2, below); these
+        #     cases admit it for their run alone by emptying PACK_IMMUTABLE_TARGETS, restored in the finally.
         managed_reg = adapter_compose.registry_text([(AGENTS_REL, "managed")])
-        mg = tmp / "registry-managed"
-        mg_spans = _tuned(mg, specs, "ruleaa", CAP_BYTES - 10, registry=managed_reg)
-        region = (mg / AGENTS_REL).read_bytes()
-        if not region.startswith(adapter_compose.REGION_BEGIN + b"\n") or mg_spans["ruleaa"][1] != CAP_BYTES - 10:
-            failures.append("managed: the fixture is not a managed region with ruleaa ending at the cap - 10: "
-                            "{}".format(mg_spans))
-        above = b"# Adopter notes \xff\xfe\n\nOur own text.\n\n"
-        mg_pairs = [(src, fm) for src, fm, _ in load_corpus(mg.joinpath(*RULES_PARTS))]
-        mg_listed = _must_deliver.listed_ids(mg / _must_deliver.DECL_REL,
-                                             [str(fm["corpus-id"]) for _src, fm in mg_pairs])
-        mg_pairs.sort(key=lambda pf: gen_agents.agents_key(pf[1], mg_listed))
-        mg_legacy = adapter_compose.compose(AGENTS_REL, gen_agents.HEADER, gen_agents.bodies_of_pairs(mg_pairs),
-                                            adapter_compose.load_registry(mg)).legacy
-        for label, raw, want_code, want in (
-                ("region alone", region, 0, ["prjint1", "ruleaa"]),
-                ("adopter text below", region + b"\nAdopter footer \xff\xfe.\n", 0, ["prjint1", "ruleaa"]),
-                ("adopter text above", above + region, 0, ["prjint1"]),
-                ("edited region", above + region.replace(adapter_compose.REGION_END,
-                                                         b"local edit\n" + adapter_compose.REGION_END, 1), 2, None),
-                ("no region (the legacy rendering)", mg_legacy, 2, None)):
-            (mg / AGENTS_REL).write_bytes(raw)
+        saved_immutable = adapter_compose.PACK_IMMUTABLE_TARGETS
+        adapter_compose.PACK_IMMUTABLE_TARGETS = frozenset()
+        try:
+            mg = tmp / "registry-managed"
+            mg_spans = _tuned(mg, specs, "ruleaa", CAP_BYTES - 10, registry=managed_reg)
+            region = (mg / AGENTS_REL).read_bytes()
+            if (not region.startswith(adapter_compose.REGION_BEGIN + b"\n")
+                    or mg_spans["ruleaa"][1] != CAP_BYTES - 10):
+                failures.append("managed: the fixture is not a managed region with ruleaa ending at the cap - 10: "
+                                "{}".format(mg_spans))
+            above = b"# Adopter notes \xff\xfe\n\nOur own text.\n\n"
+            mg_pairs = [(src, fm) for src, fm, _ in load_corpus(mg.joinpath(*RULES_PARTS))]
+            mg_listed = _must_deliver.listed_ids(mg / _must_deliver.DECL_REL,
+                                                 [str(fm["corpus-id"]) for _src, fm in mg_pairs])
+            mg_pairs.sort(key=lambda pf: gen_agents.agents_key(pf[1], mg_listed))
+            mg_legacy = adapter_compose.compose(AGENTS_REL, gen_agents.HEADER,
+                                                gen_agents.bodies_of_pairs(mg_pairs),
+                                                adapter_compose.load_registry(mg)).legacy
+            for label, raw, want_code, want in (
+                    ("region alone", region, 0, ["prjint1", "ruleaa"]),
+                    ("adopter text below", region + b"\nAdopter footer \xff\xfe.\n", 0, ["prjint1", "ruleaa"]),
+                    ("adopter text above", above + region, 0, ["prjint1"]),
+                    ("edited region", above + region.replace(adapter_compose.REGION_END,
+                                                             b"local edit\n" + adapter_compose.REGION_END, 1),
+                     2, None),
+                    ("no region (the legacy rendering)", mg_legacy, 2, None)):
+                (mg / AGENTS_REL).write_bytes(raw)
+                try:
+                    code, out = capture(mg, False)
+                except Exception as exc:  # noqa: BLE001  measure() must map every input to an exit code
+                    code, out = "raised {}: {}".format(type(exc).__name__, exc), ""
+                got = demo_of(mg).get("delivered-prefix-obligations") if code == 0 else None
+                if code != want_code or got != want:
+                    failures.append("managed ({}): expected exit {} delivering {}, got exit {} delivering "
+                                    "{}\n{}".format(label, want_code, want, code, got, out))
+                elif code == 0:
+                    code, out = capture(mg, True)
+                    if code != 0:
+                        failures.append("managed ({}): --check after generate expected exit 0, got {}\n{}".format(
+                            label, code, out))
+        finally:
+            adapter_compose.PACK_IMMUTABLE_TARGETS = saved_immutable
+        # With the shipped policy the same managed region is refused at registry load: exit 2 in both modes.
+        (mg / AGENTS_REL).write_bytes(region)
+        for check in (False, True):
             try:
-                code, out = capture(mg, False)
+                code, out = capture(mg, check)
             except Exception as exc:  # noqa: BLE001  measure() must map every input to an exit code
                 code, out = "raised {}: {}".format(type(exc).__name__, exc), ""
-            got = demo_of(mg).get("delivered-prefix-obligations") if code == 0 else None
-            if code != want_code or got != want:
-                failures.append("managed ({}): expected exit {} delivering {}, got exit {} delivering {}\n{}".format(
-                    label, want_code, want, code, got, out))
-            elif code == 0:
-                code, out = capture(mg, True)
-                if code != 0:
-                    failures.append("managed ({}): --check after generate expected exit 0, got {}\n{}".format(
-                        label, code, out))
+            if code != 2 or "pack-immutable" not in out:
+                failures.append("managed (pack-immutable, {}): expected exit 2 naming the class, got exit {}\n"
+                                "{}".format("--check" if check else "write", code, out))
 
         # 8. A rule corpus that is a symlink to the corpus moved elsewhere inside the root is read (exit 0, the
         #    demonstration written); one to the corpus moved outside the root (so following it would build

@@ -12,7 +12,7 @@ entrypoint = "tools/gen_agents.py"
 semantics-revision = 2
 targets = ["AGENTS.md"]
 closure = ["tools/gen_agents.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/gen_adapters.py", "tools/gen_rules.py"]
-code-digest = "02a75bb18dd0c79f7032375f6fa659f4fb8512a88f0cf654eca26d71efe54efe"
+code-digest = "820660f06f564b28db4b724747894e90b2075339da74d1b376a340fcd0cc26ed"
 
 [[renderer]]
 renderer-id = "adapters"
@@ -20,7 +20,7 @@ entrypoint = "tools/gen_adapters.py"
 semantics-revision = 2
 targets = ["GEMINI.md", ".github/copilot-instructions.md"]
 closure = ["tools/gen_adapters.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/gen_agents.py", "tools/gen_rules.py"]
-code-digest = "4de2628b209262548a5c97e02d7d2727209baacc2823830317f4a1bddc9d5a12"
+code-digest = "d2b7f654492df054533d300aa2dbea9d9ca9848e8f1314fac03b50fc5ba546fb"
 
 [[renderer]]
 renderer-id = "claude"
@@ -28,7 +28,7 @@ entrypoint = "tools/gen_claude.py"
 semantics-revision = 1
 targets = [".claude/RULES-INDEX.md", "CLAUDE.md"]
 closure = ["tools/gen_claude.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_rules.py"]
-code-digest = "730d3d067b5f2936eaaeb6c63621584102bcba01db97589a9e61cc14248b3037"
+code-digest = "bb647e5a74c521daf7fe274ac83848cae6d1261f28dbba22e3fa95e6d74273ce"
 
 [[renderer]]
 renderer-id = "cursor"
@@ -52,7 +52,7 @@ entrypoint = "tools/gen_skill.py"
 semantics-revision = 2
 targets = ["site/downloads/aiqt/", "site/downloads/aiqt-instructions.md", "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.6.zip", "plugin/aiqt/skills/"]
 closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/build_plugin_release.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
-code-digest = "be5e7663acda577c4e6455fb67c122a1263151ab13b5a1b9b6c34b2292706b07"
+code-digest = "18eb8410055dbb2a875807606091248bea91cb599f2645240f1bf141fa4c5631"
 
 [[renderer]]
 renderer-id = "worker-pack"

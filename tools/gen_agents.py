@@ -294,7 +294,7 @@ def main():
 #   T33 a foreign file put at the temporary name after its creation, then a failed rename: exit 2, the
 #       target unchanged, the foreign file kept and its name given in the refusal (nothing is unlinked).
 #   T34 descriptor accounting: the descriptors open after every other vector (T1-T33, then T35 to T38
-#       and T40 to T51, which run before it) are the ones open before them, so a close dropped on any
+#       and T40 to T53, which run before it) are the ones open before them, so a close dropped on any
 #       ordinary success or error path fails. Each enumeration must contain a sentinel descriptor opened for it: a listing
 #       that cannot be made (neither /proc/self/fd nor /dev/fd), one that omits the sentinel, a
 #       sentinel that cannot be opened (an unopenable /dev/null), and a sentinel whose close fails
@@ -387,6 +387,16 @@ def main():
 #   T50 a write that lands other bytes is caught by the read-back: exit 2.
 #   T51 a composed registry over a file holding a region and adopter text still refuses the write.
 #   T45-T51 live in managed_layout_failures(ac, tmp), so a mutant engine module can be handed to them.
+#       Every target is pack-immutable (ac.PACK_IMMUTABLE_TARGETS), so the registry refuses the managed
+#       layout; managed_layout_failures empties that set for its own run alone (restored in a finally)
+#       to exercise the engine a future class change would reach.
+#   T52 the managed layout for each pack-immutable target, with every target named there: load_registry
+#       raises a ComposeError naming the target and the managed layout, and run() is exit 2 in both
+#       modes with the target named and nothing written (red without the refusal in load_registry,
+#       which accepts the registry and writes the region). PACK_IMMUTABLE_TARGETS must hold every target.
+#   T53 the legacy layout on every target is still accepted: load_registry gives every target legacy,
+#       and run() over the three targets writes them (exit 0), AGENTS.md the legacy rendering, and
+#       --check is then exit 0.
 #   The engine vectors T1-T39 keep drive() with corpus_bodies: the engine does not depend on the order.
 
 _APEX = ("---\ncorpus-id: prjint1\norigin: pack\nfamily: aiqt\napex: true\nslug: project-integrity\n---\n"
@@ -404,7 +414,20 @@ _BLOCK_Z = ("OPF-Z", "AGENTS.md", "after-rules", 1, "opf/blocks/z.md", _Z_INNER 
 
 def managed_layout_failures(ac, tmp):
     """T45-T51, the managed layout, driven through the engine module ac (so a mutant engine can stand in)
-    on synthetic trees under the existing directory tmp. Returns the failure strings."""
+    on synthetic trees under the existing directory tmp. Returns the failure strings. Every target is
+    pack-immutable, so load_registry refuses the managed layout (T52); these vectors admit it for their
+    run alone by emptying ac.PACK_IMMUTABLE_TARGETS, restored in a finally, so they exercise the engine a
+    future class change would reach, never the shipped policy."""
+    saved = ac.PACK_IMMUTABLE_TARGETS
+    ac.PACK_IMMUTABLE_TARGETS = frozenset()
+    try:
+        return _managed_layout_vectors(ac, tmp)
+    finally:
+        ac.PACK_IMMUTABLE_TARGETS = saved
+
+
+def _managed_layout_vectors(ac, tmp):
+    """The body of managed_layout_failures, run with the managed layout admitted."""
     import hashlib
     import io
     from contextlib import redirect_stderr, redirect_stdout
@@ -1651,6 +1674,48 @@ def self_test_main(nested_run=False):
         # T45-T51. The managed layout (managed_layout_failures, which a mutant engine can be handed).
         (tmp / "managed").mkdir()
         failures.extend(managed_layout_failures(ac, tmp / "managed"))
+        if ac.PACK_IMMUTABLE_TARGETS != frozenset(ac.TARGETS):
+            failures.append("T45-T51: PACK_IMMUTABLE_TARGETS was not restored: {!r}".format(
+                sorted(ac.PACK_IMMUTABLE_TARGETS)))
+
+        # T52. The managed layout is refused at registry load for every pack-immutable target, and every
+        #      target is pack-immutable: load_registry names the target and the layout, and run() is exit 2
+        #      in both modes with the target named and nothing written (red without the refusal, which
+        #      accepts the registry and writes the AIQT-PACK region into the absent target).
+        all_three = agents_only + adapter_pair
+        if ac.PACK_IMMUTABLE_TARGETS != frozenset(ac.TARGETS):
+            failures.append("T52: every adapter target must be pack-immutable, got {!r}".format(
+                sorted(ac.PACK_IMMUTABLE_TARGETS)))
+        for rel in ac.TARGETS:
+            root = tree(ac.registry_text([(rel, "managed")]), blocks=())
+            try:
+                ac.load_registry(root)
+                failures.append("T52 {}: load_registry accepted the managed layout".format(rel))
+            except ac.ComposeError as exc:
+                if rel not in str(exc) or "managed" not in str(exc) or "pack-immutable" not in str(exc):
+                    failures.append("T52 {}: the refusal does not name the target, the layout and the class: "
+                                    "{}".format(rel, exc))
+            for check in (True, False):
+                out = expect("T52 managed {}".format(rel), root, check, 2, targets=all_three)
+                if rel not in out or "pack-immutable" not in out:
+                    failures.append("T52 managed {} ({}): the output does not name the target as pack-immutable: "
+                                    "{}".format(rel, "--check" if check else "write", out.strip()))
+            if any(read(root / r) is not None for r, _h in all_three):
+                failures.append("T52 managed {}: a target was written".format(rel))
+
+        # T53. The legacy layout on every target is still accepted: load_registry gives every target legacy,
+        #      run() writes the three targets (exit 0, AGENTS.md the legacy rendering), and --check is 0.
+        root = tree(ac.registry_text(), blocks=())
+        try:
+            t53_layouts = ac.load_registry(root).layouts
+            if t53_layouts != {rel: "legacy" for rel in ac.TARGETS}:
+                failures.append("T53: load_registry did not give every target legacy: {!r}".format(t53_layouts))
+        except ValueError as exc:
+            failures.append("T53: load_registry refused the legacy layout: {}".format(exc))
+        expect("T53 legacy write", root, False, 0, targets=all_three, unchanged=False)
+        if read(root / AGENTS_REL) != legacy_golden:
+            failures.append("T53: AGENTS.md is not the legacy rendering: {!r}".format(read(root / AGENTS_REL)))
+        expect("T53 legacy --check", root, True, 0, targets=all_three)
 
         # T21. A write keeps the mode and leaves no temporary file; a failed rename leaves the target as it was.
         #      The umask is pinned (and restored) and the asserted mode holds execute bits, which the
@@ -2557,7 +2622,7 @@ def self_test_main(nested_run=False):
                             "cause must be exactly the ('bind', {}) pair, got {!r}".format(
                                 errno.EACCES, notes))
 
-        # T34. Descriptor accounting over every other vector (T1-T33, T35 to T38, T40 to T51). An enumeration
+        # T34. Descriptor accounting over every other vector (T1-T33, T35 to T38, T40 to T53). An enumeration
         #      open_fds cannot trust on either side (unavailable, omitting its sentinel, or with the
         #      sentinel unopenable or its close failed) is a named NOT RUN failure
         #      (fd_accounting_failure), never a pass: the PASS text claims no descriptor is left
@@ -3329,8 +3394,9 @@ def self_test_main(nested_run=False):
           "and replaces only that region with the adopter bytes around it kept byte for byte, refuses a "
           "missing, duplicated, nested, out-of-order or malformed region marker, a stray pack block outside "
           "the region, a CR or a hand edit inside it, and a file with no region that is not exactly the "
-          "pack's own rendering, and reads every write back; an unknown option to this generator or to "
-          "gen_adapters.py is exit 2 with the usage line and runs nothing.")
+          "pack's own rendering, and reads every write back, while the registry refuses the managed layout "
+          "for every pack-immutable target (exit 2, the target named) and still accepts legacy; an unknown "
+          "option to this generator or to gen_adapters.py is exit 2 with the usage line and runs nothing.")
     return 0
 
 

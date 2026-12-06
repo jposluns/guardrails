@@ -1589,19 +1589,39 @@ def self_test_main():
             # Drift with no refusal reason (each red when _managed_stale is reduced to its reason term).
             ("managed-region-stale", region_stale, 1, FAIL),
             ("managed-region-unwrapped-legacy", region_unwrapped, 1, FAIL)]
-        for label, mutate, want_code, want in managed_cases:
-            mtree = tmp / ("adapter-" + label)
-            mtree.mkdir()
-            corpus = _build_conformant(mtree)
-            _write_adapters(mtree, corpus, registry_text=managed_reg)
-            if not (mtree / "AGENTS.md").read_bytes().startswith(adapter_compose.REGION_BEGIN + b"\n"):
-                failures.append("adapter ({}): fixture AGENTS.md is not a managed region".format(label))
-            if mutate is not None:
-                mutate(mtree, corpus)
-            code, out = run_capture(mtree)
-            if code != want_code or status_of(out, "C2") != want:
-                failures.append("adapter ({}) expected exit {} + C2 {}, got exit {}:\n{}".format(
-                    label, want_code, want, code, out))
+        # Every target is pack-immutable, so the registry refuses the managed layout (the next case); these
+        # cases admit it for their run alone by emptying PACK_IMMUTABLE_TARGETS, restored in the finally, so
+        # they judge the C2 path a future class change would reach.
+        saved_immutable = adapter_compose.PACK_IMMUTABLE_TARGETS
+        adapter_compose.PACK_IMMUTABLE_TARGETS = frozenset()
+        try:
+            for label, mutate, want_code, want in managed_cases:
+                mtree = tmp / ("adapter-" + label)
+                mtree.mkdir()
+                corpus = _build_conformant(mtree)
+                _write_adapters(mtree, corpus, registry_text=managed_reg)
+                if not (mtree / "AGENTS.md").read_bytes().startswith(adapter_compose.REGION_BEGIN + b"\n"):
+                    failures.append("adapter ({}): fixture AGENTS.md is not a managed region".format(label))
+                if mutate is not None:
+                    mutate(mtree, corpus)
+                code, out = run_capture(mtree)
+                if code != want_code or status_of(out, "C2") != want:
+                    failures.append("adapter ({}) expected exit {} + C2 {}, got exit {}:\n{}".format(
+                        label, want_code, want, code, out))
+        finally:
+            adapter_compose.PACK_IMMUTABLE_TARGETS = saved_immutable
+
+        # 2b'''. With the shipped policy (every target pack-immutable), a registry declaring the managed
+        #        layout is refused at load, so C2 reads it as MALFORMED (exit 2), never a pass: the tree is
+        #        written as a legacy install and then given the managed registry.
+        mrefused = tmp / "adapter-managed-refused"
+        mrefused.mkdir()
+        _write_adapters(mrefused, _build_conformant(mrefused))
+        mrefused.joinpath(*adapter_compose.REGISTRY_REL.split("/")).write_text(managed_reg, encoding="utf-8")
+        code, out = run_capture(mrefused)
+        if code != 2 or status_of(out, "C2") != MALFORMED:
+            failures.append("adapter (managed registry, pack-immutable targets) expected exit 2 + C2 MALFORMED, "
+                            "got exit {}:\n{}".format(code, out))
 
         # 2c. An orphaned .mdc inside the reserved Cursor subtree (no source rule) -> C2 FAIL.
         corphan = tmp / "cursor-orphan"

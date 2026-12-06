@@ -50,6 +50,11 @@ Layouts. The registry gives each of the three targets exactly one:
             is read. compose() judges the region it builds with locate_region and refuses one that would
             not read back as itself (a header line holding an AIQT-PACK marker), so an uncomposable
             managed target is exit 2 in --check and write mode alike, never drift.
+            load_registry refuses this layout (exit 2, naming the target) for every target in
+            PACK_IMMUTABLE_TARGETS, which today holds all three: a pack-immutable file may hold no
+            adopter bytes, and --check never compares the bytes outside the region. The managed engine
+            is reached only once a spec-level class change in .aiqt/core/ownership.toml, made together
+            with a reviewed change to PACK_IMMUTABLE_TARGETS, lets a target hold adopter bytes.
 The AIQT rules are fixed in code (the AIQT-RULES segment), never a registry row, so deleting a row can
 never drop the rules while the drift check stays green.
 
@@ -87,7 +92,7 @@ Registry fields. Every field is type-checked before it is used, so a wrong type 
 string or integer belongs) is a ComposeError naming the field, never a TypeError.
 
 Exit convention (run): 0 in sync or written; 1 drift (--check); 2 a missing, malformed or unreadable
-registry, block source, corpus or target, a symlinked or non-regular target, a write-mode refusal, or
+registry (a managed layout for a pack-immutable target included), block source, corpus or target, a symlinked or non-regular target, a write-mode refusal, or
 a failed write.
 
 DISCLOSED RESIDUALS. The digest is not a security boundary: anyone who can edit a block and its digest,
@@ -176,10 +181,17 @@ RULES_PARTS = (".aiqt", "core", "rules")
 # The three targets the registry must declare, exactly once each. Adding a target is a reviewed change
 # here and in the generator that renders it.
 TARGETS = ("AGENTS.md", "GEMINI.md", ".github/copilot-instructions.md")
+# The targets .aiqt/core/ownership.toml classes pack-immutable: today all three. load_registry refuses the
+# managed layout for each of them (fail closed, exit 2, naming the target): a managed file may hold adopter
+# bytes outside its AIQT-PACK region, which --check never compares, and a pack-immutable file may hold
+# none. Removing a target here is a reviewed change made only together with the spec-level class change in
+# ownership.toml that lets that file hold adopter bytes. Read at call time, so a self-test can admit the
+# managed layout for its own synthetic trees and restore this set afterwards.
+PACK_IMMUTABLE_TARGETS = frozenset(TARGETS)
 LAYOUTS = ("legacy", "composed", "managed")
 POSITIONS = ("before-rules", "after-rules")
-# Only pack-owned OPF blocks are accepted. AGENTS.md and GEMINI.md are pack-immutable, so adopter bytes
-# in them need a spec-level class change first.
+# Only pack-owned OPF blocks are accepted. All three targets are pack-immutable (PACK_IMMUTABLE_TARGETS),
+# so adopter bytes in them need a spec-level class change first.
 OWNERS = ("opf",)
 RULES_ID = "AIQT-RULES"
 RESERVED_PREFIX = "AIQT-"
@@ -359,6 +371,11 @@ def load_registry(root, absent_is_legacy=False):
             raise ComposeError("{}: target {} is declared twice".format(where, rel))
         if layout not in LAYOUTS:
             raise ComposeError("{}: target {} layout {!r} is not one of {}".format(where, rel, layout, LAYOUTS))
+        if layout == "managed" and rel in PACK_IMMUTABLE_TARGETS:
+            raise ComposeError("{}: target {} is pack-immutable (.aiqt/core/ownership.toml), so its layout may "
+                               "not be managed: a managed file may hold adopter bytes outside the {} region, "
+                               "which --check never compares; keep it legacy or composed until a spec-level "
+                               "class change lets it hold adopter bytes".format(where, rel, REGION_ID))
         layouts[rel] = layout
     if set(layouts) != set(TARGETS):
         raise ComposeError("{}: the targets must be exactly {}; missing {}".format(
