@@ -9,8 +9,8 @@ Python. For a chat assistant, use the skill or an instruction file instead: the
 
 | Package | For which assistant | What it contains |
 | --- | --- | --- |
-| The prompt below | A development assistant, such as Claude Code, Codex, Cursor or Copilot | Text you paste into the assistant. It proposes a plan to add the full AIQT rule set, with the hooks and checks that fit your project, and changes nothing until you approve the plan. |
-| The AIQT skill (zip download) | A chat assistant that accepts skills, such as Claude or ChatGPT | The chat skill: a zip of instructions holding AIQT's main principle and its chat security rules. |
+| The prompt below | A development assistant, such as Claude Code, Codex, Cursor or Copilot | Text you paste into the assistant. It asks the assistant for a plan to add the AIQT rules, hooks and checks that fit your project, and OPFiles by default, and to change nothing until you approve the plan. |
+| The AIQT skill (zip download) | A chat assistant that accepts skills, such as Claude or ChatGPT | The chat skill: a zip of instructions holding AIQT's main principle, its four facets and its chat security rules. |
 | The `aiqt` plugin | Claude Code | The same chat skill, installed as a Claude Code plugin. |
 | The `aiqt-hooks` plugin | Claude Code | Enforcement hooks: programs that check some of the assistant's actions and block or warn. Installing it also installs `aiqt`. |
 
@@ -42,12 +42,13 @@ install from. AIQT ships 2 Claude Code plugins in 1 plugin marketplace named `ai
 - `aiqt` holds the AIQT skill.
 - `aiqt-hooks` holds the Claude Code hooks. Installing it also installs `aiqt`.
 
-Neither plugin holds the full AIQT rule set. For that, paste [the prompt](#start-with-the-prompt) into
-Claude Code.
+Neither plugin holds the full AIQT rule set. For the AIQT rules, hooks and checks that fit your
+project, paste [the prompt](#start-with-the-prompt) into Claude Code.
 
 A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a
-command or edits a file. The hooks run code on your machine, so they are opt-in. Install `aiqt-hooks`
-only if you want them. The hooks need the Python version that [Python](#python) gives.
+command or edits a file. The hooks run code on your machine, so they are opt-in: installing `aiqt-hooks`
+is the opt-in. Install it only if you want them. The hooks need the Python version that
+[Python](#python) gives.
 
 ### Install from the project repository
 
@@ -67,8 +68,7 @@ In Claude Code, type the first command below, then one of the 2 install commands
 
 Most hooks are on as soon as you install `aiqt-hooks`. You do not need to turn them on. One hook,
 `console-prefix-pretool`, stays off until you turn it on (see below). Some hooks do nothing until your
-project has a file or setting that the hook names. To remove the hooks, uninstall the `aiqt-hooks`
-plugin in Claude Code, from the `aiqt` marketplace you installed it from.
+project has a file or setting that the hook names.
 
 - Most hooks block or warn, but only on the specific actions they are built to catch.
 - Some act only in projects that have committed a file they read.
@@ -83,6 +83,12 @@ an informational note. To enable it, edit your Claude Code settings file.
 [Its entry in the enforcement register](https://aiqt.ai/enforcement#mechanism-hook-console-prefix-pretool)
 says exactly what to add, and gives its technical limits.
 
+To remove the hooks, uninstall the `aiqt-hooks` plugin in Claude Code, from the `aiqt` marketplace you
+installed it from. That removes the hooks the plugin turns on. It does not remove an entry you added to
+your settings file to turn on `console-prefix-pretool`: that entry is yours, not the plugin's, so delete
+it yourself. Not yet checked: whether uninstalling `aiqt-hooks` also removes the `aiqt` plugin that came
+with it. To remove the skill too, uninstall `aiqt` as well.
+
 ### If you also have the skill installed on its own
 
 Do not install the AIQT skill on its own beside the `aiqt` plugin.
@@ -90,7 +96,7 @@ Do not install the AIQT skill on its own beside the `aiqt` plugin.
 Also have the AIQT skill installed on its own, as a personal, project or organization skill? Claude Code
 loads both copies, and you will see the skill twice. The plugin copy is the one named `/aiqt:aiqt`. The
 other is your standalone copy. With `aiqt-hooks` installed, a notice at the start of each session names
-each standalone copy it finds. You can remove the standalone copy, or keep it if you want it.
+each standalone copy it finds. Remove the standalone copy. If you keep it, the notice names it.
 
 ### Plugin manifests
 
