@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "9379a0fa98a5337b4e57644a42a102f97f6c18bdfb29c31d4e7eaac6fa8fec2d"
+tree-sha256 = "4902c5a5cc38bf370ea8af00b1d840baff6cd915d4f664ba12cc5b4ba7912e83"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2492,8 +2492,8 @@ sha256 = "3a25a231578a7af40b9e28e30f015f0d1ddffe62756c8970afbc69404a037659"
 
 [[sources]]
 path = "RELEASING.md"
-bytes = 54984
-sha256 = "3b36cb1086a984cdf1b4ef0fec1385e1520fab1c89678737cd1ac42d6462d8cf"
+bytes = 58996
+sha256 = "40b0c9d81e1cb7fdae2f4072a67435cf1594956415605aa00c5e9684443718d5"
 
 [[sources]]
 path = "ROADMAP.md"
