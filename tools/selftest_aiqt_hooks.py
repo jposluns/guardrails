@@ -24084,6 +24084,58 @@ _GD_MSG_AMBIENT_ROWS = (
     ("allow-x-ambient-cosmetic", {"GIT_AUTHOR_NAME": "x"}, 'git -C {T} commit -m "restore the cache"', "allow",
      ""),
 )
+# (gd-cpath-*) The plain value of a -C, --git-dir or --work-tree global option is data too (A REPOSITORY PATH IS
+# DATA TOO in the hook): {K} is a dirty target repository whose last path component is clean-wt, {G} its git dir,
+# {R} the same path unquoted (written inside double quotes), and {B} a second repository at stash/branch, so a
+# work-losing keyword stands only as a component of the path. Each allow row was denied at the pin as a
+# redirected subcommand outside the recognized lossy-verb set ('commit' or 'tag'), because the raw keyword scan
+# read the path; it is now a silent allow with no new recovery ref. Each deny row keeps its pin outcome and
+# reason: a real lossy subcommand, a quote-fragmented verb or a flagged subcommand outside the recognized set under
+# the same path, an inline alias, a path value with an unquoted character outside the plain literal class (a
+# tilde or '^'), eval, 'bash -c' and 'sh -c' text, a compound or cd-first spelling, a keyword outside the path
+# value, and every bound of the message reading (a leading assignment, -c, another global option, an option
+# the reading does not recognize, a non-cosmetic ambient GIT_* variable). Every row runs in the foreground and as
+# a background dispatch (run_in_background true) with every non-cosmetic ambient GIT_* variable removed, plus
+# the row's own (_GD_CPATH_AMBIENT_ROWS), and the session directory is the gd-unstripped repository.
+_GD_CPATH_ROWS = (
+    ("allow-c-message", "git -C {K} commit -m msg", "allow", ""),
+    ("allow-c-am", "git -C {K} commit -am msg", "allow", ""),
+    ("allow-c-no-message", "git -C {K} commit -a", "allow", ""),
+    ("allow-c-amend", "git -C {K} commit --amend -m msg", "allow", ""),
+    ("allow-c-keyword-message", 'git -C {K} commit -m "restore the cache"', "allow", ""),
+    ("allow-c-dq-path", 'git -C "{R}" commit -m msg', "allow", ""),
+    ("allow-c-two", "git -C {B} -C {K} commit -m msg", "allow", ""),
+    ("allow-c-branch-path", "git -C {B} commit -m msg", "allow", ""),
+    ("allow-c-tag", "git -C {K} tag -a v9 -m notes", "allow", ""),
+    ("allow-git-dir-eq", "git --git-dir={G} commit -m msg", "allow", ""),
+    ("allow-git-dir-sep", "git --git-dir {G} commit -m msg", "allow", ""),
+    ("allow-work-tree-eq", "git --git-dir={G} --work-tree={K} commit -m msg", "allow", ""),
+    ("allow-work-tree-sep", "git -C {K} --work-tree {K} commit -m msg", "allow", ""),
+    ("deny-c-reset", "git -C {K} reset --hard", "deny", "prsunc"),
+    ("deny-c-frag-reset", 'git -C {K} re""set --hard', "deny", "prsunc"),
+    ("deny-c-checkout-index", "git -C {K} checkout-index -a -f", "deny", "outside the recognized lossy-verb set"),
+    ("deny-c-alias", "git -C {K} -c alias.ci=commit ci -m msg", "deny", "git alias"),
+    ("deny-c-tilde", "git -C ~/clean-wt commit -m msg", "deny", "outside the recognized lossy-verb set"),
+    ("deny-c-caret", "git -C {K}^x commit -m msg", "deny", "outside the recognized lossy-verb set"),
+    ("deny-git-dir-tilde", "git --git-dir=~/clean-wt/.git commit -m msg", "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-c-eval", "eval 'git -C {K} commit -m msg'", "deny", "closed allowlist grammar"),
+    ("deny-c-bash-c", "bash -c 'git -C {K} commit -m msg'", "deny", "closed allowlist grammar"),
+    ("deny-c-sh-c", "sh -c 'git -C {K} commit -m msg'", "deny", "closed allowlist grammar"),
+    ("deny-c-compound", "git -C {K} commit -m msg && git -C {K} status", "deny", "closed allowlist grammar"),
+    ("deny-c-cd-first", "cd {K} && git commit -m msg", "deny", "closed allowlist grammar"),
+    ("deny-c-operand", "git -C {K} commit -m ok reset", "deny", "outside the recognized lossy-verb set"),
+    ("deny-c-signoff", "git -C {K} commit -s -m msg", "deny", "outside the recognized lossy-verb set"),
+    ("deny-c-assign", "LC_ALL=C git -C {K} commit -m msg", "deny", "outside the recognized lossy-verb set"),
+    ("deny-c-config", "git -C {K} -c core.hooksPath=hooks commit -m msg", "deny",
+     "outside the recognized lossy-verb set"),
+    ("deny-c-namespace", "git -C {K} --namespace=x commit -m msg", "deny", "outside the recognized lossy-verb set"),
+)
+_GD_CPATH_AMBIENT_ROWS = (
+    ("deny-c-ambient-template-dir", {"GIT_TEMPLATE_DIR": "tpl"}, "git -C {K} commit -m msg", "deny",
+     "outside the recognized lossy-verb set"),
+    ("allow-c-ambient-cosmetic", {"GIT_AUTHOR_NAME": "x"}, "git -C {K} commit -m msg", "allow", ""),
+)
 
 
 def _gd_msg_failures(outcome, target):
@@ -24115,6 +24167,50 @@ def _gd_msg_failures(outcome, target):
             failures.append("(gd-msg-{}) expected {}{}; got {!r}".format(
                 name, want, " (a silent allow, no new recovery ref)" if want == "allow"
                 else " naming {!r}".format(needle), got))
+    return failures
+
+
+def _gd_cpath_failures(session, target, second):
+    """The (gd-cpath-*) failures: each row of _GD_CPATH_ROWS (with no ambient variable) and of
+    _GD_CPATH_AMBIENT_ROWS (with its own), each judged twice, as a foreground call and as a background dispatch
+    (run_in_background true), on git_discard with session as the session directory, {K}, {G}, {R} and {B}
+    replaced as _GD_CPATH_ROWS says. Every non-cosmetic ambient GIT_* variable is removed around each call and
+    restored after it. An allow row passes as a silent allow with no new recovery ref in the session or either
+    target repository; a deny row passes as a deny whose reason holds its needle."""
+    failures = []
+    subs = (("{K}", shlex.quote(str(target))), ("{G}", shlex.quote(str(target / ".git"))),
+            ("{R}", str(target)), ("{B}", shlex.quote(str(second))))
+    rows = [(name, {}, command, want, needle) for name, command, want, needle in _GD_CPATH_ROWS]
+    for name, env, command, want, needle in rows + list(_GD_CPATH_AMBIENT_ROWS):
+        for key, value in subs:
+            command = command.replace(key, value)
+        for mode, extra in (("fg", {}), ("bg", {"run_in_background": True})):
+            saved = {key: os.environ.pop(key) for key in list(os.environ)
+                     if key.startswith("GIT_") and key not in aiqt_hooks._COSMETIC_GIT_VARS}
+            os.environ.update(env)
+            try:
+                before = {repo: set(_recovery_refs(repo)) for repo in (session, target, second)}
+                tool_input = {"command": command}
+                tool_input.update(extra)
+                res = aiqt_hooks.git_discard({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                              "tool_input": tool_input, "cwd": str(session)})
+                new = sorted(ref for repo in (session, target, second)
+                             for ref in set(_recovery_refs(repo)) - before[repo])
+            finally:
+                for key in env:
+                    os.environ.pop(key, None)
+                os.environ.update(saved)
+            obj = res[1] if isinstance(res[1], dict) else {}
+            reason = (obj.get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+            decision = (obj.get("hookSpecificOutput") or {}).get("permissionDecision")
+            if want == "allow":
+                bad = tuple(res) != (0, None, None) or bool(new)
+            else:
+                bad = decision != "deny" or needle not in reason
+            if bad:
+                failures.append("(gd-cpath-{}-{}) expected {}{}; got {!r} with new recovery refs {!r}".format(
+                    name, mode, want, " (a silent allow, no new recovery ref)" if want == "allow"
+                    else " naming {!r}".format(needle), res, new))
     return failures
 
 
@@ -34546,6 +34642,13 @@ def _main_isolated(monitor):
         # silent allow with no new recovery ref, and each deny row keeps its deny and its reason
         # (_GD_MSG_AMBIENT_ROWS too, each with its own ambient variable).
         failures.extend(_gd_msg_failures(_gd6_outcome, gd7_target))
+        # (gd-cpath-*) The plain value of a -C, --git-dir or --work-tree option is data, not scope
+        # (_GD_CPATH_ROWS): a keyword that stands only as a component of that path no longer denies a commit or a
+        # tag, foreground or background, and every deny row keeps its deny and its reason.
+        gd_cpath_target = _init_repo(tmp / "gd-cpath" / "clean-wt")
+        (gd_cpath_target / "file.txt").write_text("target change\n", encoding="utf-8")
+        gd_cpath_second = _init_repo(tmp / "gd-cpath" / "stash" / "branch")
+        failures.extend(_gd_cpath_failures(gd6_repo, gd_cpath_target, gd_cpath_second))
 
         # === L11: additional diff-source vectors (the AIRTIGHT-NARROW contract) =======================
         dexpect("(l11-d1) bare git diff denies", "git diff", "deny")
