@@ -13,10 +13,11 @@ source with no split) with its title demoted to a section heading; then, after t
 layer of every rule using the `## Detail` split, in the same order, each under its demoted title with
 DETAIL_SUFFIX. So every rule's core layer comes before any rule's detail layer: a reader capped at a byte
 limit receives detail text only when the limit lies past the end of the last rule's core, and no rule text
-is left out. The layout (legacy,
-or composed with reviewed blocks around the rules) comes from the block registry
+is left out. The layout (legacy, composed with reviewed blocks around the rules, or managed: the composed
+bytes inside one AIQT-PACK region with adopter text around it) comes from the block registry
 .aiqt/core/adapter-blocks.toml through tools/_adapter_compose.py, the engine this generator shares with
-gen_adapters.py. --check drift-gates AGENTS.md byte for byte; exit 2 on a malformed source or registry, a
+gen_adapters.py. --check drift-gates AGENTS.md byte for byte (a managed target: its region only); exit 2
+on a malformed source or registry, a
 symlinked target, an absent rule corpus (nothing is deleted), or a write that would erase a hand edit in a
 composed-layout target. A legacy-layout target is refused only when it holds a pasted marker-like line;
 any other hand edit in it is lost on regeneration, though --check still reports it as drift.
@@ -292,9 +293,9 @@ def main():
 #       only once the probe's open is entered supplies a reader, so a blocking open cannot hang the run.
 #   T33 a foreign file put at the temporary name after its creation, then a failed rename: exit 2, the
 #       target unchanged, the foreign file kept and its name given in the refusal (nothing is unlinked).
-#   T34 descriptor accounting: the descriptors open after every other vector (T1-T33, then T35 to T38,
-#       which run before it) are the ones open before them, so a close dropped on any ordinary success or
-#       error path fails. Each enumeration must contain a sentinel descriptor opened for it: a listing
+#   T34 descriptor accounting: the descriptors open after every other vector (T1-T33, then T35 to T38
+#       and T40 to T53, which run before it) are the ones open before them, so a close dropped on any
+#       ordinary success or error path fails. Each enumeration must contain a sentinel descriptor opened for it: a listing
 #       that cannot be made (neither /proc/self/fd nor /dev/fd), one that omits the sentinel, a
 #       sentinel that cannot be opened (an unopenable /dev/null), and a sentinel whose close fails
 #       (attempted exactly once, never blindly retried) are each None, and a None on either side of
@@ -361,6 +362,41 @@ def main():
 #   T44 with the corpus a symlink to a directory inside the root and the list at .aiqt/core, run() through
 #       agents_corpus_bodies writes the listed-first order and --check is then exit 0 (red when the list is
 #       read beside the corpus's resolved path, where none exists).
+#   T45 managed layout: an absent file gets the region alone (both markers, the composed bytes inside);
+#       --check 0; idempotent; rules_start/rules_end bound AIQT-RULES inside the region.
+#   T46 adopter text (non-UTF-8, CRLF, its own marker pair, no final LF) above and below an in-sync region
+#       is not drift; a stale region (a block missing, the legacy rendering, empty) is drift, and a write
+#       replaces only the region, the adopter bytes kept byte for byte.
+#   T47 a hand edit inside the region: --check 1, write 2 naming the region.
+#   T48 a missing END, a missing BEGIN, END before BEGIN, a duplicated region, a duplicated END, a nested
+#       region, a CRLF, trailing-text or lower-case marker, a stray pack block, AIQT- marker (one no
+#       registry row names, too) or retired block marker outside the region in any letter case, a stray
+#       AIQT- marker led by a byte-order mark or a no-break space or with no colon, an
+#       AIQT-PACK marker with no colon, a misspelt keyword, three dashes, an underscore or a no-break
+#       space, a byte-order mark before BEGIN on line 1, and a CR inside it: --check 1, write 2, nothing
+#       written, the cause named; a lower-case region marker in a block source and a header line that
+#       would break the region are refused before any write, nothing written; that header line is exit 2
+#       under --check too (absent file or in-sync region), and compose() refuses it; a header line holding
+#       a CR, a byte-order mark or a NUL is exit 2 in both modes on an absent file; a near-miss region
+#       marker (no colon, a misspelt keyword, three dashes, a space inside AIQT PACK) in a block source or
+#       a rule body is refused as a marker-like line, exit 2 in both modes for a managed target and on
+#       write for a composed one, nothing written, and compose() refuses the rule body.
+#   T50 also: an exact write of a stale region is caught by the read-back finding the region again.
+#   T49 no region: the exact legacy or composed rendering becomes the region alone; any other file is
+#       --check 1 and write 2, nothing written.
+#   T50 a write that lands other bytes is caught by the read-back: exit 2.
+#   T51 a composed registry over a file holding a region and adopter text still refuses the write.
+#   T45-T51 live in managed_layout_failures(ac, tmp), so a mutant engine module can be handed to them.
+#       Every target is pack-immutable (ac.PACK_IMMUTABLE_TARGETS), so the registry refuses the managed
+#       layout; managed_layout_failures empties that set for its own run alone (restored in a finally)
+#       to exercise the engine a future class change would reach.
+#   T52 the managed layout for each pack-immutable target, with every target named there: load_registry
+#       raises a ComposeError naming the target and the managed layout, and run() is exit 2 in both
+#       modes with the target named and nothing written (red without the refusal in load_registry,
+#       which accepts the registry and writes the region). PACK_IMMUTABLE_TARGETS must hold every target.
+#   T53 the legacy layout on every target is still accepted: load_registry gives every target legacy,
+#       and run() over the three targets writes them (exit 0), AGENTS.md the legacy rendering, and
+#       --check is then exit 0.
 #   The engine vectors T1-T39 keep drive() with corpus_bodies: the engine does not depend on the order.
 
 _APEX = ("---\ncorpus-id: prjint1\norigin: pack\nfamily: aiqt\napex: true\nslug: project-integrity\n---\n"
@@ -374,6 +410,279 @@ _Z_INNER = "zulu line one\n\nzulu line two"
 # (id, target, position, order, source rel, source text)
 _BLOCK_A = ("OPF-A", "AGENTS.md", "before-rules", 1, "opf/blocks/a.md", _A_INNER + "\n")
 _BLOCK_Z = ("OPF-Z", "AGENTS.md", "after-rules", 1, "opf/blocks/z.md", _Z_INNER + "\n")
+
+
+def managed_layout_failures(ac, tmp):
+    """T45-T51, the managed layout, driven through the engine module ac (so a mutant engine can stand in)
+    on synthetic trees under the existing directory tmp. Returns the failure strings. Every target is
+    pack-immutable, so load_registry refuses the managed layout (T52); these vectors admit it for their
+    run alone by emptying ac.PACK_IMMUTABLE_TARGETS, restored in a finally, so they exercise the engine a
+    future class change would reach, never the shipped policy."""
+    saved = ac.PACK_IMMUTABLE_TARGETS
+    ac.PACK_IMMUTABLE_TARGETS = frozenset()
+    try:
+        return _managed_layout_vectors(ac, tmp)
+    finally:
+        ac.PACK_IMMUTABLE_TARGETS = saved
+
+
+def _managed_layout_vectors(ac, tmp):
+    """The body of managed_layout_failures, run with the managed layout admitted."""
+    import hashlib
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+
+    failures = []
+    prefix = "\n".join(HEADER) + "\n"
+
+    def seg(name, inner):
+        return ("<!-- " + name + ":BEGIN (generated sha256=" + hashlib.sha256(inner.encode("utf-8")).hexdigest()
+                + ") -->\n" + inner + "\n<!-- " + name + ":END -->")
+
+    inner = (prefix + seg("OPF-A", _A_INNER) + "\n\n" + seg("AIQT-RULES", _RULES_INNER) + "\n\n"
+             + seg("OPF-Z", _Z_INNER) + "\n").encode("utf-8")
+    begin, end = b"<!-- AIQT-PACK:BEGIN (generated) -->", b"<!-- AIQT-PACK:END -->"
+    region = begin + b"\n" + inner + end + b"\n"
+    legacy = (prefix + _RULES_INNER + "\n").encode("utf-8")
+    registry = ac.registry_text([(AGENTS_REL, "managed")], [_BLOCK_A, _BLOCK_Z])
+    # Adopter text: non-UTF-8 bytes, CRLF lines, trailing spaces, its own marker pair, no final LF.
+    above = b"# Team notes\r\n\r\nLatin-1 caf\xe9 here.  \n<!-- TEAM:BEGIN -->\nteam text\n<!-- TEAM:END -->\n\n"
+    below = b"\n## Team appendix\r\nlast line, no LF"
+    counter = [0]
+
+    def tree(agents, reg=registry, z_text=None):
+        # z_text: the OPF-Z block source text instead of the fixture's.
+        counter[0] += 1
+        root = tmp / "m{}".format(counter[0])
+        rdir = root / ".aiqt" / "core" / "rules"
+        rdir.mkdir(parents=True)
+        for i, text in enumerate((_APEX, _RULE)):
+            (rdir / "r{}.md".format(i)).write_text(text, encoding="utf-8")
+        (root / ".aiqt" / "core" / "adapter-blocks.toml").write_text(reg, encoding="utf-8")
+        for bid, _t, _p, _o, source, text in (_BLOCK_A, _BLOCK_Z):
+            (root / source).parent.mkdir(parents=True, exist_ok=True)
+            (root / source).write_text(z_text if bid == "OPF-Z" and z_text is not None else text,
+                                       encoding="utf-8")
+        if agents is not None:
+            (root / AGENTS_REL).write_bytes(agents)
+        return root
+
+    def read(root):
+        try:
+            return (root / AGENTS_REL).read_bytes()
+        except FileNotFoundError:
+            return None
+
+    def drive(label, root, check, want, after=None, says=None, header=HEADER, bodies=None):
+        # after: the AGENTS.md bytes required afterwards (None: unchanged); says: text the output must hold;
+        # bodies: rule bodies a stand-in corpus reader returns instead of the fixture corpus's.
+        before = read(root)
+        buf = io.StringIO()
+        reader = corpus_bodies if bodies is None else (lambda _src: list(bodies))
+        try:
+            with redirect_stdout(buf), redirect_stderr(buf):
+                code = ac.run(root, check, [(AGENTS_REL, header)], "tools/gen_agents.py", reader)
+        except Exception as exc:  # the engine must map every input error to an exit code, never raise
+            failures.append("{} ({}): raised {}: {}".format(label, "--check" if check else "write",
+                                                           type(exc).__name__, exc))
+            return
+        mode = "--check" if check else "write"
+        if code != want:
+            failures.append("{} ({}): expected exit {}, got {}: {}".format(label, mode, want, code,
+                                                                         buf.getvalue().strip()))
+        if read(root) != (before if after is None else after):
+            failures.append("{} ({}): AGENTS.md is not the expected bytes: {!r}".format(label, mode, read(root)))
+        if says is not None and says not in buf.getvalue():
+            failures.append("{} ({}): the output does not name {!r}: {}".format(label, mode, says,
+                                                                              buf.getvalue().strip()))
+
+    # T45. An absent file gets the region alone; --check 0; a rewrite changes nothing; the offsets bound
+    #      the AIQT-RULES inner text inside the region (red without the managed layout or with blocks
+    #      refused on a managed target: the registry is exit 2).
+    root = tree(None)
+    drive("T45 absent file", root, False, 0, after=region)
+    drive("T45 region alone", root, True, 0)
+    drive("T45 rewrite", root, False, 0)
+    try:
+        made = ac.compose(AGENTS_REL, HEADER, _BODIES, ac.load_registry(root))
+        if made.data[made.rules_start:made.rules_end] != _RULES_INNER.encode("utf-8"):
+            failures.append("T45: rules_start/rules_end do not bound the AIQT-RULES inner text in the region")
+    except ValueError as exc:
+        failures.append("T45: compose refused the managed layout: {}".format(exc))
+
+    # T46. Adopter text above and below an in-sync region is never drift and never rewritten; a stale
+    #      region (a declared block missing, the legacy rendering, or empty) is drift and a write replaces
+    #      only the region, the adopter bytes kept byte for byte (red when --check compares the whole file
+    #      or a write drops the adopter text).
+    drive("T46 adopter text around an in-sync region", tree(above + region + below), True, 0)
+    drive("T46 adopter text, rewrite", tree(above + region + below), False, 0)
+    no_z = begin + b"\n" + inner.split(b"\n\n<!-- OPF-Z:BEGIN")[0] + b"\n" + end + b"\n"
+    for label, stale in (("a declared block missing", no_z),
+                         ("the legacy rendering", begin + b"\n" + legacy + end + b"\n"),
+                         ("an empty region", begin + b"\n" + end + b"\n")):
+        root = tree(above + stale + below)
+        drive("T46 stale region, " + label, root, True, 1)
+        drive("T46 stale region, " + label, root, False, 0, after=above + region + below)
+        drive("T46 stale region, " + label + ", then", root, True, 0)
+
+    # T47. A hand edit inside the region is drift and refused, nothing written (red when the inner guard
+    #      is skipped: the edit is overwritten).
+    edited = above + region.replace(b"Rule text.", b"Rule text!", 1) + below
+    drive("T47 edit inside AIQT-RULES", tree(edited), True, 1)
+    drive("T47 edit inside AIQT-RULES", tree(edited), False, 2, says="AIQT-PACK region")
+
+    # T48. Marker refusals, each --check 1 and write 2 with nothing written, the cause named.
+    cr_inner = begin + b"\n" + inner.replace(b"Rule text.", b"Rule text.\r", 1) + end + b"\n"
+    marker_cases = (
+        ("a missing END", above + begin + b"\n" + inner + below, "missing END"),
+        ("a missing BEGIN", above + inner + end + b"\n" + below, "out-of-order"),
+        ("END before BEGIN", above + end + b"\n" + begin + b"\n" + inner + below, "out-of-order"),
+        ("a duplicated region", region + above + region, "duplicated AIQT-PACK BEGIN"),
+        ("a duplicated END", region + end + b"\n" + below, "duplicated AIQT-PACK END"),
+        ("a nested region", begin + b"\n" + region + end + b"\n", "nested"),
+        ("a CRLF marker", above + region.replace(begin + b"\n", begin + b"\r\n", 1), "malformed"),
+        ("a marker with trailing text", above + region.replace(end, end + b" x", 1), "malformed"),
+        ("a lower-case marker", above + region.replace(b"AIQT-PACK:END", b"aiqt-pack:END", 1), "malformed"),
+        ("a stray pack block below", region + seg("OPF-A", _A_INNER).encode("utf-8") + b"\n", "stray"),
+        ("a stray AIQT- marker above", b"<!-- AIQT-RULES:END -->\n" + region, "stray"),
+        # An AIQT- id that is no block, retired id or AIQT-RULES: only the reserved-prefix check refuses it.
+        ("a stray unregistered AIQT- marker above", b"<!-- AIQT-EXTRA:END -->\n" + region, "stray"),
+        ("a lower-case stray pack block marker above", b"<!-- OPF-A:end -->\n" + region, "stray"),
+        ("a mixed-case stray AIQT- marker below", region + b"<!-- aiqt-extra:Begin -->\n", "stray"),
+        # Stray pack block markers led by what REGION_LOOSE_RE tolerates (a byte-order mark, a no-break space)
+        # or with white space for the colon: still stray (red when NAME_LOOSE_RE takes only ASCII white space
+        # before the opener and needs the colon: the region is in sync, so --check is 0 and write 0).
+        ("a byte-order mark before a stray AIQT- marker above",
+         b"\xef\xbb\xbf<!-- AIQT-RULES:END -->\n" + region, "stray"),
+        ("a no-break space before a stray AIQT- marker below",
+         region + b"\xc2\xa0<!-- AIQT-RULES:BEGIN -->\n", "stray"),
+        ("a stray AIQT- marker with no colon above", b"<!-- AIQT-RULES END -->\n" + region, "stray"),
+        # Malformed AIQT-PACK markers beside a valid region, and a byte-order mark before BEGIN on line 1.
+        ("a region marker with no colon", b"<!-- AIQT-PACK BEGIN (generated) -->\n" + region, "malformed"),
+        ("a misspelt region marker", region + b"<!-- AIQT-PACK:ENDS -->\n", "malformed"),
+        ("a region marker with three dashes", b"<!--- AIQT-PACK:BEGIN (generated) -->\n" + region,
+         "malformed"),
+        ("an underscore region marker", region + b"<!-- AIQT_PACK:END -->\n", "malformed"),
+        ("a no-break space before a region marker", b"\xc2\xa0<!-- AIQT-PACK:END -->\n" + region, "malformed"),
+        ("a byte-order mark before BEGIN on line 1", b"\xef\xbb\xbf" + region + below,
+         "line 1 is a malformed AIQT-PACK marker"),
+        ("a CR inside the region", cr_inner, "carriage return"),
+        # A NUL inside a block whose digest still matches: only the strict-text check on the region refuses it.
+        ("a NUL inside the region", region.replace(seg("OPF-A", _A_INNER).encode("utf-8"),
+                                                   seg("OPF-A", "alpha" + chr(0) + " line").encode("utf-8"), 1),
+         "NUL"),
+    )
+    for label, data, cause in marker_cases:
+        drive("T48 " + label, tree(data), True, 1, says=cause)
+        drive("T48 " + label, tree(data), False, 2, says=cause)
+    # A retired id outside the region, in either letter case, is a stray pack block (red when retired ids
+    # are left out of the stray check: no other vector declares one).
+    retired_reg = ac.registry_text([(AGENTS_REL, "managed")], [_BLOCK_A, _BLOCK_Z], ["OLD-BLK"])
+    for label, data in (("a stray retired block marker above", b"<!-- OLD-BLK:END -->\n" + region),
+                        ("a lower-case stray retired block marker below", region + b"<!-- old-blk:begin -->\n")):
+        drive("T48 " + label, tree(data, reg=retired_reg), True, 1, says="stray")
+        drive("T48 " + label, tree(data, reg=retired_reg), False, 2, says="stray")
+    # A refusal happens before any write, never after it: a lower-case region marker in a block source is
+    # refused when the registry is read, and a header line that would break the region is refused by the
+    # pre-write judgement of the desired bytes; the file keeps its bytes (or stays absent) either way
+    # (red when the marker check is case-sensitive or the desired bytes are judged only after the write).
+    drive("T48 a lower-case region marker in a block source", tree(
+        above + region + below, z_text="zulu one\n<!-- AIQT-PACK:begin -->\nzulu two\n"), False, 2,
+        says="marker-like line")
+    drive("T48 a header line holding the END marker, absent file", tree(None), False, 2,
+          says="would not read back", header=tuple(HEADER) + ("<!-- AIQT-PACK:END -->",))
+    # Uncomposable output is malformed input, not drift: under --check a header line that breaks the region
+    # is exit 2, whether the file is absent or holds an in-sync region (red when --check folds the
+    # composition's own refusal into drift, exit 1). compose() itself refuses it, so a direct caller never
+    # receives region bytes locate_region would refuse.
+    end_header = tuple(HEADER) + ("<!-- AIQT-PACK:END -->",)
+    drive("T48 a header line holding the END marker, absent file", tree(None), True, 2,
+          says="would not read back", header=end_header)
+    drive("T48 a header line holding the END marker, in-sync region", tree(above + region + below), True, 2,
+          says="would not read back", header=end_header)
+    try:
+        ac.compose(AGENTS_REL, end_header, _BODIES, ac.load_registry(tree(None)))
+    except ac.ComposeError as exc:
+        if "would not read back" not in str(exc):
+            failures.append("T48: compose() refused a header holding the END marker without naming the "
+                            "read-back: {}".format(exc))
+    else:
+        failures.append("T48: compose() composed a managed region a header line breaks")
+    # A header line holding a CR, a byte-order mark or a NUL, absent file: compose() refuses it, exit 2 in
+    # both modes with nothing written, since _managed_splice would refuse that region on the next read (red
+    # without compose()'s strict-text check: the write is exit 0 and the next --check is drift, exit 1).
+    for bad_label, bad_line, bad_says in (("a CR", "Header line" + chr(0x0D), "carriage return"),
+                                          ("a byte-order mark", chr(0xFEFF) + "Header line", "byte-order mark"),
+                                          ("a NUL", "Header" + chr(0) + " line", "NUL")):
+        for bad_check in (False, True):
+            drive("T48 a header line holding " + bad_label + ", absent file", tree(None), bad_check, 2,
+                  says=bad_says, header=tuple(HEADER) + (bad_line,))
+    # A near-miss AIQT-PACK line (no colon, a misspelt keyword, three dashes, a space inside AIQT PACK),
+    # which the block-marker pattern does not match, in a block source or a rule body: refused as a
+    # marker-like line in both modes for a managed target and on write for a composed one, nothing written
+    # (red when sources and bodies are checked against the block-marker pattern alone: the managed --check
+    # is drift, exit 1, the managed write names only the read-back, and the composed write lands the line,
+    # exit 0).
+    composed_reg = ac.registry_text([(AGENTS_REL, "composed")], [_BLOCK_A, _BLOCK_Z])
+    near_misses = (("no colon", "<!-- AIQT-PACK BEGIN (generated) -->"),
+                   ("a misspelt keyword", "<!-- AIQT-PACK:ENDS -->"),
+                   ("three dashes", "<!--- AIQT-PACK:BEGIN (generated) -->"),
+                   ("a space inside AIQT PACK", "<!-- AIQT PACK:END -->"))
+    for label, line in near_misses:
+        z_text = "zulu one\n" + line + "\nzulu two\n"
+        for check in (True, False):
+            drive("T48 a near-miss region marker in a block source, " + label, tree(None, z_text=z_text),
+                  check, 2, says="marker-like line")
+        drive("T48 a near-miss region marker in a block source, composed target, " + label,
+              tree(None, reg=composed_reg, z_text=z_text), False, 2, says="marker-like line")
+        marked = [_BODIES[0], _BODIES[1] + "\n\n" + line]
+        for check in (True, False):
+            drive("T48 a near-miss region marker in a rule body, " + label, tree(None), check, 2,
+                  says="marker-like line", bodies=marked)
+        drive("T48 a near-miss region marker in a rule body, composed target, " + label,
+              tree(None, reg=composed_reg), False, 2, says="marker-like line", bodies=marked)
+        try:
+            ac.compose(AGENTS_REL, HEADER, marked, ac.load_registry(tree(None)))
+        except ac.ComposeError as exc:
+            if "marker-like line" not in str(exc) or line not in str(exc):
+                failures.append("T48: compose() refused the near-miss rule-body line {!r} without naming it: "
+                                "{}".format(line, exc))
+        else:
+            failures.append("T48: compose() composed a rule body holding the near-miss line {!r}".format(line))
+
+    # T49. No region: the exact legacy or composed rendering is pack-owned and becomes the region alone;
+    #      any other file is drift and refused, nothing written (red when the generator guesses where
+    #      adopter text ends, or refuses the pack's own rendering).
+    for label, whole in (("legacy", legacy), ("composed", inner)):
+        drive("T49 the exact " + label + " rendering", tree(whole), False, 0, after=region)
+    for label, whole in (("adopter text only", above + below), ("the legacy rendering plus text", legacy + below)):
+        drive("T49 " + label, tree(whole), True, 1, says="holds no AIQT-PACK region")
+        drive("T49 " + label, tree(whole), False, 2, says="holds no AIQT-PACK region")
+
+    # T50. The write is read back: a write landing other bytes is exit 2 naming the read-back (red without it).
+    real_write = ac._write_target
+    ac._write_target = lambda r, rel, data: real_write(r, rel, data[:-1])
+    try:
+        drive("T50 short write", tree(above + no_z + below), False, 2,
+              after=(above + region + below)[:-1], says="read back")
+    finally:
+        ac._write_target = real_write
+    # The read-back also finds the region again and compares it: desired bytes that land exactly but hold
+    # a stale region (here forced by standing in for managed_desired) are exit 2 (red when the read-back
+    # compares only back with desired).
+    real_desired = ac.managed_desired
+    ac.managed_desired = lambda current, composed, reg: (above + no_z + below, None)
+    try:
+        drive("T50 exact write of a stale region", tree(above + region + below), False, 2,
+              after=above + no_z + below, says="read back")
+    finally:
+        ac.managed_desired = real_desired
+
+    # T51. The composed layout keeps its whole-file rules: a composed registry over a file holding adopter
+    #      text around a region refuses the write (exit 2), nothing written.
+    drive("T51 composed target holding a region", tree(above + region + below,
+          reg=ac.registry_text([(AGENTS_REL, "composed")], [_BLOCK_A, _BLOCK_Z])), False, 2)
+    return failures
 
 
 def self_test_main(nested_run=False):
@@ -1362,6 +1671,52 @@ def self_test_main(nested_run=False):
                             "{!r}, headings {!r}\n{}".format(t44_codes, heads_of(read(root / AGENTS_REL)),
                                                              buf.getvalue()))
 
+        # T45-T51. The managed layout (managed_layout_failures, which a mutant engine can be handed).
+        (tmp / "managed").mkdir()
+        failures.extend(managed_layout_failures(ac, tmp / "managed"))
+        if ac.PACK_IMMUTABLE_TARGETS != frozenset(ac.TARGETS):
+            failures.append("T45-T51: PACK_IMMUTABLE_TARGETS was not restored: {!r}".format(
+                sorted(ac.PACK_IMMUTABLE_TARGETS)))
+
+        # T52. The managed layout is refused at registry load for every pack-immutable target, and every
+        #      target is pack-immutable: load_registry names the target and the layout, and run() is exit 2
+        #      in both modes with the target named and nothing written (red without the refusal, which
+        #      accepts the registry and writes the AIQT-PACK region into the absent target).
+        all_three = agents_only + adapter_pair
+        if ac.PACK_IMMUTABLE_TARGETS != frozenset(ac.TARGETS):
+            failures.append("T52: every adapter target must be pack-immutable, got {!r}".format(
+                sorted(ac.PACK_IMMUTABLE_TARGETS)))
+        for rel in ac.TARGETS:
+            root = tree(ac.registry_text([(rel, "managed")]), blocks=())
+            try:
+                ac.load_registry(root)
+                failures.append("T52 {}: load_registry accepted the managed layout".format(rel))
+            except ac.ComposeError as exc:
+                if rel not in str(exc) or "managed" not in str(exc) or "pack-immutable" not in str(exc):
+                    failures.append("T52 {}: the refusal does not name the target, the layout and the class: "
+                                    "{}".format(rel, exc))
+            for check in (True, False):
+                out = expect("T52 managed {}".format(rel), root, check, 2, targets=all_three)
+                if rel not in out or "pack-immutable" not in out:
+                    failures.append("T52 managed {} ({}): the output does not name the target as pack-immutable: "
+                                    "{}".format(rel, "--check" if check else "write", out.strip()))
+            if any(read(root / r) is not None for r, _h in all_three):
+                failures.append("T52 managed {}: a target was written".format(rel))
+
+        # T53. The legacy layout on every target is still accepted: load_registry gives every target legacy,
+        #      run() writes the three targets (exit 0, AGENTS.md the legacy rendering), and --check is 0.
+        root = tree(ac.registry_text(), blocks=())
+        try:
+            t53_layouts = ac.load_registry(root).layouts
+            if t53_layouts != {rel: "legacy" for rel in ac.TARGETS}:
+                failures.append("T53: load_registry did not give every target legacy: {!r}".format(t53_layouts))
+        except ValueError as exc:
+            failures.append("T53: load_registry refused the legacy layout: {}".format(exc))
+        expect("T53 legacy write", root, False, 0, targets=all_three, unchanged=False)
+        if read(root / AGENTS_REL) != legacy_golden:
+            failures.append("T53: AGENTS.md is not the legacy rendering: {!r}".format(read(root / AGENTS_REL)))
+        expect("T53 legacy --check", root, True, 0, targets=all_three)
+
         # T21. A write keeps the mode and leaves no temporary file; a failed rename leaves the target as it was.
         #      The umask is pinned (and restored) and the asserted mode holds execute bits, which the
         #      temporary file's creation mode (0o666 before the umask) can never supply, so a dropped
@@ -2267,7 +2622,7 @@ def self_test_main(nested_run=False):
                             "cause must be exactly the ('bind', {}) pair, got {!r}".format(
                                 errno.EACCES, notes))
 
-        # T34. Descriptor accounting over every other vector (T1-T33, T35 to T38). An enumeration
+        # T34. Descriptor accounting over every other vector (T1-T33, T35 to T38, T40 to T53). An enumeration
         #      open_fds cannot trust on either side (unavailable, omitting its sentinel, or with the
         #      sentinel unopenable or its close failed) is a named NOT RUN failure
         #      (fd_accounting_failure), never a pass: the PASS text claims no descriptor is left
@@ -3035,8 +3390,13 @@ def self_test_main(nested_run=False):
           "must-deliver list's rules, then the rest, while GEMINI.md and the Copilot instructions keep AIQT "
           "priority order, and an absent, symlinked or malformed list, or one naming an id outside the corpus, "
           "is exit 2 with AGENTS.md unchanged, while a corpus symlinked inside the root still finds the list "
-          "at .aiqt/core; an unknown option to this generator or to "
-          "gen_adapters.py is exit 2 with the usage line and runs nothing.")
+          "at .aiqt/core; the managed layout writes the AIQT-PACK region alone into an absent file, compares "
+          "and replaces only that region with the adopter bytes around it kept byte for byte, refuses a "
+          "missing, duplicated, nested, out-of-order or malformed region marker, a stray pack block outside "
+          "the region, a CR or a hand edit inside it, and a file with no region that is not exactly the "
+          "pack's own rendering, and reads every write back, while the registry refuses the managed layout "
+          "for every pack-immutable target (exit 2, the target named) and still accepts legacy; an unknown "
+          "option to this generator or to gen_adapters.py is exit 2 with the usage line and runs nothing.")
     return 0
 
 

@@ -289,14 +289,26 @@ def _list_status(listed_state):
     return status, "cannot read {}: {}".format(_must_deliver.DECL_REL, payload)
 
 
+def _managed_stale(current, composed, registry):
+    """True when a managed target's raw bytes would be drift under _adapter_compose.run() --check: the
+    same expression, over the same inputs, so C2 and the generators' --check give one verdict. Only the
+    AIQT-PACK region is compared; adopter text above or below it is never drift and never decoded. An
+    absent region, or any marker locate_region refuses, is drift (FAIL), as in --check."""
+    reason = adapter_compose.managed_desired(current, composed, registry)[1]
+    found = adapter_compose.locate_region(current, registry)[0]
+    return reason is not None or found is None or found.region != composed.data
+
+
 def _agents_drift(root, corpus, listed_state):
     """Mirror gen_agents.main()'s composition (_adapter_compose), re-rooted at root, comparing raw bytes.
     Absent AGENTS.md -> NOT APPLICABLE (the adopter did not install the Codex surface). An absent block
     registry reads as every target legacy (an install that predates the registry renders exactly that);
-    a malformed or unreadable registry or block source, or an AGENTS.md that is not valid UTF-8 ->
-    MALFORMED. The must-deliver list (listed_state, from _listed_state, required so no caller can fall back
-    to AIQT priority order by omission) orders the composition, and its absent (MALFORMED), unknown-id
-    (FAIL) and malformed (MALFORMED) states map through _LIST_STATUS."""
+    a malformed or unreadable registry or block source, or a legacy or composed AGENTS.md that is not
+    valid UTF-8 -> MALFORMED. A managed AGENTS.md is judged as gen_agents --check judges it
+    (_managed_stale): its AIQT-PACK region only, so adopter text around the region, in any encoding, is
+    neither drift nor MALFORMED. The must-deliver list (listed_state, from _listed_state, required so no
+    caller can fall back to AIQT priority order by omission) orders the composition, and its absent
+    (MALFORMED), unknown-id (FAIL) and malformed (MALFORMED) states map through _LIST_STATUS."""
     out = root / "AGENTS.md"
     if not out.exists():
         return (NA, "no AGENTS.md surface installed")
@@ -306,13 +318,18 @@ def _agents_drift(root, corpus, listed_state):
     listed = listed_state[1]  # only an "ok" list reaches here (_list_status)
     try:
         registry = adapter_compose.load_registry(root, absent_is_legacy=True)
-        content = adapter_compose.compose(gen_agents.AGENTS_REL, gen_agents.HEADER,
-                                          gen_agents.agents_ordered_bodies(corpus, listed), registry).data
+        composed = adapter_compose.compose(gen_agents.AGENTS_REL, gen_agents.HEADER,
+                                           gen_agents.agents_ordered_bodies(corpus, listed), registry)
         current = out.read_bytes()
-        current.decode("utf-8")  # an undecodable AGENTS.md is MALFORMED, as before the raw-byte compare
+        if composed.layout != "managed":
+            current.decode("utf-8")  # an undecodable AGENTS.md is MALFORMED, as before the raw-byte compare
     except (ValueError, OSError) as exc:
         return (MALFORMED, "cannot render/read AGENTS.md: {}".format(exc))
-    if current != content:
+    if composed.layout == "managed":
+        if _managed_stale(current, composed, registry):
+            return (FAIL, "AGENTS.md drift (its AIQT-PACK region)")
+        return (PASS, "AGENTS.md AIQT-PACK region matches regeneration")
+    if current != composed.data:
         return (FAIL, "AGENTS.md drift")
     return (PASS, "AGENTS.md matches regeneration")
 
@@ -321,7 +338,8 @@ def _adapter_drift(root, corpus, adapter):
     """Mirror gen_adapters for one adapter (GEMINI.md / .github/copilot-instructions.md), re-rooted at
     root, comparing raw bytes. Absent file -> NOT APPLICABLE (the adopter did not install that assistant's
     surface). An absent block registry reads as every target legacy; a malformed or unreadable registry or
-    block source, or a file that is not valid UTF-8 -> MALFORMED."""
+    block source, or a legacy or composed file that is not valid UTF-8 -> MALFORMED. A managed file is
+    judged as gen_adapters --check judges it (_managed_stale): its AIQT-PACK region only."""
     out = root.joinpath(*adapter["parts"])
     label = adapter["label"]
     parts = "/".join(adapter["parts"])
@@ -338,18 +356,25 @@ def _adapter_drift(root, corpus, adapter):
     # fail closed), independent of the Python version.
     try:
         current = out.read_bytes()
-        current.decode("utf-8")  # an undecodable adapter is MALFORMED, as before the raw-byte compare
     except FileNotFoundError:
         return (label, NA, "no {} surface installed".format(parts))
-    except (ValueError, OSError) as exc:
+    except OSError as exc:
         return (label, MALFORMED, "cannot read {}: {}".format(parts, exc))
     try:
         registry = adapter_compose.load_registry(root, absent_is_legacy=True)
-        content = adapter_compose.compose(parts, adapter["header"], gen_agents.ordered_bodies(corpus),
-                                          registry).data
+        composed = adapter_compose.compose(parts, adapter["header"], gen_agents.ordered_bodies(corpus),
+                                           registry)
     except (ValueError, OSError) as exc:
         return (label, MALFORMED, "cannot render {}: {}".format(parts, exc))
-    if current != content:
+    if composed.layout == "managed":
+        if _managed_stale(current, composed, registry):
+            return (label, FAIL, "{} drift (its AIQT-PACK region)".format(parts))
+        return (label, PASS, "{} AIQT-PACK region matches regeneration".format(parts))
+    try:
+        current.decode("utf-8")  # an undecodable adapter is MALFORMED, as before the raw-byte compare
+    except ValueError as exc:
+        return (label, MALFORMED, "cannot read {}: {}".format(parts, exc))
+    if current != composed.data:
         return (label, FAIL, "{} drift".format(parts))
     return (label, PASS, "{} matches regeneration".format(parts))
 
@@ -1507,6 +1532,97 @@ def self_test_main():
                 failures.append("adapter-registry ({}) expected exit {} + C2 {}, got exit {}:\n{}".format(
                     label, want_code, want, code, out))
 
+        # 2b''. The managed layout on all three targets. C2 judges a managed file as the generators' --check
+        #       does: only the AIQT-PACK region. Adopter text above or below the region, UTF-8 or not, is
+        #       C2 PASS on each surface (each case fails if C2 compares or decodes the whole file); an edit
+        #       inside the region, a file with no region, and a CRLF conversion (the marker lines are then
+        #       not exact) are C2 FAIL (exit 1), never MALFORMED and never a pass. So are two drifts that
+        #       managed_desired gives no refusal reason for: a well-formed region of an older composition, and
+        #       the pack's own legacy rendering with no region (only the region compare and the found-is-None
+        #       term catch them).
+        managed_reg = adapter_compose.registry_text([(rel, "managed") for rel in adapter_compose.TARGETS])
+
+        def with_adopter(rel, above, below=b""):
+            def mutate(b, _c):
+                f = b.joinpath(*rel.split("/"))
+                f.write_bytes(above + f.read_bytes() + below)
+            return mutate
+
+        def region_edit(b, _c):
+            f = b / "AGENTS.md"
+            raw = b"Adopter notes.\n\n" + f.read_bytes()
+            f.write_bytes(raw.replace(adapter_compose.REGION_END,
+                                      b"local edit\n" + adapter_compose.REGION_END, 1))
+
+        def region_stale(b, corpus):
+            # A well-formed region of an older composition (a rule the corpus no longer holds), adopter text
+            # above it: every marker exact and every digest its own, so managed_desired gives no refusal
+            # reason and only the region compare finds the drift.
+            bodies = gen_agents.agents_ordered_bodies(corpus, _fixture_listed(b, corpus))
+            old = adapter_compose.compose(gen_agents.AGENTS_REL, gen_agents.HEADER,
+                                          bodies + ["## A retired rule\n\nText the corpus no longer holds."],
+                                          adapter_compose.load_registry(b)).data
+            (b / "AGENTS.md").write_bytes(b"Adopter notes.\n\n" + old)
+
+        def region_unwrapped(b, corpus):
+            # The pack's own legacy rendering with no region: managed_desired rewrites it cleanly (no refusal
+            # reason) and locate_region finds no region, so only the found-is-None term finds the drift.
+            (b / "AGENTS.md").write_bytes(adapter_compose.compose(
+                gen_agents.AGENTS_REL, gen_agents.HEADER,
+                gen_agents.agents_ordered_bodies(corpus, _fixture_listed(b, corpus)),
+                adapter_compose.load_registry(b)).legacy)
+
+        managed_cases = [("managed", None, 0, PASS)]
+        for rel in adapter_compose.TARGETS:
+            tag = rel.replace("/", "_")
+            managed_cases += [
+                ("managed-adopter-text-" + tag,
+                 with_adopter(rel, b"# Adopter notes\n\nOur own text.\n\n", b"\nAdopter footer.\n"), 0, PASS),
+                ("managed-adopter-non-utf8-" + tag, with_adopter(rel, b"Adopter \xff\xfe bytes.\n", b"\x80\n"), 0,
+                 PASS)]
+        managed_cases += [
+            ("managed-region-edit", region_edit, 1, FAIL),
+            ("managed-region-missing", lambda b, _c: (b / "AGENTS.md").write_bytes(b"Adopter text only.\n"), 1,
+             FAIL),
+            ("managed-crlf", lambda b, _c: (b / "GEMINI.md").write_bytes(
+                (b / "GEMINI.md").read_bytes().replace(b"\n", b"\r\n")), 1, FAIL),
+            # Drift with no refusal reason (each red when _managed_stale is reduced to its reason term).
+            ("managed-region-stale", region_stale, 1, FAIL),
+            ("managed-region-unwrapped-legacy", region_unwrapped, 1, FAIL)]
+        # Every target is pack-immutable, so the registry refuses the managed layout (the next case); these
+        # cases admit it for their run alone by emptying PACK_IMMUTABLE_TARGETS, restored in the finally, so
+        # they judge the C2 path a future class change would reach.
+        saved_immutable = adapter_compose.PACK_IMMUTABLE_TARGETS
+        adapter_compose.PACK_IMMUTABLE_TARGETS = frozenset()
+        try:
+            for label, mutate, want_code, want in managed_cases:
+                mtree = tmp / ("adapter-" + label)
+                mtree.mkdir()
+                corpus = _build_conformant(mtree)
+                _write_adapters(mtree, corpus, registry_text=managed_reg)
+                if not (mtree / "AGENTS.md").read_bytes().startswith(adapter_compose.REGION_BEGIN + b"\n"):
+                    failures.append("adapter ({}): fixture AGENTS.md is not a managed region".format(label))
+                if mutate is not None:
+                    mutate(mtree, corpus)
+                code, out = run_capture(mtree)
+                if code != want_code or status_of(out, "C2") != want:
+                    failures.append("adapter ({}) expected exit {} + C2 {}, got exit {}:\n{}".format(
+                        label, want_code, want, code, out))
+        finally:
+            adapter_compose.PACK_IMMUTABLE_TARGETS = saved_immutable
+
+        # 2b'''. With the shipped policy (every target pack-immutable), a registry declaring the managed
+        #        layout is refused at load, so C2 reads it as MALFORMED (exit 2), never a pass: the tree is
+        #        written as a legacy install and then given the managed registry.
+        mrefused = tmp / "adapter-managed-refused"
+        mrefused.mkdir()
+        _write_adapters(mrefused, _build_conformant(mrefused))
+        mrefused.joinpath(*adapter_compose.REGISTRY_REL.split("/")).write_text(managed_reg, encoding="utf-8")
+        code, out = run_capture(mrefused)
+        if code != 2 or status_of(out, "C2") != MALFORMED:
+            failures.append("adapter (managed registry, pack-immutable targets) expected exit 2 + C2 MALFORMED, "
+                            "got exit {}:\n{}".format(code, out))
+
         # 2c. An orphaned .mdc inside the reserved Cursor subtree (no source rule) -> C2 FAIL.
         corphan = tmp / "cursor-orphan"
         corphan.mkdir()
@@ -2547,7 +2663,9 @@ def self_test_main():
           "a list state outside the status table MALFORMED, and the list state a required argument; a composed AGENTS.md passes, a local edit or a CRLF "
           "conversion fails, a missing block source, a wrong-typed registry field, a symlinked registry or "
           "an adapter that is not UTF-8 is MALFORMED, and an absent registry reads as every target legacy "
-          "(a composed AGENTS.md then fails, a legacy install passes); the hooks plugin "
+          "(a composed AGENTS.md then fails, a legacy install passes); a managed adapter is judged on its "
+          "AIQT-PACK region only (adopter text around it, UTF-8 or not, passes on each surface; an edit inside "
+          "it, a missing region or a CRLF conversion fails); the hooks plugin "
           "surface (C5) verifies when present, "
           "degrades to NOT APPLICABLE when the opt-in plugin is absent, and fails on drift, a hooks "
           "orphan, or an orphaned surface with no source; an adopter tree without the plugin run through "

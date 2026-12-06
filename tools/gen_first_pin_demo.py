@@ -24,8 +24,11 @@ closed), then the detail section (gen_agents.detail_body_of) of every split rule
 separated by blank lines; the block registry (.aiqt/core/adapter-blocks.toml, composed by tools/_adapter_compose.py)
 may wrap that rule region in an AIQT-RULES block with reviewed blocks before or after it. A rule's span is
 the byte range of its core body, UTF-8 encoded, inside the AGENTS.md bytes. It is located only after
-AGENTS.md is proven to be byte-identical to the composition of the same corpus and registry (so the file
-is that rendering and nothing else), by an in-order scan of the rule region alone that requires each core
+AGENTS.md is proven to be the composition of the same corpus and registry: byte-identical to it for a
+legacy or composed AGENTS.md (so the file is that rendering and nothing else), and for a managed one its
+one AIQT-PACK region byte-identical to the fresh region, the adopter bytes around it never decoded and the
+length of those above it added to every offset. The spans are found by an in-order scan of the rule region
+alone that requires each core
 body to occur EXACTLY ONCE in it and every gap between consecutive spans to be whitespace only, and the
 rest of the region after the last core body to be exactly the detail sections, in order, each once, with
 whitespace-only gaps; offsets are then made absolute, so a block before the rules moves every span against
@@ -106,9 +109,11 @@ class DemoError(ValueError):
     """An unreadable or ambiguous input; the caller maps it to exit 2."""
 
 
-def read_agents(path):
-    """The raw AGENTS.md bytes. Absent, a symlink or non-regular entry, unreadable, or not valid UTF-8 is a
-    DemoError: the demonstration is bound to these exact bytes, so nothing else may stand in for them."""
+def read_agents(path, utf8=True):
+    """The raw AGENTS.md bytes. Absent, a symlink or non-regular entry, unreadable, or (with utf8) not valid
+    UTF-8 is a DemoError: the demonstration is bound to these exact bytes, so nothing else may stand in for
+    them. measure() reads with utf8 False and applies require_utf8 itself to a legacy or composed AGENTS.md
+    only, since a managed one may hold adopter text in any encoding around its AIQT-PACK region."""
     try:
         st = os.lstat(path)
     except FileNotFoundError:
@@ -121,11 +126,17 @@ def read_agents(path):
         raw = path.read_bytes()
     except OSError as exc:
         raise DemoError("{} is unreadable ({})".format(AGENTS_REL, exc))
+    if utf8:
+        require_utf8(raw)
+    return raw
+
+
+def require_utf8(raw):
+    """A DemoError when the AGENTS.md bytes are not valid UTF-8."""
     try:
         raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise DemoError("{} is not valid UTF-8 ({})".format(AGENTS_REL, exc))
-    return raw
 
 
 def rule_spans(agents, rules, details=()):
@@ -192,7 +203,7 @@ def measure(root):
     [(rule_id, start, end)] in AGENTS.md order with absolute UTF-8 byte offsets and end exclusive.
     The ONE span algorithm this generator and tools/check_must_deliver.py share. Raises DemoError (or
     the corpus loader's ValueError/OSError) on an unreadable or ambiguous input."""
-    agents = read_agents(root / AGENTS_REL)
+    agents = read_agents(root / AGENTS_REL, utf8=False)
     src_dir = root.joinpath(*RULES_PARTS)
     # dir_or_absent (not is_dir): a corpus that is there but cannot be read as a directory (a
     # regular file, or a symlink that is dangling, whose target is not a directory or resolves outside the
@@ -210,11 +221,26 @@ def measure(root):
     # core bodies in that order and then the detail sections in that same order (bodies_of_pairs).
     listed = _must_deliver.listed_ids(root / _must_deliver.DECL_REL, [str(fm["corpus-id"]) for _src, fm in pairs])
     pairs.sort(key=lambda pf: gen_agents.agents_key(pf[1], listed))
-    composed = adapter_compose.compose(AGENTS_REL, gen_agents.HEADER, gen_agents.bodies_of_pairs(pairs),
-                                       adapter_compose.load_registry(root))
-    if composed.data != agents:
-        raise DemoError("{} is not the gen_agents rendering of the rule corpus and the block registry (run "
-                        "tools/gen_agents.py); the rule spans cannot be located unambiguously".format(AGENTS_REL))
+    registry = adapter_compose.load_registry(root)
+    composed = adapter_compose.compose(AGENTS_REL, gen_agents.HEADER, gen_agents.bodies_of_pairs(pairs), registry)
+    if composed.layout == "managed":
+        # A managed AGENTS.md is judged as gen_agents --check judges it: its one AIQT-PACK region must be
+        # the fresh region, and the adopter text above it (never decoded) shifts every span by its length,
+        # so rules pushed past the cap by adopter text are not counted as delivered.
+        found, reason = adapter_compose.locate_region(agents, registry)
+        if reason is not None or found is None or found.region != composed.data:
+            raise DemoError("{} does not hold the gen_agents rendering of the rule corpus and the block registry "
+                            "as its one {} region (run tools/gen_agents.py){}; the rule spans cannot be located "
+                            "unambiguously".format(AGENTS_REL, adapter_compose.REGION_ID,
+                                                   ": " + reason if reason else ""))
+        offset = len(found.prefix)
+    else:
+        require_utf8(agents)
+        if composed.data != agents:
+            raise DemoError("{} is not the gen_agents rendering of the rule corpus and the block registry (run "
+                            "tools/gen_agents.py); the rule spans cannot be located unambiguously".format(
+                                AGENTS_REL))
+        offset = 0
     apexes = [str(fm["corpus-id"]) for _src, fm in pairs if fm.get("apex") is True]
     if len(apexes) != 1:
         raise DemoError("the rule corpus must carry exactly one apex rule, found {}".format(len(apexes)))
@@ -230,10 +256,12 @@ def measure(root):
     # Spans are located inside the rule region only (the whole file after the header in the legacy layout,
     # the AIQT-RULES inner text when composed), then shifted back to absolute offsets in AGENTS.md, so a
     # block before the rules moves every span and a block after them is never read as rule text. A rule's
-    # span is its core body; the detail sections after the last rule are located, never measured.
-    base = composed.rules_start
+    # span is its core body; the detail sections after the last rule are located, never measured. For a
+    # managed AGENTS.md the rule region's offsets are into the AIQT-PACK region, so the adopter text above
+    # it (offset) is added too.
+    base = offset + composed.rules_start
     spans = [(rid, start + base, end + base)
-             for rid, start, end in rule_spans(agents[base:composed.rules_end], rules, details)]
+             for rid, start, end in rule_spans(agents[base:offset + composed.rules_end], rules, details)]
     if spans[0][0] != apexes[0]:
         raise DemoError("the apex rule {} is not the first rule in {} (found {} first); the floor profile "
                         "cannot be derived from an unexpected layout".format(apexes[0], AGENTS_REL, spans[0][0]))
@@ -827,6 +855,69 @@ def self_test_main():
             failures.append("after-rules block: expected spans moved by {} bytes and exit 0 delivering prjint1, "
                             "got {} / {}\n{}".format(len(rules_begin) + 1, moved, code, out))
 
+        # (c) A managed AGENTS.md: ruleaa ends 10 bytes inside the cap in the region alone (delivered). Adopter
+        #     text below the region changes no span (exit 0, still delivered); adopter text above it, here not
+        #     valid UTF-8 (adopter text is never decoded), shifts every span by its length, so ruleaa is pushed
+        #     past the cap and is not delivered (exit 0, and --check then exits 0); an edit inside the region is
+        #     exit 2, and so is a file with no region at all (the pack's own legacy rendering, which
+        #     locate_region reports with no refusal reason). The adopter text above and below is not valid
+        #     UTF-8, so each adopter-text case is exit 2 if measure() compares or decodes the whole file.
+        #     AGENTS.md is pack-immutable, so the registry refuses the managed layout (exit 2, below); these
+        #     cases admit it for their run alone by emptying PACK_IMMUTABLE_TARGETS, restored in the finally.
+        managed_reg = adapter_compose.registry_text([(AGENTS_REL, "managed")])
+        saved_immutable = adapter_compose.PACK_IMMUTABLE_TARGETS
+        adapter_compose.PACK_IMMUTABLE_TARGETS = frozenset()
+        try:
+            mg = tmp / "registry-managed"
+            mg_spans = _tuned(mg, specs, "ruleaa", CAP_BYTES - 10, registry=managed_reg)
+            region = (mg / AGENTS_REL).read_bytes()
+            if (not region.startswith(adapter_compose.REGION_BEGIN + b"\n")
+                    or mg_spans["ruleaa"][1] != CAP_BYTES - 10):
+                failures.append("managed: the fixture is not a managed region with ruleaa ending at the cap - 10: "
+                                "{}".format(mg_spans))
+            above = b"# Adopter notes \xff\xfe\n\nOur own text.\n\n"
+            mg_pairs = [(src, fm) for src, fm, _ in load_corpus(mg.joinpath(*RULES_PARTS))]
+            mg_listed = _must_deliver.listed_ids(mg / _must_deliver.DECL_REL,
+                                                 [str(fm["corpus-id"]) for _src, fm in mg_pairs])
+            mg_pairs.sort(key=lambda pf: gen_agents.agents_key(pf[1], mg_listed))
+            mg_legacy = adapter_compose.compose(AGENTS_REL, gen_agents.HEADER,
+                                                gen_agents.bodies_of_pairs(mg_pairs),
+                                                adapter_compose.load_registry(mg)).legacy
+            for label, raw, want_code, want in (
+                    ("region alone", region, 0, ["prjint1", "ruleaa"]),
+                    ("adopter text below", region + b"\nAdopter footer \xff\xfe.\n", 0, ["prjint1", "ruleaa"]),
+                    ("adopter text above", above + region, 0, ["prjint1"]),
+                    ("edited region", above + region.replace(adapter_compose.REGION_END,
+                                                             b"local edit\n" + adapter_compose.REGION_END, 1),
+                     2, None),
+                    ("no region (the legacy rendering)", mg_legacy, 2, None)):
+                (mg / AGENTS_REL).write_bytes(raw)
+                try:
+                    code, out = capture(mg, False)
+                except Exception as exc:  # noqa: BLE001  measure() must map every input to an exit code
+                    code, out = "raised {}: {}".format(type(exc).__name__, exc), ""
+                got = demo_of(mg).get("delivered-prefix-obligations") if code == 0 else None
+                if code != want_code or got != want:
+                    failures.append("managed ({}): expected exit {} delivering {}, got exit {} delivering "
+                                    "{}\n{}".format(label, want_code, want, code, got, out))
+                elif code == 0:
+                    code, out = capture(mg, True)
+                    if code != 0:
+                        failures.append("managed ({}): --check after generate expected exit 0, got {}\n{}".format(
+                            label, code, out))
+        finally:
+            adapter_compose.PACK_IMMUTABLE_TARGETS = saved_immutable
+        # With the shipped policy the same managed region is refused at registry load: exit 2 in both modes.
+        (mg / AGENTS_REL).write_bytes(region)
+        for check in (False, True):
+            try:
+                code, out = capture(mg, check)
+            except Exception as exc:  # noqa: BLE001  measure() must map every input to an exit code
+                code, out = "raised {}: {}".format(type(exc).__name__, exc), ""
+            if code != 2 or "pack-immutable" not in out:
+                failures.append("managed (pack-immutable, {}): expected exit 2 naming the class, got exit {}\n"
+                                "{}".format("--check" if check else "write", code, out))
+
         # 8. A rule corpus that is a symlink to the corpus moved elsewhere inside the root is read (exit 0, the
         #    demonstration written); one to the corpus moved outside the root (so following it would build
         #    cleanly) fails closed (exit 2) with nothing written, never followed out of the repository.
@@ -1004,7 +1095,9 @@ def self_test_main():
           "(exit 2); a digest mismatch is drift (exit 1) and the consumer flags it; an unreadable, absent, "
           "non-regular, non-UTF-8 or hand-edited AGENTS.md fails closed (exit 2); a before-rules block moves "
           "every span by exactly the bytes it adds and can push a rule past the cap, and an after-rules block "
-          "is never read as rule text; a rule corpus symlinked inside the root is read, and one symlinked "
+          "is never read as rule text; a managed AGENTS.md is measured in its AIQT-PACK region, adopter text "
+          "above it (UTF-8 or not) shifting every span and adopter text below it shifting none, and an edited "
+          "region fails closed (exit 2); a rule corpus symlinked inside the root is read, and one symlinked "
           "outside the root fails closed (exit 2) with nothing written; an .aiqt/release/ symlinked outside the "
           "root fails closed (exit 2) with the demonstration there untouched, and one inside the root is followed; "
           "the spans follow the listed-first order (the apex, the listed rules, then the rest), each component "
