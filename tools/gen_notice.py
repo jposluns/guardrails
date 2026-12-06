@@ -41,7 +41,8 @@ COPYRIGHT_LINE = "Copyright 2026 Jeff Posluns"  # owner copyright line (Apache 2
 
 INTRO_TEMPLATE = (
     "This pack is published under the Apache License 2.0, except vendored third-party material which remains under its own terms (see below); see the LICENSE file. That licence "
-    "covers the pack's own content and code, including its crosswalk mappings.\n\n"
+    "covers the pack's own content and code, including its crosswalk mappings.\n"
+    "The Apache License 2.0 grant applies to every earlier version of AIQT.\n\n"
     "AIQT Guardrails is authored and maintained by Jeff Posluns. The Apache License 2.0 covers the "
     "pack's copyrightable material and does not grant any trademark rights (Apache License 2.0, "
     "section 6). AIQT™ and AIQT Guardrails™ are trademarks of Jeff Posluns (registration pending). "

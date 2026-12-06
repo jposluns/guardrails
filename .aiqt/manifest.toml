@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "14f15493e57bdf47f932c38bc0460e6021c04e4338a21ce4eae16a61c846f3ec"
+tree-sha256 = "4fbf3c5ad4423b8bfc39801a41d470541f866421c7a5d88b976c2e622f055d7a"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -12,8 +12,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = ".aiqt/NOTICE"
-bytes = 11940
-sha256 = "f7171a93cb555465abb78b8189453ac2cbb063ad512e22df41a1a612c75e27ba"
+bytes = 12011
+sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
 
 [[sources]]
 path = ".aiqt/assurance-schema.md"
@@ -2482,8 +2482,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "NOTICE"
-bytes = 11940
-sha256 = "f7171a93cb555465abb78b8189453ac2cbb063ad512e22df41a1a612c75e27ba"
+bytes = 12011
+sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
 
 [[sources]]
 path = "README.md"
@@ -3187,8 +3187,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "plugin/aiqt-hooks/NOTICE"
-bytes = 11940
-sha256 = "f7171a93cb555465abb78b8189453ac2cbb063ad512e22df41a1a612c75e27ba"
+bytes = 12011
+sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/hooks.json"
@@ -3212,8 +3212,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "plugin/aiqt/NOTICE"
-bytes = 11940
-sha256 = "f7171a93cb555465abb78b8189453ac2cbb063ad512e22df41a1a612c75e27ba"
+bytes = 12011
+sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
 
 [[sources]]
 path = "plugin/aiqt/skills/aiqt/SKILL.md"
@@ -4297,8 +4297,8 @@ sha256 = "5c5f33002fcc13bfc00d8275465e1c4cc3aa8d6f0aa8c40789098e7488b81e2f"
 
 [[sources]]
 path = "tools/gen_notice.py"
-bytes = 12980
-sha256 = "18dc32c3d1ab5a98cb098e8a52fd56b87fee5e5ea18b59224355b6063a15597b"
+bytes = 13059
+sha256 = "b9194918cb503dea316adf963abd858cdbbc0b62fc3984f5433dd9a1b13113ff"
 
 [[sources]]
 path = "tools/gen_reference_facts.py"
