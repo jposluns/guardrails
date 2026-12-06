@@ -24,15 +24,16 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      included, is fail-closed (exit 2), never read as absent.
   M5 (tree-version no decrease): the TREE VERSION is [unreleased].version + "-dev" when the side carries
      [unreleased], otherwise its latest release; its precedence (check_versions.tree_precedence, where
-     X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head. This refuses lowering [unreleased]
-     and removing it without a cut (a cut folds it into an appended release, X.Y.Z-dev -> X.Y.Z). On the
-     HEAD side only, a present [unreleased] version must also be strictly above the head latest release
-     (a cut deletes the table it folds), a finding (exit 1); a base that breaks this is compared as
-     written, which only makes the comparison stricter, so it never blocks its own repair.
-Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
-is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
-reactivating fully once the first release is recorded (a tag key or a ledger row). The tag-created-but-
-unrecorded first-release window is a disclosed residual documented at _base_is_genesis.
+     X.Y.Z-dev sorts below X.Y.Z) must not decrease from base to head. On the HEAD side only, a
+     present [unreleased] version must also be strictly above the head latest release and its direct
+     successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0 (_semver.successor_problem, whose one exemption is
+     the exact string pair latest 1.0.5, next 1.1.1). layer_a shows on which bases this check runs.
+     What another gate, such as the release-cut gate (tools/check_release_cut.py), accepts or refuses
+     is stated by that gate, the authority for it; this docstring makes no claim about it.
+Pre-release genesis exemption: on a base for which _base_is_genesis holds, Layer A reports NOT APPLICABLE
+and does not apply its base-to-head comparisons (layer_a shows which check it still runs there).
+_base_is_genesis defines the predicate and documents the tag-created-but-unrecorded first-release window
+as a disclosed residual.
 Soundness: the protected branch forbids force-push and every change to main passes through this gate at its
 merge, so base-vs-head prefix checking composes inductively into monotonicity across all of main's history;
 no full-history walk is needed.
@@ -64,9 +65,9 @@ either. Layer D carries ONE
 disclosed, self-expiring exception: before the first recorded release (the release-order record present
 with ZERO rows at base AND head), and only against a base changelog that already records a tagged
 release (so the changelog stays append-only in every later gated transition and the relabel cannot
-recur), EVERY [[born]] row may change its born-release once, all moving from one shared never-released
-version (recorded as no base or head changelog release or tag version) to the version being cut (the
-newly appended head changelog version, strictly above the base latest), accompanied by a PRESENT
+recur), EVERY base [[born]] row may change its born-release once, all moving from one shared
+well-formed never-released version (recorded as no base or head changelog release or tag version) to
+the version being cut (the newly appended head changelog version, strictly above the base latest), accompanied by a PRESENT
 .aiqt/release-cut.toml declaration that check_release_cut's transition evaluator accepts for this exact
 base-to-head changelog transition (the declaration is a required matching input and author-controlled
 intent, not proof of authorization or review; review stays with the protected branch), with the id,
@@ -81,24 +82,28 @@ Baseline resolution (Layer A), in precedence order:
   1. an explicit --base REF flag (what CI passes);
   2. with no flag, `git merge-base HEAD origin/main`;
   3. if no baseline resolves, exit 2 with a remediation message (never a silent "nothing to compare, pass").
-Three distinguishable NON-error states are each printed explicitly and contribute exit 0:
+Three distinguishable NON-error states are each printed explicitly. The first two contribute exit 0;
+the third contributes exit 0 unless the HEAD-only [unreleased] plan check finds a problem (exit 1):
   - the baseline ref resolves but changelog.toml is absent there (introduced since base);
   - HEAD is the root commit (no parent) AND no explicit --base was given. An explicit --base is always
     resolved and compared, even on a root HEAD, so an unresolvable explicit base fails closed (exit 2);
     a HEAD^ that fails for any reason other than a genuine root (a shallow clone, a broken-parent history)
     is a fail-closed error, never a silent root.
-  - the base snapshot is pre-release genesis (no changelog release tag AND a releases.toml present with zero
-    rows): Layer A reports NOT APPLICABLE and suspends M1/M2/M5, per the genesis exemption above.
-Everything else that prevents the comparison (an unresolvable ref, a git failure, unparseable TOML on either
-side) is exit 2; every git return code is checked and a nonzero exit is never treated as an empty result.
+  - the base snapshot is pre-release genesis (_base_is_genesis), per the genesis exemption above.
+Every other condition the gate detects that prevents the comparison (an unresolvable ref, a git failure,
+unparseable TOML on either side) is raised as GateError, which run() reports as exit 2; run() catches no
+other exception type. Every git return code is checked and a nonzero exit is never treated as an empty
+result.
 
   check_version_monotonicity.py [--base REF]   check the invariants (default base: merge-base with origin/main)
   check_version_monotonicity.py --self-test    deterministic self-test (no wall clock, no randomness)
 
-Exit convention (matches the repo's gates):
-  0  clean, or a printed NOT APPLICABLE
-  1  a real finding (append-only violation, decrease, or a tag-layer finding)
-  2  malformed input, an unresolvable ref, or a git/read error (fail-closed)
+Exit convention of run() (matches the repo's gates):
+  0  no finding and no fail-closed condition
+  1  at least one finding and no fail-closed condition
+  2  fail-closed: a condition could not be evaluated (GateError)
+Outside run(): main() returns 2 on a usage error and, under --self-test, returns what self_test_main
+returns (1 when it records a failure); the interpreter-version and tomllib guards at import exit 2.
 """
 import sys
 
@@ -141,6 +146,9 @@ from check_versions import _parse  # noqa: E402  reuse the shipped bare-SemVer p
 # the same single source (_semver, re-exported by check_versions), never a local copy (M3, M5).
 from check_versions import (  # noqa: E402
     DEV_SUFFIX, parse_tree_version, tree_precedence, unreleased_problem)
+# The direct-successor rule, from the same single source (opf/tools/_semver.py, on sys.path through the
+# check_versions import above), never a local copy.
+from _semver import SUCCESSOR_EXEMPT_PAIR, successor_problem  # noqa: E402
 # Reuse the release-cut declaration parser and transition evaluator (one reading of the declaration,
 # one schema): the relabel exception grants nothing without a declaration that evaluator accepts.
 # Every working-tree input is read through that gate's own no-follow reader (see _HeadInputs).
@@ -273,11 +281,10 @@ def tree_version(releases, unreleased):
 
 
 def check_tree_no_decrease(base_tree, head_tree):
-    """M5. The tree-version precedence must not decrease from base to head, with X.Y.Z-dev below X.Y.Z
-    (tree_precedence). Lowering [unreleased], or removing it without folding it into an appended release,
-    lowers the tree version and is a finding. Returns a list of finding strings; a side without a tree
-    version compares nothing. Callers guarantee both sides are well-formed (M3); a tree version that
-    still does not parse is fail-closed (GateError), never a pass."""
+    """M5. Returns a finding when the head tree-version precedence is below the base one, with X.Y.Z-dev
+    below X.Y.Z (tree_precedence); the tree version of each side is tree_version's. Returns a list of
+    finding strings; a side without a tree version compares nothing. Callers guarantee both sides are
+    well-formed (M3); a tree version that still does not parse is fail-closed (GateError), never a pass."""
     if base_tree is None or head_tree is None:
         return []
     base_parsed, head_parsed = parse_tree_version(base_tree), parse_tree_version(head_tree)
@@ -292,11 +299,15 @@ def check_tree_no_decrease(base_tree, head_tree):
 
 
 def check_unreleased_above_latest(releases, unreleased):
-    """M5 (head side). A head [unreleased] version must be strictly above the head latest release: a
-    stale [unreleased] left beside the release it was folded into (or one at or below a recorded release)
-    would otherwise keep a tree version below what the changelog already records. Returns a list of
-    finding strings. HEAD only: a base that breaks this is still compared as written (its tree version
-    is then lower, so the comparison only gets stricter), so a bad base never blocks its own repair."""
+    """M5 (head side). A head [unreleased] version must be strictly above the head latest release and
+    its direct successor, X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0 (no skip, no over-raise;
+    _semver.successor_problem, whose one exemption is the exact string pair latest 1.0.5, next
+    1.1.1): a stale [unreleased] left beside the release it was folded into (or one at or below a
+    recorded release) would otherwise keep a tree version below what the changelog already records.
+    Returns a list of finding strings; with no [unreleased] or no release there is nothing to judge.
+    HEAD only. layer_a shows when it is called, and passes the validated HEAD release list and
+    [unreleased] table (M3). What tools/check_release_cut.py accepts or refuses
+    is stated by that gate, the authority for it."""
     if unreleased is None or not releases:
         return []
     latest = releases[-1]["version"]
@@ -304,6 +315,11 @@ def check_unreleased_above_latest(releases, unreleased):
         return ["the head [unreleased] version {} is not above the head latest release {} (a cut must "
                 "delete the [unreleased] table it folds into the release, and the planned next version "
                 "must be above every recorded release)".format(unreleased["version"], latest)]
+    # The planned version is the DIRECT successor of the latest release: no skip, no over-raise (the
+    # one shared rule and its single first-aligned-release exemption, _semver.successor_problem).
+    skip = successor_problem(latest, unreleased["version"])
+    if skip is not None:
+        return ["the head [unreleased] version {} {}".format(unreleased["version"], skip)]
     return []
 
 
@@ -550,7 +566,9 @@ def layer_a(root, base, head_releases, head_unreleased=None):
               "tag and {} has zero release rows; append-only release identity is enforced from the first "
               "recorded release. See the tag-created-but-unrecorded residual at "
               "_base_is_genesis)".format(base, RELEASES_REL))
-        return []
+        # The head [unreleased] plan is judged from HEAD alone (check_unreleased_above_latest), so a
+        # pre-release base suspends only the base-to-head comparisons, never the direct-successor rule.
+        return check_unreleased_above_latest(head_releases, head_unreleased)
     base_versions = [r["version"] for r in base_releases]
     head_versions = [r["version"] for r in head_releases]
     findings = check_prefix(base_versions, head_versions) + check_no_decrease(base_versions, head_versions)
@@ -749,10 +767,9 @@ def _relabel_window_reason(root, base_commit, head_releases, old_version, new_ve
     _HeadInputs, so each head input is read at most once per run; a direct call without it reads through a
     fresh one. The release-cut declaration is REQUIRED here, not optional: the relabel is granted only when
     check_release_cut.evaluate_transition accepts this exact base-to-head changelog transition under
-    the present declaration (full five-field schema, operation, previous-version, next-version and the
-    digest of the complete base changelog blob all matching, exactly one appended release, and the
-    declaration absent or different at base, so a stale declaration counts for nothing). The
-    declaration is a required matching input, not proof of authorization or review."""
+    the present declaration; what that evaluator accepts is stated by tools/check_release_cut.py, the
+    authority for it. The declaration is a required matching input, not proof of authorization or
+    review."""
     if head is None:
         head = _HeadInputs(root)
     # The pre-first-release window: the release-order record exists on BOTH sides with ZERO rows (the
@@ -822,12 +839,10 @@ def _relabel_window_reason(root, base_commit, head_releases, old_version, new_ve
     # base blob, the head side from the bytes _HeadInputs captured through the release-cut gate's own
     # working-file reader (check_release_cut.working_blob): a symlink at any path component, or a
     # final component that is not a regular file, is refused (exit 2) before any read, never
-    # followed, and the head changelog bytes judged here are the ones run() already parsed. The
-    # five-field schema, the operation, the previous and next versions, the
-    # complete-base-changelog digest, the single-append shape, and the staleness rule (a
-    # declaration already present unchanged at base counts for nothing) are all the release-cut gate's
-    # own rules; a matching declaration is a required input, not proof of authorization or review. An
-    # ABSENT declaration refuses the relabel; an unreadable or schema-invalid input on either side is
+    # followed, and the head changelog bytes judged here are the ones run() already parsed. What the
+    # declaration and the transition must satisfy is stated by tools/check_release_cut.py, the
+    # authority for it; a matching declaration is a required input, not proof of authorization or
+    # review. An ABSENT declaration refuses the relabel; an unreadable or schema-invalid input on either side is
     # fail-closed.
     head_cut_bytes = head.raw(RELEASE_CUT_REL)
     if head_cut_bytes is None:
@@ -873,10 +888,9 @@ def layer_d(root, base_commit, head_data, head_releases, head):
     files and the relabel is refused there); the old version is well-formed and recorded as no base or
     head changelog release or tag version; the new version is the newly appended head changelog latest,
     strictly above the base latest; and a PRESENT release-cut declaration matches this exact
-    transition under check_release_cut.evaluate_transition (five-field schema, operation,
-    previous-version, next-version and complete-base-changelog digest all checked, exactly one appended
-    release, never a declaration left unchanged from base; the declaration is a required matching
-    input, not proof of authorization or review). A condition that cannot be read is
+    transition under check_release_cut.evaluate_transition (what that evaluator accepts is stated by
+    tools/check_release_cut.py, the authority for it; the declaration is a required matching input,
+    not proof of authorization or review). A condition that cannot be read is
     fail-closed (GateError, exit 2); one that reads false leaves the plain append-only findings
     (exit 1) exactly as without the exception. head_releases is the validated HEAD changelog release
     list run() already loaded, and head is the run's _HeadInputs, through which the relabel conditions
@@ -2692,6 +2706,43 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
         if not check_unreleased_above_latest(rel105, {"version": stale}):
             failures.append("check_unreleased_above_latest: [unreleased] {} at or below the latest 1.0.5 "
                             "expected a finding".format(stale))
+    # The direct-successor rule (head side): (latest, planned, expected finding text or None). A valid
+    # successor of each kind passes; a skip and an over-raise are findings; the first aligned release
+    # (1.0.5 -> 1.1.1) is the one exemption, and the same planned version over another latest, or another
+    # planned version over 1.0.5, is not exempt.
+    successor_cases = (
+        ("1.0.5", "1.0.6", None),                     # patch successor
+        ("1.0.5", "1.1.0", None),                     # minor successor
+        ("1.0.5", "2.0.0", None),                     # major successor
+        ("1.0.5", "1.0.7", "(skips a version"),       # skip
+        ("1.0.5", "1.2.0", "(skips a version"),       # skip
+        ("1.0.5", "2.0.1", "(over-raises"),           # over-raise
+        ("1.0.5", "1.1.1", None),                     # the exemption
+        ("1.0.4", "1.1.1", "(over-raises"),           # exemption scope: another latest
+        ("1.0.5", "1.1.2", "(over-raises"),           # exemption scope: another planned version
+    )
+    for latest_s, planned_s, want_s in successor_cases:
+        got_s = check_unreleased_above_latest([{"version": latest_s}], {"version": planned_s})
+        if want_s is None and got_s:
+            failures.append("check_unreleased_above_latest: [unreleased] {} over the latest {} expected no "
+                            "finding (got {})".format(planned_s, latest_s, got_s))
+        elif want_s is not None and not (
+                len(got_s) == 1 and want_s in got_s[0]
+                and "is not a direct successor of the latest release {}".format(latest_s) in got_s[0]):
+            failures.append("check_unreleased_above_latest: [unreleased] {} over the latest {} expected one "
+                            "direct-successor finding naming {!r} (got {})".format(
+                                planned_s, latest_s, want_s, got_s))
+    # The exemption is the first aligned release: its planned member is tools/gen_skill.py's
+    # PACK_ALIGN_FIRST_VERSION (read as text, so this gate's import closure stays unchanged).
+    align_line = 'PACK_ALIGN_FIRST_VERSION = "{}"\n'.format(SUCCESSOR_EXEMPT_PAIR[1])
+    try:
+        align_text = (Path(__file__).resolve().parent / "gen_skill.py").read_text(encoding="utf-8")
+    except OSError as exc:
+        align_text = ""
+        failures.append("successor exemption: cannot read tools/gen_skill.py ({})".format(exc))
+    if align_text and align_text.count("\n" + align_line) != 1:
+        failures.append("successor exemption: the planned member {} of SUCCESSOR_EXEMPT_PAIR is not "
+                        "tools/gen_skill.py PACK_ALIGN_FIRST_VERSION".format(SUCCESSOR_EXEMPT_PAIR[1]))
     # M3 for [unreleased] (pure): an absent table reads None; a malformed one, an authored -dev version
     # and a non-table value included, is GateError, never read as absent.
     if _unreleased_from_data({"release": []}, "base") is not None:
@@ -3102,6 +3153,25 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             _write(g2, _changelog_text(["1.0.5"]))
             if _run_quiet(g2, "HEAD") != 0:
                 failures.append("git case G2: genesis consolidation to a lower latest expected exit 0")
+
+            # G2b a genesis base suspends only the base-to-head comparisons: the head [unreleased] plan is
+            # judged from HEAD alone, so over an untagged [1.0.0] with a header-only ledger a skip 1.0.2 is
+            # exit 1 (red with layer_a's genesis return back to []), the direct successor 1.0.1 exit 0.
+            g2b = base_tmp / "genesis-unreleased-plan"
+            _init(g2b)
+            _root(g2b)
+            _write(g2b, _changelog_text(["1.0.0"]))
+            _write_ledger(g2b)
+            _write_id_history(g2b)
+            _commit(g2b, "genesis: 1.0.0 draft, header-only ledger")
+            _write(g2b, _changelog_text(["1.0.0"], unreleased="1.0.2"))
+            if _run_quiet(g2b, "HEAD") != 1:
+                failures.append("git case G2b: a genesis base with a head [unreleased] skip 1.0.0 -> 1.0.2 "
+                                "expected exit 1")
+            _write(g2b, _changelog_text(["1.0.0"], unreleased="1.0.1"))
+            if _run_quiet(g2b, "HEAD") != 0:
+                failures.append("git case G2b: a genesis base with a head [unreleased] direct successor "
+                                "1.0.0 -> 1.0.1 expected exit 0")
 
             # G3 a ledger ROW makes the base non-genesis, so relabel fails: base [1.0.0] untagged with a
             # one-row ledger; head relabels the changelog to [1.0.5] (ledger row untouched) -> exit 1.

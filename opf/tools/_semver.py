@@ -74,6 +74,41 @@ def tree_precedence(parsed_tree_version):
     return triple + (0 if is_dev else 1,)
 
 
+# The one exemption from the direct-successor rule (successor_problem): the first aligned pack release.
+# The pack's only recorded release is 1.0.5 and its planned release is 1.1.1, the first version from which
+# component versions must equal the pack version (tools/gen_skill.py PACK_ALIGN_FIRST_VERSION = "1.1.1").
+# 1.0.5 -> 1.1.1 is not a direct successor, so this exact (latest, planned) pair, compared as whole strings
+# on both members, is admitted and no other: once 1.1.1 is released every later latest is above 1.0.5, so
+# the pair can never match again. Delete this constant after the 1.1.1 cut.
+SUCCESSOR_EXEMPT_PAIR = ("1.0.5", "1.1.1")
+
+
+def successor_problem(latest, planned):
+    """Return why `planned` is not the direct successor of the release `latest`, else None.
+
+    The next version after X.Y.Z is exactly X.Y.(Z+1), X.(Y+1).0 or (X+1).0.0: a version that jumps a rank
+    by more than one skips a version, and one that raises a rank without resetting the lower ranks to 0
+    over-raises. The single exemption is SUCCESSOR_EXEMPT_PAIR, matched as an exact string pair. A
+    malformed version on either side is a problem, never a pass. Whether planned is above latest at all is
+    the caller's earlier comparison, reported with its own wording."""
+    if (latest, planned) == SUCCESSOR_EXEMPT_PAIR:
+        return None
+    old = _parse(latest) if isinstance(latest, str) else None
+    new = _parse(planned) if isinstance(planned, str) else None
+    if old is None or new is None:
+        return "cannot compare {!r} with {!r} as bare SemVer X.Y.Z".format(latest, planned)
+    allowed = ((old[0], old[1], old[2] + 1), (old[0], old[1] + 1, 0), (old[0] + 1, 0, 0))
+    if new in allowed:
+        return None
+    if new <= old:
+        return "is not above the latest release {}".format(latest)
+    rank = next(index for index in range(3) if new[index] != old[index])
+    kind = ("skips a version" if new[rank] > old[rank] + 1
+            else "over-raises (the ranks below the raised one must reset to 0)")
+    return "is not a direct successor of the latest release {} ({}; the next version is one of {})".format(
+        latest, kind, ", ".join("{}.{}.{}".format(*v) for v in allowed))
+
+
 # The optional changelog.toml [unreleased] table: the planned next version (bare X.Y.Z, required) plus an
 # optional title and optional items, the release notes collected before the cut folds them into a release.
 UNRELEASED_KEYS = frozenset({"version", "title", "items"})

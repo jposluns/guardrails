@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Whole-surface release-delta gate (VER-CORE 6.5): computes the minimum required SemVer bump from
-machine-readable deltas over the governance surface and FAILs a claimed bump below it. Offline except
+machine-readable deltas over the governance surface and FAILs a claimed bump below it, or a head version
+that is not the direct successor of the predecessor (a skip or an over-raise, _semver.successor_problem;
+_bump_findings). Once the newest release is attested, a checkout with no [unreleased] whose head version
+equals the newest release row while HEAD's COMMITTED records do not route to the post-release branch is
+refused with the reopen remedy (_reopen_refusal; genesis, with no release rows, is reported NOT
+APPLICABLE). The post-release branch judges committed objects only; uncommitted checkout drift there is a
+stderr advisory, not a refusal. Offline except
 git, stdlib only, fail-closed.
 
 Surfaces diffed HEAD vs the previous anchored release (read via `git show <commit>:<path>`, the
@@ -52,7 +58,7 @@ holds against child code that installs a tracing, profiling, monitoring or audit
 firing once or repeatedly, can defeat the result writer's exit 2, so exit 0 can stand beside a
 success record (the same child-controlled-code class; see _stage2_arm_result).
 
-Exit: 0 clean / genesis / NOT APPLICABLE legs; 1 a real finding (an under-claimed bump, a rowless
+Exit: 0 clean / genesis / NOT APPLICABLE legs; 1 a real finding (an under-claimed bump, a non-successor head, a rowless
 change, an unconsumed or wrong row, a register incompleteness); 2 malformed or unreadable input
 (a predecessor artifact, the dispositions record, a stale renderer declaration, a git failure).
 """
@@ -736,6 +742,8 @@ from _gen_common import repo_root, load_toml            # noqa: E402
 from check_versions import _parse                        # noqa: E402  bare-SemVer (sibling idiom)
 from check_versions import DEV_SUFFIX, parse_tree_version, unreleased_problem  # noqa: E402  the ONE
 #                              tree-version grammar and [unreleased] shape check (_semver, re-exported)
+from _semver import successor_problem                     # noqa: E402  the ONE direct-successor rule (opf/tools
+#                              on sys.path through check_versions), shared with check_release_cut and monotonicity
 from check_clauses import split_clause_id                # noqa: E402  authoritative clause-id syntax (7.1)
 from gen_rules import SLUG_RE                             # noqa: E402  the authoritative renderer-id slug syntax
 from check_manifest import _min_for, CLASS_STRENGTH, DISPOSITION_KINDS  # noqa: E402  minimum table + the
@@ -1581,6 +1589,46 @@ def _claimed_rank(prev_v, head_v):
     return PATCH
 
 
+def _bump_findings(claimed, floor, prev_v, head_v):
+    """The claimed-bump verdict against the computed floor, shared by the live delta in run() and the
+    post-release replay (_release_checks_at_commit) so they cannot drift. The floor is a MINIMUM: a claim
+    below it under-claims the change. A claim at or above it passes only when the head version is the
+    direct successor of the predecessor (_semver.successor_problem, the rule check_release_cut and
+    check_version_monotonicity apply, with its one exempt pair): a version that skips a version or
+    over-raises (raises a rank without resetting the lower ranks to 0) is refused. The floor counts only
+    the machine-diffed surfaces, so a MINOR or MAJOR direct successor above a PATCH floor (a change outside
+    those surfaces) is never refused for its rank alone."""
+    findings = []
+    if claimed < floor:
+        findings.append("claimed bump {} ({} -> {}) is below the required {} floor".format(
+            BUMP_NAME[claimed], prev_v, head_v, BUMP_NAME[floor]))
+    skip = successor_problem(prev_v, head_v)
+    if skip is not None:
+        findings.append("head version {} {}".format(head_v, skip))
+    return findings
+
+
+def _reopen_refusal(release_rows, head_version, unreleased_v):
+    """The reopen rule over the checkout (RELEASING step 8): once the newest release is attested (the
+    changelog's newest [[release]] equals the newest release row), a tree with no [unreleased] table may
+    only be the post-release head, which routes from COMMITTED objects alone (_committed_post_release_state
+    then _post_release_head, whose extra-path refusal names the same remedy). Any other change on such a
+    tree must first reopen development. Returns the refusal text, else None.
+
+    GENESIS is explicit: with no release rows no release is attested, so the rule does not apply (None);
+    run() reports it NOT APPLICABLE on its genesis branch. An open [unreleased], or a newest [[release]]
+    above the newest row (a cut awaiting its attestation), is not refused here."""
+    if not release_rows:
+        return None
+    if unreleased_v is None and head_version == release_rows[-1]["version"]:
+        return ("the checkout's newest release {} is attested (it equals the newest release row) and "
+                "{} carries no [unreleased] table, but HEAD's COMMITTED records do not route to the "
+                "post-release branch; the post-release branch routes from committed objects only, so a "
+                "post-release change must commit the post-release records, and any other change must "
+                "reopen development first: {}".format(head_version, CHANGELOG_REL, DECLARE_NEW_VERSION))
+    return None
+
+
 # --- post-release head (RELEASING steps 6a/6b) -------------------------------------------------------
 
 def _git_raw(root, args):
@@ -2183,9 +2231,7 @@ def _release_checks_at_commit(root, release_rows, newest_manifest):
         findings += fs
     floor = max((e.floor for e in events), default=PATCH)
     findings += _disposition_findings(events, n_rows, version)
-    if claimed < floor:
-        findings.append("claimed bump {} ({} -> {}) is below the required {} floor".format(
-            BUMP_NAME[claimed], prev_row["version"], version, BUMP_NAME[floor]))
+    findings += _bump_findings(claimed, floor, prev_row["version"], version)
     return findings
 
 
@@ -2666,6 +2712,9 @@ def run(root):
             print("release-delta: GENESIS (zero release rows, manifest genesis = true); consumed records "
                   "validate their internal structure (dispositions, inventory, id-history register, "
                   "renderer freshness); no delta computed")
+            # Genesis is stated explicitly for the reopen rule: with no release rows no release is attested,
+            # so _reopen_refusal does not apply (its own pure self-test pins that it returns None here).
+            print("release-delta: reopen rule NOT APPLICABLE at genesis (no attested release yet)")
             return 0
         prev_row = release_rows[-1]
         commit = prev_row["commit_sha"]
@@ -2707,12 +2756,11 @@ def run(root):
         # checkout inputs: refuse. Refusal-only: this can never accept a state the committed routing
         # rejected, and a head version BELOW the row still fails at _claimed_rank. With [unreleased]
         # open the head is a development head, never a post-release claim, so an [unreleased] version
-        # not above the newest row is left to _claimed_rank's "does not increase" refusal.
-        if unreleased_v is None and head_version == prev_row["version"]:
-            raise GateError("the checkout claims the post-release state (head version {} equals the "
-                            "newest attested release row) but HEAD's COMMITTED records do not; the "
-                            "post-release branch routes from committed objects only; commit the "
-                            "post-release records".format(head_version))
+        # not above the newest row is left to _claimed_rank's "does not increase" refusal. The reopen
+        # rule (_reopen_refusal) names both remedies: commit the post-release records, or reopen.
+        reopen_refused = _reopen_refusal(release_rows, head_version, unreleased_v)
+        if reopen_refused is not None:
+            raise GateError(reopen_refused)
         claimed = _claimed_rank(prev_row["version"], head_version)
         # Strict-validate the consumed records on BOTH the predecessor object and the head object BEFORE any
         # delta computation (round-2 findings 1/4): a duplicate or incomplete clause row, a malformed
@@ -2796,9 +2844,7 @@ def run(root):
               "yet defined; arms or fail-closes when it ships)")
         floor = max((e.floor for e in events), default=PATCH)
         findings += _disposition_findings(events, rows, head_version)
-        if claimed < floor:
-            findings.append("claimed bump {} ({} -> {}) is below the required {} floor".format(
-                BUMP_NAME[claimed], prev_row["version"], head_version, BUMP_NAME[floor]))
+        findings += _bump_findings(claimed, floor, prev_row["version"], head_version)
     except (GateError, OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
         # ValueError is the defensive backstop for an oversized SemVer component: _parse guards its int()
         # conversion and returns None, but a component that exceeds CPython's integer-string digit limit is
@@ -5311,7 +5357,22 @@ def _post_release_e2e(tmp, failures, only=None):
                 and _commit_all(r2, "two-release attestation 1.0.1")):
             return False
         if _sel(label2):
-            _check(r2, label2, 1, "below the required")
+            # The replay's bump verdict goes through the shared _bump_findings (red with an inline check
+            # restored in _release_checks_at_commit: the spy then never sees the replayed 1.0.0 -> 1.0.1).
+            seen_bump = []
+            real_bump = _bump_findings
+
+            def _spy_bump(claimed_, floor_, prev_v_, head_v_):
+                seen_bump.append((prev_v_, head_v_))
+                return real_bump(claimed_, floor_, prev_v_, head_v_)
+            globals()["_bump_findings"] = _spy_bump
+            try:
+                _check(r2, label2, 1, "below the required")
+            finally:
+                globals()["_bump_findings"] = real_bump
+            if ("1.0.0", "1.0.1") not in seen_bump:
+                failures.append("post-release head {}: the replay must judge the bump through _bump_findings "
+                                "(it saw {})".format(label2, seen_bump))
         if _sel(label2b):
             (r2 / RELEASES_REL).write_text(rows2.replace("a" * 64, "b" * 64, 1), encoding="utf-8")
             if (_regen_fixture_manifest(r2, label2b, failures, env)
@@ -6878,27 +6939,36 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
     changelog.toml top-level [unreleased] table, and the generated VERSION and manifest release-version
     carry it with the -dev suffix (RELEASING step 8 reopens development after step 6b). Over a REAL
     full-pack fixture with ONE attested row (1.0.0): a head whose COMMITTED changelog carries
-    [unreleased] 1.0.7 with manifest 1.0.7-dev takes the DELTA branch and passes (red with the routing
+    [unreleased] 1.0.1 with manifest 1.0.1-dev takes the DELTA branch and passes (red with the routing
     exclusion in _committed_post_release_state dropped: it then routes POST-RELEASE); a plain manifest
-    1.0.7 there is exit 2; [unreleased] open while the newest [[release]] 1.0.1 has no attested row is
+    1.0.1 there is exit 2; [unreleased] open while the newest [[release]] 1.0.1 has no attested row is
     exit 2 naming RELEASING step 6b (red with that guard dropped: the delta then passes); with no
     [unreleased] an extra path or a changelog edit on the post-release head still says "declare a new
     version", now naming step 8; and the classification uses the PLAIN version: a disposition row at
-    1.0.7 is consumed (exit 0), one at 1.0.7-dev is refused (exit 2), and run() hands the legs 1.0.7;
-    a committed malformed [unreleased] is refused by the routing read itself (exit 2). Born rows are
+    1.0.1 is consumed (exit 0), one at 1.0.1-dev is refused (exit 2), and run() hands the legs 1.0.1;
+    a committed malformed [unreleased] is refused by the routing read itself (exit 2). The direct-successor
+    rule at run() level (G7, G8): the MINOR and MAJOR direct successors 1.1.0 and 2.0.0 pass at the PATCH
+    floor of an unchanged surface, and the skip 1.0.2 and the over-raise 1.1.1 are exit 1 naming their
+    kind. The reopen rule at run() level (G9): a committed development head whose checkout drops
+    [unreleased] back to the attested 1.0.0 is exit 2 naming the reopen remedy. Born rows are
     covered at the leg and schema level only (a born row at 1.0.7 consumed by clause_text_leg at head
     1.0.7; a born-release 1.0.7-dev refused by strict_id_history): adding a real clause to the
     full-pack fixture consistently is not built here. GENESIS (zero rows, the archived
     tree): [unreleased] 1.1.1 with manifest 1.1.1-dev passes; manifest 1.1.1 or 1.1.2-dev, or a -dev
     manifest with no [unreleased], is exit 2; a plain manifest with no [unreleased] still passes."""
-    labelD1 = "(DEV G1) a committed [unreleased] 1.0.7 over the attested 1.0.0 with manifest 1.0.7-dev"
-    labelD2 = "(DEV G2) a plain manifest 1.0.7 beside a committed [unreleased] 1.0.7"
+    labelD1 = "(DEV G1) a committed [unreleased] 1.0.1 over the attested 1.0.0 with manifest 1.0.1-dev"
+    labelD2 = "(DEV G2) a plain manifest 1.0.1 beside a committed [unreleased] 1.0.1"
     labelD3 = "(DEV G3) [unreleased] open while the newest [[release]] 1.0.1 has no attested row"
     labelD4 = "(DEV G4) no [unreleased]: an extra path on the post-release head names step 8"
     labelD4b = "(DEV G4b) no [unreleased]: a changelog edit beyond the tag key names step 8"
-    labelD5 = "(DEV G5) a disposition row at the plain 1.0.7 is consumed"
-    labelD5b = "(DEV G5b) a disposition row at 1.0.7-dev is refused"
-    labelD6 = "(DEV G6) a committed malformed [unreleased] (version 1.0.7-dev) refuses at routing"
+    labelD5 = "(DEV G5) a disposition row at the plain 1.0.1 is consumed"
+    labelD5b = "(DEV G5b) a disposition row at 1.0.1-dev is refused"
+    labelD6 = "(DEV G6) a committed malformed [unreleased] (version 1.0.1-dev) refuses at routing"
+    labelD7 = "(DEV G7) the MINOR direct successor [unreleased] 1.1.0 passes at a PATCH floor"
+    labelD7b = "(DEV G7b) the MAJOR direct successor [unreleased] 2.0.0 passes at a PATCH floor"
+    labelD8 = "(DEV G8) a skip [unreleased] 1.0.2 over the attested 1.0.0 is refused"
+    labelD8b = "(DEV G8b) an over-raise [unreleased] 1.1.1 over the attested 1.0.0 is refused"
+    labelD9 = "(DEV G9) a checkout dropping a committed [unreleased] back to 1.0.0 is refused naming the reopen"
     labelDB = "(DEV born) born rows bind to the plain version (leg and schema level)"
     labelDG = "(DEV genesis) zero rows with [unreleased] 1.1.1 binds the manifest to 1.1.1-dev"
 
@@ -6933,7 +7003,8 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
             if "born-release is not a bare SemVer" not in str(exc):
                 failures.append("{}: expected the born-release refusal, got: {}".format(labelDB, exc))
 
-    if any(_sel(x) for x in (labelD1, labelD2, labelD3, labelD4, labelD4b, labelD5, labelD5b, labelD6)):
+    if any(_sel(x) for x in (labelD1, labelD2, labelD3, labelD4, labelD4b, labelD5, labelD5b, labelD6,
+                             labelD7, labelD7b, labelD8, labelD8b, labelD9)):
         rU = _extract_to("dev-reopen")
         if rU is None or not _pin_fixture_version(rU, failures):
             return False
@@ -6953,7 +7024,7 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
             return False
         cA = _gout(rU, "rev-parse", "HEAD")
         cl_rel = '[[release]]\nversion = "1.0.0"\n'
-        cl_open = cl_rel + '\n[unreleased]\nversion = "1.0.7"\n'
+        cl_open = cl_rel + '\n[unreleased]\nversion = "1.0.1"\n'
 
         def _dev_state(label_, changelog_, version_, mutate_=None):
             for a_ in (("reset", "-q", "--hard", cA), ("clean", "-q", "-fdx")):
@@ -6970,7 +7041,7 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
                 failures.append("{}: expected exit {} with {!r} (got rc={}: {})".format(
                     label_, want_rc, needles, rc_, out_.strip()[-400:]))
 
-        if _sel(labelD1) and _dev_state(labelD1, cl_open, "1.0.7-dev"):
+        if _sel(labelD1) and _dev_state(labelD1, cl_open, "1.0.1-dev"):
             seen_hv = []
             real_leg = clause_text_leg
 
@@ -6982,10 +7053,10 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
                 _check(rU, labelD1, 0, "PASS: whole-surface delta")
             finally:
                 globals()["clause_text_leg"] = real_leg
-            if seen_hv != ["1.0.7"]:
-                failures.append("{}: run() must classify with the PLAIN [unreleased] version 1.0.7 "
+            if seen_hv != ["1.0.1"]:
+                failures.append("{}: run() must classify with the PLAIN [unreleased] version 1.0.1 "
                                 "(the legs received {})".format(labelD1, seen_hv))
-        if _sel(labelD2) and _dev_state(labelD2, cl_open, "1.0.7"):
+        if _sel(labelD2) and _dev_state(labelD2, cl_open, "1.0.1"):
             _check(rU, labelD2, 2, "plus the -dev suffix")
         if _sel(labelD3) and _dev_state(
                 labelD3, cl_rel + '\n[[release]]\nversion = "1.0.1"\n\n[unreleased]\nversion = "1.0.7"\n',
@@ -7012,15 +7083,38 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
                     'rationale = "dev-model test"\n'.format(cid_, release_), encoding="utf-8")
                 return True
             return _m
-        if _sel(labelD5) and _dev_state(labelD5, cl_open, "1.0.7-dev", _disp_edit("1.0.7")):
+        if _sel(labelD5) and _dev_state(labelD5, cl_open, "1.0.1-dev", _disp_edit("1.0.1")):
             _check(rU, labelD5, 0, "PASS: whole-surface delta")
-        if _sel(labelD5b) and _dev_state(labelD5b, cl_open, "1.0.7-dev", _disp_edit("1.0.7-dev")):
+        if _sel(labelD5b) and _dev_state(labelD5b, cl_open, "1.0.1-dev", _disp_edit("1.0.1-dev")):
             _check(rU, labelD5b, 2, "is not a bare SemVer")
         # The routing read validates the COMMITTED [unreleased] itself (the "HEAD " prefix names the
         # committed read, before any checkout record is consulted).
-        if _sel(labelD6) and _dev_state(labelD6, cl_rel + '\n[unreleased]\nversion = "1.0.7-dev"\n',
-                                        "1.0.7-dev"):
-            _check(rU, labelD6, 2, "HEAD changelog.toml: [unreleased] version '1.0.7-dev'")
+        if _sel(labelD6) and _dev_state(labelD6, cl_rel + '\n[unreleased]\nversion = "1.0.1-dev"\n',
+                                        "1.0.1-dev"):
+            _check(rU, labelD6, 2, "HEAD changelog.toml: [unreleased] version '1.0.1-dev'")
+        # The direct-successor rule through run() (the live delta's _bump_findings wiring): the surface is
+        # unchanged, so the computed floor is PATCH. The MINOR and MAJOR direct successors pass (red with the
+        # rank-above-floor refusal restored), and a skip or an over-raise is exit 1 naming its kind (red with
+        # the successor check dropped from _bump_findings, or with the inline under-claim-only check restored).
+        for label_, planned_ in ((labelD7, "1.1.0"), (labelD7b, "2.0.0")):
+            if _sel(label_) and _dev_state(label_, cl_rel + '\n[unreleased]\nversion = "{}"\n'.format(
+                    planned_), planned_ + "-dev"):
+                _check(rU, label_, 0, "PASS: whole-surface delta")
+        for label_, planned_, kind_ in ((labelD8, "1.0.2", "skips a version"),
+                                        (labelD8b, "1.1.1", "over-raises")):
+            if _sel(label_) and _dev_state(label_, cl_rel + '\n[unreleased]\nversion = "{}"\n'.format(
+                    planned_), planned_ + "-dev"):
+                _check_all(label_, 1, ("is not a direct successor of the latest release 1.0.0", kind_))
+        # The reopen rule through run(): HEAD commits an open [unreleased] 1.0.1 (a development head, so the
+        # committed routing never enters the post-release branch), and the uncommitted checkout drops the
+        # table back to the attested 1.0.0 with a matching VERSION and manifest. run() refuses it with
+        # _reopen_refusal's text naming the reopen remedy (red with the inline pre-PR-C raise restored, whose
+        # text named no remedy, or with the _reopen_refusal call dropped: the delta then reaches _claimed_rank).
+        if _sel(labelD9) and _dev_state(labelD9, cl_open, "1.0.1-dev"):
+            (rU / CHANGELOG_REL).write_text(cl_rel, encoding="utf-8")
+            (rU / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+            if _regen_fixture_manifest(rU, labelD9, failures, env):
+                _check_all(labelD9, 2, ("do not route to the post-release branch", DECLARE_NEW_VERSION))
 
     if _sel(labelDG):
         rg = _extract_to("dev-genesis")
@@ -7034,13 +7128,14 @@ def _dev_model_e2e(tmp, failures, _sel, _extract_to, _g, _gout, _commit_all, _ro
         cl_g_plain = '[[release]]\nversion = "1.0.5"\n'
         cl_g_open = cl_g_plain + '\n[unreleased]\nversion = "1.1.1"\n'
         for sub_, cl_, ver_, want_, msg_ in (
-                ("manifest 1.1.1-dev", cl_g_open, "1.1.1-dev", 0, "release-delta: GENESIS"),
+                # The genesis passes also pin the explicit reopen-rule statement (printed after GENESIS).
+                ("manifest 1.1.1-dev", cl_g_open, "1.1.1-dev", 0, "reopen rule NOT APPLICABLE at genesis"),
                 ("plain manifest 1.1.1", cl_g_open, "1.1.1", 2, "plus the -dev suffix"),
                 ("manifest 1.1.2-dev", cl_g_open, "1.1.2-dev", 2, "plus the -dev suffix"),
                 ("manifest 1.1.1-dev with no [unreleased]", cl_g_plain, "1.1.1-dev", 2,
                  "carries no [unreleased]"),
                 ("control: plain 1.0.5 with no [unreleased]", cl_g_plain, "1.0.5", 0,
-                 "release-delta: GENESIS")):
+                 "reopen rule NOT APPLICABLE at genesis")):
             (rg / CHANGELOG_REL).write_text(cl_, encoding="utf-8")
             (rg / "VERSION").write_text(ver_ + "\n", encoding="utf-8")
             if _regen_fixture_manifest(rg, "{} [{}]".format(labelDG, sub_), failures, env):
@@ -8470,6 +8565,52 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent cl
                 _hv, _pv))
         except GateError:
             pass
+    # The floor is a MINIMUM: every direct successor of each kind (1.0.1, 1.1.0, 2.0.0 over 1.0.0) is clean at
+    # its own floor AND at every lower floor (a MINOR or MAJOR successor above a PATCH floor is valid: the
+    # floor counts only the machine-diffed surfaces); an under-claim is one finding naming its direction.
+    for _claim, _hv in ((PATCH, "1.0.1"), (MINOR, "1.1.0"), (MAJOR, "2.0.0")):
+        for _floor in (PATCH, MINOR, MAJOR):
+            _clean = _bump_findings(_claim, _floor, "1.0.0", _hv) if _floor <= _claim else []
+            if _clean:
+                failures.append("_bump_findings: the direct successor 1.0.0 -> {} ({} claim) must be clean at "
+                                "the {} floor (got {})".format(_hv, BUMP_NAME[_claim], BUMP_NAME[_floor], _clean))
+    _under = _bump_findings(PATCH, MINOR, "1.0.0", "1.0.1")
+    if len(_under) != 1 or "is below the required MINOR floor" not in _under[0]:
+        failures.append("_bump_findings: a PATCH claim under a MINOR floor must be one under-claim finding "
+                        "(got {})".format(_under))
+    # Every skip and over-raise is refused even at its own floor (one finding naming the kind), the one exempt
+    # pair 1.0.5 -> 1.1.1 is clean, and its scope is exact (1.0.4 -> 1.1.1 and 1.0.5 -> 1.1.2 are refused).
+    for _claim, _pv, _hv, _kind in ((PATCH, "1.0.0", "1.0.2", "skips a version"),
+                                    (MINOR, "1.0.0", "1.2.0", "skips a version"),
+                                    (MAJOR, "1.0.0", "3.0.0", "skips a version"),
+                                    (MINOR, "1.0.0", "1.1.1", "over-raises"),
+                                    (MAJOR, "1.0.0", "2.0.1", "over-raises"),
+                                    (MAJOR, "1.0.0", "2.1.0", "over-raises"),
+                                    (MINOR, "1.0.4", "1.1.1", "over-raises"),
+                                    (MINOR, "1.0.5", "1.1.2", "over-raises")):
+        _bad = _bump_findings(_claim, _claim, _pv, _hv)
+        if len(_bad) != 1 or _kind not in _bad[0] or "is not a direct successor" not in _bad[0]:
+            failures.append("_bump_findings: {} -> {} at its own {} floor must be one finding naming {!r} "
+                            "(got {})".format(_pv, _hv, BUMP_NAME[_claim], _kind, _bad))
+    for _floor in (PATCH, MINOR):
+        _exempt = _bump_findings(MINOR, _floor, "1.0.5", "1.1.1")
+        if _exempt:
+            failures.append("_bump_findings: the exempt pair 1.0.5 -> 1.1.1 must be clean at the {} floor "
+                            "(got {})".format(BUMP_NAME[_floor], _exempt))
+    # The reopen rule (pure): once the newest release is attested, a checkout with no [unreleased] at that
+    # release is refused naming the reopen remedy (the missing-reopen case); genesis (no release rows) is
+    # explicitly not applicable; an open [unreleased], or a cut awaiting attestation, is not refused.
+    _rows111 = [{"version": "1.1.0"}, {"version": "1.1.1"}]
+    _missing = _reopen_refusal(_rows111, "1.1.1", None)
+    if _missing is None or DECLARE_NEW_VERSION not in _missing or "is attested" not in _missing:
+        failures.append("_reopen_refusal: an attested newest release with no [unreleased] (a missing reopen) "
+                        "must be refused naming {!r} (got {!r})".format(DECLARE_NEW_VERSION, _missing))
+    for _why, _rrows, _rhv, _ruv in (("genesis (no release rows)", [], "1.0.5", None),
+                                     ("genesis with [unreleased]", [], "1.0.5", "1.1.1"),
+                                     ("an open [unreleased]", _rows111, "1.1.1", "1.1.2"),
+                                     ("a cut awaiting attestation", _rows111, "1.1.2", None)):
+        if _reopen_refusal(_rrows, _rhv, _ruv) is not None:
+            failures.append("_reopen_refusal: {} must not be refused".format(_why))
     # (round-4 codex finding 1) _parse GUARDS its int() conversion: a component within the SemVer grammar can
     # still exceed CPython's integer-string-conversion digit limit (default 4300) and raise ValueError. An
     # oversized component is malformed input, so _parse returns None (a cannot-evaluate every gate handles as

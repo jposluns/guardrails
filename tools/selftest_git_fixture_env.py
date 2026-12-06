@@ -1927,13 +1927,13 @@ CONFIG_MEMBER_BOUNDS = {
     # time of it since is known). It is sized from the standalone runs MEASURED below with a stated
     # margin, as a DELIBERATE SHORTER DEADLINE under the kill-timeout rule (see CHOICE).
     # READ FROM SOURCE (tools/check_release_cut.py, its census budget comment), the worst case over
-    # named terms: a --red-on-revert run's bounded terms come to at most 10665 s, a BOUND that
+    # named terms: a --red-on-revert run's bounded terms come to at most 14835 s, a BOUND that
     # leaves out each launch's fork and exec and each wait's poll overshoot (the census table,
-    # census rows and revert flips spending their bounds in full, 680 + 945 + 880 s, and the 243
-    # fixture observe calls and the 29 mutation replays each running just under its 30 s TIMEOUT
-    # bound, 7290 + 870 s), plus about 183.1 s, MEASURED, with no bound (the parts with no bound
+    # census rows and revert flips spending their bounds in full, 680 + 945 + 880 s, and the 327
+    # fixture observe calls and the 84 mutation replays each running just under its 30 s TIMEOUT
+    # bound, 9810 + 2520 s), plus about 183.1 s, MEASURED, with no bound (the parts with no bound
     # summed there: the fixture builds' git calls, the close checks, entry-restore and the
-    # close-sweep reverts), about 10848.1 s. That sum is not a ceiling on a run's wall time: its
+    # close-sweep reverts), about 15018.1 s. That sum is not a ceiling on a run's wall time: its
     # measured parts have no bound. 2700 s is BELOW that worst case ON PURPOSE: the 30 s bounds
     # summed are a ceiling no run approaches, and a bound near it would let a hung run hold this
     # lane for over three hours. The margin: 2700 s is about 7.4 times the slowest run below
