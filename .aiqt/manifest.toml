@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "e45ddccf363efa3fd5ef16b9e6b6797d0db9760df1deeb05b5f00cf21abcdf2c"
+tree-sha256 = "14f15493e57bdf47f932c38bc0460e6021c04e4338a21ce4eae16a61c846f3ec"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -32,8 +32,8 @@ sha256 = "e1f3a75d64f5810988d3221f2107d925956fd156539dab23fbbd4bd4b9ec9643"
 
 [[sources]]
 path = ".aiqt/core/adapter-blocks.toml"
-bytes = 1742
-sha256 = "d586f4b462cb65a5abe88e8db05b36fb21eb16a435d671daf75d679980f37af0"
+bytes = 2433
+sha256 = "591a145750a161225d9f0e8209e49b1bc7e63966d09cdd5a460b88a6eaf74d25"
 
 [[sources]]
 path = ".aiqt/core/applicability.toml"
@@ -163,7 +163,7 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 [[sources]]
 path = ".aiqt/core/renderers.toml"
 bytes = 3527
-sha256 = "30ec54c6d539f08dda1ea0c8b5b0be15148781fb9f774dcd310797c41bc3d303"
+sha256 = "eb324be5165176a59597e08d74e00366efa20e0d87bd9a037e87eced9864d74a"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -852,8 +852,8 @@ sha256 = "0bef727083ae24ef1aea29a2e2b1a3593deaaf0238ec5785e01112f50112e104"
 
 [[sources]]
 path = ".aiqt/gensrc.json"
-bytes = 15260
-sha256 = "503dfa4c261e50cea52196302a9d1d010a3ff31bd61596dc88a7fe414d9de5f4"
+bytes = 15385
+sha256 = "b54ffc7fd1099468e341e38c5c741a1cee052ed3b12013203d45e009df04a403"
 
 [[sources]]
 path = ".aiqt/record-sections.toml.example"
@@ -2547,8 +2547,8 @@ sha256 = "2ec973b2d55be8e79832d41c436d132381597612ca875e7d5fb1ca9a63823aeb"
 
 [[sources]]
 path = "docs/evidence.md"
-bytes = 5394
-sha256 = "078f99515f07b0c521d07122393a0b562e9e064e153bafa2325ca5cd98363fe1"
+bytes = 5302
+sha256 = "53b8f73501b5f9ab0ff4f5c13d6e8c173713882da10c5894aa61000203e02e23"
 
 [[sources]]
 path = "docs/tracker-labels.md"
@@ -3367,8 +3367,8 @@ sha256 = "2d42d232d872eda17463889371672aeed1f1a92dcd155ff4c51b1716989b5ffe"
 
 [[sources]]
 path = "site/draft-src/standard.toml"
-bytes = 12726
-sha256 = "bfa96822bf4d4c404872d52ad1b11a0c79fe872d08217f134db0986afe5667e2"
+bytes = 3302
+sha256 = "701970f8fa8a3c2bda08215cb8fcf5691394dac9f407b6883b680d6ecd6de07e"
 
 [[sources]]
 path = "site/draft-src/teams.toml"
@@ -3667,8 +3667,8 @@ sha256 = "e11958cb52c74f128af2baeb11fda48f72e1ab5882d159bb7f7a7779bfe43be8"
 
 [[sources]]
 path = "site/evidence.html"
-bytes = 9125
-sha256 = "d8ef6d34943dd6545b378393d2906a0aa314bf532325554e2551401e68c2eb55"
+bytes = 9033
+sha256 = "82ee742b2c145f6a043e2621809195f9595fe8fad2062c66f8095d93d8e1c7ac"
 
 [[sources]]
 path = "site/favicon.svg"
@@ -3727,8 +3727,8 @@ sha256 = "c0402bd8eefbdea30d79a35f2aa4390732fd505033ec65ea2b9733e8176bb377"
 
 [[sources]]
 path = "site/standard/index.html"
-bytes = 19654
-sha256 = "1bcf7a4274b6e5079a80bf37b756b4e5490b07bc93ae3995fc4f75083b98bcdb"
+bytes = 22926
+sha256 = "104452b384b883056be6c0513597679d6af95910a9064478b3f78d1d9f61b05f"
 
 [[sources]]
 path = "site/styles.css"
@@ -3757,8 +3757,8 @@ sha256 = "dedf68c9497cffe92d1452594e7a545a87ba5c6c191f49aba55856dd62e54488"
 
 [[sources]]
 path = "tools/_adapter_compose.py"
-bytes = 46896
-sha256 = "b8c9509c954121fd81086aac1e654518fa2822e28e73e338d13330f8b6828775"
+bytes = 63228
+sha256 = "bd8b309ece2c0d63552ca578be36ff12543b5c34e3be53bc8818f45b0c894a71"
 
 [[sources]]
 path = "tools/_close_selftest.py"
@@ -4012,8 +4012,8 @@ sha256 = "0df986e236190821cf2f53d4af242623a25731c16d62a58ed2fdde7fac623846"
 
 [[sources]]
 path = "tools/check_must_deliver.py"
-bytes = 165837
-sha256 = "2bc650c4115a831578318d541af0a14b0df6aeb62ba95d05944cad0a7ffe6af8"
+bytes = 166038
+sha256 = "ece6c4e6a675a6305c5adf2062dc598d3309845f511fe779f415d190458cb7a7"
 
 [[sources]]
 path = "tools/check_newtab.py"
@@ -4207,8 +4207,8 @@ sha256 = "803221bcda72252eac0cfe7ca0749310219d151698f548891415545714880168"
 
 [[sources]]
 path = "tools/conformance.py"
-bytes = 150808
-sha256 = "4e3a3c4da4e92c81f760eaff360f79cd50b835b9da19324d4c18320af125d68a"
+bytes = 158621
+sha256 = "aba3a4a7e9606aa68ca93edd013075584dcd1abc2b9b5d653aba9963bbdb98a2"
 
 [[sources]]
 path = "tools/doctor.py"
@@ -4217,13 +4217,13 @@ sha256 = "4bff9773c362af400f5428765fb6add272548b259b9059021f70fa523cbb4a4b"
 
 [[sources]]
 path = "tools/gen_adapters.py"
-bytes = 5328
-sha256 = "cebcaa8e761a5f54349418da332d185c27da974ddd4796bbffcb81868e009acf"
+bytes = 5416
+sha256 = "8b701e30b76a0c61408774babd8dd448d5753170a771413f331b3edf7f33f649"
 
 [[sources]]
 path = "tools/gen_agents.py"
-bytes = 188660
-sha256 = "35f97cba7d6351117c567967a1589ba6a5eff47fa9de686d05cd748959e61633"
+bytes = 214419
+sha256 = "9ce952c48159ce0debafc92e639695c48f31d5fc35248fc2751a84f31c6f01f3"
 
 [[sources]]
 path = "tools/gen_changelog.py"
@@ -4257,8 +4257,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 426948
-sha256 = "721c9308c4a17cc80773c59b0ef7e024499c28f432555ae60be06f6058451bd9"
+bytes = 505806
+sha256 = "8e487e7095cd6f11e7be50f740a89de9f046d7c80d973c502a1e68630038ee6f"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
@@ -4272,8 +4272,8 @@ sha256 = "a2ccae213705544b131f517459bc714c4619c3bbc598356e33686ab1bc272af0"
 
 [[sources]]
 path = "tools/gen_first_pin_demo.py"
-bytes = 66635
-sha256 = "39d0b6b421805b27592a96f169b440e9eb296dd99efee1b55673eafeb62c7ab3"
+bytes = 73349
+sha256 = "3e7eb4417bb25f720e582cff5dde03d0292368ddc0210230642b674b62a9c5da"
 
 [[sources]]
 path = "tools/gen_gensrc.py"
