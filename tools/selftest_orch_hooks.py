@@ -12006,11 +12006,24 @@ def _citeledger_walk_cases(tmp):
         os.symlink(value, os.path.join(base, name))
 
     def kernel(path):
-        try:
-            os.stat(path)
-            return "opens"
-        except OSError as exc:
-            return errno.errorcode.get(exc.errno, exc.errno)
+        """The kernel's answer for path: "opens" when any stat of it opens it, else the error name of the
+        last stat. A stat refused for ELOOP is made again, 1 ms apart, up to 20 times in all: a stat of a
+        path through more than 20 symlinks, under the bound, can be refused for ELOOP once and open on the
+        next stat (measured on one Linux host: about 2 stats in 10,000 of a 30- or 40-symlink path, each
+        opening again within two repeats 1 ms apart; none at 20 symlinks or fewer). A repeat can only turn a
+        refusal into "opens", and a path past the bound or through a loop never opens, so the ELOOP rows
+        still hold."""
+        for attempt in range(20):
+            if attempt:
+                time.sleep(0.001)
+            try:
+                os.stat(path)
+                return "opens"
+            except OSError as exc:
+                answer = errno.errorcode.get(exc.errno, exc.errno)
+                if exc.errno != errno.ELOOP:
+                    return answer
+        return answer
     passes = {}
     for name, per in (("pass1", 1), ("pass2", 2)):
         for count in (links // per - 1, links // per, links // per + 1):
