@@ -387,8 +387,9 @@ gitleaks lookup lines (with the baseline-pin probe block's own tests, admitted o
 as that exact block, and the fetch check that opens the local summary's failed
 branch, admitted only inside its terminal summary tail), so a -v operand (whose subscript can assign), any NAME[...]
 subscript operand, a bare [ ] line, and every unlisted test form are unclassified.
-set -uo pipefail or set -euo pipefail, and the three checked directory-binding
-lines (LOCAL_BINDING_LINES), are accepted only at top level before the
+set -uo pipefail or set -euo pipefail, the three checked directory-binding
+lines (LOCAL_BINDING_LINES), and the local runner's argument refusal line
+(LOCAL_ARGUMENT_REFUSAL_LINE), are accepted only at top level before the
 first gate. A bare then or done is never a runner line, and else is accepted only
 inside an open if block that holds at least one then-branch statement and is not
 already in its else branch. Every other assignment, export or echo line must be
@@ -2185,6 +2186,17 @@ LOCAL_BINDING_LINES = (
     '[ -n "$dir" ] || exit 2',
     'CDPATH= cd -- "$dir/.." || exit 2',
 )
+# The local runner takes no arguments: this one line refuses any argument with a
+# one-line usage message on stderr naming the first argument and exit 2, before any
+# gate, so a mistaken call such as --help never runs the whole suite while the
+# argument is silently ignored. The grammar accepts it only at top level before
+# the first gate; vector 49 runs the live runner with arguments in a scratch copy
+# and holds a copy without the line red.
+LOCAL_ARGUMENT_REFUSAL_LINE = (
+    '[ "$#" -eq 0 ] || { printf "usage: run_all_checks.sh takes no arguments; '
+    "refused argument: '%s'\\n\" \"$1\" >&2; exit 2; }")
+LOCAL_ARGUMENT_REFUSAL_MESSAGE = (
+    "usage: run_all_checks.sh takes no arguments; refused argument: '{}'")
 
 
 # ONE byte-level reader for every runner or workflow file this module or
@@ -2689,6 +2701,10 @@ def extract_local(text):
             # Only where the real runner puts them: top level, before any gate. A
             # second binding mid-roster would move the remaining gates to the
             # parent of the repository root when $0 is relative.
+            scaffold = not if_stack and not members
+        elif stripped == LOCAL_ARGUMENT_REFUSAL_LINE:
+            # Only where the real runner puts it: top level, before any gate, so an
+            # argument is refused before the first gate runs (vector 49).
             scaffold = not if_stack and not members
         elif stripped == "notrun=0":
             # Only where the real runner puts it: top level, before any gate. A
@@ -5748,6 +5764,74 @@ def cdpath_problems(text, relative):
     return problems
 
 
+# The argument lists vector 49 starts the local runner with: a mistaken --help,
+# a short flag, an empty argument, a bare --, a word holding a space, an option a
+# gate takes, and two arguments (the first is the one named).
+ARGUMENT_REFUSAL_CALLS = (
+    ("--help",),
+    ("-h",),
+    ("",),
+    ("--",),
+    ("two words",),
+    ("--self-test",),
+    ("--help", "extra"),
+)
+
+
+def _argument_refusal_outcome(text, arguments):
+    """Run a runner text as tools/run_all_checks.sh in a scratch tree with the
+    given arguments; return (rc, stdout, stderr, gate calls). Every gate is a
+    stub (_prepare_stubs) that records its call, so a runner that ignored the
+    arguments runs only the stub roster, never a real gate."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+
+    bash = shutil.which("bash")
+    if bash is None:
+        raise RuntimeError("bash not found")
+    with tempfile.TemporaryDirectory(prefix="ci-parity-arguments-") as tmp:
+        root = Path(tmp)
+        bin_dir, functions = _prepare_stubs(root)
+        tree = root / "tree"
+        runner = tree / "tools" / "run_all_checks.sh"
+        runner.parent.mkdir(parents=True)
+        runner.write_text(text, encoding="utf-8")
+        log = root / "calls.log"
+        env = dict(PATH=str(bin_dir) + os.pathsep + os.defpath,
+                   BASH_ENV=str(functions), HOME=tmp, LC_ALL="C",
+                   stub_log=str(log), stub_fail_command="", stub_gitleaks_rc="0")
+        proc = subprocess.run(
+            [bash, "--noprofile", "--norc", str(runner)] + list(arguments),
+            cwd=str(tree), env=env, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=600)
+        calls = ([] if _path_absent(log)
+                 else log.read_text(encoding="utf-8").splitlines())
+    return proc.returncode, proc.stdout, proc.stderr, calls
+
+
+def argument_refusal_problems(text):
+    """What the runner does wrong when started with arguments: for each list in
+    ARGUMENT_REFUSAL_CALLS it must exit 2, print nothing on stdout (no gate
+    header), launch no gate, and print exactly one line on stderr, the usage
+    message (LOCAL_ARGUMENT_REFUSAL_MESSAGE) naming the first argument."""
+    problems = []
+    for arguments in ARGUMENT_REFUSAL_CALLS:
+        rc, out, err, calls = _argument_refusal_outcome(text, arguments)
+        want = LOCAL_ARGUMENT_REFUSAL_MESSAGE.format(arguments[0]) + "\n"
+        label = " ".join(repr(argument) for argument in arguments)
+        if rc != 2:
+            problems.append("{}: exit {}, expected 2".format(label, rc))
+        if out:
+            problems.append("{}: printed on stdout before refusing".format(label))
+        if calls:
+            problems.append("{}: launched {} gate(s)".format(label, len(calls)))
+        if err != want:
+            problems.append("{}: stderr {!r}, expected {!r}".format(label, err[:200], want))
+    return problems
+
+
 def _naming_scenarios(text):
     """Build the runtime scenarios; the module docstring discloses residual masks."""
     registered = []
@@ -8147,6 +8231,9 @@ def self_test():
             # The stub call log vector 45 writes, never a runner or workflow.
             ("_cdpath_outcome", "read_text"): 1,
             ("_cdpath_outcome", "splitlines"): 1,
+            # The stub call log vector 49 writes, never a runner or workflow.
+            ("_argument_refusal_outcome", "read_text"): 1,
+            ("_argument_refusal_outcome", "splitlines"): 1,
             ("_naming_scenarios", "splitlines"): 1,
             # Splits runner text read_runner_text already returned, to find the
             # absent-branch line of the one exact baseline-pin probe block.
@@ -11406,6 +11493,59 @@ def self_test():
             if not any(problem.startswith(want_prefix) for problem in got):
                 failures.append("48 runtime mutant was not caught: {} (got {!r})".format(
                     label, got))
+
+    # 49: the local runner refuses every argument before its first gate. The live
+    # runner, copied into a scratch tree with every gate a stub, is started with each
+    # argument list in ARGUMENT_REFUSAL_CALLS and must exit 2 with nothing on stdout,
+    # no gate launched and the one usage line on stderr naming the first argument
+    # (argument_refusal_problems). The fail-without-the-change leg removes the
+    # refusal line (LOCAL_ARGUMENT_REFUSAL_LINE), the runner as it was when it
+    # ignored every argument and ran the whole roster, and requires every argument
+    # list to be reported. The grammar admits the line only at top level before the
+    # first gate: the same line moved after the first gate line, or into the gitleaks
+    # failure branch, is refused.
+    count += 1
+    # The live runner's behaviour is judged first and on its own, so a runner that
+    # lost the refusal line fails here at runtime, not only on the binding count.
+    refusal_runner, refusal_diagnostic = read_runner_text(LOCAL_PATH, LOCAL_SOURCE)
+    if refusal_diagnostic is not None:
+        failures.append("49 cannot read {}: {!r}".format(LOCAL_SOURCE, refusal_diagnostic))
+        refusal_runner = ""
+    else:
+        live_refusal = argument_refusal_problems(refusal_runner)
+        if live_refusal:
+            failures.append("49 live runner: {}".format(live_refusal))
+        if extract_local(refusal_runner).diagnostics:
+            failures.append("49 live runner refused by the grammar")
+    if refusal_runner and refusal_runner.count(LOCAL_ARGUMENT_REFUSAL_LINE + "\n") != 1:
+        failures.append("49 binding drift: the runner does not hold exactly one "
+                        "line {!r}".format(LOCAL_ARGUMENT_REFUSAL_LINE))
+    elif refusal_runner:
+        flipped = refusal_runner.replace(LOCAL_ARGUMENT_REFUSAL_LINE + "\n", "", 1)
+        flipped_problems = argument_refusal_problems(flipped)
+        reported = {problem.split(":", 1)[0] for problem in flipped_problems}
+        expected = {" ".join(repr(argument) for argument in arguments)
+                    for arguments in ARGUMENT_REFUSAL_CALLS}
+        if reported != expected:
+            failures.append("49 runner without the refusal line: not red for every "
+                            "argument list (reported {}, expected {})".format(
+                                sorted(reported), sorted(expected)))
+        if extract_local(flipped).diagnostics:
+            failures.append("49 fixture drift: the runner without the refusal line is "
+                            "refused by the grammar, so the moved-line legs prove nothing")
+        first_gate = re.search(r"^run_gate .*\n", flipped, re.M)
+        branch = flipped.find("    gitleaks_rc=$?\n")
+        for label, at in (("after the first gate line",
+                           None if first_gate is None else first_gate.end()),
+                          ("inside the gitleaks failure branch",
+                           None if branch == -1 else branch + len("    gitleaks_rc=$?\n"))):
+            if at is None:
+                failures.append("49 fixture drift: " + label)
+                continue
+            moved = flipped[:at] + LOCAL_ARGUMENT_REFUSAL_LINE + "\n" + flipped[at:]
+            if not any(diagnostic.code == "unclassified-line"
+                       for diagnostic in extract_local(moved).diagnostics):
+                failures.append("49 grammar admitted the refusal line " + label)
 
     if failures:
         print("SELF-TEST FAIL:")
