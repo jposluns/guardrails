@@ -578,6 +578,21 @@ within the windows above.
      `--evidence` only together with `--first-pin`. Later releases omit both. The QA object and the
      evidence file live in the maintainer QA store, outside the tree. The evidence's `demonstration`
      reference must resolve in the candidate tree, so that file is committed before the freeze (step 1).
+     The QA object is a TOML file holding `candidate-sha` (the step 5 merge SHA) and one `[[family]]`
+     table per verifier leg, each with `name` (a label only), `observed-model`, `round`,
+     `finished-signal = true`, `verdict = "PASS"`, `unresolved-blockers = 0` and `timestamps-utc` (a
+     list of integer UTC epoch seconds); the docstring of `tools/check_release_build.py` gives the full
+     schema. Copy each leg's `observed-model` from the model observed to run that leg (the `model=`
+     field in the status header of the leg's reply), never from the model requested, and never rewrite
+     it to fit the gate: an id the gate's vendor map does not know is refused, and adding it is a map
+     row in a new candidate. Give every leg the same `round`, the verification round that passed this
+     candidate; legs from different rounds are refused. The gate counts families by the vendor of each
+     `observed-model`: two vendors, one leg each. A third vendor is accepted only when the object also
+     carries a `[third-family-need]` table with `change` (the named change that needed it) and
+     `recorded-utc` (the integer UTC epoch when that need was recorded, earlier than every leg's
+     timestamps); a fourth is never accepted. Finish the object before hashing it, and carry that same
+     object and digest into step 6a: its `--qa-path` names the object and the row's `qa-sha256` records
+     the digest.
 6. Tag. The release tag is `vX.Y.Z`, where `X.Y.Z` is the release's `changelog.toml` version (for a
    release at version X.Y.Z, the tag is exactly `vX.Y.Z`); the tag-monotonicity gate requires exactly this
    `v` + version form. Apply the annotated tag to the step 5 merge commit checked in step 5b and push it.
