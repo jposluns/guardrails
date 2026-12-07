@@ -319,12 +319,27 @@
 #                        onto main 80926c42: measured PACK 143027 on the refreshed tree, 408 units over the
 #                        ratchet 142619; rule files 126404; managed block 360 and file headers 16263. The
 #                        ratchet is set to the measured PACK.
+#                        Raised 143027 -> 143320 on 2026-12-07 under the maintainer's authorization of 2026-11-08
+#                        for raises up to 148000, when observe-before-asserting-behaviour gained its sentence
+#                        that a statement that something caused a failure is a behavioural claim that cites, in
+#                        the same message, the evidence read and, where more than one cause fits that evidence,
+#                        a control case that separates them, or is stated as a hypothesis that names the
+#                        reading or control that would settle it (obsbeh.11 added, layer detail; obsbeh.1 to
+#                        obsbeh.10 unchanged in text, each one source line lower for the new detail-trigger
+#                        key). Following the verify-fix-in-commit split recorded above, the sentence is the
+#                        rule's detail layer, under its Detail heading, so AGENTS.md, GEMINI.md and the
+#                        Copilot instructions render it after the last rule's core and the must-deliver rules
+#                        after obsbeh, cmtidn included, stay inside the AGENTS.md cap; the rule file keeps the
+#                        sentence as its own final paragraph, so PACK counts it in full: measured PACK 143027
+#                        at the base 5ff71d24 -> 143320 with this change (+293 units); rule files 126404 ->
+#                        126697; managed block 360 and file headers 16263 unchanged. The ratchet is set to the
+#                        measured PACK, 143027 + 293 = 143320.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 143027
+ratchet = 143320
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"

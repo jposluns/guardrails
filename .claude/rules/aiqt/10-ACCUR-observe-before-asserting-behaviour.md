@@ -30,3 +30,7 @@ self-caused local condition such as your own footprint or a malformed request. Y
 resource's own state, the host's available capacity, and your own footprint directly before asserting
 such a failure or reporting it onward; absent that reading the condition resolves to a local error to
 investigate while work continues, never a stop or a resource-wide alarm.
+
+A statement that something caused a failure is a behavioural claim: it cites, in the same message, the
+evidence read and, where more than one cause fits that evidence, a control case that separates them, or it is
+stated as a hypothesis that names the reading or control that would settle it.

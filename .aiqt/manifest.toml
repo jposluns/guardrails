@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "55485e8bcef15304760bf269c55d00fe555ccdc977b8b17c62825174297db37b"
+tree-sha256 = "3a975f8b30f83f083fba26271922564addd78a743ec10d139a75d9dedc71d388"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -52,8 +52,8 @@ sha256 = "5d6ceb35d36222d2a63027facdd7c1a332d55fb5ff8ffa48ebcc27a19cd9d70b"
 
 [[sources]]
 path = ".aiqt/core/clauses.toml"
-bytes = 341966
-sha256 = "1392b837426bdda3fcde68c98bc33b3581752b58156c67d350a86dc42ba4b7ec"
+bytes = 342543
+sha256 = "3fc7d8c8fc91730e1153a5ca8372dfed014b11fb3e70758f30e395120904cd97"
 
 [[sources]]
 path = ".aiqt/core/conformance/behaviour-checklist.md"
@@ -112,13 +112,13 @@ sha256 = "065cbc7ea14b279b1f216c3203562bf35bdad0e891e7728d23f9992af2dc5575"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
-bytes = 41041
-sha256 = "fe33a50b6ab5b12abf521377edd17850759375f57ec4842ce0f4ed7629f4977b"
+bytes = 41091
+sha256 = "334add60b9f061679a27b83e90bb9c70780e2b38f1ed615bedf7ca9411d4e759"
 
 [[sources]]
 path = ".aiqt/core/instruction-budget.toml"
-bytes = 33500
-sha256 = "4cdbe12c97101841bc756cdfc2387d1bb449f01af1a424490564d0980035a998"
+bytes = 35095
+sha256 = "030d15042036d920f45b6ddc16b684671d9f4967c46074bae5a3ba64a70dd872"
 
 [[sources]]
 path = ".aiqt/core/migration/crosswalk-schema.toml"
@@ -222,8 +222,8 @@ sha256 = "45e14b4c516cbe6969867102c239f895e9047794a90231cf6a18b1db489f4a26"
 
 [[sources]]
 path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
-bytes = 2135
-sha256 = "289035b0a883696a13b6e07eecdee0301a424a003b8c3c3ed8b65b0dcb1e0beb"
+bytes = 2485
+sha256 = "af55379453636f25c3055cf2b159e6b396624c06b1cf86054c01c05f6d9971ce"
 
 [[sources]]
 path = ".aiqt/core/rules/accur-partial-read-is-not-the-whole.md"
@@ -863,7 +863,7 @@ sha256 = "0fca72838333bd7d207d0430cbd416691e3dcd23dd71cb9fe9d0eed0da7d6608"
 [[sources]]
 path = ".aiqt/release/first-pin-demonstration.toml"
 bytes = 1160
-sha256 = "da7f383c9539e7c79dd8db5a6bc54bee6836fbce537c0301b2ac9a5ad7cac04d"
+sha256 = "e009e57c3912253556c95a6d902336f81faa0044c49f692c6ea9a8c16f7d0dfb"
 
 [[sources]]
 path = ".aiqt/standards/README.md"
@@ -1097,8 +1097,8 @@ sha256 = "45e14b4c516cbe6969867102c239f895e9047794a90231cf6a18b1db489f4a26"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-ACCUR-observe-before-asserting-behaviour.md"
-bytes = 2135
-sha256 = "289035b0a883696a13b6e07eecdee0301a424a003b8c3c3ed8b65b0dcb1e0beb"
+bytes = 2428
+sha256 = "bbfa95e623a333105f245f0b1d45387a8941468d071df185428be47b36626446"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-ACCUR-partial-read-is-not-the-whole.md"
@@ -1767,8 +1767,8 @@ sha256 = "6e6ab3f2fabbbd5d2aa559fb7b7afc2eba8d3d40005ec96209d0797c365720dc"
 
 [[sources]]
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-ACCUR-observe-before-asserting-behaviour.mdc"
-bytes = 2027
-sha256 = "542d3a4c139de91de6ecaaf86cd16c95dc3b7f88b11817c381d43081edf609c6"
+bytes = 2320
+sha256 = "b212a215522cd7164aff8a43f81eb5ad7df2a3843c22c78dbb4eaddcea0fb0f2"
 
 [[sources]]
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-ACCUR-partial-read-is-not-the-whole.mdc"
@@ -2382,8 +2382,8 @@ sha256 = "ec3c6af2cd11eb1d7a8f6651f3395d471d6c1f418f573cc4d0e0e2a2e17c32de"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
-bytes = 126255
-sha256 = "3516ade8986e31260af9f30e2d6edf77185073a1f794d4a160cd75776581763e"
+bytes = 126596
+sha256 = "87cae429069be93e717ef5d0fb6175d52879328f0c544914750a0480614edfdb"
 
 [[sources]]
 path = ".preview/README.md"
@@ -2447,8 +2447,8 @@ sha256 = "5eedf3c960cdc34f35504ab6ea0935da31a0b3d9bf14126c8e8ee5a4c112b4e0"
 
 [[sources]]
 path = "AGENTS.md"
-bytes = 126216
-sha256 = "de1454053882f0e9b19111e0c8927aa0d167a0ad104241b5c6b629d9bdabd24a"
+bytes = 126557
+sha256 = "f97d13e3cf5e8d06691848b4bf2d573570290732e18f988a2afff325a74d4bea"
 
 [[sources]]
 path = "CHANGELOG.md"
@@ -2467,8 +2467,8 @@ sha256 = "907fa24121a3963f19fac2e292947ecb4c036a561c8e21b5919492f77fcd1389"
 
 [[sources]]
 path = "GEMINI.md"
-bytes = 126251
-sha256 = "2d25403c20ac50becb78283f7e051549c7584a89504b18eca52a65f549fba196"
+bytes = 126592
+sha256 = "9ab7d5e281f18fd73106367ad873d79b646be7a47e3e3ba3f284d32f9c8f582c"
 
 [[sources]]
 path = "INSTRUCTION-BUDGET.md"
@@ -3298,12 +3298,12 @@ sha256 = "02833e4ed8c6d11f75f9e8511a524927f4d64859e4003c59f325706d000297bc"
 [[sources]]
 path = "site/downloads/aiqt/manifest.json"
 bytes = 820
-sha256 = "0d7cbc5f01bc8db8e8593c8cad602b444e0cbc8f2be05de06b4a10a10632afdc"
+sha256 = "0202813ee60ff12699f90a645671ace3c11a47c32ffc452484bd5638369c8153"
 
 [[sources]]
 path = "site/downloads/aiqt/provenance.md"
 bytes = 1079
-sha256 = "693de368228b568158e9c5c9dddbcd2da2dbb1250a524f1fb6d55f9401c35941"
+sha256 = "9c650a5963b171efd32c25bd26608c4bff138deff99dd8bf3fef56a44d716471"
 
 [[sources]]
 path = "site/downloads/mappings.csv"
@@ -4586,7 +4586,7 @@ sha256 = "45e14b4c516cbe6969867102c239f895e9047794a90231cf6a18b1db489f4a26"
 artifact-id = "rules:.claude/rules/aiqt/10-ACCUR-observe-before-asserting-behaviour.md"
 path = ".claude/rules/aiqt/10-ACCUR-observe-before-asserting-behaviour.md"
 kind = "file"
-sha256 = "289035b0a883696a13b6e07eecdee0301a424a003b8c3c3ed8b65b0dcb1e0beb"
+sha256 = "bbfa95e623a333105f245f0b1d45387a8941468d071df185428be47b36626446"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/aiqt/10-ACCUR-partial-read-is-not-the-whole.md"
@@ -5390,7 +5390,7 @@ sha256 = "6e6ab3f2fabbbd5d2aa559fb7b7afc2eba8d3d40005ec96209d0797c365720dc"
 artifact-id = "cursor:.cursor/rules/aiqt-guardrails/aiqt/10-ACCUR-observe-before-asserting-behaviour.mdc"
 path = ".cursor/rules/aiqt-guardrails/aiqt/10-ACCUR-observe-before-asserting-behaviour.mdc"
 kind = "file"
-sha256 = "542d3a4c139de91de6ecaaf86cd16c95dc3b7f88b11817c381d43081edf609c6"
+sha256 = "b212a215522cd7164aff8a43f81eb5ad7df2a3843c22c78dbb4eaddcea0fb0f2"
 
 [[artifacts]]
 artifact-id = "cursor:.cursor/rules/aiqt-guardrails/aiqt/10-ACCUR-partial-read-is-not-the-whole.mdc"
@@ -6122,13 +6122,13 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 artifact-id = "adapters:.github/copilot-instructions.md"
 path = ".github/copilot-instructions.md"
 kind = "file"
-sha256 = "3516ade8986e31260af9f30e2d6edf77185073a1f794d4a160cd75776581763e"
+sha256 = "87cae429069be93e717ef5d0fb6175d52879328f0c544914750a0480614edfdb"
 
 [[artifacts]]
 artifact-id = "agents:AGENTS.md"
 path = "AGENTS.md"
 kind = "file"
-sha256 = "de1454053882f0e9b19111e0c8927aa0d167a0ad104241b5c6b629d9bdabd24a"
+sha256 = "f97d13e3cf5e8d06691848b4bf2d573570290732e18f988a2afff325a74d4bea"
 
 [[artifacts]]
 artifact-id = "claude:CLAUDE.md#RULES-INDEX"
@@ -6141,7 +6141,7 @@ sha256 = "69fa723a2b2d476a15abfc4466eba99040bfaed3f0d990b265ca60d8fe184013"
 artifact-id = "adapters:GEMINI.md"
 path = "GEMINI.md"
 kind = "file"
-sha256 = "2d25403c20ac50becb78283f7e051549c7584a89504b18eca52a65f549fba196"
+sha256 = "9ab7d5e281f18fd73106367ad873d79b646be7a47e3e3ba3f284d32f9c8f582c"
 
 [[artifacts]]
 artifact-id = "skill:plugin/aiqt/skills/aiqt/SKILL.md"
@@ -6177,10 +6177,10 @@ sha256 = "02833e4ed8c6d11f75f9e8511a524927f4d64859e4003c59f325706d000297bc"
 artifact-id = "skill:site/downloads/aiqt/manifest.json"
 path = "site/downloads/aiqt/manifest.json"
 kind = "file"
-sha256 = "0d7cbc5f01bc8db8e8593c8cad602b444e0cbc8f2be05de06b4a10a10632afdc"
+sha256 = "0202813ee60ff12699f90a645671ace3c11a47c32ffc452484bd5638369c8153"
 
 [[artifacts]]
 artifact-id = "skill:site/downloads/aiqt/provenance.md"
 path = "site/downloads/aiqt/provenance.md"
 kind = "file"
-sha256 = "693de368228b568158e9c5c9dddbcd2da2dbb1250a524f1fb6d55f9401c35941"
+sha256 = "9c650a5963b171efd32c25bd26608c4bff138deff99dd8bf3fef56a44d716471"

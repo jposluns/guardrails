@@ -1647,6 +1647,12 @@ validated against the applicable re-identification risk, never real personal dat
 copied over for convenience. Version control can retain removed content in history, so later cleanup is not
 the primary safeguard.
 
+## Observe before asserting behaviour (detail)
+
+A statement that something caused a failure is a behavioural claim: it cites, in the same message, the
+evidence read and, where more than one cause fits that evidence, a control case that separates them, or it is
+stated as a hypothesis that names the reading or control that would settle it.
+
 ## Verify a fix is in its commit (detail)
 
 A commit landing a hand-back stages every path the hand-back changes, a rename's two paths and each deletion included.
