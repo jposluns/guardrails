@@ -983,10 +983,11 @@ def _version_and_status(root=None):
 #     from install/details/, plan step 6) must carry the ruled sentence with both numbers equal to VERSION in a
 #     string value (a TOML comment does not count, and TOML escapes are decoded first), and the retired phrase must
 #     be gone from it;
-#   - on each of the four pages (install, install-details, teams, future), every sentence of the ruled form must
-#     name VERSION twice, so the ruled sentence itself passes on every one of them; install-details, now the
-#     pointer into /install/, stays scanned, so a Skill version typed back onto it is still refused;
-#   - on each of the four pages, every other Skill version mention is refused when it names a version at or below
+#   - on each of the five pages (install, install-details, use, teams, future), every sentence of the ruled form
+#     must name VERSION twice, so the ruled sentence itself passes on every one of them; install-details, now the
+#     pointer into /install/, stays scanned, so a Skill version typed back onto it is still refused; use (the Use
+#     it page) repeats the teams page's "chat Skill (1.0.6)" sentences, so it is scanned like the teams page;
+#   - on each of the five pages, every other Skill version mention is refused when it names a version at or below
 #     VERSION: "chat Skill (1.0.6)", "chat Skill (v1.0.6)", "chat Skill, version 1.0.6,", "chat Skill&nbsp;(1.0.6)",
 #     "chat Skill 1.0.6" and "The Skill is version 1.0.6." (no matching clause) alike. A mention above VERSION is a
 #     roadmap mention and passes ("The repository Skill is version 1.2.0 work, in development." or "A later chat
@@ -1001,7 +1002,7 @@ VERSION_TEXT_FIRST = "1.1.1"
 VERSION_TEXT_SENTENCE = "The Skill is version {0}, matching AIQT pack release {0}."
 VERSION_TEXT_SENTENCE_FILE = "install.toml"
 VERSION_TEXT_RETIRED_PHRASE = "carries its own version"
-VERSION_TEXT_PLAIN_FILES = ("install-details.toml", "teams.toml", "future.toml")
+VERSION_TEXT_PLAIN_FILES = ("install-details.toml", "use.toml", "teams.toml", "future.toml")
 _VERSION_TEXT_NUMBER = r"[0-9]+(?:\.[0-9]+)+"
 # A gap between "Skill" and the version it names: whitespace (\s on a str pattern matches the no-break space
 # character too), a no-break space as an HTML entity, and the comma of an apposition.
@@ -4896,6 +4897,14 @@ def _self_test_cases(fixture_root):
                and '<section id="{0}" data-family-section="{0}">'.format(fragment)
                in live_outputs["site/install/index.html"],
                fragment)
+    # The old page's download and verification sections keep their fragments too, so a bookmark to
+    # /install/details/#download or #verify lands on a heading that links the same section of /install/.
+    for fragment in ("download", "verify"):
+        expect("pointer/fragment-links-install " + fragment,
+               re.search(r'<h2 id="{0}"><a href="/install/#{0}">[^<]+</a></h2>'.format(fragment), pointer)
+               is not None
+               and '<h2 id="{0}">'.format(fragment) in live_outputs["site/install/index.html"],
+               fragment)
     expect("pointer/pick-kept", '<p class="lbl blk" id="pick">' in pointer
            and '<p class="lbl blk" id="pick">' in live_outputs["site/install/index.html"])
     for target in ("site/index.html", "site/404.html"):
@@ -5042,9 +5051,10 @@ def _self_test_cases(fixture_root):
            and "<dd>AIQT pack " in control and bare_label.search(control) is None,
            (dev_label, cut_label, control))
 
-    # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the four data
+    # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the five data
     # files under a temporary root (the `details` text is the sentence file, install.toml, which holds the Skill
-    # download since plan step 6; `pointer` is install-details.toml, now the pointer into /install/); the good
+    # download since plan step 6; `pointer` is install-details.toml, now the pointer into /install/; `use` is
+    # use.toml, the Use it page); the good
     # text carries the ruled sentence and keeps the roadmap's "1.2.0 design"
     # and "development assistant (1.2.0)" mentions, so the targeted patterns are shown not to ban every version
     # number. Each negative fixture breaks exactly one rule at VERSION 1.1.1 (one also at 1.2.0), so each row is
@@ -5058,18 +5068,20 @@ def _self_test_cases(fixture_root):
     good_future = "html = '''What you can use today is the AIQT chat assistant, which each person adds.'''\n"
     good_pointer = ("html = '''<p><a href=\"$BASE/install/#pick\">Step-by-step instructions for each assistant</a>, "
                     "and the instruction file for assistants without skills.</p>'''\n")
+    good_use = ("html = '''With the chat Skill, that record lives in the conversation itself. Repository-level records "
+                "are part of the 1.2.0 design, in development.'''\n")
     stale_details = ("html = '''Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT "
                      "pack release 1.0.5.'''\n")
 
     def text_problems(version_text, details=None, teams=good_teams, future=good_future, drop=None,
-                      pointer=good_pointer):
+                      pointer=good_pointer, use=good_use):
         with tempfile.TemporaryDirectory(prefix="gen-draft-site-version-text-") as tmp:
             data = Path(tmp) / "site" / "draft-src"
             data.mkdir(parents=True)
             (Path(tmp) / "VERSION").write_text(version_text, encoding="utf-8")
             v = version_text.strip()
             files = {VERSION_TEXT_SENTENCE_FILE: good_details.format(v=v) if details is None else details,
-                     "install-details.toml": pointer, "teams.toml": teams, "future.toml": future}
+                     "install-details.toml": pointer, "use.toml": use, "teams.toml": teams, "future.toml": future}
             for name, text in files.items():
                 if name != drop:
                     (data / name).write_text(text, encoding="utf-8")
@@ -5099,6 +5111,11 @@ def _self_test_cases(fixture_root):
             ("n4/install-details-pointer-chat-skill-version-refused", "1.1.1\n",
              {"pointer": good_pointer + "note = '''the chat Skill (1.0.6) where the assistant accepts Skills'''\n"},
              "install-details.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
+            # The Use it page is scanned: its "chat Skill (1.0.6)" sentences, the same as the teams page's, are
+            # refused at a release. Red if use.toml is dropped from VERSION_TEXT_PLAIN_FILES.
+            ("n4/use-chat-skill-version-refused", "1.1.1\n",
+             {"use": good_use + "note = '''the chat Skill (1.0.6) where the assistant accepts Skills'''\n"},
+             "use.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
             ("n4/retired-phrase-beside-ruled-sentence-refused", "1.1.1\n",
              {"details": good_details.format(v="1.1.1") + "# The Skill carries its own version.\n"},
              "carries its own version"),
@@ -7866,8 +7883,8 @@ def _self_test_cases(fixture_root):
           "development VERSION (a missing, malformed, mismatched or not-above [unreleased] or an undated latest "
           "release refused, the Version cell named \"AIQT pack <version>\", never bare), "
           "the unified-version site text from release 1.1.1 on (the ruled install "
-          "sentence required with both numbers equal to VERSION, the retired phrase and a separate pointer, team or "
-          "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
+          "sentence required with both numbers equal to VERSION, the retired phrase and a separate pointer, use, team "
+          "or future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
           "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
           "the rail lists sections, the link rules, named site paths held to the site tree (every own-address "
           "form, attribute values and 1-segment files read, text running into a slash not read, each finding "

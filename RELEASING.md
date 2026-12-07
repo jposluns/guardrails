@@ -339,23 +339,24 @@ within the windows above.
    happens with each release cut. A bump that misses spot a leaves
    the assertion firing (fail-closed exit 2); a bump that misses spot b, c, or d is caught by the relevant
    drift or portability gate; a bump that misses spot e is caught by `gen_skill.py --check`. Next,
-   repoint the install pages' downloads at the new versioned filename, in four places that spell the
-   skill version as literals (not derived from it): the download link in `site/draft-src/install.toml`;
-   in `site/draft-src/install-details.toml`, the Skill `download` entry's `href`
-   (`/downloads/aiqt-<skill version>.zip`), its `filename` (`aiqt-<skill version>.zip`) and
+   repoint the install page's Skill download at the new versioned filename, in the places that spell the
+   skill version as literals (not derived from it): in `site/draft-src/install.toml`, the Skill `download`
+   entry's `href` (`/downloads/aiqt-<skill version>.zip`), its `filename` (`aiqt-<skill version>.zip`) and
    the version prose in its `html`, which from the 1.1.1 pack release on is the ruled sentence "The Skill
    is version <pack version>, matching AIQT pack release <pack version>." with both numbers equal to
    `VERSION`; and the `/downloads/aiqt-<skill version>.zip` entry of `KEPT_LIVE_PATHS` in
-   `tools/gen_draft_site.py`. Search `site/draft-src/` for the old skill version and update any other prose
-   that names it: from the 1.1.1 pack release on, the teams and future pages name no separate chat Skill
+   `tools/gen_draft_site.py`. (`site/draft-src/install-details.toml` is now a pointer into the install page
+   and has no download entry.) Search `site/draft-src/` for the old skill version and update any other prose
+   that names it: from the 1.1.1 pack release on, the use, teams and future pages name no separate chat Skill
    version. On a release `VERSION` at or above 1.1.1, `gen_draft_site.py` refuses (exit 2, "the
-   unified-version site text does not hold") an install-details page without the ruled sentence in a string
-   value (a TOML comment does not count), the old phrase "carries its own version" there, a ruled-form
-   sentence naming another version on the install-details, teams or future page, and, on any of the three,
+   unified-version site text does not hold") an install page (`install.toml`) without the ruled sentence in a
+   string value (a TOML comment does not count), the old phrase "carries its own version" there, a ruled-form
+   sentence naming another version on any of the five pages it scans (`install.toml`, `install-details.toml`,
+   `use.toml`, `teams.toml` and `future.toml`), and, on any of the five,
    another Skill version mention naming a version at or below `VERSION` (`chat Skill (1.0.6)`,
    `chat Skill (v1.0.6)`, `chat Skill, version 1.0.6,`, `chat Skill&nbsp;(1.0.6)`, `chat Skill 1.0.6` or
    `The Skill is version 1.0.6.`, in the raw text or the decoded TOML values). The ruled sentence passes on
-   every one of the three pages, and a roadmap mention passes: "the 1.2.0 design", or a Skill version above
+   every one of the five pages, and a roadmap mention passes: "the 1.2.0 design", or a Skill version above
    `VERSION` such as "A later chat Skill (2.0) is planned.". Then run `python3 tools/gen_draft_site.py`,
    which must exit 0. Its exit 2 is a refusal whose message names the cause, so read the message, not
    the exit code alone: once `KEPT_LIVE_PATHS` names the new zip, a link left at the old zip is refused

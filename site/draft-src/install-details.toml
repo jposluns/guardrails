@@ -3,9 +3,11 @@
 # install steps, the Skill and instruction-file downloads, the picker and the "Check that it is on" procedure
 # now live on the install page (install.toml), under the same fragment ids. This page keeps every fragment the
 # site links into it: the 6 family ids the shell sidebar names (tools/gen_site.py SIDEBAR_SLUG_TO_HREF,
-# install-claude to install-other) and #pick (the disclosure page's evidence links). Each lands on a section
-# whose heading links the matching section of /install/. Every text here is approved text: the title, the
-# heading and the 6 family headings and labels from this page's previous version, and the description and the
+# install-claude to install-other) and #pick (the disclosure page's evidence links), and also #download and
+# #verify, the previous version's download and "Check that it is on" sections, so an outside bookmark to them
+# still lands on a link to the moved section. Each lands on a section whose heading links the matching section
+# of /install/. Every text here is approved text: the title, the heading, the 6 family headings, the download
+# and "Check that it is on" headings and their labels from this page's previous version, and the description and the
 # step-by-step line from the install page's skill paragraph (install.toml before this change).
 path = "install/details/index.html"
 title = "Install the skill"
@@ -22,6 +24,12 @@ html = '''<p><a href="$BASE/install/#pick">Step-by-step instructions for each as
 component = "label"
 text = "Pick your assistant"
 id = "pick"
+
+[[body]]
+component = "section"
+lbl = "Get AIQT"
+heading = '''<a href="$BASE/install/#download">Get the file your assistant needs</a>'''
+id = "download"
 
 [[body]]
 component = "section"
@@ -58,3 +66,9 @@ component = "section"
 lbl = "Any other"
 heading = '''<a href="$BASE/install/#other">Add AIQT to any other assistant</a>'''
 id = "other"
+
+[[body]]
+component = "section"
+lbl = "Confirm"
+heading = '''<a href="$BASE/install/#verify">Check that it is on</a>'''
+id = "verify"
