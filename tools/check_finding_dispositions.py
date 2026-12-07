@@ -2,7 +2,8 @@
 """Pre-merge finding-disposition check (rule fndfix): every finding from every verification pass has
 exactly one valid recorded disposition before a change is called merge-ready.
 
-  check_finding_dispositions.py --ledger PATH --anchor SHA256 --candidate REV [--repo DIR] [--backlog PATH]
+  check_finding_dispositions.py --ledger PATH --anchor SHA256 --anchor-log PATH --candidate REV [--repo DIR]
+                                [--backlog PATH]
   check_finding_dispositions.py --self-test
 
 Exit: 0 every finding from every pass has exactly one valid disposition; 1 a finding (each named, with
@@ -17,6 +18,22 @@ row is one JSON object on one line, each line ends with LF, and the file is UTF-
 carries the sha256 of no bytes). --anchor is the sha256 of the whole ledger as the orchestrator recorded
 it at its last append, kept apart from the ledger, so a row removed from the end is seen as well as one
 removed, edited or moved earlier in the file.
+
+THE ANCHOR LOG (--anchor-log, required) is an append-only file the orchestrator keeps beside the ledger,
+outside the tracked tree (refused as the ledger is: a path git tracks in --repo, a path the candidate
+revision's tree holds, a symbolic link, a file with more than one hard link, or more than MAX_LEDGER_BYTES).
+The orchestrator appends one line at each round's close and at the ledger's last append. Format version 1:
+every line is one JSON object with exactly the keys version (the integer 1) and digest (the lowercase
+sha256 hex of the ledger's first N lines, for some N), with nothing before or after the object, each line
+ending with LF, the file UTF-8; for example (a labelled hypothetical digest)
+  {"digest": "<64 lowercase hex characters>", "version": 1}
+A duplicate key, an unknown or missing key, a value of another type (true is not 1), another version, a
+non-finite number, a CR or other whitespace around the object, or a line that is not JSON is
+cannot-evaluate, and the message names the line. The rules: every line is the digest of the ledger's first
+N lines for some N (the row prev_chain values and the digest of the whole file); N never decreases from one
+line to the next (a repeated line is allowed); the last line equals --anchor; and each pass row has at
+least one logged N from its own line up to the line before the next pass row (for the last pass row, up to
+the end). So a round recorded, logged, and then rewritten or dropped under a new anchor is cannot-evaluate.
 
 The schema is closed: an unknown key, a missing common key, an unknown kind or a state outside the closed
 set is cannot-evaluate. Row kinds:
@@ -65,8 +82,9 @@ finding about a finding row names the pass that raised it.
 Findings that share a match_key and lack a disposition are named together, asking for a duplicate link;
 the tool never merges them itself.
 
-CANNOT EVALUATE (exit 2): a --ledger, --backlog, --repo or --candidate argument holding a NUL or a lone
-surrogate (a path whose bytes are not UTF-8 included), checked once on entry before anything is read; an
+CANNOT EVALUATE (exit 2): a --ledger, --anchor-log, --backlog, --repo or --candidate argument holding a
+NUL or a lone surrogate (a path whose bytes are not UTF-8 included), checked once on entry before anything
+is read; an
 unreadable (a ledger path that is itself a symbolic link included: it is opened without following one),
 non-regular, oversized, empty, non-UTF-8 or malformed ledger (a row nested more than
 MAX_DEPTH levels deep, or too deep to parse, included); a last line without LF; a key or string value
@@ -86,7 +104,9 @@ given and any deferred row exists; a ledger path or a --repo work tree that cann
 index), a ledger path the
 candidate revision's tree holds (the index of --repo need not hold what the candidate commits, and merging
 the candidate would make the ledger tracked content), a ledger file with more than one hard link (another
-link may be a tracked path), or a git error while asking whether either holds the path. Every git
+link may be a tracked path), or a git error while asking whether either holds the path; every anchor
+log refusal above (THE ANCHOR LOG), each read and path check made for the ledger made for the anchor log
+too. Every git
 call disables commit grafts and reads each path it is given as a literal pathspec (a name such as :(top)x
 is that file, never pathspec magic). Cannot-evaluate outranks findings: findings are reported only after
 every check of the run has passed, so the first cannot-evaluate condition stops the run with exit 2 and
@@ -97,11 +117,12 @@ WHAT IT CANNOT SEE (residuals): a finding the orchestrator never wrote into the 
 are prose, so transcription is the weak point); whether a fix really fixes the finding, whether cited
 evidence really refutes it, whether a duplicate link joins the same problem, and whether a severity is
 honest (exact citations do not prove semantic conclusions); whether a maintainer acceptance is genuine
-(there is no authentication); a ledger replaced whole, or edited, together with its anchor: the anchor
-comes from the same caller as the ledger, and nothing binds a ledger to one change or to the passes run
-for it, so a fresh ledger that leaves out earlier passes and their findings passes under its own anchor
-(the anchor protects the ledger only as far as the orchestrator keeps it out of reach of whoever can
-write the ledger); which backlog file --backlog names (the caller picks it, so an item is checked
+(there is no authentication); a ledger replaced whole, or edited, together with its anchor and its
+anchor log (all three come from the same caller, and nothing binds a ledger to one change or to the
+passes run for it, so a fresh ledger with a fresh anchor log that leaves out earlier passes and their
+findings passes; the anchor and the log protect the ledger only as far as the orchestrator keeps them
+out of reach of whoever can write the ledger), or a ledger rewritten before the first round's close was
+logged; which backlog file --backlog names (the caller picks it, so an item is checked
 against that file only); a follow-up item closed or deleted after merge; a ledger at an untracked path
 inside the work tree that a change after the candidate commits (only the --repo index and the candidate
 tree are asked); a ledger reached through an untracked symbolic link inside the work tree whose name the
@@ -156,8 +177,10 @@ STATE_FIELDS = {"fixed": ("commit",), "refuted": ("evidence",), "accepted": ("ma
                 "deferred": ("item",), "duplicate": ("of",)}
 DISPOSITION_BASE = COMMON_KEYS + ("finding_id", "state")
 EVIDENCE_KEYS = frozenset(("revision", "path", "start", "end", "sha256"))
-USAGE = ("usage: check_finding_dispositions.py --ledger PATH --anchor SHA256 --candidate REV [--repo DIR] "
-         "[--backlog PATH] | --self-test")
+USAGE = ("usage: check_finding_dispositions.py --ledger PATH --anchor SHA256 --anchor-log PATH --candidate REV "
+         "[--repo DIR] [--backlog PATH] | --self-test")
+ANCHOR_LOG_KEYS = frozenset(("version", "digest"))
+ANCHOR_LOG_VERSION = 1
 
 
 class CannotEvaluate(Exception):
@@ -233,9 +256,10 @@ def is_ancestor(repo, older, newer):
     raise CannotEvaluate("git merge-base --is-ancestor {} {} exited {}".format(older, newer, code))
 
 
-def _work_tree_path(repo, path):
+def _work_tree_path(repo, path, what="ledger"):
     """(top, rel): repo's work-tree top directory and path relative to it (POSIX form), or None for a path
-    outside the work tree. A repo that is not a work tree is cannot-evaluate."""
+    outside the work tree. A repo that is not a work tree is cannot-evaluate. what names the path in the
+    message ("ledger", or "anchor log")."""
     code, out = _git(repo, "rev-parse", "--show-toplevel")
     if code != 0:
         raise CannotEvaluate("--repo {} is not a git work tree".format(repo))
@@ -249,8 +273,8 @@ def _work_tree_path(repo, path):
         top = Path(top_text).resolve()
         target = Path(path).resolve()
     except OSError as exc:
-        raise CannotEvaluate("the ledger path {!r} or the --repo work tree {!r} cannot be resolved: {}".format(
-            path, top_text, exc)) from None
+        raise CannotEvaluate("the {} path {!r} or the --repo work tree {!r} cannot be resolved: {}".format(
+            what, path, top_text, exc)) from None
     try:
         rel = target.relative_to(top)
     except ValueError:
@@ -258,53 +282,56 @@ def _work_tree_path(repo, path):
     return top, rel.as_posix()
 
 
-def is_tracked(repo, path):
+def is_tracked(repo, path, what="ledger"):
     """True when git tracks path in repo's work tree (its index); a path outside the work tree is untracked.
     A git error (any exit but 0 tracked or 1 untracked, such as 128 on an unreadable index) is
-    cannot-evaluate, never untracked. The index is not the candidate's tree: committed_at asks that."""
-    where = _work_tree_path(repo, path)
+    cannot-evaluate, never untracked. The index is not the candidate's tree: committed_at asks that. what
+    names the path in each message ("ledger", or "anchor log")."""
+    where = _work_tree_path(repo, path, what)
     if where is None:
         return False
     top, rel = where
     code, _out = _git(top, "ls-files", "--error-unmatch", "--", rel)
     if code in (0, 1):
         return code == 0
-    raise CannotEvaluate("git ls-files --error-unmatch exited {} for the ledger path: whether git tracks it "
-                         "is unknown".format(code))
+    raise CannotEvaluate("git ls-files --error-unmatch exited {} for the {} path: whether git tracks it "
+                         "is unknown".format(code, what))
 
 
-def committed_at(repo, revision, path):
+def committed_at(repo, revision, path, what="ledger"):
     """True when the tree of revision holds an entry at path (resolved, every symbolic link followed, then
     taken relative to repo's work tree; the name compared byte for byte), so that
     merging revision makes path tracked content even while repo's index does not hold it; a path outside
     the work tree is never committed. A git error while listing the tree is cannot-evaluate, never "not
-    committed"."""
-    where = _work_tree_path(repo, path)
+    committed". what names the path in each message ("ledger", or "anchor log")."""
+    where = _work_tree_path(repo, path, what)
     if where is None:
         return False
     top, rel = where
     code, out = _git(top, "ls-tree", "-z", "--full-tree", "--name-only", "--end-of-options", revision, "--", rel)
     if code != 0:
-        raise CannotEvaluate("git ls-tree exited {} asking whether the candidate revision holds the ledger path: "
-                             "whether it commits the ledger is unknown".format(code))
+        raise CannotEvaluate("git ls-tree exited {} asking whether the candidate revision holds the {} path: "
+                             "whether it commits the {} is unknown".format(code, what, what))
     return rel.encode("utf-8", "surrogateescape") in out.split(b"\0")
 
 
-def read_ledger(path):
-    """The raw ledger bytes: a regular, non-empty, bounded file, opened without blocking on a FIFO."""
+def read_ledger(path, what="ledger"):
+    """The raw ledger bytes: a regular, non-empty, bounded file, opened without blocking on a FIFO. what
+    names the input in every message ("ledger" for the ledger, so its messages are unchanged; read_anchor_log
+    gives "anchor log")."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
     except OSError as exc:
-        raise CannotEvaluate("ledger unreadable: {}".format(exc)) from None
+        raise CannotEvaluate("{} unreadable: {}".format(what, exc)) from None
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            raise CannotEvaluate("ledger is not a regular file: {}".format(path))
+            raise CannotEvaluate("{} is not a regular file: {}".format(what, path))
         if info.st_nlink != 1:
             # Another link to the same file may be a tracked path that is_tracked, which judges this
             # path only, cannot see.
-            raise CannotEvaluate("ledger has {} hard links: another link may be a tracked path; keep the "
-                                 "ledger as a file with one link".format(info.st_nlink))
+            raise CannotEvaluate("{} has {} hard links: another link may be a tracked path; keep the "
+                                 "{} as a file with one link".format(what, info.st_nlink, what))
         # One bound, on the bytes actually read (a file that grows while it is read is bounded too); the
         # read stops at the first chunk past the bound, so an oversized ledger is never read whole.
         chunks, total = [], 0
@@ -314,13 +341,109 @@ def read_ledger(path):
                 break
             total += len(chunk)
             if total > MAX_LEDGER_BYTES:
-                raise CannotEvaluate("ledger exceeds {} bytes: {}".format(MAX_LEDGER_BYTES, path))
+                raise CannotEvaluate("{} exceeds {} bytes: {}".format(what, MAX_LEDGER_BYTES, path))
             chunks.append(chunk)
     except OSError as exc:
-        raise CannotEvaluate("ledger unreadable: {}".format(exc)) from None
+        raise CannotEvaluate("{} unreadable: {}".format(what, exc)) from None
     finally:
         os.close(fd)
     return b"".join(chunks)
+
+
+def read_anchor_log(path):
+    """The raw anchor log bytes, read as read_ledger reads the ledger (opened without following a symbolic
+    link, a regular file with one hard link, bounded by MAX_LEDGER_BYTES), each message naming the anchor
+    log. The path is checked first as check_arguments checks a path argument (text, no NUL, no lone
+    surrogate), so a direct call is cannot-evaluate, never a crash (evaluate's check_arguments refuses such
+    a --anchor-log first). evaluate asks whether the log path is tracked or committed at the candidate."""
+    if not isinstance(path, str):
+        raise CannotEvaluate("anchor log path must be text")
+    if "\0" in path:
+        raise CannotEvaluate("anchor log path holds a NUL character")
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        raise CannotEvaluate("anchor log path holds a lone surrogate (bytes that are not UTF-8, or an escape "
+                             "that names no character)") from None
+    return read_ledger(path, what="anchor log")
+
+
+def parse_anchor_log(log_bytes):
+    """[digest] in log order: the one place the anchor log's format is read. Format version 1, the only one
+    (a later version extends this function alone): every line is one JSON object with exactly the keys
+    version (the integer 1, never true or 1.0) and digest (a lowercase sha256 hex string, 64 characters),
+    nothing before or after the object (no CR, space or tab), each line ending with LF, each line UTF-8.
+    Empty, a last line without LF, and per line: not UTF-8, whitespace around the object, not JSON (a
+    duplicate key, a non-finite number, or nesting too deep to parse included), not an object, another key
+    set, another version or type, or a digest not in that form, are each cannot-evaluate, the message
+    naming the line."""
+    if not log_bytes:
+        raise CannotEvaluate("anchor log is empty (zero bytes): an emptied anchor log is never a clean pass")
+    lines = log_bytes.split(b"\n")
+    if lines[-1]:
+        raise CannotEvaluate("anchor log line {} has no LF: a truncated or partial append".format(len(lines)))
+    digests = []
+    for number, line in enumerate(lines[:-1], 1):
+        where = "anchor log line {}".format(number)
+        try:
+            text = line.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CannotEvaluate("{}: not valid UTF-8: {}".format(where, exc)) from None
+        if text != text.strip(" \t\r"):
+            raise CannotEvaluate("{}: whitespace (a CR, space or tab) before or after the JSON object".format(where))
+        try:
+            entry = json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_reject_constant)
+        except (ValueError, RecursionError) as exc:
+            raise CannotEvaluate("{}: malformed JSON: {}".format(where, exc)) from None
+        if not isinstance(entry, dict):
+            raise CannotEvaluate("{}: not one JSON object".format(where))
+        if set(entry) != ANCHOR_LOG_KEYS:
+            raise CannotEvaluate("{}: the keys must be exactly digest and version, not {}".format(
+                where, ", ".join(sorted(repr(key) for key in entry)) or "none"))
+        if not (_is_int(entry["version"]) and entry["version"] == ANCHOR_LOG_VERSION):
+            raise CannotEvaluate("{}: version must be the integer {} (the only anchor log format version)".format(
+                where, ANCHOR_LOG_VERSION))
+        if not (isinstance(entry["digest"], str) and HEX64.fullmatch(entry["digest"])):
+            raise CannotEvaluate("{}: digest must be a lowercase sha256 hex string (64 characters)".format(where))
+        digests.append(entry["digest"])
+    return digests
+
+
+def check_anchor_log(raw, rows, passes, log_bytes, anchor):
+    """The positions (each the number of ledger lines its digest covers) the anchor log names, in log order,
+    when the log binds every round's close; otherwise cannot-evaluate. raw is the ledger bytes, rows is
+    parse_rows(raw) (each row's prev_chain already checked against the bytes before it) and passes is
+    build_model's pass list. A boundary is the sha256 of the ledger's first N lines, for N from 0 to the
+    line count: each row's prev_chain, then the digest of the whole file. The rules: every log line is a
+    boundary of the current ledger (a row written before a logged close and later removed, edited or
+    reordered, or a ledger rebuilt under a new anchor, leaves that line naming no boundary); positions never
+    decrease (a repeated line is allowed); the last line equals anchor; and each pass row k has at least
+    one logged boundary from its own row up to, but not including, pass row k+1 (for the last pass row, up
+    to the end), so N runs from pass row k's line to the line before pass row k+1. evaluate calls it right
+    after build_model, so every ledger build_model refuses stops before the log is read."""
+    digests = parse_anchor_log(log_bytes)
+    boundaries = [row["prev_chain"] for _number, row in rows] + [hashlib.sha256(raw).hexdigest()]
+    position = {digest: count for count, digest in enumerate(boundaries)}
+    positions = []
+    for number, digest in enumerate(digests, 1):
+        if digest not in position:
+            raise CannotEvaluate("anchor log line {}: {} is not the digest of the ledger's first N lines for any N "
+                                 "(a row written before that close was removed, edited or reordered, or the "
+                                 "ledger was rebuilt)".format(number, digest))
+        if positions and position[digest] < positions[-1]:
+            raise CannotEvaluate("anchor log line {} logs the ledger's first {} line(s), fewer than line {} logs "
+                                 "({}): positions never decrease".format(number, position[digest], number - 1,
+                                                                         positions[-1]))
+        positions.append(position[digest])
+    if digests[-1] != anchor:
+        raise CannotEvaluate("anchor log's last line is not --anchor: the ledger's last append was not logged")
+    for k, entry in enumerate(passes, 1):
+        start = entry["line"]
+        end = passes[k]["line"] - 1 if k < len(passes) else len(rows)
+        if not any(start <= count <= end for count in positions):
+            raise CannotEvaluate("pass {} has no logged close: no anchor log line logs the ledger's first N lines "
+                                 "for any N from {} (its pass row) to {}".format(k, start, end))
+    return positions
 
 
 def _no_duplicate_keys(pairs):
@@ -639,12 +762,13 @@ def judge_disposition(ctx, fid, number, row, out):
                 where, item, ctx["backlog"][item]))
 
 
-def check_arguments(ledger, candidate, repo, backlog):
+def check_arguments(ledger, candidate, repo, backlog, anchor_log):
     """Every path or revision argument, checked once on entry before anything is read: a string with no NUL
     and no lone surrogate. A NUL cannot reach a system call or git; a lone surrogate either cannot be
     encoded (a crash) or, decoded from argument bytes that are not UTF-8, names a path or revision other
     than any text the ledger or a message can carry, so each is cannot-evaluate, never a crash or a pass."""
-    for flag, value in (("--ledger", ledger), ("--candidate", candidate), ("--repo", repo), ("--backlog", backlog)):
+    for flag, value in (("--ledger", ledger), ("--anchor-log", anchor_log), ("--candidate", candidate),
+                        ("--repo", repo), ("--backlog", backlog)):
         if value is None and flag == "--backlog":
             continue
         if not isinstance(value, str):
@@ -658,24 +782,34 @@ def check_arguments(ledger, candidate, repo, backlog):
                                  "no character)".format(flag)) from None
 
 
-def evaluate(ledger, anchor, candidate, repo, backlog=None):
+def evaluate(ledger, anchor, candidate, repo, backlog=None, *, anchor_log):
     """(exit code, message lines). Findings are collected and reported only when every check has run; a
-    cannot-evaluate condition reports itself alone (exit 2), so no finding is ever printed ahead of it."""
+    cannot-evaluate condition reports itself alone (exit 2), so no finding is ever printed ahead of it.
+    anchor_log (--anchor-log) is required: keyword-only with no default, so no caller omits it."""
     messages, out = [], []
     try:
-        check_arguments(ledger, candidate, repo, backlog)
+        check_arguments(ledger, candidate, repo, backlog, anchor_log)
         if not (isinstance(anchor, str) and HEX64.fullmatch(anchor)):
             raise CannotEvaluate("--anchor must be a lowercase sha256 hex digest")
         if is_tracked(repo, ledger):
             raise CannotEvaluate("ledger {} is a tracked path; keep it outside the tracked tree".format(ledger))
+        if is_tracked(repo, anchor_log, "anchor log"):
+            raise CannotEvaluate("anchor log {} is a tracked path; keep it outside the tracked tree".format(
+                anchor_log))
         raw = read_ledger(ledger)
         if hashlib.sha256(raw).hexdigest() != anchor:
             raise CannotEvaluate("ledger digest does not match --anchor (rows removed from the end, or edited)")
-        passes, findings, dispositions = build_model(parse_rows(raw))
+        rows = parse_rows(raw)
+        passes, findings, dispositions = build_model(rows)
+        check_anchor_log(raw, rows, passes, read_anchor_log(anchor_log), anchor)
         cand = resolve_commit(repo, candidate)
         if committed_at(repo, cand, ledger):
             raise CannotEvaluate("ledger {} is a path the candidate revision {} commits (merging it would make the "
                                  "ledger tracked content); keep it outside the tracked tree".format(ledger, cand))
+        if committed_at(repo, cand, anchor_log, "anchor log"):
+            raise CannotEvaluate("anchor log {} is a path the candidate revision {} commits (merging it would make "
+                                 "the anchor log tracked content); keep it outside the tracked tree".format(
+                                     anchor_log, cand))
         for p in passes:
             resolve_commit(repo, p["revision"])
         needs_backlog = any(row["state"] == "deferred" for rows in dispositions.values() for _n, row in rows)
@@ -784,7 +918,7 @@ def evaluate(ledger, anchor, candidate, repo, backlog=None):
 
 def parse_args(argv):
     opts = {}
-    allowed = ("--ledger", "--anchor", "--candidate", "--repo", "--backlog")
+    allowed = ("--ledger", "--anchor", "--anchor-log", "--candidate", "--repo", "--backlog")
     i = 0
     while i < len(argv):
         flag = argv[i]
@@ -792,7 +926,7 @@ def parse_args(argv):
             return None
         opts[flag] = argv[i + 1]
         i += 2
-    if not {"--ledger", "--anchor", "--candidate"} <= set(opts):
+    if not {"--ledger", "--anchor", "--anchor-log", "--candidate"} <= set(opts):
         return None
     return opts
 
@@ -807,7 +941,7 @@ def main(argv=None):
         print(USAGE, file=sys.stderr)
         return 2
     code, messages = evaluate(opts["--ledger"], opts["--anchor"], opts["--candidate"],
-                              opts.get("--repo", "."), opts.get("--backlog"))
+                              opts.get("--repo", "."), opts.get("--backlog"), anchor_log=opts["--anchor-log"])
     for line in messages:
         print(line, file=sys.stdout if code == 0 else sys.stderr)
     return code
@@ -837,9 +971,19 @@ def main(argv=None):
 # ledger the first row is a pass row, or it already names no earlier pass or finding); read_ledger's read
 # error (ledger-read-error, with os.read made to fail); check_arguments' text check (ledger-not-text,
 # candidate-not-text, repo-not-text, backlog-not-text: the command line gives only text); and parse_args'
-# refusals (args-unknown-flag, args-repeated-flag, args-missing-required; a dangling flag is the live usage
-# case). The depth cases derive their depths from MAX_DEPTH, so they pin the bound's position, not its value
-# (32 is not pinned; deep-kind-stack pins stack safety by exit only).
+# refusals (args-unknown-flag, args-repeated-flag, args-missing-required, args-missing-anchor-log; a dangling
+# flag is the live usage case, and a live run without --anchor-log is live-entry-no-anchor-log). The depth
+# cases derive their depths from MAX_DEPTH, so they pin the bound's position, not its value (32 is not
+# pinned; deep-kind-stack pins stack safety by exit only). Every evaluate call is given an anchor log: run
+# writes the default one (_default_anchor_log: the boundary just before each next pass row, then the whole
+# file), so every ledger case keeps its exit. The anchor log cases (_anchor_log_checks) run through
+# evaluate: a red case for each log rule (round-record-rewritten among them, a ledger that passes without
+# the log), for each format refusal of parse_anchor_log (one per malformed-JSON branch: anchor-log-not-json,
+# -duplicate-key, -non-finite, -deep-nesting, -not-object, -missing-key, -extra-key, -version-bool,
+# -version-float, -version-two, -digest-not-string, -digest-upper, -crlf, -leading-space, and -empty,
+# -no-final-lf, -not-utf8), for the tracked, committed and argument refusals of the log path, and green twins
+# (anchor-log-default-green, anchor-log-reordered-keys-green); read_anchor_log's file and path refusals have
+# direct-call cases (green twin: anchor-log-read-green).
 
 
 # File names that are pathspec magic when git reads them as pathspecs: ":(top)x.jsonl" names x.jsonl at the
@@ -876,6 +1020,30 @@ def _ledger_bytes(rows):
         row["prev_chain"] = hashlib.sha256(raw).hexdigest()
         raw += json.dumps(row, sort_keys=True).encode("utf-8") + b"\n"
     return raw
+
+
+def _anchor_log_bytes(digests):
+    """An anchor log (format version 1) logging digests in order, one JSON object per line."""
+    return b"".join(json.dumps({"version": ANCHOR_LOG_VERSION, "digest": digest}, sort_keys=True).encode("ascii")
+                    + b"\n" for digest in digests)
+
+
+def _default_anchor_log(raw):
+    """The anchor log an orchestrator keeps for raw: the boundary just before each next pass row (the close
+    of every pass but the last), then the digest of the whole file. A ledger build_model refuses never has
+    its log read, so a line that is not a JSON pass row is simply not a pass row here."""
+    lines = raw.split(b"\n")[:-1] if raw.endswith(b"\n") else []
+    starts = []
+    for number, line in enumerate(lines, 1):
+        try:
+            row = json.loads(line)
+        except Exception:  # noqa: BLE001 - a line that is not a row is not a pass row
+            continue
+        if isinstance(row, dict) and row.get("kind") == "pass":
+            starts.append(number)
+    closes = [hashlib.sha256(b"".join(line + b"\n" for line in lines[:start - 1])).hexdigest()
+              for start in starts[1:]]
+    return _anchor_log_bytes(closes + [hashlib.sha256(raw).hexdigest()])
 
 
 def _fixture(tmp):
@@ -1320,6 +1488,207 @@ def _chain_cases(base, fix, head, pass_row, finding, disp, evidence):
     return [(name, rows, 1, None, {"exact": exact}) for name, rows, exact in chains]
 
 
+def _anchor_log_checks(tmp, clean, run, guarded, repo, c):
+    """Anchor log cases: (name, (exit, messages), expected exit, expected reason text). A ledger case runs
+    evaluate through run with the ledger and the given log (digests, or raw log bytes). clean is
+    clean-two-passes: pass 1 (line 1), alpha (line 2), pass 2 (line 3), beta (line 4), alpha fixed (line 5),
+    beta refuted (line 6). The default log (anchor-log-default-green, as run writes it) logs the boundary
+    just before pass row 2 and the whole file. read_anchor_log's file and path refusals are direct calls."""
+    def at(rows, count):
+        # The boundary after the first count lines: the digest of a ledger holding those rows alone.
+        return hashlib.sha256(_ledger_bytes(rows[:count])).hexdigest()
+
+    def logged(rows, log):
+        return run(rows, anchor_log=log if isinstance(log, bytes) else _anchor_log_bytes(log))
+
+    def line(text):
+        # One raw anchor log line, written by hand (json.dumps cannot write most malformed lines).
+        return text.encode("utf-8") + b"\n"
+
+    def read_direct(path, fail=False):
+        # With fail, os.read is made to fail for this one call and is restored before any other code runs.
+        saved_read = os.read
+
+        def failing_read(_fd, _size):
+            raise OSError(5, "injected read error")
+        if fail:
+            os.read = failing_read
+        try:
+            return 0, ["read_anchor_log returned {} bytes".format(len(read_anchor_log(path)))]
+        except CannotEvaluate as exc:
+            return 2, ["CANNOT EVALUATE: {}".format(exc)]
+        except Exception as exc:  # noqa: BLE001 - any escape is the failure under test
+            return -1, ["uncaught {}: {}".format(type(exc).__name__, exc)]
+        finally:
+            os.read = saved_read
+
+    pass_1, alpha, pass_2, beta, alpha_fixed, beta_ok = clean
+    first_close = at(clean, 2)
+    # The record of pass 1 is rewritten under a new anchor: alpha's rows are gone and the chain is recomputed.
+    # Without check_anchor_log this ledger passes (beta is refuted at head, the candidate), so the row is red.
+    rewritten = [pass_1, pass_2, beta, beta_ok]
+    # The same record of pass 1 continued by appends (green twin), and continued with alpha's disposition left
+    # out, where the existing missing-disposition finding takes over.
+    continued = [pass_1, alpha, pass_2, beta, beta_ok, alpha_fixed]
+    dropped = [pass_1, alpha, pass_2, beta, beta_ok]
+    final = at(clean, 6)
+    mid_row = hashlib.sha256(_ledger_bytes(clean)[:10]).hexdigest()
+    checks = [
+        ("round-record-rewritten", logged(rewritten, [first_close, at(rewritten, 4)]), 2,
+         "anchor log line 1: {} is not the digest of the ledger's first N lines".format(first_close)),
+        ("round-record-continued", logged(continued, [first_close, at(continued, 6)]), 0, "PASS"),
+        ("round-record-continued-dropped", logged(dropped, [first_close, at(dropped, 5)]), 1,
+         "'alpha' raised in pass 1 by reviewer-a has no disposition"),
+        ("anchor-log-default-green", logged(clean, [first_close, final]), 0, "PASS"),
+        # Dispositions appended after the last round closed, with one more line logged: a count of one line
+        # per pass row would refuse this log.
+        ("anchor-log-late-dispositions-green", logged(clean, [first_close, at(clean, 4), final]), 0, "PASS"),
+        ("anchor-log-repeated-line-green", logged(clean, [first_close, first_close, final, final]), 0, "PASS"),
+        # The window of pass 1 starts at its own pass row (green twin of anchor-log-round-close-early) and ends
+        # at the line before pass row 2 (anchor-log-default-green; red: anchor-log-round-close-late).
+        ("anchor-log-close-at-pass-row-green", logged(clean, [at(clean, 1), final]), 0, "PASS"),
+        ("anchor-log-round-unlogged", logged(clean, [final]), 2, "pass 1 has no logged close"),
+        ("anchor-log-round-close-early", logged(clean, [at(clean, 0), final]), 2, "pass 1 has no logged close"),
+        ("anchor-log-round-close-late", logged(clean, [at(clean, 3), final]), 2, "pass 1 has no logged close"),
+        ("anchor-log-last-not-anchor", logged(clean, [first_close, at(clean, 5)]), 2,
+         "anchor log's last line is not --anchor"),
+        ("anchor-log-out-of-order", logged(clean, [final, first_close, final]), 2,
+         "anchor log line 2 logs the ledger's first 2 line(s), fewer than line 1 logs (6): positions never decrease"),
+        # A well-formed digest of a prefix that ends inside a row names no boundary.
+        ("anchor-log-not-boundary", logged(clean, [first_close, mid_row, final]), 2,
+         "anchor log line 2: {} is not the digest of the ledger's first N lines".format(mid_row)),
+    ]
+    # The format (version 1) is read by parse_anchor_log alone. Each case below logs pass 1's close on line 1
+    # and the whole file on line 2, as anchor-log-default-green does, with one line malformed, so with that
+    # refusal disabled the log is accepted (or another refusal speaks) and the case fails. Green twins:
+    # anchor-log-default-green, and anchor-log-reordered-keys-green (the keys in the other order, with
+    # spaces inside the object: the key order and the inner spacing are free).
+    good_1, good_2 = _anchor_log_bytes([first_close]), _anchor_log_bytes([final])
+    checks.extend([
+        ("anchor-log-reordered-keys-green", logged(clean, line('{ "version" : 1 , "digest" : "' + first_close
+                                                               + '" }') + good_2), 0, "PASS"),
+        ("anchor-log-empty", logged(clean, b""), 2, "anchor log is empty"),
+        ("anchor-log-no-final-lf", logged(clean, good_1 + good_2[:-1]), 2, "anchor log line 2 has no LF"),
+        ("anchor-log-not-utf8", logged(clean, good_1 + good_2[:-2] + b"\xff\n"), 2,
+         "anchor log line 2: not valid UTF-8"),
+        ("anchor-log-crlf", logged(clean, good_1[:-1] + b"\r\n" + good_2), 2,
+         "anchor log line 1: whitespace (a CR, space or tab) before or after the JSON object"),
+        ("anchor-log-leading-space", logged(clean, good_1 + b" " + good_2), 2,
+         "anchor log line 2: whitespace (a CR, space or tab) before or after the JSON object"),
+        ("anchor-log-blank-line", logged(clean, good_1 + b"\n" + good_2), 2, "anchor log line 2: malformed JSON"),
+        ("anchor-log-not-json", logged(clean, good_1 + line(final)), 2, "anchor log line 2: malformed JSON"),
+        # Without the duplicate-key refusal the last value would win, and both values are pass 1's close.
+        ("anchor-log-duplicate-key", logged(clean, line('{"digest":"' + first_close + '","digest":"' + first_close
+                                                        + '","version":1}') + good_2), 2,
+         "anchor log line 1: malformed JSON: duplicate key 'digest'"),
+        ("anchor-log-non-finite", logged(clean, good_1 + line('{"digest":"' + final + '","version":NaN}')), 2,
+         "anchor log line 2: malformed JSON: non-finite number NaN"),
+        ("anchor-log-deep-nesting", logged(clean, good_1 + line("[" * 200000)), 2,
+         "anchor log line 2: malformed JSON"),
+        ("anchor-log-not-object", logged(clean, good_1 + line('["' + final + '",1]')), 2,
+         "anchor log line 2: not one JSON object"),
+        ("anchor-log-missing-key", logged(clean, good_1 + line('{"version":1}')), 2,
+         "anchor log line 2: the keys must be exactly digest and version, not 'version'"),
+        ("anchor-log-extra-key", logged(clean, good_1 + line('{"digest":"' + final + '","note":"x","version":1}')), 2,
+         "anchor log line 2: the keys must be exactly digest and version, not 'digest', 'note', 'version'"),
+        ("anchor-log-version-bool", logged(clean, good_1 + line('{"digest":"' + final + '","version":true}')), 2,
+         "anchor log line 2: version must be the integer 1"),
+        ("anchor-log-version-float", logged(clean, good_1 + line('{"digest":"' + final + '","version":1.0}')), 2,
+         "anchor log line 2: version must be the integer 1"),
+        ("anchor-log-version-two", logged(clean, good_1 + line('{"digest":"' + final + '","version":2}')), 2,
+         "anchor log line 2: version must be the integer 1"),
+        ("anchor-log-digest-not-string", logged(clean, good_1 + line('{"digest":7,"version":1}')), 2,
+         "anchor log line 2: digest must be a lowercase sha256 hex string"),
+        ("anchor-log-digest-upper", logged(clean, good_1 + _anchor_log_bytes([final.upper()])), 2,
+         "anchor log line 2: digest must be a lowercase sha256 hex string"),
+    ])
+    # The log path through evaluate: refused as the ledger path is (green twin: anchor-log-default-green, the
+    # same ledger and log at an untracked path outside the work tree).
+    raw = _ledger_bytes(clean)
+    raw_anchor = hashlib.sha256(raw).hexdigest()
+    ledger_file = Path(tmp) / "anchor-log-ledger.jsonl"
+    ledger_file.write_bytes(raw)
+    default_log = _default_anchor_log(raw)
+    plain_log = Path(tmp) / "anchor-log-plain.jsonl"
+    plain_log.write_bytes(default_log)
+
+    def with_log(log_path, candidate=None, ledger=None):
+        return guarded(str(ledger_file) if ledger is None else ledger, raw_anchor, candidate or c["head"], str(repo),
+                       anchor_log=log_path)
+    checks.append(("anchor-log-path-green", with_log(str(plain_log)), 0, "PASS"))
+    # A tracked file (tracked.jsonl, as the fixture commits and indexes it) holding the log.
+    tracked_log = repo / "tracked.jsonl"
+    saved_tracked = tracked_log.read_bytes()
+    tracked_log.write_bytes(default_log)
+    try:
+        checks.append(("anchor-log-tracked", with_log(str(tracked_log)), 2,
+                       "anchor log {} is a tracked path".format(tracked_log)))
+    finally:
+        tracked_log.write_bytes(saved_tracked)
+    # A log at a path the candidate commits while the index does not hold it (committed.jsonl at
+    # ledger_head); the ledger reviews ledger_head and has no finding, so with the log path unasked it passes
+    # (green twin: anchor-log-untracked-at-candidate, the same log at a path the candidate does not commit).
+    cand_raw = _ledger_bytes([{"kind": "pass", "pass": 1, "reviewed_revision": c["ledger_head"],
+                               "reviewers": [{"name": "reviewer-a", "delivery": "complete"}]}])
+    cand_ledger = Path(tmp) / "anchor-log-cand.jsonl"
+    cand_ledger.write_bytes(cand_raw)
+    committed_log = repo / "committed.jsonl"
+    untracked_log = repo / "untracked-anchor-log.jsonl"
+    committed_log.write_bytes(_default_anchor_log(cand_raw))
+    untracked_log.write_bytes(_default_anchor_log(cand_raw))
+    try:
+        for name, log_path, want, reason in (
+                ("anchor-log-committed-at-candidate", committed_log, 2,
+                 "anchor log {} is a path the candidate revision".format(committed_log)),
+                ("anchor-log-untracked-at-candidate", untracked_log, 0, "PASS")):
+            checks.append((name, guarded(str(cand_ledger), hashlib.sha256(cand_raw).hexdigest(), c["ledger_head"],
+                                         str(repo), anchor_log=str(log_path)), want, reason))
+    finally:
+        committed_log.unlink()
+        untracked_log.unlink()
+    # A --anchor-log argument that is not text, or holds a NUL or a lone surrogate, is refused on entry by
+    # check_arguments, before any git call or read (green twin: anchor-log-path-green).
+    checks.append(("anchor-log-arg-not-text", with_log(None), 2, "--anchor-log must be text"))
+    checks.append(("anchor-log-arg-nul", with_log(str(plain_log) + "\0"), 2, "--anchor-log holds a NUL character"))
+    checks.append(("anchor-log-arg-surrogate", with_log(str(plain_log) + "\ud800"), 2,
+                   "--anchor-log holds a lone surrogate"))
+    # The file checks read_ledger makes, each naming the anchor log (green twin: anchor-log-read-green).
+    log_file = Path(tmp) / "anchor.log"
+    log_file.write_bytes(_anchor_log_bytes([first_close, final]))
+    checks.append(("anchor-log-read-green", read_direct(str(log_file)), 0,
+                   "read_anchor_log returned {} bytes".format(len(_anchor_log_bytes([first_close, final])))))
+    checks.append(("anchor-log-absent", read_direct(str(Path(tmp) / "absent-anchor.log")), 2,
+                   "anchor log unreadable: [Errno 2]"))
+    symlink_log = Path(tmp) / "symlink-anchor.log"
+    os.symlink(log_file, symlink_log)
+    checks.append(("anchor-log-symlink", read_direct(str(symlink_log)), 2, "anchor log unreadable"))
+    log_dir = Path(tmp) / "anchor-log-dir"
+    log_dir.mkdir()
+    checks.append(("anchor-log-directory", read_direct(str(log_dir)), 2, "anchor log is not a regular file"))
+    linked_log = Path(tmp) / "linked-anchor.log"
+    os.link(log_file, linked_log)
+    try:
+        checks.append(("anchor-log-hard-link", read_direct(str(linked_log)), 2, "anchor log has 2 hard links"))
+    finally:
+        linked_log.unlink()
+    oversized_log = Path(tmp) / "oversized-anchor.log"
+    with open(oversized_log, "wb") as handle:
+        handle.truncate(MAX_LEDGER_BYTES + 1)
+    checks.append(("anchor-log-oversized", read_direct(str(oversized_log)), 2, "anchor log exceeds"))
+    checks.append(("anchor-log-read-error", read_direct(str(log_file), fail=True), 2,
+                   "anchor log unreadable: [Errno 5] injected read error"))
+    # The path itself, checked before anything is read: never a crash in os.open, and never a file reached
+    # under other bytes (the name below holds byte 0xff, read as U+DCFF, and the file exists).
+    odd_log = Path(tmp) / "anchor\udcff.log"
+    odd_log.write_bytes(_anchor_log_bytes([first_close, final]))
+    checks.append(("anchor-log-path-not-text", read_direct(None), 2, "anchor log path must be text"))
+    checks.append(("anchor-log-nul", read_direct(str(log_file) + "\0"), 2, "anchor log path holds a NUL character"))
+    checks.append(("anchor-log-surrogate", read_direct(str(log_file) + "\ud800"), 2,
+                   "anchor log path holds a lone surrogate"))
+    checks.append(("anchor-log-not-utf8-name", read_direct(str(odd_log)), 2, "anchor log path holds a lone surrogate"))
+    return checks
+
+
 def self_test():
     import tempfile
     from _git_fixture_env import fixture_git_lifecycle
@@ -1347,20 +1716,24 @@ def self_test():
         for key, body in backlogs.items():
             (Path(tmp) / (key + ".md")).write_text(body, encoding="utf-8")
 
-        def guarded(*args):
+        def guarded(*args, **kwargs):
             # An exception escaping evaluate is a crash (a traceback and exit 1 from the live entry), so the
             # case fails by name instead of stopping the self-test.
             try:
-                return evaluate(*args)
+                return evaluate(*args, **kwargs)
             except Exception as exc:  # noqa: BLE001 - any escape is the failure under test
                 return -1, ["uncaught {}: {}".format(type(exc).__name__, exc)]
 
-        def run(rows_or_raw, anchor=None, candidate=None, backlog=None, name="ledger.jsonl"):
+        def run(rows_or_raw, anchor=None, candidate=None, backlog=None, name="ledger.jsonl", anchor_log=None):
+            # anchor_log, when given, is the anchor log's bytes; otherwise the default log of the ledger.
             raw = rows_or_raw if isinstance(rows_or_raw, bytes) else _ledger_bytes(rows_or_raw)
             path = Path(tmp) / name
             path.write_bytes(raw)
+            log_path = Path(tmp) / "run-anchor-log.jsonl"
+            log_path.write_bytes(_default_anchor_log(raw) if anchor_log is None else anchor_log)
             return guarded(str(path), anchor or hashlib.sha256(raw).hexdigest(), candidate or c["head"],
-                           str(repo), str(Path(tmp) / (backlog + ".md")) if backlog else None)
+                           str(repo), str(Path(tmp) / (backlog + ".md")) if backlog else None,
+                           anchor_log=str(log_path))
 
         cases = _cases(c)
         for name, rows, want, reason, opts in cases:
@@ -1368,6 +1741,10 @@ def self_test():
             expect(name, run(rows, backlog=opts.get("backlog")), want, reason, opts.get("forbid"), opts.get("exact"))
         clean = next(rows for name, rows, *_rest in cases if name == "clean-two-passes")
         raw = _ledger_bytes(clean)
+        # The default anchor log of raw, for every direct evaluate call below (outside the work tree).
+        raw_log_file = Path(tmp) / "raw-anchor-log.jsonl"
+        raw_log_file.write_bytes(_default_anchor_log(raw))
+        raw_log = str(raw_log_file)
         lines = raw.split(b"\n")[:-1]
         # The chain: a reordered, a middle-removed and a tail-truncated ledger, each with the anchor of the
         # bytes as found (so only the chain can see the first two) and the tail cut with the recorded anchor.
@@ -1410,7 +1787,8 @@ def self_test():
                            ("backlog-surrogate", (str(args_ledger), str(repo), str(Path(tmp) / "listed\ud800.md")))):
             flag = "--" + name.split("-")[0]
             reason = "{} holds a {}".format(flag, "NUL character" if name.endswith("nul") else "lone surrogate")
-            checks.append((name, guarded(args[0], raw_anchor, c["head"], args[1], args[2]), 2, reason))
+            checks.append((name, guarded(args[0], raw_anchor, c["head"], args[1], args[2], anchor_log=raw_log), 2,
+                           reason))
         # A deferred row makes the enumerator read --backlog: a NUL there is cannot-evaluate, never a crash.
         deferred_rows = next(rows for name, rows, *_rest in cases if name == "deferred-row-present")
         checks.append(("backlog-nul-deferred", run(deferred_rows, backlog="listed\0"), 2,
@@ -1426,29 +1804,34 @@ def self_test():
         tracked = repo / "tracked.jsonl"
         tracked.write_bytes(raw)
         checks.append(("tracked-ledger-path", evaluate(str(tracked), hashlib.sha256(raw).hexdigest(), c["head"],
-                                                       str(repo)), 2, "is a tracked path"))
+                                                       str(repo), anchor_log=raw_log), 2, "is a tracked path"))
         # A tracked ledger whose name is pathspec magic is still refused: git reads the path literally (green
         # twin: tracked-ledger-path, a tracked ledger with a plain name).
         magic_ledger = repo / MAGIC_LEDGER
         magic_ledger.write_bytes(raw)
         checks.append(("tracked-ledger-pathspec-magic", guarded(str(magic_ledger), hashlib.sha256(raw).hexdigest(),
-                                                                c["head"], str(repo)), 2, "is a tracked path"))
+                                                                c["head"], str(repo), anchor_log=raw_log), 2,
+                       "is a tracked path"))
         # A ledger at a path the candidate commits is refused although the --repo index does not hold that
         # path (green twin: ledger-untracked-at-candidate, the same bytes and candidate at a path the
         # candidate does not commit). The ledger reviews the candidate and has no finding, so it would pass.
         cand_raw = _ledger_bytes([{"kind": "pass", "pass": 1, "reviewed_revision": c["ledger_head"],
                                    "reviewers": [{"name": "reviewer-a", "delivery": "complete"}]}])
         cand_anchor = hashlib.sha256(cand_raw).hexdigest()
+        cand_log_file = Path(tmp) / "cand-anchor-log.jsonl"
+        cand_log_file.write_bytes(_default_anchor_log(cand_raw))
+        cand_log = str(cand_log_file)
         committed_ledger = repo / "committed.jsonl"
         untracked_ledger = repo / "untracked.jsonl"
         committed_ledger.write_bytes(cand_raw)
         untracked_ledger.write_bytes(cand_raw)
         try:
             checks.append(("ledger-committed-at-candidate", guarded(str(committed_ledger), cand_anchor,
-                                                                    c["ledger_head"], str(repo)), 2,
-                           "is a path the candidate revision"))
+                                                                    c["ledger_head"], str(repo), anchor_log=cand_log),
+                           2, "is a path the candidate revision"))
             checks.append(("ledger-untracked-at-candidate", guarded(str(untracked_ledger), cand_anchor,
-                                                                    c["ledger_head"], str(repo)), 0, "PASS"))
+                                                                    c["ledger_head"], str(repo), anchor_log=cand_log),
+                           0, "PASS"))
             # A git error while listing the candidate's tree (here its root tree is missing) is
             # cannot-evaluate, never "not committed": read as not committed, this ledger would pass.
             _code, cand_tree = _git(repo, "rev-parse", "--verify", "--end-of-options", c["ledger_head"] + "^{tree}")
@@ -1458,7 +1841,7 @@ def self_test():
             cand_tree_file.unlink()
             try:
                 checks.append(("committed-path-git-error", guarded(str(untracked_ledger), cand_anchor,
-                                                                   c["ledger_head"], str(repo)), 2,
+                                                                   c["ledger_head"], str(repo), anchor_log=cand_log), 2,
                                "asking whether the candidate revision holds the ledger path"))
             finally:
                 cand_tree_file.write_bytes(saved_cand_tree)
@@ -1466,7 +1849,7 @@ def self_test():
             committed_ledger.unlink()
             untracked_ledger.unlink()
         checks.append(("unreadable-ledger", guarded(str(Path(tmp) / "absent.jsonl"), EMPTY_SHA256, c["head"],
-                                                    str(repo)), 2, "ledger unreadable"))
+                                                    str(repo), anchor_log=raw_log), 2, "ledger unreadable"))
         # A git error while asking whether the ledger path is tracked (an unreadable index) is
         # cannot-evaluate, never untracked: read as untracked, this tracked ledger would pass.
         index = repo / ".git" / "index"
@@ -1474,21 +1857,21 @@ def self_test():
         index.write_bytes(b"not an index\n")
         try:
             checks.append(("tracked-path-git-error", evaluate(str(tracked), hashlib.sha256(raw).hexdigest(),
-                                                              c["head"], str(repo)), 2,
+                                                              c["head"], str(repo), anchor_log=raw_log), 2,
                            "ls-files --error-unmatch exited"))
         finally:
             index.write_bytes(saved_index)
         # A directory is not a regular file (opening it succeeds; reading it would fail as unreadable).
         directory = Path(tmp) / "ledger-dir"
         directory.mkdir()
-        checks.append(("non-regular-ledger", evaluate(str(directory), EMPTY_SHA256, c["head"], str(repo)), 2,
-                       "is not a regular file"))
+        checks.append(("non-regular-ledger", evaluate(str(directory), EMPTY_SHA256, c["head"], str(repo),
+                                                      anchor_log=raw_log), 2, "is not a regular file"))
         # One byte over the bound, as a sparse file (no data blocks are written).
         oversized = Path(tmp) / "oversized.jsonl"
         with open(oversized, "wb") as handle:
             handle.truncate(MAX_LEDGER_BYTES + 1)
-        checks.append(("oversized-ledger", evaluate(str(oversized), EMPTY_SHA256, c["head"], str(repo)), 2,
-                       "ledger exceeds"))
+        checks.append(("oversized-ledger", evaluate(str(oversized), EMPTY_SHA256, c["head"], str(repo),
+                                                    anchor_log=raw_log), 2, "ledger exceeds"))
         # Nesting deeper than the parser can follow is a malformed ledger, never an uncaught error.
         checks.append(("deep-nesting", run(b"[" * 200000 + b"\n"), 2, "malformed JSON"))
         checks.append(("non-utf8-ledger", run(b"\xff\n"), 2, "ledger is not valid UTF-8"))
@@ -1647,8 +2030,8 @@ def self_test():
         # A --repo that is not a work tree (here its .git directory) is cannot-evaluate: read as "outside the
         # work tree", neither ledger-path question would be asked (green twin: chain-intact-green, the same
         # ledger with the work tree as --repo).
-        checks.append(("repo-not-work-tree", guarded(str(args_ledger), raw_anchor, c["head"], str(repo / ".git")), 2,
-                       "is not a git work tree"))
+        checks.append(("repo-not-work-tree", guarded(str(args_ledger), raw_anchor, c["head"], str(repo / ".git"),
+                                                     anchor_log=raw_log), 2, "is not a git work tree"))
 
         # A ledger path that cannot be resolved (here a relative --ledger while the working directory has been
         # removed, so Path.resolve fails in os.getcwd) is cannot-evaluate, never an uncaught OSError (a
@@ -1660,7 +2043,7 @@ def self_test():
                 os.chdir(where)
                 if remove:
                     os.rmdir(where)
-                return guarded(args_ledger.name, raw_anchor, c["head"], str(repo))
+                return guarded(args_ledger.name, raw_anchor, c["head"], str(repo), anchor_log=raw_log)
             finally:
                 os.fchdir(saved_cwd)
                 os.close(saved_cwd)
@@ -1707,31 +2090,35 @@ def self_test():
         # the same bytes at a plain path).
         symlink_ledger = Path(tmp) / "symlink-ledger.jsonl"
         os.symlink(args_ledger, symlink_ledger)
-        checks.append(("ledger-symlink", guarded(str(symlink_ledger), raw_anchor, c["head"], str(repo)), 2,
-                       "ledger unreadable"))
+        checks.append(("ledger-symlink", guarded(str(symlink_ledger), raw_anchor, c["head"], str(repo),
+                                                 anchor_log=raw_log), 2, "ledger unreadable"))
 
         # A path or revision argument that is not text is cannot-evaluate, never a TypeError. The command line
         # gives only text, so only a direct call reaches this check (green twin: chain-intact-green).
-        checks.append(("ledger-not-text", guarded(None, raw_anchor, c["head"], str(repo)), 2, "--ledger must be text"))
-        checks.append(("candidate-not-text", guarded(str(args_ledger), raw_anchor, None, str(repo)), 2,
-                       "--candidate must be text"))
-        checks.append(("repo-not-text", guarded(str(args_ledger), raw_anchor, c["head"], None), 2,
+        checks.append(("ledger-not-text", guarded(None, raw_anchor, c["head"], str(repo), anchor_log=raw_log), 2,
+                       "--ledger must be text"))
+        checks.append(("candidate-not-text", guarded(str(args_ledger), raw_anchor, None, str(repo), anchor_log=raw_log),
+                       2, "--candidate must be text"))
+        checks.append(("repo-not-text", guarded(str(args_ledger), raw_anchor, c["head"], None, anchor_log=raw_log), 2,
                        "--repo must be text"))
-        checks.append(("backlog-not-text", guarded(str(args_ledger), raw_anchor, c["head"], str(repo), 7), 2,
-                       "--backlog must be text"))
+        checks.append(("backlog-not-text", guarded(str(args_ledger), raw_anchor, c["head"], str(repo), 7,
+                                                   anchor_log=raw_log), 2, "--backlog must be text"))
 
         # Any argument list but the documented one is refused (exit 2 from main): an unknown flag, a repeated
-        # flag, or a missing required flag (green twin: args-green, the three required flags).
+        # flag, or a missing required flag (green twin: args-green, the four required flags).
         def args_direct(argv):
             opts = parse_args(argv)
             if opts is None:
                 return 2, ["usage refused {!r}".format(argv)]
             return 0, ["parse_args returned {!r}".format(sorted(opts))]
-        required = ["--ledger", "l", "--anchor", "a", "--candidate", "c"]
-        checks.append(("args-green", args_direct(required), 0, "parse_args returned"))
+        required = ["--ledger", "l", "--anchor", "a", "--candidate", "c", "--anchor-log", "g"]
+        checks.append(("args-green", args_direct(required), 0,
+                       "parse_args returned ['--anchor', '--anchor-log', '--candidate', '--ledger']"))
         checks.append(("args-unknown-flag", args_direct(required + ["--bogus", "x"]), 2, "usage refused"))
         checks.append(("args-repeated-flag", args_direct(required + ["--ledger", "m"]), 2, "usage refused"))
-        checks.append(("args-missing-required", args_direct(required[:4]), 2, "usage refused"))
+        checks.append(("args-missing-required", args_direct(required[2:]), 2, "usage refused"))
+        # --anchor-log is required: without it the argument list is refused.
+        checks.append(("args-missing-anchor-log", args_direct(required[:6]), 2, "usage refused"))
         # A graft that makes side read as head's parent must not make side's commit an ancestor of the
         # candidate (green twin of the ancestry check: fixed-not-ancestor, the same ledger with no graft).
         not_ancestor = next(rows for name, rows, *_rest in cases if name == "fixed-not-ancestor")
@@ -1798,7 +2185,7 @@ def self_test():
         os.link(tracked, outside_link)
         try:
             checks.append(("ledger-hard-link", evaluate(str(outside_link), hashlib.sha256(raw).hexdigest(), c["head"],
-                                                        str(repo)), 2, "ledger has 2 hard links"))
+                                                        str(repo), anchor_log=raw_log), 2, "ledger has 2 hard links"))
         finally:
             outside_link.unlink()
         # A work tree whose directory name ends with a space still refuses its tracked ledger (green twin:
@@ -1808,23 +2195,33 @@ def self_test():
         try:
             checks.append(("tracked-ledger-spaced-toplevel", evaluate(str(spaced / "tracked.jsonl"),
                                                                       hashlib.sha256(raw).hexdigest(), c["head"],
-                                                                      str(spaced)), 2, "is a tracked path"))
+                                                                      str(spaced), anchor_log=raw_log), 2,
+                           "is a tracked path"))
         finally:
             spaced.rename(repo)
+        checks.extend(_anchor_log_checks(tmp, clean, run, guarded, repo, c))
         for name, got, want, reason, *forbid in checks:
             ran += 1
             expect(name, got, want, reason, *forbid)
-        # The live entry maps the verdict to the process exit (a finding run and a clean run).
+        # The live entry maps the verdict to the process exit (a finding run and a clean run), and refuses a
+        # run without --anchor-log (live-entry-no-anchor-log: the clean run's arguments less that flag).
         ledger = Path(tmp) / "live.jsonl"
+        live_log = Path(tmp) / "live-anchor-log.jsonl"
         dropped = next(rows for name, rows, *_rest in cases if name == "dropped-between-passes")
-        for want, body in ((1, _ledger_bytes(dropped)), (0, raw)):
+        for name, want, body, with_log in (("live-entry-finding", 1, _ledger_bytes(dropped), True),
+                                           ("live-entry-clean", 0, raw, True),
+                                           ("live-entry-no-anchor-log", 2, raw, False)):
             ran += 1
             ledger.write_bytes(body)
+            live_log.write_bytes(_default_anchor_log(body))
+            log_args = ["--anchor-log", str(live_log)] if with_log else []
             proc = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--ledger", str(ledger),
                                    "--anchor", hashlib.sha256(body).hexdigest(), "--candidate", c["head"],
-                                   "--repo", str(repo)], capture_output=True, timeout=GIT_TIMEOUT, check=False)
+                                   "--repo", str(repo)] + log_args, capture_output=True, timeout=GIT_TIMEOUT,
+                                  check=False)
             if proc.returncode != want:
-                failures.append("live-entry: want exit {}, got {}".format(want, proc.returncode))
+                failures.append("{}: want exit {}, got {}: {}".format(
+                    name, want, proc.returncode, proc.stderr.decode("utf-8", "replace")[:400]))
         ran += 1
         proc = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--ledger"],
                               capture_output=True, timeout=GIT_TIMEOUT, check=False)
