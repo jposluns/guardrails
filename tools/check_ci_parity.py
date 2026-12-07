@@ -1043,11 +1043,17 @@ ALLOWLIST = (
     },
     {
         "side": "ci-only",
-        "identity": "tools/check_must_deliver.py --base <ref:origin/${GITHUB_BASE_REF}>",
+        "identity": "tools/check_must_deliver.py --merge-first-parent",
         "reason": (
-            "CI derives the list ratchet's comparison base from trusted event "
-            "context; the bare leg (default base: the merge base with "
-            "origin/main) runs on both sides."
+            "On a pull_request the CI job checks out the test merge and "
+            "compares the list with the list at the first parent HEAD's raw "
+            "commit object records, read with replace objects and grafts "
+            "off, the commit the merge was made on, so a rule the target "
+            "branch gained after the merge was made is not read as a "
+            "removal; a HEAD that does not record exactly two parents is "
+            "exit 2. The local runner has no test merge, so the bare leg "
+            "(default base: the merge base with origin/main) runs on both "
+            "sides."
         ),
         "backlog": "GD-123",
     },
@@ -11406,6 +11412,45 @@ def self_test():
             if not any(problem.startswith(want_prefix) for problem in got):
                 failures.append("48 runtime mutant was not caught: {} (got {!r})".format(
                     label, got))
+
+    # 49: the must-deliver list ratchet's pull_request base. The live step passes
+    # --merge-first-parent, so the gate compares the test merge with the first parent
+    # its raw commit object records; the old line compared it with the fetched
+    # origin/${GITHUB_BASE_REF} tip, which can hold a rule the target branch gained
+    # after the merge was made and so report a removal the pull request never made.
+    # Live parity (run_paths on the live files) with quality.yml's line put back to the
+    # old one must be exit 1: the old identity is a ci-only member with no active
+    # exception, and the pinned row for the new identity is stale.
+    count += 1
+    md_ci, md_diagnostic = read_runner_text(CI_PATH, CI_SOURCE)
+    md_new = ('              python3 -I -B tools/check_must_deliver.py '
+              '--merge-first-parent\n')
+    md_old = ('              python3 -I -B tools/check_must_deliver.py '
+              '--base "origin/${GITHUB_BASE_REF}"\n')
+    md_old_identity = (
+        "tools/check_must_deliver.py --base <ref:origin/${GITHUB_BASE_REF}>")
+    md_new_identity = "tools/check_must_deliver.py --merge-first-parent"
+    if md_diagnostic is not None:
+        failures.append("49 cannot read {}: {!r}".format(CI_SOURCE, md_diagnostic))
+    elif md_ci.count(md_new) != 1 or md_old in md_ci:
+        failures.append("49 fixture drift: the live must-deliver pull_request line is "
+                        "not exactly the one --merge-first-parent line")
+    else:
+        md_mutant = md_ci.replace(md_new, md_old, 1).encode("ascii")
+
+        def md_reader(path, mutant=md_mutant):
+            return mutant if path == CI_PATH else Path.read_bytes(path)
+
+        md_report = run_paths(LOCAL_PATH, CI_PATH, reader=md_reader)
+        if md_report.code != 1 or not any(
+                finding.kind == "ci-only" and finding.identity == md_old_identity
+                for finding in md_report.findings) or not any(
+                finding.kind == "stale-allowlist"
+                and finding.identity == md_new_identity
+                for finding in md_report.findings):
+            failures.append("49 live parity passed the old must-deliver pull_request "
+                            "base (origin/${{GITHUB_BASE_REF}}): code {}\n{}".format(
+                                md_report.code, render(md_report)))
 
     if failures:
         print("SELF-TEST FAIL:")

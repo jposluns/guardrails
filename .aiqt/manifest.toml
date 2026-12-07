@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "55485e8bcef15304760bf269c55d00fe555ccdc977b8b17c62825174297db37b"
+tree-sha256 = "d3ce1d50552aadb921a958c9b7d42eb831db179ce475086db0a875c4cb4634c0"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 702171
-sha256 = "116a1ec86e25a2d8537a82425d03f9007a3e2e7be9ba2848a5ea0ea2b8b4c1d0"
+bytes = 702426
+sha256 = "0b1e2be235cc1904f0700e1c32b59355fa8f40ac5fbae0b76a4cdfb8158063a2"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -2452,8 +2452,8 @@ sha256 = "de1454053882f0e9b19111e0c8927aa0d167a0ad104241b5c6b629d9bdabd24a"
 
 [[sources]]
 path = "CHANGELOG.md"
-bytes = 6831
-sha256 = "314825860958bd0a79a60020307580bf5deb13fe71c9522a18363141fd18c1e4"
+bytes = 7394
+sha256 = "fea67cf1078a882646f51bfe788a162daab296fff4eb402607463986cece4b12"
 
 [[sources]]
 path = "DISCLOSURE.md"
@@ -2527,8 +2527,8 @@ sha256 = "79f4539151ecb22ab0bca929f9d0ec7b6efc2541dd8da708b259ea8642d3ec5a"
 
 [[sources]]
 path = "changelog.toml"
-bytes = 9842
-sha256 = "4638c2d91a7c0a0e9525d46674218f4c715e76be0492c53ed54a21bb7edb0a32"
+bytes = 10408
+sha256 = "74555e95aea00f6e6351b91bfeaf09325a27ab40a6f76d758ba4abcc7661c945"
 
 [[sources]]
 path = "disclosure.toml"
@@ -3892,8 +3892,8 @@ sha256 = "6e3bc85d77e47f2dea7d24f78e0d3dc356e3244ae64a39dfd4ddd286bb96922c"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 550358
-sha256 = "386eb8e417406578a4dfa69affb5f6336504cc1d0341fcbf12100b56d4524eef"
+bytes = 553097
+sha256 = "feec97fdd56124ced6aabc08515fd0b0bc894dd1f3bd5799c3b3a4bd3eec1b3b"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -4012,8 +4012,8 @@ sha256 = "0df986e236190821cf2f53d4af242623a25731c16d62a58ed2fdde7fac623846"
 
 [[sources]]
 path = "tools/check_must_deliver.py"
-bytes = 166038
-sha256 = "ece6c4e6a675a6305c5adf2062dc598d3309845f511fe779f415d190458cb7a7"
+bytes = 175024
+sha256 = "5d7cf9e0946bd3d8dddbe20cb99596ba44f493c52b16d809b3b36867a5a6eb91"
 
 [[sources]]
 path = "tools/check_newtab.py"

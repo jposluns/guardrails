@@ -45,8 +45,14 @@ names only the end of a symbolic chain); it is also exit 2 as ambiguous when ref
 refs/remotes/HEAD exists for the id or HEAD leading the value, and a full object id whose object does
 not exist is exit 2. Every git read runs with replace objects, grafts and the commit-graph file off.
 tools/run_all_checks.sh runs the bare form, so a
-local run compares with that default; CI passes --base (the pull request's target branch, a push's
-before SHA, or HEAD^ for any other event when it resolves). The
+local run compares with that default; CI passes --merge-first-parent on a pull request, and --base
+otherwise (a push's before SHA, or HEAD^ for any other event when it resolves). --merge-first-parent,
+accepted only as the whole command line, takes as the base the first parent HEAD's raw commit object
+records (git cat-file commit HEAD with replace objects and grafts off, the reading the scope job's
+tools/ci_site_scope.py makes): the commit the pull request's test merge was made on, so a rule the
+target branch gained after the test merge was made is not reported as dropped by a tree that never
+held it, as a comparison with the fetched target tip would report it. A HEAD that does not record
+exactly two parents is exit 2 (fail-closed), never a weaker base. The
 base file is read from the base commit through the same strict parser as the working file; a base
 commit without it, or with it as a symlink or malformed, is exit 2. A rule listed at the base and no
 longer listed is exit 1 naming it, unless a [[removal]] row (exactly id and reason) names it; each
@@ -134,7 +140,9 @@ AGENTS.md to eol=lf).
 
   check_must_deliver.py [--base REF]  check the live tree (default base: merge base of HEAD and
                                       refs/remotes/origin/main)
-  check_must_deliver.py --self-test   build synthetic trees and assert each vector is discriminated
+  check_must_deliver.py --merge-first-parent  the same check against the first parent HEAD's raw
+                                      commit object records (a two-parent test merge, else exit 2)
+  check_must_deliver.py --self-test  build synthetic trees and assert each vector is discriminated
 
 Exit convention: 0 every listed rule's core layer is delivered, no rule left the list undeclared and no
 listed core layer shrank into a detail layer; 1 a listed rule's core layer ends past the cap, a rule
@@ -464,6 +472,48 @@ def resolve_base(root, base):
     return commit, "{} ({})".format(base, commit[:12])
 
 
+MERGE_FIRST_PARENT_FLAG = "--merge-first-parent"
+
+
+def merge_first_parent(root):
+    """The first parent HEAD's raw commit object records, as a full object id: the comparison base of a
+    pull_request run, whose checked-out HEAD is the test merge (GitHub-documented behaviour, not verified
+    here). HEAD is read exactly (show-ref --verify HEAD) and its object with git cat-file commit under
+    _git_env, so replace objects and grafts are off and the parents are the ones the object records, the
+    reading tools/ci_site_scope.py makes for the scope job. The header (the lines before the first empty
+    line) must record exactly two parent lines, each a full object id; a HEAD with one parent, none or
+    more than two, and an unreadable object, are a DemoError (exit 2), never a weaker base. That first
+    parent is the commit the test merge was made on, so the ratchet compares the tree under test with the
+    list that tree inherited, never with a target tip that moved after the merge was made."""
+    head = _exact_ref_oid(root, "HEAD")
+    if head is None:
+        raise DemoError("no comparison base resolves: HEAD does not resolve (show-ref --verify HEAD); {} "
+                        "reads the first parent of HEAD's raw commit object".format(MERGE_FIRST_PARENT_FLAG))
+    proc = _git(root, ["cat-file", "commit", head])
+    if proc.returncode != 0:
+        raise DemoError("no comparison base resolves: git cat-file commit {} failed ({})".format(
+            head, _git_err(proc)))
+    header = proc.stdout.split(b"\n\n", 1)[0].split(b"\n")
+    parents = [_object_id(line[len(b"parent "):].decode("ascii", "replace"))
+               for line in header if line.startswith(b"parent ")]
+    if len(parents) != 2 or None in parents:
+        raise DemoError("no comparison base resolves: HEAD {} records {} parent line(s) in its raw commit "
+                        "object; {} requires the two-parent test merge a pull_request run checks "
+                        "out".format(head[:12], len(parents), MERGE_FIRST_PARENT_FLAG))
+    return parents[0]
+
+
+def merge_gate(root):
+    """The whole gate (gate) against the first parent of HEAD's raw commit object (merge_first_parent);
+    when that parent cannot be read, exit 2 with nothing compared."""
+    try:
+        base = merge_first_parent(root)
+    except DemoError as exc:
+        print("error: {}; fail-closed".format(exc), file=sys.stderr)
+        return 2
+    return gate(root, base)
+
+
 def read_base_declared(root, commit, label):
     """The declaration as listed at the base commit, read through parse_declared. A base commit without
     the file, or with it as anything but a regular blob (a symlink, a tree, a submodule), is a DemoError
@@ -757,14 +807,16 @@ def main():
     args = sys.argv[1:]
     if args == ["--self-test"]:
         return self_test_main()
+    if args == [MERGE_FIRST_PARENT_FLAG]:
+        return merge_gate(repo_root())
     base = None
     if len(args) == 2 and args[0] == "--base":
         base = args[1]
     elif len(args) == 1 and args[0].startswith("--base="):
         base = args[0][len("--base="):]
     elif args:
-        print("error: unknown arguments {}; usage: check_must_deliver.py [--base REF] | --self-test".format(
-            args), file=sys.stderr)
+        print("error: unknown arguments {}; usage: check_must_deliver.py [--base REF] | {} | "
+              "--self-test".format(args, MERGE_FIRST_PARENT_FLAG), file=sys.stderr)
         return 2
     return gate(repo_root(), base)
 
@@ -993,6 +1045,14 @@ def main():
 #       leg then reads the list and exits 0);
 #   T57 a stand-in measure returning the real spans without ruleaa's is exit 2 naming the list's missing
 #       span (a mutant without run's missing-span check raises a KeyError outside its try).
+# The pull_request base (T58):
+#   T58 a test merge whose first parent lists prjint1, with the target tip, made after the merge, also
+#       listing ruleaa: the tip as --base is exit 1 on a drop the merge never made (the old CI base), and
+#       --merge-first-parent reads the first parent and is exit 0 (a mutant reading the tip or the second
+#       parent fails), also with a replace ref substituting a merge whose first parent is the tip (a mutant
+#       leaving replace objects on reads the tip and exits 1); a one-parent and a three-parent HEAD are
+#       each exit 2 naming the parent count (a mutant taking HEAD^1 of any HEAD exits 0). T42 also drives
+#       main() with --merge-first-parent alone (dispatched) and mixed with any other argument (exit 2).
 
 import gen_first_pin_demo as gfpd  # noqa: E402  fixture helpers (_write_tree, _tuned) and CAP_BYTES
 
@@ -1931,8 +1991,16 @@ def _self_test_main_isolated():
         saved42 = (globals()["self_test_main"], globals()["gate"], sys.argv)
         globals()["self_test_main"] = lambda: calls42.append(("self-test",)) or 0
         globals()["gate"] = lambda root, base: calls42.append(("gate", base)) or 0
+        saved42_merge = globals()["merge_gate"]
+        globals()["merge_gate"] = lambda root: calls42.append(("merge-gate",)) or 0
         try:
             for argv42, want42, code42 in (
+                    (["--merge-first-parent"], [("merge-gate",)], 0),
+                    (["--merge-first-parent", "--base", "HEAD"], [], 2),
+                    (["--base", "HEAD", "--merge-first-parent"], [], 2),
+                    (["--merge-first-parent", "--self-test"], [], 2),
+                    (["--merge-first-parent", "--merge-first-parent"], [], 2),
+                    (["--merge-first-parent=HEAD"], [], 2),
                     (["--base", "HEAD", "--self-test"], [], 2),
                     (["--self-test", "--base", "HEAD"], [], 2),
                     (["--base=HEAD", "--self-test"], [], 2),
@@ -1955,6 +2023,7 @@ def _self_test_main_isolated():
                                     "dispatching {!r}\n{}".format(argv42, code42, want42, code, calls42, out))
         finally:
             globals()["self_test_main"], globals()["gate"], sys.argv = saved42
+            globals()["merge_gate"] = saved42_merge
         # --base --self-test reaches the real gate with the value --self-test, which is not a ref (exit 2).
         t42, _base42 = ratchet_fixture("t42")
         code, out = capture_gate(t42, "--self-test")
@@ -2354,6 +2423,62 @@ def _self_test_main_isolated():
         if code != 2 or "with no measured rule span" not in out:
             failures.append("T57: a listed rule with no measured span must be exit 2 naming it, got {}\n{}"
                             .format(code, out))
+
+        # T58. --merge-first-parent: the base is the first parent HEAD's raw commit object records. The
+        # fixture's base A lists prjint1; the pull request head P adds an unrelated file on A; the test
+        # merge M records parents A and P; the target tip B, made on A after M, also lists ruleaa.
+        def capture_merge(root):
+            buf = io.StringIO()
+            with redirect_stdout(buf), redirect_stderr(buf):
+                code = merge_gate(root)
+            return code, buf.getvalue()
+
+        t58, base58 = ratchet_fixture("t58", base_rules=("prjint1",))
+        (t58 / "t58-pull-request.txt").write_text("pull request change\n", encoding="utf-8")
+        fixture_git(t58, "add", "-A")
+        fixture_git(t58, "commit", "-q", "-m", "fixture pull request head")
+        head58 = fixture_git(t58, "rev-parse", "HEAD")
+        tree58 = fixture_git(t58, "rev-parse", "HEAD^{tree}")
+        merge58 = fixture_git(t58, "commit-tree", tree58, "-p", base58, "-p", head58, "-m",
+                              "fixture test merge")
+        fixture_git(t58, "checkout", "-q", "--detach", base58)
+        _decl(t58, [], raw=raw_decl(["prjint1", "ruleaa"]))
+        fixture_git(t58, "commit", "-q", "-a", "-m", "fixture target tip made after the test merge")
+        tip58 = fixture_git(t58, "rev-parse", "HEAD")
+        fixture_git(t58, "update-ref", "refs/remotes/origin/main", tip58)
+        fixture_git(t58, "checkout", "-q", "--detach", merge58)
+        # The old pull_request base, the fetched target tip, reports a drop the merge never made.
+        code, out = capture_gate(t58, "refs/remotes/origin/main")
+        if code != 1 or drop_msg not in out:
+            failures.append("T58: against the target tip made after the test merge, the drop the merge "
+                            "never made must be exit 1 (the defect the mode closes), got {}\n{}".format(
+                                code, out))
+        code, out = capture_merge(t58)
+        if code != 0 or drop_msg in out or "{} ({})".format(base58, base58[:12]) not in out:
+            failures.append("T58: --merge-first-parent at the test merge must read its first parent {} and "
+                            "be exit 0 (a mutant reading the target tip or the second parent fails), got "
+                            "{}\n{}".format(base58[:12], code, out))
+        # A replace ref substituting a merge whose first parent is the target tip: the raw object is read.
+        repl58 = fixture_git(t58, "commit-tree", tree58, "-p", tip58, "-p", head58, "-m",
+                             "fixture replacement merge")
+        fixture_git(t58, "replace", merge58, repl58)
+        code, out = capture_merge(t58)
+        if code != 0 or drop_msg in out or "{} ({})".format(base58, base58[:12]) not in out:
+            failures.append("T58: with a replace ref on the test merge, --merge-first-parent must still read "
+                            "the raw first parent {} (a mutant leaving replace objects on reads the tip and "
+                            "exits 1), got {}\n{}".format(base58[:12], code, out))
+        fixture_git(t58, "replace", "-d", merge58)
+        octopus58 = fixture_git(t58, "commit-tree", tree58, "-p", base58, "-p", head58, "-p", tip58, "-m",
+                                "fixture three-parent merge")
+        for label58, rev58, count58 in (("a one-parent HEAD", head58, 1),
+                                        ("a three-parent HEAD", octopus58, 3)):
+            fixture_git(t58, "checkout", "-q", "--detach", rev58)
+            code, out = capture_merge(t58)
+            want58 = "records {} parent line(s) in its raw commit object".format(count58)
+            if code != 2 or want58 not in out:
+                failures.append("T58: --merge-first-parent at {} must be exit 2 naming {!r} (a mutant "
+                                "taking HEAD^1 of any HEAD exits 0), got {}\n{}".format(
+                                    label58, want58, code, out))
     except _FixtureError as exc:
         fixture_error = str(exc)
     finally:
@@ -2414,6 +2539,9 @@ def _self_test_verdict(fixture_error, t49_error, failures, skipped):
           "a forged commit-graph file does not change the merge base or HEAD~2, and a remote named HEAD "
           "does not change --base HEAD or HEAD~0; --self-test runs only when it is the whole command "
           "line, and mixed with any other argument it is exit 2, never a self-test run; "
+          "--merge-first-parent reads the first parent a test merge's raw commit object records, so a "
+          "rule the target tip gained after the merge is not a drop (also under a replace ref), and a "
+          "HEAD with one or three parents fails closed; "
           "and a symlinked base list, a --base starting with -, an expression led by a shadowed "
           "remote-tracking name, an absent remote-tracking ref of a configured remote, and an expression "
           "led by one (also with its /HEAD planted) fail closed; and a listed rule's core sentence at the "

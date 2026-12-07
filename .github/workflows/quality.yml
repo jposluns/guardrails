@@ -1135,9 +1135,15 @@ jobs:
       # The list ratchet's base: a push compares against the event's before SHA, as the Release cut
       # step reads it, so a rule dropped in any commit of a multi-commit push is caught; a missing or
       # all-zero before SHA (no prior tip) fails the step closed (exit 1, the one exit the parity
-      # grammar admits), never a weaker base. A pull_request compares against
-      # origin/$GITHUB_BASE_REF. Any other event (a workflow_dispatch run) passes HEAD^ when it
-      # resolves, otherwise the gate's own default base (the merge base with origin/main) decides.
+      # grammar admits), never a weaker base. A pull_request passes --merge-first-parent: the gate
+      # compares against the first parent HEAD's raw commit object records, read with replace objects
+      # and grafts off (git cat-file commit HEAD, the reading the scope job's tools/ci_site_scope.py
+      # makes), the commit the test merge was made on, so a rule the target branch gained after the
+      # test merge was made is not reported as a removal the pull request never made, as a comparison
+      # with the fetched origin/$GITHUB_BASE_REF tip would report it; a HEAD that does not record
+      # exactly two parents fails the step closed (exit 2). Any other event (a workflow_dispatch run)
+      # passes HEAD^ when it resolves, otherwise the gate's own default base (the merge base with
+      # origin/main) decides.
       - name: Must-deliver prefix
         shell: bash
         env:
@@ -1161,7 +1167,7 @@ jobs:
             python3 -I -B tools/check_must_deliver.py --base "$PUSH_BEFORE"
           else
             if [ "$EVENT_NAME" = "pull_request" ]; then
-              python3 -I -B tools/check_must_deliver.py --base "origin/${GITHUB_BASE_REF}"
+              python3 -I -B tools/check_must_deliver.py --merge-first-parent
             elif git rev-parse --verify --quiet "HEAD^" >/dev/null; then
               python3 -I -B tools/check_must_deliver.py --base "HEAD^"
             else
