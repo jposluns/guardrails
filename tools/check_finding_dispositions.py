@@ -22,14 +22,18 @@ removed, edited or moved earlier in the file.
 THE ANCHOR LOG (--anchor-log, required) is an append-only file the orchestrator keeps beside the ledger,
 outside the tracked tree (refused as the ledger is: a path git tracks in --repo, a path the candidate
 revision's tree holds, a symbolic link, a file with more than one hard link, or more than MAX_LEDGER_BYTES).
-The orchestrator appends one line at each round's close and at the ledger's last append. Format version 1:
+The orchestrator appends one line at the close of every round but the last, logging the ledger up to the line
+before the next pass row, and one line at the ledger's last append, whose digest equals --anchor; that last
+line is the last round's close, so there is no separate close line for the last round (a ledger with one
+pass row needs only that one line). Format version 1:
 every line is one JSON object with exactly the keys version (the integer 1) and digest (the lowercase
 sha256 hex of the ledger's first N lines, for some N), with nothing before or after the object, each line
 ending with LF, the file UTF-8; for example (a labelled hypothetical digest)
   {"digest": "<64 lowercase hex characters>", "version": 1}
 A duplicate key, an unknown or missing key, a value of another type (true is not 1), another version, a
 non-finite number, a CR or other whitespace around the object, or a line that is not JSON is
-cannot-evaluate, and the message names the line (an empty log has no line, so its message names the file).
+cannot-evaluate, and the message names the line (an empty log has no line, so its message names the anchor
+log as a whole, by role, not by path).
 The rules: every line is the digest of the ledger's first N lines for some N (the row prev_chain values and
 the digest of the whole file); N never decreases from one line to the next (a repeated line is allowed);
 the last line equals --anchor; and each round's logged close covers every row of that round. A round is
@@ -127,7 +131,9 @@ passes run for it, so a fresh ledger with a fresh anchor log that leaves out ear
 findings passes; the anchor and the log protect the ledger only as far as the orchestrator keeps them
 out of reach of whoever can write the ledger), a round's rows rewritten before that round's close was
 logged, or the last round's rows rewritten before the ledger's last append was logged (the log binds
-only the prefixes it logs, and the last line logs the ledger as found then); which backlog file
+only the prefixes it logs, and the last line logs the ledger as found then; rounds are counted by ledger
+position, so a row written after a later pass row, a finding naming an earlier pass included, is bound
+only from that later round's close on); which backlog file
 --backlog names (the caller picks it, so an item is checked
 against that file only); a follow-up item closed or deleted after merge; a ledger at an untracked path
 inside the work tree that a change after the candidate commits (only the --repo index and the candidate
@@ -379,7 +385,8 @@ def parse_anchor_log(log_bytes):
     (a later version extends this function alone): every line is one JSON object with exactly the keys
     version (the integer 1, never true or 1.0) and digest (a lowercase sha256 hex string, 64 characters),
     nothing before or after the object (no CR, space or tab), each line ending with LF, each line UTF-8.
-    An empty log is cannot-evaluate, its message naming the file (it has no line to name). A last line
+    An empty log is cannot-evaluate, its message naming the anchor log as a whole, by role, not by path
+    (it has no line to name, and this function is given bytes, not a path). A last line
     without LF, and per line: not UTF-8, whitespace around the object, not JSON (a duplicate key, a
     non-finite number, or nesting too deep to parse included), not an object, another key set, another
     version or type, or a digest not in that form, are each cannot-evaluate, the message naming the
@@ -429,9 +436,12 @@ def check_anchor_log(raw, rows, passes, log_bytes, anchor):
     k+1 is logged (round k is pass row k and every row after it up to that line, so a close logged at pass
     row k, or at any other row before that line, leaves later rows of the round unlogged and is no close). The last
     round's close is the last line: it equals anchor, which evaluate has already matched to the whole file,
-    so it covers the last round's rows and every disposition appended after them. The ordered positions
-    and the round ends (increasing, as the pass rows are) are walked once together, so the work is linear
-    in the log and the pass count. evaluate calls it right after build_model, so every ledger build_model
+    so it covers the last round's rows and every disposition appended after them. COST: the matching
+    loop (_first_unclosed_round) walks the ordered positions and the round ends (increasing, as the pass
+    rows are) once together, so that loop is linear in the log and the pass count (the self-test counts
+    its reads). That bounds the matching only: this function also lists every row's prev_chain, indexes
+    them and hashes the whole ledger once, and parse_rows, run before it, hashes each row's prefix, which is
+    not linear in the ledger's size. evaluate calls it right after build_model, so every ledger build_model
     refuses stops before the log is read."""
     digests = parse_anchor_log(log_bytes)
     boundaries = [row["prev_chain"] for _number, row in rows] + [hashlib.sha256(raw).hexdigest()]
@@ -449,16 +459,28 @@ def check_anchor_log(raw, rows, passes, log_bytes, anchor):
         positions.append(position[digest])
     if digests[-1] != anchor:
         raise CannotEvaluate("anchor log's last line is not --anchor: the ledger's last append was not logged")
+    ends = [passes[k]["line"] - 1 for k in range(1, len(passes))]
+    unclosed = _first_unclosed_round(positions, ends)
+    if unclosed is not None:
+        k, end = unclosed + 1, ends[unclosed]
+        raise CannotEvaluate("pass {} has no logged close: no anchor log line logs the ledger's first {} "
+                             "line(s), its round (pass row {} at line {} and every row up to the line before "
+                             "pass row {})".format(k, end, k, passes[k - 1]["line"], k + 1))
+    return positions
+
+
+def _first_unclosed_round(positions, ends):
+    """The index into ends of the first round end no position equals, or None when every end is logged.
+    positions never decrease and ends increase, so one index walks both once together and never goes back:
+    the loop reads positions at most len(positions) + 2 * len(ends) times (each step of the index reads
+    once, and each end reads at most twice more)."""
     index = 0
-    for k in range(1, len(passes)):
-        end = passes[k]["line"] - 1
+    for which, end in enumerate(ends):
         while index < len(positions) and positions[index] < end:
             index += 1
         if index == len(positions) or positions[index] != end:
-            raise CannotEvaluate("pass {} has no logged close: no anchor log line logs the ledger's first {} "
-                                 "line(s), its round (pass row {} at line {} and every row up to the line before "
-                                 "pass row {})".format(k, end, k, passes[k - 1]["line"], k + 1))
-    return positions
+            return which
+    return None
 
 
 def _no_duplicate_keys(pairs):
@@ -1734,6 +1756,15 @@ def _anchor_log_checks(tmp, clean, run, guarded, repo, c):
     return checks
 
 
+class _CountingReads(list):
+    """A list that counts its item reads (the self-test's measure of the round-end matching's work)."""
+    reads = 0
+
+    def __getitem__(self, key):
+        self.reads += 1
+        return super().__getitem__(key)
+
+
 def self_test():
     import tempfile
     from _git_fixture_env import fixture_git_lifecycle
@@ -2275,6 +2306,16 @@ def self_test():
                               capture_output=True, timeout=GIT_TIMEOUT, check=False)
         if proc.returncode != 2:
             failures.append("usage: an incomplete argument list must exit 2, got {}".format(proc.returncode))
+    # anchor-log-matching-linear: the round-end matching reads the positions at most len(positions) +
+    # 2 * len(ends) times (a walk that restarts the index for each end reads about the sum of the ends,
+    # here about 50 times more), and still finds every end and the first unlogged one.
+    ran += 1
+    for ends, want in ((list(range(20, 2001, 20)), None), (list(range(20, 2001, 20)) + [2003], 100)):
+        positions = _CountingReads(range(2001))
+        got = _first_unclosed_round(positions, ends)
+        if got != want or positions.reads > len(positions) + 2 * len(ends):
+            failures.append("anchor-log-matching-linear: want {} within {} reads, got {} after {} reads".format(
+                want, len(positions) + 2 * len(ends), got, positions.reads))
     if failures:
         for line in failures:
             print("SELF-TEST FAIL: " + line, file=sys.stderr)

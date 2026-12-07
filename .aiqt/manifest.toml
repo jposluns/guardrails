@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "de87e47e518c0fa820f7234c06c176f34733d978eb3b2187a407e765120d3150"
+tree-sha256 = "21264351c4e04c9c0eee00886bf19d5f83cf0383e3825d3aef899e6cedb6957a"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 702490
-sha256 = "0b39a3c2ae943506ec30b7117370873f7e1bcc63597da8bd8f3a05aa4fcb83a6"
+bytes = 702966
+sha256 = "ce1e6bc2c2aa28c71bf17adc498405793409e5747c86aeea8706a5d3d82acfa1"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -842,8 +842,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1605961
-sha256 = "5416c3d5dbd056db3c48c9ec302d552a1f8ca4ea7f0c736f3c6fb5acfacae487"
+bytes = 1606437
+sha256 = "06fec9c99070df69abfd43d7e0f52a167b6f3230c558670d17dc067065203a80"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -2452,8 +2452,8 @@ sha256 = "de1454053882f0e9b19111e0c8927aa0d167a0ad104241b5c6b629d9bdabd24a"
 
 [[sources]]
 path = "CHANGELOG.md"
-bytes = 7677
-sha256 = "64ce6d6c171395586546a6705c3e7383f1c9bc7a69ea4be634af1cbe9a20acae"
+bytes = 7866
+sha256 = "47165a271eae8b53ec7f403c928d0e534da070f57b1d1ab41dd4de43fe3ab85f"
 
 [[sources]]
 path = "DISCLOSURE.md"
@@ -2462,8 +2462,8 @@ sha256 = "9a674a5a647e22ec2f6db67fa6f7de16a34a1030e9761fcbf70bb087aee086fb"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 914161
-sha256 = "d1079925a308a1453495efa020c26e4e64b1853d64ccfa624ceeb6c5e46f0c68"
+bytes = 914637
+sha256 = "82a668bbdf3e999f1fa960c1dd58121ca0e5d9b7d70cc63fa35fca98cf5c10b9"
 
 [[sources]]
 path = "GEMINI.md"
@@ -2527,8 +2527,8 @@ sha256 = "79f4539151ecb22ab0bca929f9d0ec7b6efc2541dd8da708b259ea8642d3ec5a"
 
 [[sources]]
 path = "changelog.toml"
-bytes = 10688
-sha256 = "d48666c845307de346850141c5635d1540d00d48ad1486d2299d3b1f2e3b853a"
+bytes = 10877
+sha256 = "f8f26744d11dbce4f9b5c591cf763bfcdcd7bc71c04f2b2eaa2e153c03920510"
 
 [[sources]]
 path = "disclosure.toml"
@@ -3662,8 +3662,8 @@ sha256 = "dd0e5f2a6402329e70ad8e81e5cd63557683e24044cd3eb16686a60eaf81cae6"
 
 [[sources]]
 path = "site/enforcement.html"
-bytes = 984616
-sha256 = "1da74b825cf5a3f408f74afb52ce51499b93dea6c7d1b2c01f3ffcb11b54e9ee"
+bytes = 985092
+sha256 = "d01b3524c200c91f9e15aa9286d402e3d96193ebc613fd1861eb38e4356d6002"
 
 [[sources]]
 path = "site/evidence.html"
@@ -3927,8 +3927,8 @@ sha256 = "57823b28877329ea31b73d77705be92da7398a6a93c9682d504b30ea52732265"
 
 [[sources]]
 path = "tools/check_finding_dispositions.py"
-bytes = 155298
-sha256 = "3904c43dc9425d8a2ec6d8d03e3fe7d3cefcfdb1070cbd445a418eb759ba255c"
+bytes = 157807
+sha256 = "4cb06fa8cb6b5bb5234ac04117846eeaad0b5dbcf47b9e334e1e9106224ba943"
 
 [[sources]]
 path = "tools/check_footer.py"
