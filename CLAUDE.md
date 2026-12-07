@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.31** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.32** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -37,12 +37,14 @@ what is particular to this repo (and has no source rule) lives here.
 - **Confirmed defects are recorded.** Every confirmed defect gets a row in the operational
   `open-findings` register the moment it is confirmed, and leaves only via FIXED, ROUTED, REFUTED, or
   ACCEPTED. Severity is graded after the fix decision.
-- **Verification floor.** This repo's standing floor is TRIPLE-family (a Claude-family, a GPT/Codex-
-  family, and a Gemini-family verifier), for interoperability and platform neutrality; the only
-  sanctioned reduction is a family's genuine unavailability (an outage or an exhausted rate limit, not
-  merely a budget choice), noted and re-run when it returns. A further family or independent pass is
-  reserved for critical changes. Quick, purely-bookkeeping changes need no standing verifier; the
-  mechanical gates suffice.
+- **Verification floor.** This repo's standing floor is TWO model families whose verifier legs both
+  return a proper verdict (one that counts under the verifier-delivery-completeness rule), critical
+  changes included. Here it is a hard rule, although the pack's verifier-diversity rule only recommends
+  it to adopters (the maintainer's ruling of 2026-12-07). A third family is added only for a particular
+  change that shows a real need for it; a standing practice of always adding a third is not such a
+  need. The only sanctioned reduction is a family's genuine unavailability (an outage or an exhausted
+  rate limit, not merely a budget choice), noted and re-run when it returns. Quick, purely-bookkeeping
+  changes need no standing verifier; the mechanical gates suffice.
 - **Sole orchestrator.** ONE orchestrator is the sole writer and merge authority for this repo.
 - **Change tracking.** The public `CHANGELOG.md` carries user-facing release notes per release,
   generated from `changelog.toml` and drift-gated; every change is recorded in detail in the operational

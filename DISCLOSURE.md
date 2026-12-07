@@ -44,7 +44,7 @@ Evidence: [How the crosswalk is built](https://aiqt.ai/mappings#methodology) [Th
 
 ## How AIQT itself is verified, and its change record
 
-Claim: Substantive changes to the pack are reviewed before they land by independent verifiers from different model families, each briefed to refute rather than confirm. This project holds its own pack to a standing floor of three families; the pack's portable rule for adopters is two families for substantive work, and a third for critical changes. Every substantive change is recorded; the public change log is a curated release-level view.
+Claim: Substantive changes to the pack are reviewed before they land by independent verifiers from different model families, each briefed to refute rather than confirm. This project holds its own pack to a standing floor of two families whose reviews both return a proper verdict, adding a third only where a particular change shows a real need; for adopters, the pack's portable rule recommends two families where two are available and is not a hard gate. Every substantive change is recorded; the public change log is a curated release-level view.
 
 Limitation: This describes how the AIQT project verifies its own pack; it says nothing about whether changes you make with AIQT installed receive the same review. Routine bookkeeping changes run the mechanical gates only.
 

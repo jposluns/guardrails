@@ -3361,3 +3361,11 @@ born-release = "1.1.0"
 [[born]]
 id = "fndfix.6"
 born-release = "1.1.0"
+
+[[born]]
+id = "vrfdiv.12"
+born-release = "1.1.0"
+
+[[born]]
+id = "vrfdiv.13"
+born-release = "1.1.0"
