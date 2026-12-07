@@ -140,8 +140,3 @@ rail = "Enforcement register"
 [[body]]
 component = "prose"
 html = "<p>The register lists every rule and the shipped mechanical controls linked to it. A link records that a control exists, not how much of the rule it covers, so none of the statuses means a rule is enforced.</p>\n<p>Of $RULES_TOTAL rules, $RULES_GATE_LINKED are gate-linked, $RULES_HOOK_OR_PREVIEW are hook-linked or preview only, and $RULES_NO_CONTROL have no control.</p>\n<p><a href=\"/enforcement\">Read the enforcement register</a></p>"
-
-[[body]]
-component = "next"
-text = "Back to the standard"
-href = "standard/"

@@ -1,0 +1,84 @@
+# The aiqt.ai Use it page, provisional: a new page for the Use it slot under the maintainer's ruling on the
+# site's slots, built only from approved text of the Teams and Enterprise page (teams.toml, which stays
+# unlisted) and the development assistant page (site/development.html, the "How the five rules operate while
+# you work" section). One link changes target: the Teams page's "performance metrics" link pointed at its own
+# Planned section, which this page does not carry, so it points at the future plans page, which lists the same
+# plans (teams.toml). The Teams page is not linked from here. It is linked from the install page's Next block.
+path = "use/index.html"
+title = "Use it"
+kind = "document"
+label = "Provisional"
+heading = "What a shared standard gives your team today"
+description = '''One definition of "done", intended for every assistant on the team, with a record behind it.'''
+
+[[body]]
+component = "prose"
+html = '''<p>One definition of "done", intended for every assistant on the team, with a record behind it. Most teams already have people using AI assistants, each with their own habits and their own idea of what "done" means; AIQT gives them one ordering, decided in advance.</p>'''
+
+[[body]]
+component = "subhead"
+heading = "Consistency you did not have to police"
+
+[[body]]
+component = "prose"
+html = '''<p>The quality-versus-speed argument is settled once, in advance, instead of on every deadline. Every assistant on the team is meant to work to the same ordering, so the call is already made before the pressure arrives.</p>'''
+
+[[body]]
+component = "subhead"
+heading = "Sign-off backed by evidence you can check"
+
+[[body]]
+component = "prose"
+html = '''<p>The standard asks the assistant to trace claims to sources, say what a guardrail caught, and log overrides. With the chat Skill (1.0.6), that record lives in the conversation itself: the stated sources, the named catches, and the logged overrides you can scroll back to. Repository-level records are part of the 1.2.0 design, in development. Reporting across a team is planned, as <a href="$BASE/future/">performance metrics</a>.</p>'''
+
+[[body]]
+component = "subhead"
+heading = "A standard designed to survive tool changes"
+
+[[body]]
+component = "prose"
+html = '''<p>The standard is designed to be portable across assistants and toolchains, so that swapping Claude for ChatGPT, or adding Copilot, keeps the same rules and your team's definition of "done" is not locked to any vendor. That is the design intent, not a tested result: ChatGPT and Copilot are not yet tested.</p>'''
+
+[[body]]
+component = "subhead"
+heading = "Gaps turned into guardrails"
+
+[[body]]
+component = "prose"
+html = '''<p>When the assistant's own gap lets an issue through, Rule 5 asks it to propose a guardrail so the issue should not recur, and to draft it if you ask. Sending the lesson back to AIQT, so one team's lesson can become every team's guardrail, is part of the 1.2.0 design: an opt-in step, Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence.</p>'''
+
+[[body]]
+component = "section"
+lbl = "The development assistant"
+heading = "How the five rules operate while you work"
+id = "rules"
+rail = "The development assistant"
+
+[[body]]
+component = "prose"
+html = '''<p>A standard you cannot see being applied is a promise, not a standard. The five rules are how the assistant applies the ordering, change by change, and most of them produce something you can see in the console, while the self-check stays an internal discipline that never enters the visible answer. They are scoped to issues the active work detects or causes, not to your whole backlog, so following them never turns one change into a cleanup crusade. The first two rules echo a famous pair on purpose: you talk about AIQT.</p><p>Teams that write code have a version in development: the <a href="/development">development assistant</a> (1.2.0) is designed to install the same standard into a project, keep to its own directory, and integrate with your CI. It is not available yet.</p>'''
+
+[[body]]
+component = "section"
+lbl = "Start a team pilot"
+heading = "How to evaluate AIQT with your team"
+id = "pilot"
+rail = "Start a team pilot"
+
+[[body]]
+component = "prose"
+html = '''<p>Today's team path is a human-led pilot: a small group, the assistants they already use, and a few weeks of normal work. Here is one way to run it.</p>'''
+
+[[body]]
+component = "steps"
+items = [
+  '''<b>Choose a small group</b> and the assistants they already use (Claude, ChatGPT, or Copilot).''',
+  '''<b>Each person adds AIQT to their own assistant</b>: the chat Skill (1.0.6) where the assistant accepts Skills, or the instruction file otherwise (see the <a href="$BASE/install/#pick">step-by-step instructions</a>), and confirms that it is on.''',
+  '''<b>Run two or three weeks of normal work</b>, noting a few observations: unsupported factual claims, completion claims without a check, missed requirements, clarification questions asked, overrides, rework, and reviewer confidence.''',
+  '''<b>Compare</b> against the period before, on the same observations.''',
+  '''<b>Decide</b>: keep it, extend it, or remove it.''',
+]
+
+[[body]]
+component = "prose"
+html = '''<p>Questions, or want to share what you found? <a href="https://github.com/jposluns/guardrails/discussions" target="_blank" rel="noopener noreferrer">Open a GitHub discussion<span class="vh"> (opens in a new tab)</span></a>. There is no sales or support team yet; this is an open project, and that is the honest state of it. The <a href="/evidence">evidence page</a> collects the release, limitations, and documented cases.</p>'''

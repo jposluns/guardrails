@@ -391,6 +391,25 @@
     },
     {
       "kind": "file",
+      "regenerate": "python3 tools/gen_draft_site.py",
+      "sources": [
+        "tools/gen_draft_site.py",
+        "site/draft-src/about.toml",
+        ".aiqt/core/hooks/manifest.toml"
+      ],
+      "target": "site/about/index.html"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_draft_site.py",
+      "sources": [
+        "tools/gen_draft_site.py",
+        "site/draft-src/details.toml"
+      ],
+      "target": "site/details/index.html"
+    },
+    {
+      "kind": "file",
       "regenerate": "python3 tools/gen_site.py",
       "sources": [
         "docs/_shell.html",
@@ -520,10 +539,7 @@
       "regenerate": "python3 tools/gen_draft_site.py",
       "sources": [
         "tools/gen_draft_site.py",
-        "site/draft-src/install-details.toml",
-        ".aiqt/core/hooks/manifest.toml",
-        "VERSION",
-        "changelog.toml"
+        "site/draft-src/install-details.toml"
       ],
       "target": "site/install/details/index.html"
     },
@@ -532,7 +548,10 @@
       "regenerate": "python3 tools/gen_draft_site.py",
       "sources": [
         "tools/gen_draft_site.py",
-        "site/draft-src/install.toml"
+        "site/draft-src/install.toml",
+        ".aiqt/core/hooks/manifest.toml",
+        "VERSION",
+        "changelog.toml"
       ],
       "target": "site/install/index.html"
     },
@@ -607,6 +626,15 @@
         "docs/tracker-labels.md"
       ],
       "target": "site/tracker-labels.html"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_draft_site.py",
+      "sources": [
+        "tools/gen_draft_site.py",
+        "site/draft-src/use.toml"
+      ],
+      "target": "site/use/index.html"
     }
   ],
   "version": 1

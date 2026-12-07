@@ -441,6 +441,18 @@ path = "site/teams/index.html"
 class = "pack-immutable"
 
 [[release-class]]
+path = "site/about/index.html"
+class = "pack-immutable"
+
+[[release-class]]
+path = "site/details/index.html"
+class = "pack-immutable"
+
+[[release-class]]
+path = "site/use/index.html"
+class = "pack-immutable"
+
+[[release-class]]
 path = "site/styles.css"
 class = "pack-immutable"
 

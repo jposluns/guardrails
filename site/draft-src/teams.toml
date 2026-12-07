@@ -89,7 +89,7 @@ html = '''<p>Today's team path is a human-led pilot: a small group, the assistan
 component = "steps"
 items = [
   '''<b>Choose a small group</b> and the assistants they already use (Claude, ChatGPT, or Copilot).''',
-  '''<b>Each person adds AIQT to their own assistant</b>: the chat Skill (1.0.6) where the assistant accepts Skills, or the instruction file otherwise (see the <a href="$BASE/install/details/">step-by-step instructions</a>), and confirms that it is on.''',
+  '''<b>Each person adds AIQT to their own assistant</b>: the chat Skill (1.0.6) where the assistant accepts Skills, or the instruction file otherwise (see the <a href="$BASE/install/#pick">step-by-step instructions</a>), and confirms that it is on.''',
   '''<b>Run two or three weeks of normal work</b>, noting a few observations: unsupported factual claims, completion claims without a check, missed requirements, clarification questions asked, overrides, rework, and reviewer confidence.''',
   '''<b>Compare</b> against the period before, on the same observations.''',
   '''<b>Decide</b>: keep it, extend it, or remove it.''',

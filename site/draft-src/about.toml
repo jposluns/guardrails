@@ -1,0 +1,26 @@
+# The aiqt.ai About page, provisional: a new page for the About slot under the maintainer's ruling on the
+# site's slots, built only from approved text. The lead and the prose are the home page's opener (home.toml:
+# the hero kicker, its intro without the ordering line, and 2 sentences of the value paragraph); the Next block
+# is the first sentence of the standard page's introduction (standard.toml, its meta line; the second names
+# "this page", so it stays there) under the home page's "Read the standard" tile title. It is linked from no
+# page yet.
+path = "about/index.html"
+title = "About"
+kind = "document"
+label = "Provisional"
+heading = "Rules your AI follows. <em>Controls that catch what slips.</em>"
+description = "AIQT Guardrails holds your AI assistant to one standard: Accuracy, Integrity, Quality, and Trust, ahead of Progress, Speed, and Cost. In chat, your assistant answers to that standard. In your codebase, technical controls block, flag, or refuse the mistakes they are built to catch. Open source."
+
+[[body]]
+component = "lead"
+html = "Rules for your chat assistant, enforcement controls for your codebase."
+
+[[body]]
+component = "prose"
+html = '''<p>An assistant sounds just as confident when it guesses as when it knows, and "done" often means the happy path ran once. AIQT holds it to 1 standard, Accuracy, Integrity, Quality, and Trust, above progress, speed, and cost: claims are checked or labelled, shortcuts are surfaced, and done means the stated bar was met. In Claude Code, an opt-in plugin of $HOOK_COUNT hooks blocks or warns on the actions it is built to catch.</p><p>It installs in Claude, ChatGPT, Gemini, Copilot, and Copilot Studio, <a href="$BASE/license/">open source under the Apache License 2.0</a>, except vendored third-party material, which remains under its own terms. Results depend on the assistant and the model you use.</p>'''
+
+[[body]]
+component = "next"
+html = "The AIQT ordering and a selection of its rules."
+text = "Read the standard"
+href = "standard/"

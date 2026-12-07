@@ -18,8 +18,9 @@ the head (charset, viewport, the robots noindex meta while the site's base is th
 `<Page> | <Name>.ai`, the favicon, the touch icon, scheme.js with data-cfasync="false" and no defer or async,
 fonts.css, palettes.css, baseline.css, then the page's scripts with defer), the skip link, the top bar (the
 site's page links, then GitHub last; section 7.1; then the light and dark switch, hidden until scheme.js
-shows it; section 7.33),
-`main#main-content`, the family footer (section 7.19) and the `#copy-status` live region. The home page
+shows it; section 7.33; the link of the page's own slot or its top-level ancestor's slot carries
+aria-current="page", _nav), `main#main-content` (opening with the immediate-parent link, _parent_link, on every
+page but Home and the 404 page), the family footer (section 7.19) and the `#copy-status` live region. The home page
 carries the "About this project" region (section 7.24), the one place that links the Disclosure and Licence
 pages. Each site's base (SITES) is the one base path for every internal href and src of that site; it
 becomes "/" at that site's promotion, and the robots meta goes with it (a page under draft/ keeps it). Asset
@@ -190,11 +191,11 @@ GENSRC_OUTPUTS = (
      "sources": ("tools/gen_draft_site.py", "site/draft-src/future.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/install/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "site/draft-src/install.toml"),
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/install.toml",
+                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/install/details/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml",
-                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml"),
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/license/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/license.toml"),
@@ -215,6 +216,15 @@ GENSRC_OUTPUTS = (
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/teams/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/teams.toml"),
+     "regenerate": "python3 tools/gen_draft_site.py"},
+    {"target": "site/about/index.html", "kind": "file",
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/about.toml", ".aiqt/core/hooks/manifest.toml"),
+     "regenerate": "python3 tools/gen_draft_site.py"},
+    {"target": "site/details/index.html", "kind": "file",
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/details.toml"),
+     "regenerate": "python3 tools/gen_draft_site.py"},
+    {"target": "site/use/index.html", "kind": "file",
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/use.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
 )
 
@@ -362,17 +372,65 @@ def _brand(site):
             '<span class="rule" aria-hidden="true"></span></a>').format(_url(site), site["name"])
 
 
-def _nav(site, pages, current):
+def _slot_url(site, rel):
+    """The served URL of a page's top-level ancestor, the slot the page takes in the top bar (site template,
+    Top bar: "a page that takes a slot takes its top-level ancestor's slot"): the folder of the page path's
+    first segment ("install/details/index.html" takes "install/"), or the page's own URL for a page at the
+    site root. A page whose slot URL is not a nav item takes no slot and shows no mark."""
+    head, sep, _rest = rel.partition("/")
+    return _url(site, head + "/") if sep else _page_url(site, rel)
+
+
+def _nav(site, pages, current, slot=None):
+    """The top bar's links. The nav item at the page's own URL (current) or at its top-level ancestor's URL
+    (slot, _slot_url) carries aria-current="page", which baseline.css also colours as the current slot, so the
+    mark is visible and read by screen readers."""
     registered = {_page_url(site, page["rel"]) for page in pages}
     items = []
     for path, label in site["nav"]:
         href = _url(site, path)
         if href not in registered:
             continue
-        mark = ' aria-current="page"' if href == current else ""
+        mark = ' aria-current="page"' if href in (current, slot) else ""
         items.append('<a href="{}"{}>{}</a>'.format(href, mark, label))
     items.append(_external(site["github"], "GitHub"))
     return '<nav class="nav" aria-label="Site">{}</nav>'.format("".join(items))
+
+
+# The pages that carry no immediate-parent link (site template, Inner pages and site map: "Home and 404 omit
+# it"), by page path.
+NO_PARENT_RELS = ("index.html", "404.html")
+
+
+def _parent_page(pages, rel):
+    """The immediate parent of the page at rel among the built pages: the index page of the nearest folder
+    above the page's own that holds one, else the home page; None for Home and the 404 page (NO_PARENT_RELS),
+    and None when no such page is built, so the link never names a page the site does not serve. A page
+    directly under the root, such as a policy or legal page, takes Home as its parent."""
+    if rel in NO_PARENT_RELS:
+        return None
+    built = {page["rel"]: page for page in pages}
+    folders = rel.split("/")[:-1]
+    if rel.endswith("/index.html"):
+        folders = folders[:-1]
+    while folders:
+        candidate = built.get("/".join(folders) + "/index.html")
+        if candidate is not None:
+            return candidate
+        folders.pop()
+    return built.get("index.html")
+
+
+def _parent_link(site, pages, rel):
+    """The immediate-parent link below the top bar (site template, Inner pages and site map: it replaces
+    breadcrumbs), named by the parent page's title; "" for a page without a parent (_parent_page). It carries
+    no class of its own: the pinned baseline.css has no rule for one, and the draft has no stylesheet of its
+    own, so the link takes the baseline's plain paragraph and link styles."""
+    parent = _parent_page(pages, rel)
+    if parent is None:
+        return ""
+    return '<div class="wrap"><p><a href="{}">{}</a></p></div>'.format(
+        _attr(_page_url(site, parent["rel"])), _t(parent["title"]))
 
 
 def _footer(site):
@@ -921,12 +979,14 @@ def _version_and_status(root=None):
 # The unified-version site text (packaging change 6, check N4): from the first unified pack release on, the skill,
 # the plugins and the pack carry one version (the maintainer's unified-version ruling, with its ruled wording), so the aiqt.ai data
 # files must no longer describe two independent versions. On a release VERSION at or above VERSION_TEXT_FIRST:
-#   - the install-details data file must carry the ruled sentence with both numbers equal to VERSION in a string
-#     value (a TOML comment does not count, and TOML escapes are decoded first), and the retired phrase must be gone
-#     from it;
-#   - on each of the three pages (install-details, teams, future), every sentence of the ruled form must name
-#     VERSION twice, so the ruled sentence itself passes on every one of them;
-#   - on each of the three pages, every other Skill version mention is refused when it names a version at or below
+#   - the install data file (install.toml, which holds the Skill download since the chat install steps moved there
+#     from install/details/, plan step 6) must carry the ruled sentence with both numbers equal to VERSION in a
+#     string value (a TOML comment does not count, and TOML escapes are decoded first), and the retired phrase must
+#     be gone from it;
+#   - on each of the four pages (install, install-details, teams, future), every sentence of the ruled form must
+#     name VERSION twice, so the ruled sentence itself passes on every one of them; install-details, now the
+#     pointer into /install/, stays scanned, so a Skill version typed back onto it is still refused;
+#   - on each of the four pages, every other Skill version mention is refused when it names a version at or below
 #     VERSION: "chat Skill (1.0.6)", "chat Skill (v1.0.6)", "chat Skill, version 1.0.6,", "chat Skill&nbsp;(1.0.6)",
 #     "chat Skill 1.0.6" and "The Skill is version 1.0.6." (no matching clause) alike. A mention above VERSION is a
 #     roadmap mention and passes ("The repository Skill is version 1.2.0 work, in development." or "A later chat
@@ -939,9 +999,9 @@ def _version_and_status(root=None):
 # only, so a refusal is exit 2 in both modes.
 VERSION_TEXT_FIRST = "1.1.1"
 VERSION_TEXT_SENTENCE = "The Skill is version {0}, matching AIQT pack release {0}."
-VERSION_TEXT_SENTENCE_FILE = "install-details.toml"
+VERSION_TEXT_SENTENCE_FILE = "install.toml"
 VERSION_TEXT_RETIRED_PHRASE = "carries its own version"
-VERSION_TEXT_PLAIN_FILES = ("teams.toml", "future.toml")
+VERSION_TEXT_PLAIN_FILES = ("install-details.toml", "teams.toml", "future.toml")
 _VERSION_TEXT_NUMBER = r"[0-9]+(?:\.[0-9]+)+"
 # A gap between "Skill" and the version it names: whitespace (\s on a str pattern matches the no-break space
 # character too), a no-break space as an HTML entity, and the comma of an apposition.
@@ -2477,8 +2537,8 @@ def render_page(site, pages, page):
         "<body>",
         '<a class="skip" href="#main-content">Skip to content</a>',
         '<header class="mast">{}{}{}</header>'.format(
-            _brand(site), _nav(site, pages, _page_url(site, rel)), SCHEME_BUTTON),
-        '<main id="main-content">',
+            _brand(site), _nav(site, pages, _page_url(site, rel), _slot_url(site, rel)), SCHEME_BUTTON),
+        '<main id="main-content">'] + [part for part in (_parent_link(site, pages, rel),) if part] + [
         body,
         "</main>",
         _footer(site),
@@ -4784,6 +4844,69 @@ def _self_test_cases(fixture_root):
            navs)
     expect("nav/github-last", all(nav.endswith('GitHub<span class="vh"> (opens in a new tab)</span></a>')
                                   for nav in navs), navs)
+    # The current slot (site template, Top bar): a page takes its top-level ancestor's slot, so the Install
+    # item is marked on /install/ and on /install/details/ alike; a page whose ancestor is no nav item (the
+    # licence, disclosure and 404 pages, and Home) marks none. The mark is aria-current="page", which the
+    # pinned baseline.css colours, so it is visible as well as read by screen readers.
+    def live_nav(target):
+        return re.search(r'<nav class="nav" aria-label="Site">(.*?)</nav>', live_outputs[target]).group(1)
+
+    install_item = '<a href="/install/" aria-current="page">Install</a>'
+    for target in ("site/install/index.html", "site/install/details/index.html"):
+        nav = live_nav(target)
+        expect("nav/slot-current " + target, nav.count(install_item) == 1 and nav.count("aria-current") == 1, nav)
+    for target in ("site/index.html", "site/404.html", "site/license/index.html", "site/disclosure/index.html"):
+        expect("nav/slotless-no-mark " + target, "aria-current" not in live_nav(target), live_nav(target))
+    expect("nav/slot-url", (_slot_url(SITES[0], "install/details/index.html"), _slot_url(SITES[0], "404.html"),
+                            _slot_url(SITES[0], "index.html")) == ("/install/", "/404.html", "/"))
+    baseline_css = (ROOT / _asset_folder(SITES[0]) / "baseline.css").read_text(encoding="utf-8")
+    expect("nav/current-mark-styled", '.nav a[aria-current="page"] { color: var(--nav-current-fg); }' in baseline_css)
+    # The immediate-parent link (site template, Inner pages and site map): first in main on every page but
+    # Home and the 404 page, naming the nearest built ancestor page (Install for /install/details/) and Home
+    # for a page directly under the root, policy and legal pages included.
+    for target, parent in (("site/install/details/index.html", '<a href="/install/">Install</a>'),
+                           ("site/install/index.html", '<a href="/">Home</a>'),
+                           ("site/license/index.html", '<a href="/">Home</a>'),
+                           ("site/disclosure/index.html", '<a href="/">Home</a>'),
+                           ("site/rules/index.html", '<a href="/">Home</a>')):
+        expect("parent/link " + target, '<main id="main-content">\n<div class="wrap"><p>{}</p></div>\n'
+               .format(parent) in live_outputs[target]
+               and live_outputs[target].count('<main id="main-content">\n<div class="wrap"><p><a ') == 1,
+               live_outputs[target].split('<main id="main-content">', 1)[-1][:200])
+    # The About, Use it and Details pages are provisional (the maintainer's ruling on the site's slots): each
+    # opens with the Provisional label and links Home as its parent.
+    for target in ("site/about/index.html", "site/use/index.html", "site/details/index.html"):
+        expect("pages/provisional " + target,
+               '<main id="main-content">\n<div class="wrap"><p><a href="/">Home</a></p></div>\n'
+               '<div class="wrap"><div class="doc"><p class="lbl first">Provisional</p>' in live_outputs[target],
+               live_outputs[target].split('<main id="main-content">', 1)[-1][:200])
+    # The install details page is the provisional pointer into /install/ (the maintainer's ruling "4a Pointer,
+    # then 301"): it opens with the Provisional label under its Install parent link, and keeps each fragment the
+    # shell sidebar (tools/gen_site.py) and the site link into it, each on a heading that links the same
+    # fragment on /install/, where the chat install content now lives under the same ids.
+    pointer = live_outputs["site/install/details/index.html"]
+    expect("pages/provisional site/install/details/index.html",
+           '<main id="main-content">\n<div class="wrap"><p><a href="/install/">Install</a></p></div>\n'
+           '<div class="wrap"><div class="doc"><p class="lbl first">Provisional</p>' in pointer,
+           pointer.split('<main id="main-content">', 1)[-1][:200])
+    for fragment in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio", "other"):
+        expect("pointer/fragment-links-install " + fragment,
+               re.search(r'<h2 id="{0}"><a href="/install/#{0}">[^<]+</a></h2>'.format(fragment), pointer)
+               is not None
+               and '<section id="{0}" data-family-section="{0}">'.format(fragment)
+               in live_outputs["site/install/index.html"],
+               fragment)
+    expect("pointer/pick-kept", '<p class="lbl blk" id="pick">' in pointer
+           and '<p class="lbl blk" id="pick">' in live_outputs["site/install/index.html"])
+    for target in ("site/index.html", "site/404.html"):
+        expect("parent/omitted " + target,
+               '<main id="main-content">\n<div class="wrap"><p><a ' not in live_outputs[target])
+    fake = [{"rel": rel, "title": rel} for rel in ("index.html", "a/index.html", "a/b/c/index.html", "404.html")]
+    expect("parent/nearest-built-ancestor",
+           [(_parent_page(fake, rel) or {}).get("rel") for rel in
+            ("a/b/c/index.html", "a/b/index.html", "a/x.html", "z/index.html", "index.html", "404.html")]
+           == ["a/index.html", "a/index.html", "a/index.html", "index.html", None, None])
+    expect("parent/no-home-no-link", _parent_page([{"rel": "a/index.html", "title": "A"}], "a/index.html") is None)
     about = ('<div class="region"><p class="lbl">About this project</p><div><p class="about">'
              '<a href="/draft/disclosure/">Disclosure</a><span class="dot" aria-hidden="true">&middot;</span> '
              '<a href="/draft/license/">Licence</a><span class="dot" aria-hidden="true">&middot;</span> '
@@ -4919,8 +5042,10 @@ def _self_test_cases(fixture_root):
            and "<dd>AIQT pack " in control and bare_label.search(control) is None,
            (dev_label, cut_label, control))
 
-    # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the three data
-    # files under a temporary root; the good text carries the ruled sentence and keeps the roadmap's "1.2.0 design"
+    # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the four data
+    # files under a temporary root (the `details` text is the sentence file, install.toml, which holds the Skill
+    # download since plan step 6; `pointer` is install-details.toml, now the pointer into /install/); the good
+    # text carries the ruled sentence and keeps the roadmap's "1.2.0 design"
     # and "development assistant (1.2.0)" mentions, so the targeted patterns are shown not to ban every version
     # number. Each negative fixture breaks exactly one rule at VERSION 1.1.1 (one also at 1.2.0), so each row is
     # held by its own pattern; a development VERSION and a release below 1.1.1 are not judged even with the
@@ -4931,17 +5056,20 @@ def _self_test_cases(fixture_root):
                   "are part of the 1.2.0 design, in development. The development assistant (1.2.0) is not "
                   "available yet.'''\n")
     good_future = "html = '''What you can use today is the AIQT chat assistant, which each person adds.'''\n"
+    good_pointer = ("html = '''<p><a href=\"$BASE/install/#pick\">Step-by-step instructions for each assistant</a>, "
+                    "and the instruction file for assistants without skills.</p>'''\n")
     stale_details = ("html = '''Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT "
                      "pack release 1.0.5.'''\n")
 
-    def text_problems(version_text, details=None, teams=good_teams, future=good_future, drop=None):
+    def text_problems(version_text, details=None, teams=good_teams, future=good_future, drop=None,
+                      pointer=good_pointer):
         with tempfile.TemporaryDirectory(prefix="gen-draft-site-version-text-") as tmp:
             data = Path(tmp) / "site" / "draft-src"
             data.mkdir(parents=True)
             (Path(tmp) / "VERSION").write_text(version_text, encoding="utf-8")
             v = version_text.strip()
             files = {VERSION_TEXT_SENTENCE_FILE: good_details.format(v=v) if details is None else details,
-                     "teams.toml": teams, "future.toml": future}
+                     "install-details.toml": pointer, "teams.toml": teams, "future.toml": future}
             for name, text in files.items():
                 if name != drop:
                     (data / name).write_text(text, encoding="utf-8")
@@ -4958,8 +5086,19 @@ def _self_test_cases(fixture_root):
         got = accepted(label, lambda: text_problems(version_text, **kwargs))
         expect(label, got == [], got)
     for label, version_text, kwargs, needle in (
-            ("n4/install-details-without-ruled-sentence-refused", "1.1.1\n",
-             {"details": "html = '''Do not unzip it.'''\n"}, "lacks the ruled sentence"),
+            ("n4/install-without-ruled-sentence-refused", "1.1.1\n",
+             {"details": "html = '''Do not unzip it.'''\n"}, "install.toml: lacks the ruled sentence"),
+            # The rule follows the Skill download to the install page: the pre-step-6 layout, with the ruled
+            # sentence on the install-details page and the install page without it, is refused. Red if
+            # VERSION_TEXT_SENTENCE_FILE is set back to install-details.toml.
+            ("n4/ruled-sentence-only-on-install-details-refused", "1.1.1\n",
+             {"details": "html = '''Do not unzip it.'''\n", "pointer": good_details.format(v="1.1.1")},
+             "install.toml: lacks the ruled sentence"),
+            # The pointer stays scanned: a separate Skill version typed onto it is refused. Red if install-details
+            # is dropped from VERSION_TEXT_PLAIN_FILES.
+            ("n4/install-details-pointer-chat-skill-version-refused", "1.1.1\n",
+             {"pointer": good_pointer + "note = '''the chat Skill (1.0.6) where the assistant accepts Skills'''\n"},
+             "install-details.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
             ("n4/retired-phrase-beside-ruled-sentence-refused", "1.1.1\n",
              {"details": good_details.format(v="1.1.1") + "# The Skill carries its own version.\n"},
              "carries its own version"),
@@ -4985,13 +5124,14 @@ def _self_test_cases(fixture_root):
              "future.toml: names a separate Skill version ('chat Skill (1.1.1)')")):
         got = accepted(label, lambda: text_problems(version_text, **kwargs))
         expect(label, len(got) == 1 and needle in got[0], got)
-    # The pre-cut install-details sentence itself breaks two rules at once: the ruled sentence is missing and the
-    # retired phrase is there.
-    got = accepted("n4/pre-cut-install-details-sentence-refused", text_problems, "1.1.1\n", stale_details)
-    expect("n4/pre-cut-install-details-sentence-refused",
-           len(got) == 2 and "lacks the ruled sentence" in got[0] and "carries its own version" in got[1], got)
+    # The pre-cut install sentence itself (moved from install-details with the Skill download) breaks two rules
+    # at once: the ruled sentence is missing and the retired phrase is there.
+    got = accepted("n4/pre-cut-install-sentence-refused", text_problems, "1.1.1\n", stale_details)
+    expect("n4/pre-cut-install-sentence-refused",
+           len(got) == 2 and "install.toml: lacks the ruled sentence" in got[0]
+           and "install.toml: still says the Skill 'carries its own version'" in got[1], got)
     # A roadmap mention that ties a version ABOVE VERSION to the Skill passes, and the ruled
-    # sentence itself passes on every page where it belongs (install-details, teams and future), as do a Skill
+    # sentence itself passes on every page where it belongs (install, teams and future), as do a Skill
     # sentence with no number and a version number not tied to the Skill. Red if the mention rule refuses every
     # number (the above-VERSION reading reverted) or stops masking the ruled sentence before it looks for mentions.
     ruled_111 = "html = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"
@@ -5007,11 +5147,11 @@ def _self_test_cases(fixture_root):
         got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
         expect(label, got == [], got)
     # Each stale spelling of a separate Skill version at or below VERSION is refused on both
-    # the teams and the future page (one problem each); an extra "The Skill is version 1.0.6." on install-details
+    # the teams and the future page (one problem each); an extra "The Skill is version 1.0.6." on the install page
     # beside the ruled sentence is refused; a ruled sentence that sits only in a TOML comment does not satisfy the
     # presence rule; a TOML-escaped stale spelling is refused (the decoded values are judged); and a ruled-form
     # sentence naming another version on the teams page is refused as such. Red if the gap, the "v" prefix, the
-    # optional "version" word, the install-details mention scan, the values-only presence rule or the decoded scan
+    # optional "version" word, the install mention scan, the values-only presence rule or the decoded scan
     # is reverted.
     for page in ("teams", "future"):
         base = good_teams if page == "teams" else good_future
@@ -5022,9 +5162,9 @@ def _self_test_cases(fixture_root):
                 "1.1.1\n", **{page: base + "note = '''the {} where the assistant accepts Skills'''\n".format(stale)}))
             expect(label, len(got) == 1 and "{}.toml: names a separate Skill version".format(page) in got[0], got)
     for label, kwargs, needle in (
-            ("n4/install-details-extra-skill-is-version-refused",
+            ("n4/install-extra-skill-is-version-refused",
              {"details": good_details.format(v="1.1.1") + "note = '''The Skill is version 1.0.6.'''\n"},
-             "install-details.toml: names a separate Skill version ('Skill is version 1.0.6')"),
+             "install.toml: names a separate Skill version ('Skill is version 1.0.6')"),
             ("n4/ruled-sentence-only-in-toml-comment-refused",
              {"details": "# The Skill is version 1.1.1, matching AIQT pack release 1.1.1.\n"
                          "html = '''Do not unzip it.'''\n"},
@@ -7062,7 +7202,7 @@ def _self_test_cases(fixture_root):
     live_hooks = hook_count()
     for rel, wording in (("site/index.html", "an opt-in plugin of {} hooks"),
                          ("site/index.html", "Its {} Claude Code hooks"),
-                         ("site/install/details/index.html", "The {} Claude Code hooks")):
+                         ("site/install/index.html", "The {} Claude Code hooks")):
         expect("hooks/live-count-on-pages", wording.format(live_hooks) in live_outputs[rel], (rel, wording))
     expect("hooks/no-unrendered-token", not any("$HOOK_COUNT" in text for text in live_outputs.values()))
     # The count the pages state equals the number of launchers the committed plugin hooks.json registers, so a
@@ -7120,7 +7260,7 @@ def _self_test_cases(fixture_root):
             data_text = handle.read()
         typed = typed_counts(data_text)
         carries = "$HOOK_COUNT" in data_text or rel not in ("site/draft-src/home.toml",
-                                                            "site/draft-src/install-details.toml")
+                                                            "site/draft-src/install.toml")
         expect("hooks/data-files-carry-the-token", carries and not typed, (rel, typed))
     expect("hooks/token-rendered", _inline({"base": "/"}, "a $HOOK_COUNT b") == "a {} b".format(live_hooks))
 
@@ -7719,13 +7859,14 @@ def _self_test_cases(fixture_root):
             print("  - " + failure)
         return 1
     print("SELF-TEST PASS: gen_draft_site (shell and head order, the scheme script and switch, robots meta, "
+          "the current slot taken from the top-level ancestor, the immediate-parent link (Home and 404 without), "
           "the description metas (presence, escaping and order), the link-preview card metas, footer "
           "cycle, base path, every "
           "component's reference markup, the control strip's Version and Status on a cut and on a "
           "development VERSION (a missing, malformed, mismatched or not-above [unreleased] or an undated latest "
           "release refused, the Version cell named \"AIQT pack <version>\", never bare), "
-          "the unified-version site text from release 1.1.1 on (the ruled install-details "
-          "sentence required with both numbers equal to VERSION, the retired phrase and a separate team or "
+          "the unified-version site text from release 1.1.1 on (the ruled install "
+          "sentence required with both numbers equal to VERSION, the retired phrase and a separate pointer, team or "
           "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
           "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
           "the rail lists sections, the link rules, named site paths held to the site tree (every own-address "

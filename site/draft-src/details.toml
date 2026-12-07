@@ -1,0 +1,20 @@
+# The aiqt.ai Details page, provisional: a hub page for the Details slot under the maintainer's ruling on the
+# site's slots. It links the existing reference pages where they are and moves no URL. Every link text and
+# line is approved text: the heading, the lead and the technical details link from site/development.html (its
+# "The mechanics, in full" section), the standard, rules and mappings lines from the home page's tiles
+# (home.toml), the enforcement register line from the mappings page (mappings.toml) and the evidence line from
+# the Teams and Enterprise page (teams.toml). It is linked from no page yet.
+path = "details/index.html"
+title = "Details"
+kind = "document"
+label = "Provisional"
+heading = "The mechanics, in full"
+description = "Want the detail? The project-practice files AIQT sets up, the config file you own, how a new guardrail can travel back, the CI integration, and per-language depth are all on the technical details page."
+
+[[body]]
+component = "lead"
+html = '''Want the detail? The project-practice files AIQT sets up, the config file you own, how a new guardrail can travel back, the CI integration, and per-language depth are all on the technical details page. <a href="/tech-details">Read the technical details</a>.'''
+
+[[body]]
+component = "prose"
+html = '''<ul><li><a href="$BASE/standard/">Read the standard</a>. The 4 facets and the 1 ordering that decides every close call.</li><li><a href="$BASE/rules/">The 5 rules</a>. How an assistant applies the standard, change by change, quoted from the standard.</li><li><a href="$BASE/mappings/">Framework mappings</a>. How the rules relate to ISO, NIST, OWASP, MITRE and CSA frameworks, and the enforcement register.</li><li><a href="/enforcement">Read the enforcement register</a>. The register lists every rule and the shipped mechanical controls linked to it.</li><li>The <a href="/evidence">evidence page</a> collects the release, limitations, and documented cases.</li></ul>'''
