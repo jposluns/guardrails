@@ -334,27 +334,37 @@
 #                        at the base 5ff71d24 -> 143320 with this change (+293 units); rule files 126404 ->
 #                        126697; managed block 360 and file headers 16263 unchanged. The ratchet is set to the
 #                        measured PACK, 143027 + 293 = 143320.
-#                        Raised 143320 -> 143702 on 2026-12-07 under the maintainer's authorization of 2026-11-08
+#                        Raised 143320 -> 144065 on 2026-12-07 under the maintainer's authorization of 2026-11-08
 #                        for raises up to 148000, when observe-before-asserting-behaviour gained, as a second
-#                        paragraph of its detail layer, its sentence pair that a check of whether a service is
-#                        reachable or exposed, run from inside a privileged network such as the operator's own
-#                        hosts behind an access policy, shows only what that vantage point sees, not what a
-#                        client outside that network meets, so a claim about the service's exposure to outside
-#                        clients rests on a probe run from outside that network or is stated as unverified
-#                        (obsbeh.12 added, layer detail; obsbeh.1 to obsbeh.11 unchanged in text and in line;
-#                        the detail-trigger key now also names whether a service is exposed). The core layer is
-#                        unchanged, so AGENTS.md, GEMINI.md and the Copilot instructions render the pair after
-#                        the last rule's core and every must-deliver end and margin stays as it was, cmtidn's
-#                        26 bytes included; the rule file carries the pair in full, so PACK counts it: measured
-#                        PACK 143320 at the base 8a11d942 -> 143702 with this change (+382 units); rule files
-#                        126697 -> 127079; managed block 360 and file headers 16263 unchanged. The ratchet is set
-#                        to the measured PACK, 143320 + 382 = 143702.
+#                        paragraph of its detail layer, its paragraph that a claim about who can reach a
+#                        resource, that it is exposed, public, private, or gated, names alongside it the vantage
+#                        point of the check it rests on (where the check ran, its network route, and the access
+#                        it carried, such as a held session, a credential, or an allowlisted source address);
+#                        that a claim about what a named audience can reach rests on a probe whose route and
+#                        access match that audience's own, so a probe run from outside the operator's network
+#                        that still carries an operator session or an allowlisted source address does not
+#                        support it, and a refused probe supports only a claim about that attempt; and that a
+#                        claim with no such support is stated as unverified, naming the probe that would settle
+#                        it (obsbeh.12 added, layer detail; obsbeh.1 to obsbeh.11 unchanged in text and in line;
+#                        the detail-trigger key now also names who can reach a resource). The core layer is
+#                        unchanged, so AGENTS.md, GEMINI.md and the Copilot instructions render the paragraph
+#                        after the last rule's core and every must-deliver end and margin stays as it was,
+#                        cmtidn's 26 bytes included. Readers: the .claude and Cursor rule files carry it in
+#                        full; a reader that loads only the first 32768 bytes of AGENTS.md does not receive it;
+#                        the chat skill does not carry it, since the skill's obsbeh entry is its own summary
+#                        (.aiqt/core/skill/skill-source.md), unchanged, and the rule enters the skill only
+#                        through its source-corpus hash. The rule file carries the paragraph in full, so PACK
+#                        counts it: measured PACK 143320 at the base 8a11d942 -> 144065 with this change (+745
+#                        units; a first draft of the paragraph measured +382, and its rewrite to name the
+#                        probe's route and access, the audience, and the refused-probe case added 363); rule
+#                        files 126697 -> 127442; managed block 360 and file headers 16263 unchanged. The
+#                        ratchet is set to the measured PACK, 143320 + 745 = 144065.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 143702
+ratchet = 144065
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"

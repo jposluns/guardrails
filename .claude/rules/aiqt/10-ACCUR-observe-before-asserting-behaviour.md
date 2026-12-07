@@ -35,7 +35,10 @@ A statement that something caused a failure is a behavioural claim: it cites, in
 evidence read and, where more than one cause fits that evidence, a control case that separates them, or it is
 stated as a hypothesis that names the reading or control that would settle it.
 
-A check of whether a service is reachable or exposed, run from inside a privileged network such as the
-operator's own hosts behind an access policy, shows only what that vantage point sees, not what a client
-outside that network meets. A claim about the service's exposure to outside clients therefore rests on a probe
-run from outside that network, or it is stated as unverified.
+A claim about who can reach a resource, that it is exposed, public, private, or gated, names alongside it the
+vantage point of the check it rests on: where the check ran, its network route, and the access it carried,
+such as a held session, a credential, or an allowlisted source address. A claim about what a named audience
+can reach rests on a probe whose route and access match that audience's own, so a probe run from outside the
+operator's network that still carries an operator session or an allowlisted source address does not support
+it, and a refused probe supports only a claim about that attempt, not that the resource is private or gated. A
+claim with no such support is stated as unverified, naming the probe that would settle it.
