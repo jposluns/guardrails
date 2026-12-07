@@ -34,3 +34,8 @@ investigate while work continues, never a stop or a resource-wide alarm.
 A statement that something caused a failure is a behavioural claim: it cites, in the same message, the
 evidence read and, where more than one cause fits that evidence, a control case that separates them, or it is
 stated as a hypothesis that names the reading or control that would settle it.
+
+A check of whether a service is reachable or exposed, run from inside a privileged network such as the
+operator's own hosts behind an access policy, shows only what that vantage point sees, not what a client
+outside that network meets. A claim about the service's exposure to outside clients therefore rests on a probe
+run from outside that network, or it is stated as unverified.

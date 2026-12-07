@@ -1653,6 +1653,11 @@ A statement that something caused a failure is a behavioural claim: it cites, in
 evidence read and, where more than one cause fits that evidence, a control case that separates them, or it is
 stated as a hypothesis that names the reading or control that would settle it.
 
+A check of whether a service is reachable or exposed, run from inside a privileged network such as the
+operator's own hosts behind an access policy, shows only what that vantage point sees, not what a client
+outside that network meets. A claim about the service's exposure to outside clients therefore rests on a probe
+run from outside that network, or it is stated as unverified.
+
 ## Verify a fix is in its commit (detail)
 
 A commit landing a hand-back stages every path the hand-back changes, a rename's two paths and each deletion included.
