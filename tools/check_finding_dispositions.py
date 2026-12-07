@@ -29,11 +29,15 @@ ending with LF, the file UTF-8; for example (a labelled hypothetical digest)
   {"digest": "<64 lowercase hex characters>", "version": 1}
 A duplicate key, an unknown or missing key, a value of another type (true is not 1), another version, a
 non-finite number, a CR or other whitespace around the object, or a line that is not JSON is
-cannot-evaluate, and the message names the line. The rules: every line is the digest of the ledger's first
-N lines for some N (the row prev_chain values and the digest of the whole file); N never decreases from one
-line to the next (a repeated line is allowed); the last line equals --anchor; and each pass row has at
-least one logged N from its own line up to the line before the next pass row (for the last pass row, up to
-the end). So a round recorded, logged, and then rewritten or dropped under a new anchor is cannot-evaluate.
+cannot-evaluate, and the message names the line (an empty log has no line, so its message names the file).
+The rules: every line is the digest of the ledger's first N lines for some N (the row prev_chain values and
+the digest of the whole file); N never decreases from one line to the next (a repeated line is allowed);
+the last line equals --anchor; and each round's logged close covers every row of that round. A round is
+a pass row and every row after it up to the line before the next pass row, so for every pass row but the
+last, N equal to the line before the next pass row is logged (a close logged at the pass row, or at any
+row before the round's last row, leaves the round's later rows unlogged, so it is no close). The last
+round's close is the last line, which logs the whole file: its last row and every disposition appended
+after it. So a round recorded, logged, and then rewritten or dropped under a new anchor is cannot-evaluate.
 
 The schema is closed: an unknown key, a missing common key, an unknown kind or a state outside the closed
 set is cannot-evaluate. Row kinds:
@@ -121,8 +125,10 @@ honest (exact citations do not prove semantic conclusions); whether a maintainer
 anchor log (all three come from the same caller, and nothing binds a ledger to one change or to the
 passes run for it, so a fresh ledger with a fresh anchor log that leaves out earlier passes and their
 findings passes; the anchor and the log protect the ledger only as far as the orchestrator keeps them
-out of reach of whoever can write the ledger), or a ledger rewritten before the first round's close was
-logged; which backlog file --backlog names (the caller picks it, so an item is checked
+out of reach of whoever can write the ledger), a round's rows rewritten before that round's close was
+logged, or the last round's rows rewritten before the ledger's last append was logged (the log binds
+only the prefixes it logs, and the last line logs the ledger as found then); which backlog file
+--backlog names (the caller picks it, so an item is checked
 against that file only); a follow-up item closed or deleted after merge; a ledger at an untracked path
 inside the work tree that a change after the candidate commits (only the --repo index and the candidate
 tree are asked); a ledger reached through an untracked symbolic link inside the work tree whose name the
@@ -373,10 +379,11 @@ def parse_anchor_log(log_bytes):
     (a later version extends this function alone): every line is one JSON object with exactly the keys
     version (the integer 1, never true or 1.0) and digest (a lowercase sha256 hex string, 64 characters),
     nothing before or after the object (no CR, space or tab), each line ending with LF, each line UTF-8.
-    Empty, a last line without LF, and per line: not UTF-8, whitespace around the object, not JSON (a
-    duplicate key, a non-finite number, or nesting too deep to parse included), not an object, another key
-    set, another version or type, or a digest not in that form, are each cannot-evaluate, the message
-    naming the line."""
+    An empty log is cannot-evaluate, its message naming the file (it has no line to name). A last line
+    without LF, and per line: not UTF-8, whitespace around the object, not JSON (a duplicate key, a
+    non-finite number, or nesting too deep to parse included), not an object, another key set, another
+    version or type, or a digest not in that form, are each cannot-evaluate, the message naming the
+    line."""
     if not log_bytes:
         raise CannotEvaluate("anchor log is empty (zero bytes): an emptied anchor log is never a clean pass")
     lines = log_bytes.split(b"\n")
@@ -417,10 +424,15 @@ def check_anchor_log(raw, rows, passes, log_bytes, anchor):
     line count: each row's prev_chain, then the digest of the whole file. The rules: every log line is a
     boundary of the current ledger (a row written before a logged close and later removed, edited or
     reordered, or a ledger rebuilt under a new anchor, leaves that line naming no boundary); positions never
-    decrease (a repeated line is allowed); the last line equals anchor; and each pass row k has at least
-    one logged boundary from its own row up to, but not including, pass row k+1 (for the last pass row, up
-    to the end), so N runs from pass row k's line to the line before pass row k+1. evaluate calls it right
-    after build_model, so every ledger build_model refuses stops before the log is read."""
+    decrease (a repeated line is allowed); the last line equals anchor; and each round's logged close
+    covers every row of that round: for each pass row k but the last, N equal to the line before pass row
+    k+1 is logged (round k is pass row k and every row after it up to that line, so a close logged at pass
+    row k, or at any other row before that line, leaves later rows of the round unlogged and is no close). The last
+    round's close is the last line: it equals anchor, which evaluate has already matched to the whole file,
+    so it covers the last round's rows and every disposition appended after them. The ordered positions
+    and the round ends (increasing, as the pass rows are) are walked once together, so the work is linear
+    in the log and the pass count. evaluate calls it right after build_model, so every ledger build_model
+    refuses stops before the log is read."""
     digests = parse_anchor_log(log_bytes)
     boundaries = [row["prev_chain"] for _number, row in rows] + [hashlib.sha256(raw).hexdigest()]
     position = {digest: count for count, digest in enumerate(boundaries)}
@@ -437,12 +449,15 @@ def check_anchor_log(raw, rows, passes, log_bytes, anchor):
         positions.append(position[digest])
     if digests[-1] != anchor:
         raise CannotEvaluate("anchor log's last line is not --anchor: the ledger's last append was not logged")
-    for k, entry in enumerate(passes, 1):
-        start = entry["line"]
-        end = passes[k]["line"] - 1 if k < len(passes) else len(rows)
-        if not any(start <= count <= end for count in positions):
-            raise CannotEvaluate("pass {} has no logged close: no anchor log line logs the ledger's first N lines "
-                                 "for any N from {} (its pass row) to {}".format(k, start, end))
+    index = 0
+    for k in range(1, len(passes)):
+        end = passes[k]["line"] - 1
+        while index < len(positions) and positions[index] < end:
+            index += 1
+        if index == len(positions) or positions[index] != end:
+            raise CannotEvaluate("pass {} has no logged close: no anchor log line logs the ledger's first {} "
+                                 "line(s), its round (pass row {} at line {} and every row up to the line before "
+                                 "pass row {})".format(k, end, k, passes[k - 1]["line"], k + 1))
     return positions
 
 
@@ -971,19 +986,23 @@ def main(argv=None):
 # ledger the first row is a pass row, or it already names no earlier pass or finding); read_ledger's read
 # error (ledger-read-error, with os.read made to fail); check_arguments' text check (ledger-not-text,
 # candidate-not-text, repo-not-text, backlog-not-text: the command line gives only text); and parse_args'
-# refusals (args-unknown-flag, args-repeated-flag, args-missing-required, args-missing-anchor-log; a dangling
-# flag is the live usage case, and a live run without --anchor-log is live-entry-no-anchor-log). The depth
+# refusals (args-unknown-flag, args-repeated-flag, and one case per required flag left out:
+# args-missing-required for --ledger, args-missing-anchor, args-missing-candidate, args-missing-anchor-log;
+# a dangling flag is the live usage case, and a live run without --anchor-log is live-entry-no-anchor-log). The depth
 # cases derive their depths from MAX_DEPTH, so they pin the bound's position, not its value (32 is not
 # pinned; deep-kind-stack pins stack safety by exit only). Every evaluate call is given an anchor log: run
 # writes the default one (_default_anchor_log: the boundary just before each next pass row, then the whole
 # file), so every ledger case keeps its exit. The anchor log cases (_anchor_log_checks) run through
 # evaluate: a red case for each log rule (round-record-rewritten among them, a ledger that passes without
-# the log), for each format refusal of parse_anchor_log (one per malformed-JSON branch: anchor-log-not-json,
+# the log; for the round close, anchor-log-close-at-pass-row, -close-mid-round and -three-rounds-second-mid),
+# for each format refusal of parse_anchor_log (one per malformed-JSON branch: anchor-log-not-json,
 # -duplicate-key, -non-finite, -deep-nesting, -not-object, -missing-key, -extra-key, -version-bool,
-# -version-float, -version-two, -digest-not-string, -digest-upper, -crlf, -leading-space, and -empty,
-# -no-final-lf, -not-utf8), for the tracked, committed and argument refusals of the log path, and green twins
-# (anchor-log-default-green, anchor-log-reordered-keys-green); read_anchor_log's file and path refusals have
-# direct-call cases (green twin: anchor-log-read-green).
+# -version-float, -version-two, -digest-not-string, -digest-upper; one per character and side of the
+# whitespace refusal: -crlf, -leading-cr, -leading-space, -trailing-space, -leading-tab, -trailing-tab; and
+# -empty, -no-final-lf, -not-utf8), for the tracked, committed and argument refusals of the log path, and
+# green twins (anchor-log-default-green, anchor-log-reordered-keys-green, anchor-log-close-mid-round-green,
+# anchor-log-three-rounds-green); read_anchor_log's file and path refusals have direct-call cases (green
+# twin: anchor-log-read-green).
 
 
 # File names that are pathspec magic when git reads them as pathspecs: ":(top)x.jsonl" names x.jsonl at the
@@ -1533,6 +1552,10 @@ def _anchor_log_checks(tmp, clean, run, guarded, repo, c):
     dropped = [pass_1, alpha, pass_2, beta, beta_ok]
     final = at(clean, 6)
     mid_row = hashlib.sha256(_ledger_bytes(clean)[:10]).hexdigest()
+    # The clean rows with alpha's disposition written in pass 1's round, and the same with a third pass over head
+    # (the candidate) that raises nothing.
+    early = [pass_1, alpha, alpha_fixed, pass_2, beta, beta_ok]
+    three = early + [dict(pass_2, **{"pass": 3})]
     checks = [
         ("round-record-rewritten", logged(rewritten, [first_close, at(rewritten, 4)]), 2,
          "anchor log line 1: {} is not the digest of the ledger's first N lines".format(first_close)),
@@ -1544,9 +1567,11 @@ def _anchor_log_checks(tmp, clean, run, guarded, repo, c):
         # per pass row would refuse this log.
         ("anchor-log-late-dispositions-green", logged(clean, [first_close, at(clean, 4), final]), 0, "PASS"),
         ("anchor-log-repeated-line-green", logged(clean, [first_close, first_close, final, final]), 0, "PASS"),
-        # The window of pass 1 starts at its own pass row (green twin of anchor-log-round-close-early) and ends
-        # at the line before pass row 2 (anchor-log-default-green; red: anchor-log-round-close-late).
-        ("anchor-log-close-at-pass-row-green", logged(clean, [at(clean, 1), final]), 0, "PASS"),
+        # The close of pass 1 logs its whole round: the line before pass row 2 (anchor-log-default-green). A
+        # line logged at pass row 1 itself, before alpha (line 2) was written, leaves alpha unlogged, so a
+        # later ledger without alpha would pass under it: it is no close (red; it passed while the close
+        # could be logged anywhere from the pass row on).
+        ("anchor-log-close-at-pass-row", logged(clean, [at(clean, 1), final]), 2, "pass 1 has no logged close"),
         ("anchor-log-round-unlogged", logged(clean, [final]), 2, "pass 1 has no logged close"),
         ("anchor-log-round-close-early", logged(clean, [at(clean, 0), final]), 2, "pass 1 has no logged close"),
         ("anchor-log-round-close-late", logged(clean, [at(clean, 3), final]), 2, "pass 1 has no logged close"),
@@ -1557,6 +1582,16 @@ def _anchor_log_checks(tmp, clean, run, guarded, repo, c):
         # A well-formed digest of a prefix that ends inside a row names no boundary.
         ("anchor-log-not-boundary", logged(clean, [first_close, mid_row, final]), 2,
          "anchor log line 2: {} is not the digest of the ledger's first N lines".format(mid_row)),
+        # Pass 1's round holds alpha's disposition too (lines 1 to 3): a close logged after alpha (line 2) but before
+        # its disposition leaves line 3 unlogged (red), and the close at line 3 covers the round (green twin).
+        ("anchor-log-close-mid-round", logged(early, [at(early, 2), at(early, 6)]), 2, "pass 1 has no logged close"),
+        ("anchor-log-close-mid-round-green", logged(early, [at(early, 3), at(early, 6)]), 0, "PASS"),
+        # Three rounds (lines 1 to 3, 4 to 6, and pass row 3 at line 7): every round but the last needs its own
+        # close, found in one walk over the ordered log. Pass 2's round closed before beta's disposition (line 6) is
+        # no close (red); each round closed at its last row passes (green twin).
+        ("anchor-log-three-rounds-green", logged(three, [at(three, 3), at(three, 6), at(three, 7)]), 0, "PASS"),
+        ("anchor-log-three-rounds-second-mid", logged(three, [at(three, 3), at(three, 5), at(three, 7)]), 2,
+         "pass 2 has no logged close"),
     ]
     # The format (version 1) is read by parse_anchor_log alone. Each case below logs pass 1's close on line 1
     # and the whole file on line 2, as anchor-log-default-green does, with one line malformed, so with that
@@ -1574,6 +1609,16 @@ def _anchor_log_checks(tmp, clean, run, guarded, repo, c):
         ("anchor-log-crlf", logged(clean, good_1[:-1] + b"\r\n" + good_2), 2,
          "anchor log line 1: whitespace (a CR, space or tab) before or after the JSON object"),
         ("anchor-log-leading-space", logged(clean, good_1 + b" " + good_2), 2,
+         "anchor log line 2: whitespace (a CR, space or tab) before or after the JSON object"),
+        # Each other character and side of the whitespace refusal: JSON allows each of them around a value,
+        # so only this refusal stops them.
+        ("anchor-log-trailing-space", logged(clean, good_1 + good_2[:-1] + b" \n"), 2,
+         "anchor log line 2: whitespace (a CR, space or tab) before or after the JSON object"),
+        ("anchor-log-leading-tab", logged(clean, good_1 + b"\t" + good_2), 2,
+         "anchor log line 2: whitespace (a CR, space or tab) before or after the JSON object"),
+        ("anchor-log-trailing-tab", logged(clean, good_1 + good_2[:-1] + b"\t\n"), 2,
+         "anchor log line 2: whitespace (a CR, space or tab) before or after the JSON object"),
+        ("anchor-log-leading-cr", logged(clean, good_1 + b"\r" + good_2), 2,
          "anchor log line 2: whitespace (a CR, space or tab) before or after the JSON object"),
         ("anchor-log-blank-line", logged(clean, good_1 + b"\n" + good_2), 2, "anchor log line 2: malformed JSON"),
         ("anchor-log-not-json", logged(clean, good_1 + line(final)), 2, "anchor log line 2: malformed JSON"),
@@ -2116,8 +2161,11 @@ def self_test():
                        "parse_args returned ['--anchor', '--anchor-log', '--candidate', '--ledger']"))
         checks.append(("args-unknown-flag", args_direct(required + ["--bogus", "x"]), 2, "usage refused"))
         checks.append(("args-repeated-flag", args_direct(required + ["--ledger", "m"]), 2, "usage refused"))
+        # Each required flag left out alone is refused: --ledger (args-missing-required), --anchor, --candidate
+        # and --anchor-log.
         checks.append(("args-missing-required", args_direct(required[2:]), 2, "usage refused"))
-        # --anchor-log is required: without it the argument list is refused.
+        checks.append(("args-missing-anchor", args_direct(required[:2] + required[4:]), 2, "usage refused"))
+        checks.append(("args-missing-candidate", args_direct(required[:4] + required[6:]), 2, "usage refused"))
         checks.append(("args-missing-anchor-log", args_direct(required[:6]), 2, "usage refused"))
         # A graft that makes side read as head's parent must not make side's commit an ancestor of the
         # candidate (green twin of the ancestry check: fixed-not-ancestor, the same ledger with no graft).
