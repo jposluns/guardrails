@@ -11,5 +11,5 @@ contexts, which is the accepted fallback and not the equal of two families; reco
 the two-family pass once a second family becomes available. Unavailable means unreachable, not merely
 unbudgeted: cost never buys the reduction. For a critical change, the recommendation is two families
 whose passes both return a proper verdict, as verifier-delivery-completeness defines one. A third family
-is added only for a particular change that shows a real need for it; a standing rule that always adds a
-third family is not such a need. None of this is a hard gate for an adopter: it is a recommendation.
+is added only for a named change whose real need is recorded before its pass runs; a rule that always
+adds a third is not such a need. None of this is a hard gate for an adopter: it is a recommendation.

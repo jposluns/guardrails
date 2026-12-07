@@ -2985,7 +2985,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 16
 end-line = 17
 canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nis recommended where two are available, and a second family from any vendor counts."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -2995,7 +2995,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 17
 end-line = 20
 canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3005,7 +3005,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 17
 end-line = 20
 canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3015,7 +3015,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 17
 end-line = 20
 canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3025,7 +3025,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 17
 end-line = 20
 canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3035,7 +3035,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 21
 end-line = 22
 canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3045,7 +3045,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 21
 end-line = 22
 canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3055,7 +3055,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 21
 end-line = 22
 canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3065,7 +3065,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 21
 end-line = 22
 canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3075,7 +3075,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 21
 end-line = 22
 canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3085,7 +3085,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 20
 end-line = 21
 canonical-text = "Unavailable means unreachable, not merely\nunbudgeted: cost never buys the reduction."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3094,8 +3094,8 @@ corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 22
 end-line = 24
-canonical-text = "A third family\nis added only for a particular change that shows a real need for it; a standing rule that always adds a\nthird family is not such a need."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+canonical-text = "A third family\nis added only for a named change whose real need is recorded before its pass runs; a rule that always\nadds a third is not such a need."
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
@@ -3105,7 +3105,7 @@ source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 24
 end-line = 24
 canonical-text = "None of this is a hard gate for an adopter: it is a recommendation."
-source-digest = "f99c99aa049dc6ae5748ec189029922842cb42548bcb4f53782c8fe5146ef99b"
+source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
 layer = "core"
 
 [[clause]]
