@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "55485e8bcef15304760bf269c55d00fe555ccdc977b8b17c62825174297db37b"
+tree-sha256 = "de48af95bda2478747d117df03c7fe89a9ea8082900244a052e938b473ee9836"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3157,8 +3157,8 @@ sha256 = "6c7b6de050a9570c136bfb58565eed5b1fa0d95e65c931e91fc6e8c6d98e689a"
 
 [[sources]]
 path = "opf/tools/run_all_checks.sh"
-bytes = 5738
-sha256 = "8d4f60ef0352e26310621e1fe166d9caffa7e0c3f03a19a15033270d7a8bf9bd"
+bytes = 6417
+sha256 = "7ce6f7a54aa0ba7e11cbcc7bcdeefd1c0b25c012f23fc3613f70b2f838edcbdb"
 
 [[sources]]
 path = "opf/tools/selftest_checks.toml"
@@ -3892,8 +3892,8 @@ sha256 = "6e3bc85d77e47f2dea7d24f78e0d3dc356e3244ae64a39dfd4ddd286bb96922c"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 550358
-sha256 = "386eb8e417406578a4dfa69affb5f6336504cc1d0341fcbf12100b56d4524eef"
+bytes = 559350
+sha256 = "fb3a92194b0b634d5b86c5563ad7798ac1b44ff8e3229c8a23830cab405f99fc"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -4427,8 +4427,8 @@ sha256 = "05f07946185501aca25b433ddda7ce9985e6b96b05e8b5cdbf08777f001963f3"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 37348
-sha256 = "e854e888e28cb48a5bbfd01429d6ef23a113c311612355d22bb6513ff181a48a"
+bytes = 37984
+sha256 = "df2514dd7ec7e63967c723f38778cf63902ca83175674cc4b65ff3d4111c0af2"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"
