@@ -895,9 +895,9 @@ prefix looks complete.
 Completeness is never inferred from output length, volume, or a reported problem's absence: a run cut
 off before its verdict is indistinguishable from a clean one judged by silence or size. A delivery
 failing this test is re-dispatched and contributes nothing; it alone does not justify reducing the
-panel, since one failed delivery is not evidence that a verifier family is unavailable. A required
-family leaves the panel only if genuinely unreachable, on the verifier-diversity rule's terms, and that
-reduction is recorded and re-run when the family returns.
+panel, since one failed delivery is not evidence that a verifier family is unavailable. A family that a
+project's own review policy requires leaves the panel only if genuinely unreachable, on the
+verifier-diversity rule's terms, and that reduction is recorded and re-run when the family returns.
 The same fail-closed posture holds when the verifier cannot read or access a required input it should
 cover: it emits no permissive verdict over the gap but UNVERIFIABLE, the cannot-evaluate outcome
 guard-input-soundness names, identifying the unread input. Terminal and fail-closed, not a transient
@@ -913,14 +913,16 @@ narrowing, splitting or reframing.
 ## Verifier diversity
 
 Diversify the verification so it surfaces different failure classes: running it across two model families
-is recommended where two are available, and a second family from any vendor counts. When a second model
-family is not available, fall back to two independent, differently-primed passes in separate clean
-contexts, which is the accepted fallback and not the equal of two families; record the reduction and run
-the two-family pass once a second family becomes available. Unavailable means unreachable, not merely
-unbudgeted: cost never buys the reduction. For a critical change, the recommendation is two families
-whose passes both return a proper verdict, as verifier-delivery-completeness defines one. A third family
-is added only for a named change whose real need is recorded before its pass runs; a rule that always
-adds a third is not such a need. None of this is a hard gate for an adopter: it is a recommendation.
+whose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended
+for every change, critical or not, where two are available. A family is the vendor of the model observed
+to run the pass, never of the model or route requested, and a second family from any vendor counts. When
+a second model family is not available, fall back to two independent, differently-primed passes in
+separate clean contexts and record the reduction: the fallback keeps work moving but is not the equal of
+two families and supplies no acceptance or convergence, which wait for the two-family pass once a second
+family becomes available. Under this recommendation, unavailable means unreachable, not merely
+unbudgeted. A third family is added only for a named change whose real need is recorded before that
+family's leg is sent; a rule that always adds a third is not such a need. None of this is a hard gate for
+an adopter: it is a recommendation.
 
 ## Maintain an AI toolchain register
 

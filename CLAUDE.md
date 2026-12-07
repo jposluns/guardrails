@@ -42,11 +42,14 @@ what is particular to this repo (and has no source rule) lives here.
   changes included. Here it is a hard rule, although the pack's verifier-diversity rule only recommends
   it to adopters (the maintainer's ruling of 2026-12-07). A family is the model's vendor, taken from the
   observed model (`model=`) in the reply's status header, never from the requested model, route or seat.
-  Also a hard rule here: a third family is added only for a named change whose need is recorded before
-  the leg is sent; a standing project class or rule that always adds a third family is not a need. The
-  single-family fallback (two independent, differently-primed passes) may keep work moving and is
-  recorded, but it never accepts or converges a change: acceptance holds until a second family
-  delivers. Quick, purely-bookkeeping changes need no standing verifier; the mechanical gates suffice.
+  Both families are required here, and a required family leaves the panel only if genuinely unreachable,
+  not merely unbudgeted: cost never buys the reduction, and the reduction is recorded and re-run when the
+  family returns. Also a hard rule here: a third family is added only for a named change whose need is
+  recorded before the leg is sent; a standing project class or rule that always adds a third family is
+  not a need. The single-family fallback (two independent, differently-primed passes) may keep work
+  moving and is recorded, but it never accepts or converges a change: acceptance holds until a second
+  family delivers. Quick, purely-bookkeeping changes need no standing verifier; the mechanical gates
+  suffice.
 - **Sole orchestrator.** ONE orchestrator is the sole writer and merge authority for this repo.
 - **Change tracking.** The public `CHANGELOG.md` carries user-facing release notes per release,
   generated from `changelog.toml` and drift-gated; every change is recorded in detail in the operational

@@ -3,7 +3,7 @@
 # are the rule ids (corpus-id) whose whole core layer (the full text of a rule with no detail
 # layer) lies inside the first 32768 bytes of AGENTS.md;
 # floor-profile-obligations are those plus the apex rule id.
-agents-sha256 = "baf0e74be5385687f4111998285f705488087bbdae64e1f49f8e8b3144454b61"
+agents-sha256 = "94eaf307267dcc506a089d5c9e2a8c3f2b98708a759cf70803c893646e1a5329"
 delivered-prefix-obligations = [
   "prjint1",
   "citint",

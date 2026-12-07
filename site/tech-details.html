@@ -245,7 +245,8 @@
     <ol class="steps">
       <li><b>Routine changes</b> run the ordinary gates. Most work needs nothing heavier, and
         a review that fires on everything stops being read.</li>
-      <li><b>Substantive changes</b> get the dual-family pair: the same refute-brief to both
+      <li><b>Substantive changes</b> are recommended the dual-family pair where two families
+        are available, a recommendation rather than a gate: the same refute-brief to both
         families, verdicts reconciled, disagreements examined rather than averaged away.</li>
       <li><b>Delicate changes</b> escalate to a heavier harness: where a wrong result is a
         correctness defect no simple check catches, the change is large or delicate, and an
@@ -269,10 +270,10 @@
     <div class="grid">
       <div class="card">
         <h3>In your GitHub CI</h3>
-        <p>The model-based checks run in the pipeline at the tier the change warrants (routine changes run the ordinary gates alone, substantive changes add the dual-family pair, and delicate changes escalate to the heavier harness), alongside your
-          usual gates. A change is reviewed by the dual-family pair before it lands, under the
-          same discipline as every other check: it passes because it ran, and a failure blocks
-          rather than disappears.</p>
+        <p>The model-based checks run in the pipeline at the tier the change warrants (routine changes run the ordinary gates alone, substantive changes add the recommended dual-family pair, and delicate changes escalate to the heavier harness), alongside your
+          usual gates. Where you adopt the dual-family pair as a gate, a change is reviewed by it
+          before it lands, under the same discipline as every other check: it passes because it
+          ran, and a failure blocks rather than disappears.</p>
       </div>
       <div class="card">
         <h3>In local development</h3>

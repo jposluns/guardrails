@@ -2855,7 +2855,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 13
 end-line = 16
 canonical-text = "A verifier's output counts as a verdict only if the verifier delivered one. Completeness has one test:\nthe delivery carries the positive evidence, agreed in advance by the verification, of a finished\nverdict, whether a completion marker the verifier emits, the explicit verdict the verification asked\nfor, or both."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2865,7 +2865,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 16
 end-line = 17
 canonical-text = "A delivery lacking that agreed evidence, or truncated, empty, or errored, counts as no\nverdict, never a pass, a vote, or a finding-free result."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2875,7 +2875,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 20
 end-line = 21
 canonical-text = "Completeness is never inferred from output length, volume, or a reported problem's absence: a run cut\noff before its verdict is indistinguishable from a clean one judged by silence or size."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2885,7 +2885,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 20
 end-line = 21
 canonical-text = "Completeness is never inferred from output length, volume, or a reported problem's absence: a run cut\noff before its verdict is indistinguishable from a clean one judged by silence or size."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2895,7 +2895,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 21
 end-line = 23
 canonical-text = "A delivery\nfailing this test is re-dispatched and contributes nothing; it alone does not justify reducing the\npanel, since one failed delivery is not evidence that a verifier family is unavailable."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2905,7 +2905,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 21
 end-line = 23
 canonical-text = "A delivery\nfailing this test is re-dispatched and contributes nothing; it alone does not justify reducing the\npanel, since one failed delivery is not evidence that a verifier family is unavailable."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2915,7 +2915,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 21
 end-line = 23
 canonical-text = "A delivery\nfailing this test is re-dispatched and contributes nothing; it alone does not justify reducing the\npanel, since one failed delivery is not evidence that a verifier family is unavailable."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2924,8 +2924,8 @@ corpus-id = "vrfdlv"
 source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 23
 end-line = 25
-canonical-text = "A required\nfamily leaves the panel only if genuinely unreachable, on the verifier-diversity rule's terms, and that\nreduction is recorded and re-run when the family returns."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+canonical-text = "A family that a\nproject's own review policy requires leaves the panel only if genuinely unreachable, on the\nverifier-diversity rule's terms, and that reduction is recorded and re-run when the family returns."
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2934,8 +2934,8 @@ corpus-id = "vrfdlv"
 source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 23
 end-line = 25
-canonical-text = "A required\nfamily leaves the panel only if genuinely unreachable, on the verifier-diversity rule's terms, and that\nreduction is recorded and re-run when the family returns."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+canonical-text = "A family that a\nproject's own review policy requires leaves the panel only if genuinely unreachable, on the\nverifier-diversity rule's terms, and that reduction is recorded and re-run when the family returns."
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2944,8 +2944,8 @@ corpus-id = "vrfdlv"
 source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 23
 end-line = 25
-canonical-text = "A required\nfamily leaves the panel only if genuinely unreachable, on the verifier-diversity rule's terms, and that\nreduction is recorded and re-run when the family returns."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+canonical-text = "A family that a\nproject's own review policy requires leaves the panel only if genuinely unreachable, on the\nverifier-diversity rule's terms, and that reduction is recorded and re-run when the family returns."
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2955,7 +2955,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 18
 end-line = 19
 canonical-text = "A capture piped through a truncating sink is a degraded delivery, not a verdict, even if its retained\nprefix looks complete."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2965,7 +2965,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 26
 end-line = 32
 canonical-text = "The same fail-closed posture holds when the verifier cannot read or access a required input it should\ncover: it emits no permissive verdict over the gap but UNVERIFIABLE, the cannot-evaluate outcome\nguard-input-soundness names, identifying the unread input. Terminal and fail-closed, not a transient\ndegraded delivery a re-dispatch can cure, it counts as not-passed, resolved by fixing the input, never a\nclean, passing, or finding-free verdict. A clean verdict over a required input the verifier never read\nis the false-clean this rule guards against, meeting the posture check-fails-closed-on-unreadable\nrequires of a gate unable to read its input."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2975,7 +2975,7 @@ source-path = ".aiqt/core/rules/quali-verifier-delivery-completeness.md"
 start-line = 33
 end-line = 36
 canonical-text = "A worker run ending in a safety refusal or provider content stop, known by the provider's stop or result\nsignal, not by matching output text, counts as a refusal, not a delivery, whatever its status line: the\nstep needing it is held and the refusal reported to the maintainer, never routed around by rewording,\nnarrowing, splitting or reframing."
-source-digest = "53ef601aa90474904622ba69b7f8abf8c412c8f2e0b7b305c45c009ac844ad36"
+source-digest = "59d47135e8c4059d0bc8bb094b8f0ae870e7942a78e4b3e97a599ce7f942a32f"
 layer = "core"
 
 [[clause]]
@@ -2983,129 +2983,139 @@ clause-id = "vrfdiv.1"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
 start-line = 16
-end-line = 17
-canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nis recommended where two are available, and a second family from any vendor counts."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+end-line = 18
+canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended\nfor every change, critical or not, where two are available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.2"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 17
-end-line = 20
-canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 19
+end-line = 23
+canonical-text = "When\na second model family is not available, fall back to two independent, differently-primed passes in\nseparate clean contexts and record the reduction: the fallback keeps work moving but is not the equal of\ntwo families and supplies no acceptance or convergence, which wait for the two-family pass once a second\nfamily becomes available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.3"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 17
-end-line = 20
-canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 19
+end-line = 23
+canonical-text = "When\na second model family is not available, fall back to two independent, differently-primed passes in\nseparate clean contexts and record the reduction: the fallback keeps work moving but is not the equal of\ntwo families and supplies no acceptance or convergence, which wait for the two-family pass once a second\nfamily becomes available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.4"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 17
-end-line = 20
-canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 19
+end-line = 23
+canonical-text = "When\na second model family is not available, fall back to two independent, differently-primed passes in\nseparate clean contexts and record the reduction: the fallback keeps work moving but is not the equal of\ntwo families and supplies no acceptance or convergence, which wait for the two-family pass once a second\nfamily becomes available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.5"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 17
-end-line = 20
-canonical-text = "When a second model\nfamily is not available, fall back to two independent, differently-primed passes in separate clean\ncontexts, which is the accepted fallback and not the equal of two families; record the reduction and run\nthe two-family pass once a second family becomes available."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 19
+end-line = 23
+canonical-text = "When\na second model family is not available, fall back to two independent, differently-primed passes in\nseparate clean contexts and record the reduction: the fallback keeps work moving but is not the equal of\ntwo families and supplies no acceptance or convergence, which wait for the two-family pass once a second\nfamily becomes available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.6"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 21
-end-line = 22
-canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 16
+end-line = 18
+canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended\nfor every change, critical or not, where two are available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.7"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 21
-end-line = 22
-canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 16
+end-line = 18
+canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended\nfor every change, critical or not, where two are available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.8"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 21
-end-line = 22
-canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 16
+end-line = 18
+canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended\nfor every change, critical or not, where two are available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.9"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 21
-end-line = 22
-canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 16
+end-line = 18
+canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended\nfor every change, critical or not, where two are available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.10"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 21
-end-line = 22
-canonical-text = "For a critical change, the recommendation is two families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 16
+end-line = 18
+canonical-text = "Diversify the verification so it surfaces different failure classes: running it across two model families\nwhose passes both return a proper verdict, as verifier-delivery-completeness defines one, is recommended\nfor every change, critical or not, where two are available."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.11"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 20
-end-line = 21
-canonical-text = "Unavailable means unreachable, not merely\nunbudgeted: cost never buys the reduction."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 23
+end-line = 24
+canonical-text = "Under this recommendation, unavailable means unreachable, not merely\nunbudgeted."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.12"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 22
-end-line = 24
-canonical-text = "A third family\nis added only for a named change whose real need is recorded before its pass runs; a rule that always\nadds a third is not such a need."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 24
+end-line = 25
+canonical-text = "A third family is added only for a named change whose real need is recorded before that\nfamily's leg is sent; a rule that always adds a third is not such a need."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]
 clause-id = "vrfdiv.13"
 corpus-id = "vrfdiv"
 source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
-start-line = 24
-end-line = 24
-canonical-text = "None of this is a hard gate for an adopter: it is a recommendation."
-source-digest = "d0bedb26ed7d207300c8e8914eb3c0ea90fabc061ad43686072f07331cf2e8df"
+start-line = 25
+end-line = 26
+canonical-text = "None of this is a hard gate for\nan adopter: it is a recommendation."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
+layer = "core"
+
+[[clause]]
+clause-id = "vrfdiv.14"
+corpus-id = "vrfdiv"
+source-path = ".aiqt/core/rules/quali-verifier-diversity.md"
+start-line = 18
+end-line = 19
+canonical-text = "A family is the vendor of the model observed\nto run the pass, never of the model or route requested, and a second family from any vendor counts."
+source-digest = "ad6f1da6c7d2c4f48215f42d68055f12b4d8aa322cc1624b602365bc385d724a"
 layer = "core"
 
 [[clause]]

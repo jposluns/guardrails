@@ -20,9 +20,9 @@ prefix looks complete.
 Completeness is never inferred from output length, volume, or a reported problem's absence: a run cut
 off before its verdict is indistinguishable from a clean one judged by silence or size. A delivery
 failing this test is re-dispatched and contributes nothing; it alone does not justify reducing the
-panel, since one failed delivery is not evidence that a verifier family is unavailable. A required
-family leaves the panel only if genuinely unreachable, on the verifier-diversity rule's terms, and that
-reduction is recorded and re-run when the family returns.
+panel, since one failed delivery is not evidence that a verifier family is unavailable. A family that a
+project's own review policy requires leaves the panel only if genuinely unreachable, on the
+verifier-diversity rule's terms, and that reduction is recorded and re-run when the family returns.
 The same fail-closed posture holds when the verifier cannot read or access a required input it should
 cover: it emits no permissive verdict over the gap but UNVERIFIABLE, the cannot-evaluate outcome
 guard-input-soundness names, identifying the unread input. Terminal and fail-closed, not a transient
