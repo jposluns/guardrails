@@ -1050,8 +1050,10 @@ ALLOWLIST = (
             "commit object records, read with replace objects and grafts "
             "off, the commit the merge was made on, so a rule the target "
             "branch gained after the merge was made is not read as a "
-            "removal; a HEAD that does not record exactly two parents is "
-            "exit 2. The local runner has no test merge, so the bare leg "
+            "removal; a HEAD that is not a commit object, has a parent "
+            "line outside the block after the tree line, or does not "
+            "record exactly two parents is exit 2. The local runner has "
+            "no test merge, so the bare leg "
             "(default base: the merge base with origin/main) runs on both "
             "sides."
         ),
@@ -11420,21 +11422,47 @@ def self_test():
     # after the merge was made and so report a removal the pull request never made.
     # Live parity (run_paths on the live files) with quality.yml's line put back to the
     # old one must be exit 1: the old identity is a ci-only member with no active
-    # exception, and the pinned row for the new identity is stale.
+    # exception, and the pinned row for the new identity is stale. The new line is also
+    # bound to the pull_request branch: inside the Must-deliver prefix step, whose
+    # EVENT_NAME is github.event_name, it must directly follow the one
+    # [ "$EVENT_NAME" = "pull_request" ] test, so a workflow whose predicate is inverted
+    # (or that moves the line to another branch) fails this vector; the vector also
+    # asserts that an in-memory inverted predicate is refused.
     count += 1
     md_ci, md_diagnostic = read_runner_text(CI_PATH, CI_SOURCE)
     md_new = ('              python3 -I -B tools/check_must_deliver.py '
               '--merge-first-parent\n')
     md_old = ('              python3 -I -B tools/check_must_deliver.py '
               '--base "origin/${GITHUB_BASE_REF}"\n')
+    md_predicate = '            if [ "$EVENT_NAME" = "pull_request" ]; then\n'
+    md_inverted = '            if [ "$EVENT_NAME" != "pull_request" ]; then\n'
     md_old_identity = (
         "tools/check_must_deliver.py --base <ref:origin/${GITHUB_BASE_REF}>")
     md_new_identity = "tools/check_must_deliver.py --merge-first-parent"
+
+    def md_binding_problem(text):
+        """None when the --merge-first-parent line is the pull_request branch of the
+        Must-deliver prefix step, else the reason."""
+        start = text.find("      - name: Must-deliver prefix\n")
+        if start < 0 or text.count("      - name: Must-deliver prefix\n") != 1:
+            return "no single Must-deliver prefix step"
+        end = text.find("\n      - name: ", start + 1)
+        step = text[start:] if end < 0 else text[start:end + 1]
+        if step.count("          EVENT_NAME: ${{ github.event_name }}\n") != 1:
+            return "the step's EVENT_NAME is not github.event_name"
+        if text.count(md_new) != 1 or step.count(md_predicate + md_new) != 1:
+            return "the --merge-first-parent line is not the step's pull_request branch"
+        if step.count(md_predicate) != 1 or md_old in text:
+            return "the step's pull_request branch is not exactly the one --merge-first-parent line"
+        return None
+
     if md_diagnostic is not None:
         failures.append("49 cannot read {}: {!r}".format(CI_SOURCE, md_diagnostic))
-    elif md_ci.count(md_new) != 1 or md_old in md_ci:
-        failures.append("49 fixture drift: the live must-deliver pull_request line is "
-                        "not exactly the one --merge-first-parent line")
+    elif md_binding_problem(md_ci) is not None:
+        failures.append("49 fixture drift: {}".format(md_binding_problem(md_ci)))
+    elif md_ci.count(md_predicate + md_new) != 1 or md_binding_problem(
+            md_ci.replace(md_predicate + md_new, md_inverted + md_new, 1)) is None:
+        failures.append("49 an inverted must-deliver pull_request predicate was not caught")
     else:
         md_mutant = md_ci.replace(md_new, md_old, 1).encode("ascii")
 

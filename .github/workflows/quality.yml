@@ -1137,11 +1137,14 @@ jobs:
       # all-zero before SHA (no prior tip) fails the step closed (exit 1, the one exit the parity
       # grammar admits), never a weaker base. A pull_request passes --merge-first-parent: the gate
       # compares against the first parent HEAD's raw commit object records, read with replace objects
-      # and grafts off (git cat-file commit HEAD, the reading the scope job's tools/ci_site_scope.py
-      # makes), the commit the test merge was made on, so a rule the target branch gained after the
-      # test merge was made is not reported as a removal the pull request never made, as a comparison
-      # with the fetched origin/$GITHUB_BASE_REF tip would report it; a HEAD that does not record
-      # exactly two parents fails the step closed (exit 2). Any other event (a workflow_dispatch run)
+      # and grafts off (git cat-file -t of HEAD's object id must say commit, then git cat-file commit
+      # of it, its header parsed as the scope job's tools/ci_site_scope.py head_parents parses it:
+      # only the parent block directly after the tree line), the commit the test merge was made on, so
+      # a rule the target branch gained after the test merge was made is not reported as a removal the
+      # pull request never made, as a comparison with the fetched origin/$GITHUB_BASE_REF tip would
+      # report it; a HEAD that names another object type, has a parent line elsewhere in its header,
+      # or does not record exactly two parents fails the step closed (exit 2), and so does a SHA-256
+      # repository (this mode reads 40-hex ids only). Any other event (a workflow_dispatch run)
       # passes HEAD^ when it resolves, otherwise the gate's own default base (the merge base with
       # origin/main) decides.
       - name: Must-deliver prefix

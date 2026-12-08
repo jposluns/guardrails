@@ -46,13 +46,18 @@ refs/remotes/HEAD exists for the id or HEAD leading the value, and a full object
 not exist is exit 2. Every git read runs with replace objects, grafts and the commit-graph file off.
 tools/run_all_checks.sh runs the bare form, so a
 local run compares with that default; CI passes --merge-first-parent on a pull request, and --base
-otherwise (a push's before SHA, or HEAD^ for any other event when it resolves). --merge-first-parent,
+otherwise (a push's before SHA, or HEAD^ for any other event when it resolves, and the bare form, so
+this default, when HEAD^ does not resolve). --merge-first-parent,
 accepted only as the whole command line, takes as the base the first parent HEAD's raw commit object
-records (git cat-file commit HEAD with replace objects and grafts off, the reading the scope job's
-tools/ci_site_scope.py makes): the commit the pull request's test merge was made on, so a rule the
-target branch gained after the test merge was made is not reported as dropped by a tree that never
-held it, as a comparison with the fetched target tip would report it. A HEAD that does not record
-exactly two parents is exit 2 (fail-closed), never a weaker base. The
+records (git cat-file -t of HEAD's exact object id must say commit, then git cat-file commit of it
+with replace objects and grafts off, its header parsed as the scope job's tools/ci_site_scope.py
+head_parents parses it: only the parent block directly after the tree line): the commit the pull
+request's test merge was made on, so a rule the target branch gained after the test merge was made is
+not reported as dropped by a tree that never held it, as a comparison with the fetched target tip
+would report it. A HEAD that names another object type (an annotated tag included), has a parent line
+outside that block or a malformed parent id, or does not record exactly two parents is exit 2
+(fail-closed), never a weaker base. Like --base, this mode handles SHA-1 (40-hex) ids only: a SHA-256
+repository's 64-hex first parent is refused by the explicit-base grammar (exit 2). The
 base file is read from the base commit through the same strict parser as the working file; a base
 commit without it, or with it as a symlink or malformed, is exit 2. A rule listed at the base and no
 longer listed is exit 1 naming it, unless a [[removal]] row (exactly id and reason) names it; each
@@ -140,9 +145,11 @@ AGENTS.md to eol=lf).
 
   check_must_deliver.py [--base REF]  check the live tree (default base: merge base of HEAD and
                                       refs/remotes/origin/main)
-  check_must_deliver.py --merge-first-parent  the same check against the first parent HEAD's raw
-                                      commit object records (a two-parent test merge, else exit 2)
-  check_must_deliver.py --self-test  build synthetic trees and assert each vector is discriminated
+  check_must_deliver.py --merge-first-parent
+                                      the same check against the first parent HEAD's raw commit
+                                      object records (a two-parent test merge, else exit 2; SHA-1
+                                      repositories only: a 64-hex SHA-256 parent id is exit 2)
+  check_must_deliver.py --self-test   build synthetic trees and assert each vector is discriminated
 
 Exit convention: 0 every listed rule's core layer is delivered, no rule left the list undeclared and no
 listed core layer shrank into a detail layer; 1 a listed rule's core layer ends past the cap, a rule
@@ -475,28 +482,77 @@ def resolve_base(root, base):
 MERGE_FIRST_PARENT_FLAG = "--merge-first-parent"
 
 
+def _raw_object_id(value):
+    """value (bytes) as a full lowercase hexadecimal object id exactly as written (nothing stripped), or
+    None: the test tools/ci_site_scope.py _object_id makes on a parent line."""
+    if len(value) in (40, 64) and all(byte in b"0123456789abcdef" for byte in value):
+        return value.decode("ascii")
+    return None
+
+
+def _raw_commit_parents(raw):
+    """(the parent ids a raw commit object records, in order, None), or (None, reason) when its header
+    cannot be parsed. This mirrors tools/ci_site_scope.py head_parents line for line (that function
+    runs its own git call on the name HEAD, so it is mirrored here rather than reused): the header ends
+    at the first empty line and must have one; it must begin with a tree line; the parents are the
+    parent lines that directly follow the tree line, each a full object id; a parent line anywhere else
+    in the header (before the tree line, after author or committer) or a malformed id is unparseable,
+    never read as a smaller or larger list."""
+    header, separator, _ = raw.partition(b"\n\n")
+    if not separator:
+        return None, "its raw commit object has no header end"
+    lines = header.split(b"\n")
+    if not lines[0].startswith(b"tree "):
+        return None, "its raw commit object does not begin with a tree line"
+    parents = []
+    index = 1
+    while index < len(lines) and lines[index].startswith(b"parent "):
+        value = _raw_object_id(lines[index][len(b"parent "):])
+        if value is None:
+            return None, "its raw commit object has a malformed parent line"
+        parents.append(value)
+        index += 1
+    for line in lines[index:]:
+        if line.startswith(b"parent "):
+            return None, "its raw commit object has a parent line outside the parent block"
+    return parents, None
+
+
 def merge_first_parent(root):
     """The first parent HEAD's raw commit object records, as a full object id: the comparison base of a
     pull_request run, whose checked-out HEAD is the test merge (GitHub-documented behaviour, not verified
-    here). HEAD is read exactly (show-ref --verify HEAD) and its object with git cat-file commit under
-    _git_env, so replace objects and grafts are off and the parents are the ones the object records, the
-    reading tools/ci_site_scope.py makes for the scope job. The header (the lines before the first empty
-    line) must record exactly two parent lines, each a full object id; a HEAD with one parent, none or
-    more than two, and an unreadable object, are a DemoError (exit 2), never a weaker base. That first
-    parent is the commit the test merge was made on, so the ratchet compares the tree under test with the
-    list that tree inherited, never with a target tip that moved after the merge was made."""
+    here). HEAD is read exactly (show-ref --verify HEAD); git cat-file -t of that exact object id must
+    say commit (cat-file commit would peel an annotated tag to the commit it names, so a tag at HEAD is
+    refused here, never read through); the object is then read with git cat-file commit under _git_env,
+    so replace objects and grafts are off and the parents are the ones the object records. The header is
+    parsed by _raw_commit_parents, which mirrors tools/ci_site_scope.py head_parents (the parent block
+    directly after the tree line, every other shape unparseable), and must record exactly two parents; a
+    HEAD naming another object type, an unparseable header, a HEAD with one parent, none or more than
+    two, and an unreadable object, are a DemoError (exit 2), never a weaker base. That first parent is
+    the commit the test merge was made on, so the ratchet compares the tree under test with the list
+    that tree inherited, never with a target tip that moved after the merge was made."""
     head = _exact_ref_oid(root, "HEAD")
     if head is None:
         raise DemoError("no comparison base resolves: HEAD does not resolve (show-ref --verify HEAD); {} "
                         "reads the first parent of HEAD's raw commit object".format(MERGE_FIRST_PARENT_FLAG))
+    kind = _git(root, ["cat-file", "-t", head])
+    if kind.returncode != 0:
+        raise DemoError("no comparison base resolves: git cat-file -t {} failed ({})".format(
+            head, _git_err(kind)))
+    kind_name = kind.stdout.decode("ascii", "replace").strip()
+    if kind_name != "commit":
+        raise DemoError("no comparison base resolves: HEAD {} names a {} object, not a commit; {} reads "
+                        "only a commit object at HEAD, never one it peels to".format(
+                            head[:12], kind_name, MERGE_FIRST_PARENT_FLAG))
     proc = _git(root, ["cat-file", "commit", head])
     if proc.returncode != 0:
         raise DemoError("no comparison base resolves: git cat-file commit {} failed ({})".format(
             head, _git_err(proc)))
-    header = proc.stdout.split(b"\n\n", 1)[0].split(b"\n")
-    parents = [_object_id(line[len(b"parent "):].decode("ascii", "replace"))
-               for line in header if line.startswith(b"parent ")]
-    if len(parents) != 2 or None in parents:
+    parents, problem = _raw_commit_parents(proc.stdout)
+    if problem is not None:
+        raise DemoError("no comparison base resolves: HEAD {}: {}; {} reads only the parent block "
+                        "directly after the tree line".format(head[:12], problem, MERGE_FIRST_PARENT_FLAG))
+    if len(parents) != 2:
         raise DemoError("no comparison base resolves: HEAD {} records {} parent line(s) in its raw commit "
                         "object; {} requires the two-parent test merge a pull_request run checks "
                         "out".format(head[:12], len(parents), MERGE_FIRST_PARENT_FLAG))
@@ -1051,7 +1107,13 @@ def main():
 #       --merge-first-parent reads the first parent and is exit 0 (a mutant reading the tip or the second
 #       parent fails), also with a replace ref substituting a merge whose first parent is the tip (a mutant
 #       leaving replace objects on reads the tip and exits 1); a one-parent and a three-parent HEAD are
-#       each exit 2 naming the parent count (a mutant taking HEAD^1 of any HEAD exits 0). T42 also drives
+#       each exit 2 naming the parent count (a mutant taking HEAD^1 of any HEAD exits 0); a shallow
+#       boundary at the merge still reads the raw first parent, exit 0 (a mutant resolving HEAD^1 after
+#       the raw count exits 2); an annotated tag object at HEAD is exit 2 (a mutant without the cat-file
+#       -t check reads through the tag, exit 0); literal commit objects with a parent line after author,
+#       both after committer, one before the tree line, or an uppercase first parent id are each exit 2
+#       naming the shape (a mutant counting every header parent line, or without the full object id
+#       guard, does not name it). T42 also drives
 #       main() with --merge-first-parent alone (dispatched) and mixed with any other argument (exit 2).
 
 import gen_first_pin_demo as gfpd  # noqa: E402  fixture helpers (_write_tree, _tuned) and CAP_BYTES
@@ -2479,6 +2541,64 @@ def _self_test_main_isolated():
                 failures.append("T58: --merge-first-parent at {} must be exit 2 naming {!r} (a mutant "
                                 "taking HEAD^1 of any HEAD exits 0), got {}\n{}".format(
                                     label58, want58, code, out))
+        # The rows below point HEAD at an exact object id by writing the git dir's HEAD file, since
+        # git refuses to put a tag or an unparseable commit object at HEAD through its own commands.
+        gitdir58 = Path(fixture_git(t58, "rev-parse", "--absolute-git-dir"))
+
+        def head_at58(oid):
+            (gitdir58 / "HEAD").write_text(oid + "\n", encoding="ascii")
+
+        # A shallow boundary at the test merge: git then gives it no parents, so a mutant that checks
+        # the raw parent count and then resolves HEAD^1 through git exits 2; the raw first parent,
+        # whose object is still present, is read and the gate is exit 0.
+        head_at58(merge58)
+        (gitdir58 / "shallow").write_text(merge58 + "\n", encoding="ascii")
+        try:
+            code, out = capture_merge(t58)
+        finally:
+            (gitdir58 / "shallow").unlink()
+        if code != 0 or drop_msg in out or "{} ({})".format(base58, base58[:12]) not in out:
+            failures.append("T58: with a shallow boundary at the test merge, --merge-first-parent must "
+                            "still read the raw first parent {} and be exit 0 (a mutant resolving HEAD^1 "
+                            "after the raw count exits 2), got {}\n{}".format(base58[:12], code, out))
+        # An annotated tag object at HEAD: git cat-file commit would peel it to the test merge, so a
+        # mutant without the cat-file -t check reads the merge's first parent and exits 0.
+        fixture_git(t58, "tag", "-a", "-m", "fixture annotated tag", "t58-tag", merge58)
+        head_at58(fixture_git(t58, "rev-parse", "refs/tags/t58-tag"))
+        code, out = capture_merge(t58)
+        if code != 2 or "names a tag object, not a commit" not in out:
+            failures.append("T58: --merge-first-parent with an annotated tag object at HEAD must be exit 2 "
+                            "naming the tag object (a mutant reading through the tag exits 0), got "
+                            "{}\n{}".format(code, out))
+        # Commit objects git itself never writes (hash-object --literally), each recording A and P
+        # somewhere in its header: only the parent block directly after the tree line is read, as
+        # tools/ci_site_scope.py head_parents reads it, so each is exit 2 (a mutant counting every
+        # parent line in the header reads A and exits 0). The uppercase id row covers the full object
+        # id guard (a mutant without it returns no base and falls to the default merge base).
+        lit58 = tmp / "t58-literal"
+        lit58.mkdir()
+        ident58 = "must-deliver self-test <selftest@example.invalid> 0 +0000"
+        for label58, lines58, want58 in (
+                ("a parent line after author",
+                 ("tree " + tree58, "parent " + base58, "author " + ident58, "parent " + head58,
+                  "committer " + ident58), "a parent line outside the parent block"),
+                ("both parent lines after committer",
+                 ("tree " + tree58, "author " + ident58, "committer " + ident58, "parent " + base58,
+                  "parent " + head58), "a parent line outside the parent block"),
+                ("a parent line before the tree line",
+                 ("parent " + base58, "tree " + tree58, "parent " + head58, "author " + ident58,
+                  "committer " + ident58), "does not begin with a tree line"),
+                ("an uppercase first parent id",
+                 ("tree " + tree58, "parent " + base58.upper(), "parent " + head58, "author " + ident58,
+                  "committer " + ident58), "a malformed parent line")):
+            path58 = lit58 / "object"
+            path58.write_bytes(("\n".join(lines58) + "\n\nfixture literal commit\n").encode("ascii"))
+            head_at58(fixture_git(t58, "hash-object", "-t", "commit", "--literally", "-w", str(path58)))
+            code, out = capture_merge(t58)
+            if code != 2 or want58 not in out:
+                failures.append("T58: --merge-first-parent at a literal commit object with {} must be "
+                                "exit 2 naming {!r}, got {}\n{}".format(label58, want58, code, out))
+        head_at58(merge58)
     except _FixtureError as exc:
         fixture_error = str(exc)
     finally:
@@ -2540,8 +2660,10 @@ def _self_test_verdict(fixture_error, t49_error, failures, skipped):
           "does not change --base HEAD or HEAD~0; --self-test runs only when it is the whole command "
           "line, and mixed with any other argument it is exit 2, never a self-test run; "
           "--merge-first-parent reads the first parent a test merge's raw commit object records, so a "
-          "rule the target tip gained after the merge is not a drop (also under a replace ref), and a "
-          "HEAD with one or three parents fails closed; "
+          "rule the target tip gained after the merge is not a drop (also under a replace ref and past a "
+          "shallow boundary at the merge), and a HEAD with one or three parents, an annotated tag object "
+          "at HEAD, and a literal commit object with a parent line outside the block after the tree line "
+          "or a malformed parent id fail closed; "
           "and a symlinked base list, a --base starting with -, an expression led by a shadowed "
           "remote-tracking name, an absent remote-tracking ref of a configured remote, and an expression "
           "led by one (also with its /HEAD planted) fail closed; and a listed rule's core sentence at the "
