@@ -36,15 +36,16 @@ investigate while work continues, never a stop or a resource-wide alarm.
 
 A statement that something caused a failure is a behavioural claim: it cites, in the same message, the
 evidence read and, where more than one cause fits that evidence, a control case that separates them, or it is
-stated as a hypothesis that names the reading or control that would settle it.
+stated as an inference that names the reading or control that would settle it.
 
 A claim about who can reach a resource, that it is exposed, public, private, or gated, names alongside it the
 vantage point of the check it rests on: where the check ran, its network route, and the access it carried,
 such as a held session, a credential, or an allowlisted source address. A claim that names no audience, such
-as a bare claim that a resource is public or exposed, is about a client that holds no session, credential, or
-allowlisted address. A claim about what an audience can reach rests on a probe whose route and access match
-that audience's own, so a probe that carries access the audience lacks, such as an operator session or an
-allowlisted source address, does not support it. A refused probe that matches the audience supports a claim
-that the resource is private or gated to that audience on that route when the probe ran; a refused probe that
-does not match supports only a claim about that attempt. A claim with no such support is stated as unverified,
-naming the probe that would settle it.
+as a bare claim that a resource is public or exposed, is about a client on the public internet that holds no
+session, credential, or allowlisted address. A claim about what an audience can reach rests on a probe whose
+route and access match that audience's own, so a probe that carries access the audience lacks, such as an
+operator session or an allowlisted source address, does not support it. A refused probe that matches the
+audience and whose refusal is shown to come from access control, as the paragraph above requires of a cause,
+supports a claim that the resource was not reachable by that audience on that route when the probe ran; any
+other refused probe supports only a claim about that attempt. A claim with no such support is stated as an
+inference, naming the probe that would settle it.

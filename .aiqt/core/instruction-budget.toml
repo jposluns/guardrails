@@ -334,24 +334,26 @@
 #                        at the base 5ff71d24 -> 143320 with this change (+293 units); rule files 126404 ->
 #                        126697; managed block 360 and file headers 16263 unchanged. The ratchet is set to the
 #                        measured PACK, 143027 + 293 = 143320.
-#                        Raised 143320 -> 144339 on 2026-12-08 under the maintainer's authorization of 2026-11-08 for
+#                        Raised 143320 -> 144450 on 2026-12-08 under the maintainer's authorization of 2026-11-08 for
 #                        raises up to 148000, when observe-before-asserting-behaviour gained, as a second paragraph
 #                        of its detail layer, its paragraph that a claim about who can reach a resource, that it is
 #                        exposed, public, private, or gated, names alongside it the vantage point of the check it
 #                        rests on (where the check ran, its network route, and the access it carried, such as a held
 #                        session, a credential, or an allowlisted source address) (obsbeh.12); that a claim that
 #                        names no audience, such as a bare claim that a resource is public or exposed, is about a
-#                        client that holds no session, credential, or allowlisted address; that a claim about what an
-#                        audience can reach rests on a probe whose route and access match that audience's own, so a
-#                        probe that carries access the audience lacks, such as an operator session or an allowlisted
-#                        source address, does not support it; that a refused probe that matches the audience supports
-#                        a claim that the resource is private or gated to that audience on that route when the probe
-#                        ran, while a refused probe that does not match supports only a claim about that attempt; and
-#                        that a claim with no such support is stated as unverified, naming the probe that would
-#                        settle it (obsbeh.13) (obsbeh.12 and obsbeh.13 added, layer detail; obsbeh.1 to obsbeh.11
-#                        unchanged in text and in line; the detail-trigger key now also names who can reach a
-#                        resource). The core layer is unchanged, so AGENTS.md, GEMINI.md and the Copilot instructions
-#                        render the paragraph after the last rule's core and every must-deliver end and margin stays
+#                        client on the public internet that holds no session, credential, or allowlisted address;
+#                        that a claim about what an audience can reach rests on a probe whose route and access match
+#                        that audience's own, so a probe that carries access the audience lacks, such as an operator
+#                        session or an allowlisted source address, does not support it; that a refused probe that
+#                        matches the audience and whose refusal is shown to come from access control, as obsbeh.11
+#                        requires of a cause, supports a claim that the resource was not reachable by that audience
+#                        on that route when the probe ran, while any other refused probe supports only a claim about
+#                        that attempt; and that a claim with no such support is stated as an inference, naming the
+#                        probe that would settle it (obsbeh.13) (obsbeh.12 and obsbeh.13 added, layer detail;
+#                        obsbeh.11 now says "stated as an inference" for "stated as a hypothesis", the core layer's
+#                        word, in the same line; obsbeh.1 to obsbeh.10 unchanged in text and in line; the
+#                        detail-trigger key now also names who can reach a resource). The core layer is unchanged,
+#                        so AGENTS.md, GEMINI.md and the Copilot instructions render the paragraph after the last rule's core and every must-deliver end and margin stays
 #                        as it was, cmtidn's 26 bytes included. Readers: the .claude and Cursor rule files carry it
 #                        in full; at this revision a reader that loads only the first 32768 bytes of AGENTS.md does
 #                        not receive it, because the core layers alone run past that cap, which holds only while they
@@ -359,18 +361,21 @@
 #                        it, since the skill's obsbeh entry is its own summary (.aiqt/core/skill/skill-source.md),
 #                        unchanged, and the rule enters the skill only through its source-corpus hash. The rule file
 #                        carries the paragraph in full, so PACK counts it: measured PACK 143320 at the base 8a11d942
-#                        -> 144339 with this change (+1019 units: a first draft of the paragraph measured +382, a
+#                        -> 144450 with this change (+1130 units: a first draft of the paragraph measured +382, a
 #                        rewrite to name the probe's route and access, the audience, and the refused-probe case added
-#                        363, and a second rewrite to name the access the audience lacks, the audience of a claim
-#                        that names none, and what a matching refused probe supports added 274; 382 + 363 + 274 =
-#                        1019); rule files 126697 -> 127716; managed block 360 and file headers 16263 unchanged. The
-#                        ratchet is set to the measured PACK, 143320 + 1019 = 144339.
+#                        363, a second rewrite to name the access the audience lacks, the audience of a claim
+#                        that names none, and what a matching refused probe supports added 274, and a third
+#                        rewrite added 111: the default audience's route 23, a refusal shown to come from access
+#                        control 88, "not reachable by that audience" -2, and "an inference" in obsbeh.13 2 and in
+#                        obsbeh.11 0; 382 + 363 + 274 + 111 = 1130); rule files 126697 -> 127827; managed block 360
+#                        and file headers 16263 unchanged. The ratchet is set to the measured PACK, 143320 + 1130 =
+#                        144450.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 144339
+ratchet = 144450
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"

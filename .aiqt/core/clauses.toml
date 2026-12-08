@@ -625,7 +625,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 14
 end-line = 15
 canonical-text = "Do not assert what a system shows, renders, prints, outputs, or does in its live state unless you observed\nthat behaviour directly."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -635,7 +635,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 18
 end-line = 20
 canonical-text = "A claim that a system is launch-ready,\nlive, or working is such a behavioural claim: it rests on having exercised the relevant runtime path and\nobserved the expected result, not on a static check that the configuration or registration looks correct."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -645,7 +645,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 21
 end-line = 22
 canonical-text = "Either observe the behaviour and quote what you saw, or state the claim as an inference, naming the\nconfiguration it rests on and the observation that would confirm it."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -655,7 +655,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 21
 end-line = 22
 canonical-text = "Either observe the behaviour and quote what you saw, or state the claim as an inference, naming the\nconfiguration it rests on and the observation that would confirm it."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -665,7 +665,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 21
 end-line = 22
 canonical-text = "Either observe the behaviour and quote what you saw, or state the claim as an inference, naming the\nconfiguration it rests on and the observation that would confirm it."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -675,7 +675,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 21
 end-line = 22
 canonical-text = "Either observe the behaviour and quote what you saw, or state the claim as an inference, naming the\nconfiguration it rests on and the observation that would confirm it."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -685,7 +685,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 22
 end-line = 25
 canonical-text = "The same holds for a status a document,\ntest, or record asserts about the live system: bind a machine-checkable status to a probe that exercises the\nsystem, or generate it from an observation, and refresh it before relying on it as current; hand-written\nprose asserting such a status, free to diverge from what the system now does, is not recorded as settled fact."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -695,7 +695,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 22
 end-line = 25
 canonical-text = "The same holds for a status a document,\ntest, or record asserts about the live system: bind a machine-checkable status to a probe that exercises the\nsystem, or generate it from an observation, and refresh it before relying on it as current; hand-written\nprose asserting such a status, free to diverge from what the system now does, is not recorded as settled fact."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -705,7 +705,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 22
 end-line = 25
 canonical-text = "The same holds for a status a document,\ntest, or record asserts about the live system: bind a machine-checkable status to a probe that exercises the\nsystem, or generate it from an observation, and refresh it before relying on it as current; hand-written\nprose asserting such a status, free to diverge from what the system now does, is not recorded as settled fact."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -715,7 +715,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 30
 end-line = 33
 canonical-text = "You read the\nresource's own state, the host's available capacity, and your own footprint directly before asserting\nsuch a failure or reporting it onward; absent that reading the condition resolves to a local error to\ninvestigate while work continues, never a stop or a resource-wide alarm."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "core"
 
 [[clause]]
@@ -724,8 +724,8 @@ corpus-id = "obsbeh"
 source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 37
 end-line = 39
-canonical-text = "A statement that something caused a failure is a behavioural claim: it cites, in the same message, the\nevidence read and, where more than one cause fits that evidence, a control case that separates them, or it is\nstated as a hypothesis that names the reading or control that would settle it."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+canonical-text = "A statement that something caused a failure is a behavioural claim: it cites, in the same message, the\nevidence read and, where more than one cause fits that evidence, a control case that separates them, or it is\nstated as an inference that names the reading or control that would settle it."
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "detail"
 
 [[clause]]
@@ -735,7 +735,7 @@ source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 41
 end-line = 43
 canonical-text = "A claim about who can reach a resource, that it is exposed, public, private, or gated, names alongside it the\nvantage point of the check it rests on: where the check ran, its network route, and the access it carried,\nsuch as a held session, a credential, or an allowlisted source address."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "detail"
 
 [[clause]]
@@ -743,9 +743,9 @@ clause-id = "obsbeh.13"
 corpus-id = "obsbeh"
 source-path = ".aiqt/core/rules/accur-observe-before-asserting-behaviour.md"
 start-line = 43
-end-line = 50
-canonical-text = "A claim that names no audience, such\nas a bare claim that a resource is public or exposed, is about a client that holds no session, credential, or\nallowlisted address. A claim about what an audience can reach rests on a probe whose route and access match\nthat audience's own, so a probe that carries access the audience lacks, such as an operator session or an\nallowlisted source address, does not support it. A refused probe that matches the audience supports a claim\nthat the resource is private or gated to that audience on that route when the probe ran; a refused probe that\ndoes not match supports only a claim about that attempt. A claim with no such support is stated as unverified,\nnaming the probe that would settle it."
-source-digest = "1e01b5eb96406234a74d10fe14e182b56a6afd1f23019077988c22868a266f31"
+end-line = 51
+canonical-text = "A claim that names no audience, such\nas a bare claim that a resource is public or exposed, is about a client on the public internet that holds no\nsession, credential, or allowlisted address. A claim about what an audience can reach rests on a probe whose\nroute and access match that audience's own, so a probe that carries access the audience lacks, such as an\noperator session or an allowlisted source address, does not support it. A refused probe that matches the\naudience and whose refusal is shown to come from access control, as the paragraph above requires of a cause,\nsupports a claim that the resource was not reachable by that audience on that route when the probe ran; any\nother refused probe supports only a claim about that attempt. A claim with no such support is stated as an\ninference, naming the probe that would settle it."
+source-digest = "69c621fe6397a322884ac6ded790c492365fa5b6429627f122694dc30b50a849"
 layer = "detail"
 
 [[clause]]
