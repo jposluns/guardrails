@@ -144,29 +144,31 @@ if [ -n "${FIXTURE_SLEEP:-}" ]; then sleep "$FIXTURE_SLEEP"; fi
 if [ -n "${FIXTURE_EDIT:-}" ]; then printf 'edit\\n' >>a.txt; fi
 if [ -n "${FIXTURE_SIGNAL:-}" ]; then kill -TERM $$; fi
 WRITER='import os, shutil, sys, time
-mode, saved, log, done = sys.argv[1:5]
-if mode == "escape":
-    ready_r, ready_w = os.pipe()
-    if os.fork():
-        os.close(ready_w)
-        os.read(ready_r, 1)
-        os._exit(0)
-    os.close(ready_r)
-    os.setsid()
-    os.write(ready_w, b"x")
+mode, saved, log, done, polling, go, seconds = sys.argv[1:8]
+ready_r, ready_w = os.pipe()
+if os.fork():
     os.close(ready_w)
-deadline = time.monotonic() + 120
-while os.path.getsize(log) <= os.path.getsize(saved):
+    os._exit(0 if os.read(ready_r, 1) == b"x" else 4)
+os.close(ready_r)
+if mode == "escape":
+    os.setsid()
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    os.close(null)
+open(polling, "x").close()
+os.write(ready_w, b"x")
+os.close(ready_w)
+deadline = time.monotonic() + float(seconds)
+while os.path.getsize(log) <= os.path.getsize(saved) or (mode == "escape" and not os.path.exists(go)):
     if time.monotonic() >= deadline:
         sys.exit(3)
     time.sleep(0.05)
 shutil.copyfile(saved, log)
 open(done, "x").close()'
-if [ "${FIXTURE_WRITER:-}" = group ]; then
-    python3 -I -c "$WRITER" group "$FIXTURE_SAVED" "$FIXTURE_LOG" "$FIXTURE_DONE" &
-fi
-if [ "${FIXTURE_WRITER:-}" = escape ]; then
-    python3 -I -c "$WRITER" escape "$FIXTURE_SAVED" "$FIXTURE_LOG" "$FIXTURE_DONE"
+if [ "${FIXTURE_WRITER:-}" = group ] || [ "${FIXTURE_WRITER:-}" = escape ]; then
+    python3 -I -c "$WRITER" "$FIXTURE_WRITER" "$FIXTURE_SAVED" "$FIXTURE_LOG" "$FIXTURE_DONE" "$FIXTURE_POLLING" \\
+        "$FIXTURE_GO" "$FIXTURE_WRITER_SECONDS"
 fi
 exit "${FIXTURE_EXIT:-0}"
 """
@@ -282,6 +284,10 @@ def fixture(base, installed=True):
 def refused_commit(repo, before, done, text):
     """(refused, named): the commit failed and left HEAD, and its stderr names text."""
     return done.returncode != 0 and head(repo) == before, text in done.stderr
+
+
+V20_WRITER_SECONDS = 120  # the V20 writer's own bound: it gives up, copying nothing, this long after it starts polling
+V20_MARKER_SECONDS = 60  # the V20 row's bound: it waits this long for the released escaped writer's done-marker
 
 
 def wait_for_file(path, seconds):
@@ -651,11 +657,14 @@ def rows_class(base):
     # V20:the check runs in its own session and its process group is killed before the record is
     # written, so a writer it leaves behind in its group cannot rewrite the log; the flip pins residual R3, a writer
     # that leaves the group (setsid) and rewrites the log after the recorder's line. Every step is ordered on an
-    # event, never on a delay: the escaped writer's parent exits only once the writer is in its own session, the
-    # writer copies only once the log has grown past the saved bytes (the recorder's line is in), and the row
-    # commits only once the writer's done-marker exists (bounded; a missing marker fails the row). The group row
-    # orders on gate() returning: the recorder returns only once its group is gone (else cannot evaluate, exit 2),
-    # and gate() reads the recorder's stdout and stderr to their end, which a surviving writer would hold open.
+    # event, never on a delay. In both rows the writer's parent exits only once the writer has left its poll-loop
+    # marker (and, escaping, is in its own session with its stdio on /dev/null), so the check exits only after
+    # that. The group row orders on gate() returning: the recorder returns only once its group is gone (else
+    # cannot evaluate, exit 2), and gate() reads the recorder's stdout and stderr to their end, which a surviving
+    # group writer would hold open; the row then needs the poll-loop marker and no done-marker. The escaped writer
+    # holds no pipe of the recorder's, so gate() returns while it still lives; it copies only once the log has
+    # grown past the saved bytes (the recorder's line is in) and the row has released it after gate() returned,
+    # and the row commits only once its done-marker exists (bounded; a missing marker fails the row).
     for escape in (False, True):
         repo = fixture(base)
         stage(repo, "b.txt", "b\n")
@@ -663,12 +672,24 @@ def rows_class(base):
         saved = TMP / "v20-saved-{}.jsonl".format(escape)
         shutil.copyfile(log_path(repo), saved)
         marker = TMP / "v20-done-{}".format(escape)
+        polling = TMP / "v20-polling-{}".format(escape)
+        go = TMP / "v20-go-{}".format(escape)
         done = gate(repo, "run", extra={"FIXTURE_EXIT": "1", "FIXTURE_WRITER": "escape" if escape else "group",
                                         "FIXTURE_SAVED": str(saved), "FIXTURE_LOG": str(log_path(repo)),
-                                        "FIXTURE_DONE": str(marker)})
-        if escape and not wait_for_file(marker, 60):
-            FAILURES.append("V20/flip-escaped-writer-forges-residual: the escaped writer left no done-marker within "
-                            "60 s, so the row cannot judge the residual")
+                                        "FIXTURE_DONE": str(marker), "FIXTURE_POLLING": str(polling),
+                                        "FIXTURE_GO": str(go), "FIXTURE_WRITER_SECONDS": str(V20_WRITER_SECONDS)})
+        row = "V20/flip-escaped-writer-forges-residual" if escape else "V20/group-writer-killed"
+        if not polling.exists():
+            FAILURES.append(row + ": the writer never reached its poll loop, so the row cannot judge it")
+        if marker.exists():
+            FAILURES.append(row + ": the writer was done when gate() returned, so the row does not exercise "
+                            + ("a writer that outlives gate()" if escape else "a killed writer"))
+        if escape:
+            go.touch()
+            if not wait_for_file(marker, V20_MARKER_SECONDS):
+                FAILURES.append("{}: the escaped writer left no done-marker within {} s of its release (the writer "
+                                "itself gives up {} s after it starts polling), so the row cannot judge the "
+                                "residual".format(row, V20_MARKER_SECONDS, V20_WRITER_SECONDS))
         before = head(repo)
         result = commit(repo, "v20")
         if escape:
