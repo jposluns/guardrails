@@ -13,7 +13,9 @@ list each indexable page exactly once and nothing else, every <url> with a <loc>
 https origin and a <lastmod> that is a valid YYYY-MM-DD date, and no draft URL (the path /draft or a
 path under /draft/; a path such as /drafty or /drafts/old is not a draft URL and is refused as having
 no page). A page held for its Home link (HOME_LINK_PENDING) that the root's index.html does not link is
-not indexable yet: listing it is a finding, and once Home links it, it must be listed. The root's robots.txt must carry `Sitemap: https://<host>/sitemap.xml` exactly once. A
+not indexable yet: listing it is a finding, and once Home links it, it must be listed (home_unlinked and
+home_link_path say which links count; a Home that cannot be read, a dangling symlink included, is
+cannot-evaluate). The root's robots.txt must carry `Sitemap: https://<host>/sitemap.xml` exactly once. A
 missing sitemap or robots file, a sitemap or robots path that is not a regular file, and each of
 those defects are findings (exit 1). An input that cannot be stat'ed or read, an unwalkable
 directory, a root with no indexable page, an input over MAX_BYTES, a non-UTF-8 input (decoded
@@ -36,10 +38,12 @@ if tuple(sys.version_info[:2]) < (3, 14):
     os._exit(2)
 
 import datetime
+import html.parser
 import os
 import re
 import stat
 import tempfile
+import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -59,7 +63,8 @@ UNINDEXED_DIRS = ("draft", "downloads")
 # entries in the same step, so while the root's index.html carries no link to one of them the sitemap must
 # not list it; once Home links it, it is an indexable page like any other and must be listed.
 HOME_LINK_PENDING = ("/about/", "/details/")
-HREF_RE = re.compile(r'<a\b[^>]*\bhref="([^"]*)"')
+# The elements whose href attribute is a followable link (HTML hyperlinks: <a> and <area>).
+LINK_TAGS = ("a", "area")
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -102,17 +107,66 @@ def indexable_pages(site_dir):
     return sorted(paths)
 
 
+class _HomeLinks(html.parser.HTMLParser):
+    """The href values of the <a> and <area> start tags of a page, in document order (the first href of a
+    tag, as a browser takes it). Comments, script and style text, and other attributes such as data-href are
+    not links and are not collected; base_href records whether the page carries a <base href>."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.hrefs = []
+        self.base_href = False
+
+    def handle_starttag(self, tag, attrs):
+        hrefs = [value for name, value in attrs if name == "href"]
+        if tag == "base" and hrefs:
+            self.base_href = True
+        if tag in LINK_TAGS and hrefs and hrefs[0] is not None:
+            self.hrefs.append(hrefs[0])
+
+
+def home_link_path(href, host):
+    """The URL path an href on the root's Home page (https://<host>/) links on the root's own origin, or None
+    for a link elsewhere. Every relative form resolves against Home's own URL as RFC 3986 section 5 (Python's
+    urljoin) does: a path-relative href (about/, ./about/, ../about/), a root-relative one (/about/), a
+    query-only or fragment-only one, and a protocol-relative one (//<host>/about/). The origin matches when the
+    scheme is https, the host is <host> in any letter case, the port is absent or 443, and there is no user
+    information. The ?query and #fragment are dropped, and a trailing index.html names its directory."""
+    url = urllib.parse.urljoin("https://{}/".format(host), href.strip(" \t\n\r\f"))
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if (parts.scheme != "https" or parts.hostname != host.lower() or port not in (None, 443)
+            or parts.username is not None or parts.password is not None):
+        return None
+    path = parts.path or "/"
+    if path.endswith("/index.html"):
+        path = path[:-len("index.html")]
+    return path
+
+
 def home_unlinked(site_dir, host, pending, where="index.html"):
-    """The paths in pending that the root's index.html does not link (a root-relative href, or one on the
-    root's own https origin, with any #fragment or ?query dropped); every one of them when there is no
-    index.html. CannotEvaluate on an index.html that cannot be read or decoded."""
+    """The paths in pending that the root's index.html does not link: an <a> or <area> href, parsed with
+    html.parser and normalized by home_link_path, links a pending /x/ when its path is /x/ or /x (the same
+    directory without its trailing slash). Every pending path when index.html does not exist.
+    CannotEvaluate on an index.html that cannot be read (a dangling symlink included), is larger than
+    MAX_BYTES, is not UTF-8, or carries a <base href> (which would change how its relative links resolve)."""
     if not pending:
         return []
-    origin = "https://{}".format(host)
+    home = Path(site_dir) / "index.html"
     try:
-        data = _read_bytes(Path(site_dir) / "index.html")
+        data = _read_bytes(home)
     except FileNotFoundError:
-        return list(pending)
+        # open() reports a dangling symlink as missing; only a path with no directory entry is absent.
+        try:
+            os.lstat(home)
+        except FileNotFoundError:
+            return list(pending)
+        except OSError as exc:
+            raise CannotEvaluate("{}: cannot stat ({})".format(where, exc)) from None
+        raise CannotEvaluate("{}: unreadable (a symlink to nothing)".format(where))
     except OSError as exc:
         raise CannotEvaluate("{}: unreadable ({})".format(where, exc)) from None
     if len(data) > MAX_BYTES:
@@ -121,11 +175,16 @@ def home_unlinked(site_dir, host, pending, where="index.html"):
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise CannotEvaluate("{}: not UTF-8 ({})".format(where, exc)) from None
+    parser = _HomeLinks()
+    parser.feed(text)
+    parser.close()
+    if parser.base_href:
+        raise CannotEvaluate("{}: carries a <base href>, so its relative links cannot be resolved".format(where))
     linked = set()
-    for href in HREF_RE.findall(text):
-        if href.startswith(origin + "/"):
-            href = href[len(origin):]
-        linked.add(re.split(r"[?#]", href, maxsplit=1)[0])
+    for href in parser.hrefs:
+        path = home_link_path(href, host)
+        if path is not None:
+            linked.update((path, path if path.endswith("/") else path + "/"))
     return [path for path in pending if path not in linked]
 
 
@@ -517,6 +576,56 @@ def _fixture_cases():
         "site/sitemap.xml": _sitemap("aiqt.ai", held_entries)}))
     check("held/foreign-link-not-home-link", _one_finding(result, "which Home does not link yet"), result)
 
+    # The Home link forms one at a time, through home_unlinked on a lone index.html: each real <a> or <area>
+    # link to /held/ on the root's own origin counts, whatever its quoting, case, relative form, port 443,
+    # query or index.html; a comment, a data-href, script text, a <link> and another origin do not.
+    def home_case(body):
+        with tempfile.TemporaryDirectory(prefix="sitemap-selftest-") as tmp:
+            home = Path(tmp) / "index.html"
+            if body == "dangling symlink":
+                os.symlink(Path(tmp) / "nowhere.html", home)
+            elif body is not None:
+                home.write_bytes(body.encode("utf-8") if isinstance(body, str) else body)
+            try:
+                return home_unlinked(tmp, "aiqt.ai", ("/held/",))
+            except CannotEvaluate as exc:
+                return "cannot evaluate: " + str(exc)
+
+    for name, body in (("home/root-relative-query", '<a href="/held/?x=1">H</a>'),
+                       ("home/relative", '<a href="held/">H</a>'),
+                       ("home/dot-relative", '<a href="./held/">H</a>'),
+                       ("home/dotdot-relative", '<a href="../held/">H</a>'),
+                       ("home/relative-query", '<a href="held/?x=1#y">H</a>'),
+                       ("home/protocol-relative", '<a href="//aiqt.ai/held/">H</a>'),
+                       ("home/no-trailing-slash", '<a href="/held">H</a>'),
+                       ("home/index-html", '<a href="/held/index.html">H</a>'),
+                       ("home/single-quoted", "<a class='c' href='/held/'>H</a>"),
+                       ("home/unquoted", "<a href=/held/>H</a>"),
+                       ("home/uppercase-tag", '<A HREF="/held/">H</A>'),
+                       ("home/port-443", '<a href="https://aiqt.ai:443/held/">H</a>'),
+                       ("home/uppercase-host", '<a href="https://AIQT.ai/held/">H</a>'),
+                       ("home/area", '<map name="m"><area href="/held/" alt="H"></map>')):
+        got = home_case(body)
+        check(name, got == [], got)
+    for name, body in (("home/comment-not-link", '<!-- <a href="/held/">H</a> -->'),
+                       ("home/data-href-not-link", '<a data-href="/held/">H</a>'),
+                       ("home/script-text-not-link", "<script>var s = '<a href=\"/held/\">';</script>"),
+                       ("home/link-element-not-link", '<link rel="next" href="/held/">'),
+                       ("home/http-not-own-origin", '<a href="http://aiqt.ai/held/">H</a>'),
+                       ("home/other-port-not-own-origin", '<a href="https://aiqt.ai:8443/held/">H</a>'),
+                       ("home/userinfo-not-own-origin", '<a href="https://u@aiqt.ai/held/">H</a>'),
+                       ("home/deeper-path-not-link", '<a href="/held/x/">H</a>'),
+                       ("home/missing-holds", None)):
+        got = home_case(body)
+        check(name, got == ["/held/"], got)
+    for name, body, needle in (("home/dangling-symlink-cannot-evaluate", "dangling symlink", "symlink to nothing"),
+                               ("home/oversized-cannot-evaluate", " " * (MAX_BYTES + 1), "larger than"),
+                               ("home/not-utf8-cannot-evaluate", b'<a href="/held/">\xff</a>', "not UTF-8"),
+                               ("home/base-href-cannot-evaluate", '<base href="/x/"><a href="held/">H</a>',
+                                "<base href>")):
+        got = home_case(body)
+        check(name, isinstance(got, str) and got.startswith("cannot evaluate: ") and needle in got, got)
+
     got = [_main_exit(argv) for argv in (["--bogus"], ["--self-test", "--bogus"],
                                          ["--execution-report", "relative/report"])]
     check("refuse/unrecognized-argument", got == [2, 2, 2], got)
@@ -558,7 +667,10 @@ def _self_test():
           "unexpected urlset child and a <url> without exactly one <loc> and one <lastmod> are "
           "cannot-evaluate; an unrecognized argument exits 2; the size bound holds one byte under, at and "
           "over; a page held for its Home link fails when listed before Home links it and when missing "
-          "after; the live tree passes and lists no held page)".format(len(EXECUTED)))
+          "after; Home's <a> and <area> links count in every own-origin form, while a comment, a data-href, "
+          "script text, a <link> and another origin do not; a Home that is a dangling symlink, oversized, not "
+          "UTF-8 or carries a <base href> is cannot-evaluate; the live tree passes and lists no held page)".format(
+              len(EXECUTED)))
     return 0
 
 

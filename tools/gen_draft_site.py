@@ -4939,6 +4939,24 @@ def _self_test_cases(fixture_root):
                                  r'<h2 id="{0}"><a href="/install/#{0}">'.format(family), pointer) is not None
                    for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio", "other")),
            pointer.split('id="pick"', 1)[-1][:300])
+    # The pointer's general step-by-step link stays on the page (#pick), so the URL keeps its ?ai=<family> and
+    # select.js keeps the selection; a link to /install/#pick would load another page without it.
+    expect("pointer/general-link-keeps-selection",
+           '<p><a href="#pick">Step-by-step instructions for each assistant</a>' in pointer
+           and 'href="/install/#pick"' not in pointer,
+           pointer.split('<main id="main-content">', 1)[-1][:300])
+    # Home and About state only what the install page states about each assistant: it has steps for each, every
+    # last verified date is pending, and four are not yet tested (install.toml status paragraph), never that
+    # AIQT "installs in" them.
+    status = ("Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio "
+              "have not yet been tested against AIQT.")
+    for target in ("site/index.html", "site/about/index.html"):
+        expect("install-claim/matches-install-page " + target,
+               status in live_outputs[target] and status in live_outputs["site/install/index.html"]
+               and "installs in" not in live_outputs[target])
+    # The 404 page has no Next block, so its lead names and links Home (site template: the 404 page names Home).
+    expect("404/names-home", '<p class="lead">Return to <a href="/">Home</a>.' in live_outputs["site/404.html"]
+           and '<div class="next">' not in live_outputs["site/404.html"])
     for target in ("site/index.html", "site/404.html"):
         expect("parent/omitted " + target,
                '<main id="main-content">\n<div class="wrap"><p><a ' not in live_outputs[target])
@@ -5330,6 +5348,14 @@ def _self_test_cases(fixture_root):
     expect("component/section-family", family_section == (
         '<section data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2 id="claude">H</h2>\n</section>'),
         family_section)
+    # A family section without the id that names its family is refused cleanly (not a KeyError).
+    try:
+        rendered('component = "section"\nlbl = "Claude"\nheading = "H"\nfamily = true\n')
+        got = "rendered"
+    except Exception as exc:
+        got = "{}: {}".format(type(exc).__name__, exc)
+    expect("component/section-family-needs-id", got.startswith("RefusedPage: ")
+           and "a family section needs the id that names its family" in got, got)
     entry = rendered('component = "entry"\nlbl = "Entry 1"\nid = "d-1"\nheading = "H"\nclaim = "C"\n'
                      'limitation = "L"\nevidence = "E"\n')
     expect("component/entry", entry == (

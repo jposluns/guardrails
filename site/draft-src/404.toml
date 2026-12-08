@@ -1,6 +1,6 @@
-# The aiqt.ai draft 404 page: the label, the fixed heading, a lead naming what the top bar links to and the
-# logo-only rail (template specification section 7.17). It has no Next block (site template, Inner pages and
-# site map).
+# The aiqt.ai draft 404 page: the label, the fixed heading, a lead that links Home and names what the top bar
+# links to, and the logo-only rail (template specification section 7.17). The lead names Home itself, since the
+# page has no Next block (site template, Inner pages and site map: the 404 page names Home, and omits Next).
 path = "404.html"
 title = "Page not found"
 kind = "document"
@@ -10,4 +10,4 @@ description = "That page could not be found."
 
 [[body]]
 component = "lead"
-html = "Install, The standard, The 5 rules and Mappings are linked from the bar above."
+html = "Return to <a href=\"$BASE/\">Home</a>. Install, The standard, The 5 rules and Mappings are linked from the bar above."

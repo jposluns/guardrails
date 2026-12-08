@@ -17,9 +17,12 @@ label = "Provisional"
 heading = "Install the AIQT skill, step by step"
 description = "Step-by-step instructions for each assistant, and the instruction file for assistants without skills."
 
+# The step-by-step line links this page's own picker (#pick), not /install/#pick: a same-page fragment keeps the
+# page's ?ai=<family> and the selection select.js made from it, which a link to another page would drop. The
+# chosen family's heading below then links its section of /install/, where the #<family> selects it again.
 [[body]]
 component = "prose"
-html = '''<p><a href="$BASE/install/#pick">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
+html = '''<p><a href="#pick">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>'''
 
 [[body]]
 component = "label"
