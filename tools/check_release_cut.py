@@ -455,8 +455,15 @@ def oid(raw, label):
 
 
 def resolve(root, ref):
+    # A fully qualified ref (the protected refs/remotes/origin/<branch> context builds) is read with
+    # show-ref --verify --hash, that exact ref and no other: rev-parse of an absent refs/remotes/x falls
+    # through git's short-name order to a planted refs/tags/refs/remotes/x. An absent ref is refused.
+    spec = ref
+    if ref.startswith("refs/"):
+        spec = oid(one_line(git(root, "show-ref", "--verify", "--hash", ref),
+                            "show-ref " + ref).encode(), ref)
     value = one_line(git(root, "rev-parse", "--verify", "--end-of-options",
-                         ref + "^{commit}"), "resolve " + ref)
+                         spec + "^{commit}"), "resolve " + ref)
     return oid(value.encode(), ref)
 
 

@@ -143,13 +143,18 @@ def _bind_remote(root, revision, kind):
     unchanged when it does not start with origin/. git's short-name order tries $GIT_DIR/<name>,
     refs/<name>, refs/tags/<name> and refs/heads/<name> before refs/remotes/<name>, so a tag or local
     branch called origin/<branch> would silently replace the protected line, and --quiet hides git's
-    ambiguity warning. A short name git does not take to exactly refs/remotes/origin/<branch> (or, for a
-    symbolic ref such as the default origin/HEAD, to where that ref points) is cannot-evaluate (exit 2)."""
+    ambiguity warning. An absent refs/remotes/origin/<branch> (which also refuses a suffixed name such as
+    origin/main~1, since no ref has that name), or a short name git does not take to exactly that ref (or,
+    for a symbolic ref such as the default origin/HEAD, to where that ref points), is cannot-evaluate
+    (exit 2)."""
     if not revision.startswith("origin/"):
         return revision
     full = "refs/remotes/" + revision
     if _git(root, "show-ref", "--verify", "--quiet", full).returncode != 0:
-        return full
+        raise CannotEvaluate(
+            "{} ref {!r} does not resolve: {} does not exist (a suffixed name such as origin/main~1 is "
+            "refused too); fetch it, repair origin/HEAD with: git remote set-head origin --auto, or pass "
+            "--protected".format(kind, revision, full))
     named = _git(root, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options",
                  revision)
     accepted = {full}
@@ -164,11 +169,29 @@ def _bind_remote(root, revision, kind):
     return full
 
 
+def _exact_ref_oid(root, full):
+    """The object id the fully qualified ref `full` holds, read with show-ref --verify --hash (that exact
+    ref name and no other), or None when there is no such ref. rev-parse of an absent refs/remotes/x falls
+    through git's short-name order to refs/tags/refs/remotes/x or refs/heads/refs/remotes/x."""
+    probe = _git(root, "show-ref", "--verify", "--hash", full)
+    oid = probe.stdout.strip() if probe.returncode == 0 else ""
+    if len(oid) in (40, 64) and all(c in "0123456789abcdef" for c in oid):
+        return oid
+    return None
+
+
 def _resolve_commit(root, revision, kind):
     revision = _bind_remote(root, revision, kind)
+    spec = revision
+    if revision.startswith("refs/"):
+        spec = _exact_ref_oid(root, revision)
+        if spec is None:
+            raise CannotEvaluate(
+                "{} ref {!r} does not exist (show-ref --verify found no ref of exactly that name)".format(
+                    kind, revision))
     probe = _git(
         root, "rev-parse", "--verify", "--quiet", "--end-of-options",
-        "{}^{{commit}}".format(revision),
+        "{}^{{commit}}".format(spec),
     )
     if probe.returncode != 0:
         if kind == "protected":
@@ -1510,6 +1533,38 @@ def self_test(_vectors=True):
         _fixture_git(v5a, "tag", "-d", "origin/main", "origin/HEAD")
         _fixture_git(v5a, "branch", "origin/main", fork)
         case("V5a origin/main shadowed by a local branch", 2, v5a, "origin/main", feature, 2)
+        _fixture_git(v5a, "branch", "-D", "origin/main")
+        # V5b: a suffixed short name names no ref, so it is refused even though git could resolve it
+        # through the remote-tracking ref.
+        case("V5b suffixed origin/main~1", 2, v5a, "origin/main~1", feature, 2)
+        case("V5b suffixed origin/main^{commit}", 2, v5a, "origin/main^{commit}", feature, 2)
+        # V5c: with core.warnAmbiguousRefs=false in the repository config git names the tag instead of
+        # warning; the stdout comparison still refuses the shadowed short name.
+        _fixture_git(v5a, "tag", "origin/main", fork)
+        _fixture_git(v5a, "config", "core.warnAmbiguousRefs", "false")
+        case("V5c origin/main shadowed by a tag, warnAmbiguousRefs=false", 2, v5a, "origin/main", feature, 2)
+        _fixture_git(v5a, "config", "--unset", "core.warnAmbiguousRefs")
+        _fixture_git(v5a, "tag", "-d", "origin/main")
+        # V5d: an absent refs/remotes/origin/<name> must not fall through git's short-name order to a
+        # planted refs/tags/refs/remotes/origin/<name> or refs/heads/refs/remotes/origin/<name> at the fork
+        # (a lag-0 PASS); the short name, the full ref and the default origin/HEAD are all refused.
+        _fixture_git(v5a, "update-ref", "refs/tags/refs/remotes/origin/gone", fork)
+        case("V5d absent origin/gone beside refs/tags/refs/remotes/origin/gone", 2, v5a, "origin/gone",
+             feature, 2)
+        case("V5d absent full refs/remotes/origin/gone beside the planted tag", 2, v5a,
+             "refs/remotes/origin/gone", feature, 2)
+        # V5e: the binding itself refuses an absent full ref and a suffixed name (not only the later
+        # show-ref --hash read), so neither layer alone carries the refusal.
+        for name in ("origin/gone", "origin/main~1"):
+            try:
+                _bind_remote(v5a, name, "protected")
+                failures.append("V5e _bind_remote({!r}) returned instead of refusing".format(name))
+            except CannotEvaluate:
+                pass
+        _fixture_git(v5a, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        _fixture_git(v5a, "update-ref", "refs/heads/refs/remotes/origin/HEAD", fork)
+        case("V5d absent default origin/HEAD beside refs/heads/refs/remotes/origin/HEAD", 2, v5a, None,
+             feature, 2)
 
         # V6: the candidate revision does not exist.
         case("V6 missing head", 2, v1, "refs/heads/protected", "refs/heads/no-such-head")

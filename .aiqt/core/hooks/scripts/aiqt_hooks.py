@@ -43428,7 +43428,31 @@ def _orch_register_authority(root, path):
             try:
                 # read as bytes and decoded below as strict UTF-8, never by the locale, exactly as
                 # the git show read is
-                base = subprocess.run(["git", "-C", root, "merge-base", "HEAD", "origin/HEAD"],
+                # bind origin/HEAD to refs/remotes/origin/HEAD as check_mistakes_register's
+                # verify_append_only does: the full ref must exist, git's short-name lookup must take
+                # origin/HEAD to exactly it (or its symbolic target), and the object id is read with
+                # show-ref --verify --hash so a tag or branch of the same name cannot move the authority
+                full_head = "refs/remotes/origin/HEAD"
+                shown = subprocess.run(["git", "-C", root, "show-ref", "--verify", "--hash", full_head],
+                                       capture_output=True, timeout=10, env=env)
+                authority = shown.stdout.decode("ascii", "replace").strip() if shown.returncode == 0 else ""
+                if len(authority) not in (40, 64) or any(c not in "0123456789abcdef" for c in authority):
+                    return ("hold", "cannot compute the register authority: {} does not "
+                            "exist".format(full_head), None)
+                named = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet",
+                                        "--symbolic-full-name", "--end-of-options", "origin/HEAD"],
+                                       capture_output=True, timeout=10, env=env)
+                accepted = {full_head}
+                target = subprocess.run(["git", "-C", root, "symbolic-ref", "--quiet", full_head],
+                                        capture_output=True, timeout=10, env=env)
+                target_name = target.stdout.decode("utf-8", "replace").strip() if target.returncode == 0 else ""
+                if target_name:
+                    accepted.add(target_name)
+                if named.returncode != 0 or named.stdout.decode("utf-8", "replace").strip() not in accepted:
+                    return ("hold", "cannot compute the register authority: origin/HEAD is ambiguous or "
+                            "does not name {} (a tag, local branch or other ref of the same short name "
+                            "shadows it)".format(full_head), None)
+                base = subprocess.run(["git", "-C", root, "merge-base", "HEAD", authority],
                                       capture_output=True, timeout=10, env=env)
                 if base.returncode != 0:
                     return ("hold", "no computable merge-base with origin/HEAD", None)

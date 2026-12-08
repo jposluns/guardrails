@@ -721,10 +721,12 @@ def _bind_remote(root, ref, label):
                               "--end-of-options", ref]), label).strip()
     accepted = {full}
     try:
-        accepted.add(_text(_git(root, ["symbolic-ref", "--quiet", full]), label).strip())
+        target = _text(_git(root, ["symbolic-ref", "--quiet", full]), label).strip()
     except GateError:
-        pass
-    if named not in accepted:
+        target = ""
+    if target:
+        accepted.add(target)
+    if not named or named not in accepted:
         raise GateError("{} {!r} is ambiguous or does not name {} (a tag, local branch or other ref of "
                         "the same short name shadows it, or it is not a plain branch name); pass the "
                         "fully qualified ref {}".format(label, ref, full, full))

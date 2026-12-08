@@ -565,8 +565,18 @@ def _git_lines(root, what, *args):
 
 
 def _resolve_commit(root, revision, what):
+    spec = revision
+    if revision.startswith("refs/"):
+        # that exact ref and no other: rev-parse of an absent refs/remotes/x falls through git's
+        # short-name order to a planted refs/tags/refs/remotes/x
+        shown = _git_lines(root, "{} {!r} does not resolve to a commit (no ref of exactly that "
+                                 "name)".format(what, revision),
+                           "show-ref", "--verify", "--hash", revision)
+        if len(shown) != 1 or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", shown[0]):
+            raise CannotEvaluate("{} {!r} did not read as one object id".format(what, revision))
+        spec = shown[0]
     lines = _git_lines(root, "{} {!r} does not resolve to a commit".format(what, revision),
-                       "rev-parse", "--verify", "--quiet", "--end-of-options", revision + "^{commit}")
+                       "rev-parse", "--verify", "--quiet", "--end-of-options", spec + "^{commit}")
     if len(lines) != 1:
         raise CannotEvaluate("{} {!r} did not resolve to one commit".format(what, revision))
     return lines[0]
@@ -588,8 +598,9 @@ def _bind_remote(root, revision):
                  revision)
     accepted = {full}
     target = _git(root, "symbolic-ref", "--quiet", full)
-    if target.returncode == 0:
-        accepted.add(target.stdout.decode("utf-8", "backslashreplace").strip())
+    target_name = target.stdout.decode("utf-8", "backslashreplace").strip() if target.returncode == 0 else ""
+    if target_name:
+        accepted.add(target_name)
     if named.returncode != 0 or named.stdout.decode("utf-8", "backslashreplace").strip() not in accepted:
         raise CannotEvaluate("protected branch {!r} is ambiguous or does not name {} (a tag, local branch "
                              "or other ref of the same short name shadows it, or it is not a plain branch "

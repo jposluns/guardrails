@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "13929cb5bd27976e95823cfc5c390a39d04afe92868ec68f4c14fc1a07990f34"
+tree-sha256 = "773612c00a7bc8b6e0c771040866dafcb195aa6cc928d41b2e0f51cada820e96"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3783923
-sha256 = "065cbc7ea14b279b1f216c3203562bf35bdad0e891e7728d23f9992af2dc5575"
+bytes = 3786000
+sha256 = "94aa55fc9d1173b753f72799ca787d79c7b26596704fb749e89e491c73f587de"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -3197,8 +3197,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3783923
-sha256 = "065cbc7ea14b279b1f216c3203562bf35bdad0e891e7728d23f9992af2dc5575"
+bytes = 3786000
+sha256 = "94aa55fc9d1173b753f72799ca787d79c7b26596704fb749e89e491c73f587de"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -3872,8 +3872,8 @@ sha256 = "632a0fc45395b18469da36ef6c5f2e70c9852fbb4b95dba967de756a722d1ac5"
 
 [[sources]]
 path = "tools/check_branch_root.py"
-bytes = 96336
-sha256 = "0dd12a537226d2407d11f2ff7fcbc269bb1211a96b8f96f8b7c190199a46d7c5"
+bytes = 99947
+sha256 = "de3d53508b266a12f7f32099f4a71c62df5bf77f3110db89a2bdf0feb421ff43"
 
 [[sources]]
 path = "tools/check_brief_capability.py"
@@ -4082,8 +4082,8 @@ sha256 = "b23add3b35c8fc07b016318a407633ebb6e06ac04c7e285c328e6ae5913ba0d0"
 
 [[sources]]
 path = "tools/check_record_sections.py"
-bytes = 318466
-sha256 = "dc285dfef3b1211ee1451e2357432825b1ce0f271ba5902ea806f06a873b4a7a"
+bytes = 318525
+sha256 = "d5791db7e928ab640434c8592a1136de5d905a40e4871eb9e886a03f2ea1bae0"
 
 [[sources]]
 path = "tools/check_reference_facts.py"
@@ -4097,8 +4097,8 @@ sha256 = "a279ed109e8777ab6f99dd03c247d8528d5595ab9aff09ecf4e9bae851bbd3a4"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 331286
-sha256 = "9b235f066c36193d17264849d1210df6deef43a12ac3ec4ec1dccb4d952900fb"
+bytes = 331782
+sha256 = "baffc4f1901053224801150077c8907f59f5af71e02da61a913c722c93cf5e61"
 
 [[sources]]
 path = "tools/check_release_delta.py"
@@ -4112,8 +4112,8 @@ sha256 = "35b6629e1226e249a2726d76652873f5368327f50dc1933576cea995c3029fd5"
 
 [[sources]]
 path = "tools/check_review_labels.py"
-bytes = 322359
-sha256 = "4b4e7e39956d3d6092ae915e784f29e9770d362bc09a4edb93a0bceac574fe08"
+bytes = 323069
+sha256 = "6afd9047d21a157792ccafddc57f01f35474bd2a1cad0407f8f599b2e498f18a"
 
 [[sources]]
 path = "tools/check_rule_placement.py"
