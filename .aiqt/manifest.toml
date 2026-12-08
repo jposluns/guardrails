@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "de48af95bda2478747d117df03c7fe89a9ea8082900244a052e938b473ee9836"
+tree-sha256 = "a02bd0ed3776014d284d32df8d5baa6cf04c63a051e1883cbb2b3a63fb2647c3"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3152,8 +3152,8 @@ sha256 = "5f13d71937d37efa09894c7176e98c1a94dbb2271143f155a56e051562b121bc"
 
 [[sources]]
 path = "opf/tools/opf.py"
-bytes = 1482945
-sha256 = "6c7b6de050a9570c136bfb58565eed5b1fa0d95e65c931e91fc6e8c6d98e689a"
+bytes = 1485764
+sha256 = "72b3277dbf380b1ee591e71655d9ba68916781d620a0b3a63cbc6d9b84f5c217"
 
 [[sources]]
 path = "opf/tools/run_all_checks.sh"

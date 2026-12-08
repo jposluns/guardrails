@@ -4359,6 +4359,21 @@ def _watchdog_deadline_case(mode, unestablished=None):
                             [(cancelled or start) + _opf_emit._FIXTURE_CLEANUP_GRACE])
         cleanup_ok = (all(row[1] <= row[2] for row in drains)
                       and finished <= cleanup_limit + _DEADLINE_RECEIPT_ALLOWANCE)
+        if not child:
+            # No guardian was forked (a pre-fork setup refusal, a refused fork, or a
+            # launch wait that expired before the fork returned): nothing was
+            # exercised and no child exists to reap. A recorded fault row (cancel,
+            # drain or child-timer) with no owned child is a failure; otherwise it
+            # is no verdict, naming its cause, as for an unestablished run below.
+            if rows:
+                print("opf watchdog deadline:", mode, "FAIL no child was forked, yet rows",
+                      json.dumps(rows), "result", result)
+                return EXIT_FINDING
+            if unestablished is not None:
+                return unestablished
+            print(_WATCHDOG_CANNOT_EVALUATE + " (deadline/" + mode + ": no child was forked; "
+                  "run_bounded returned " + repr(result) + ")")
+            return EXIT_OK  # the marker above makes this CANNOT-EVALUATE, not a pass
         # The helper owns cleanup. A diagnostic never sends another signal.
         reaped = _opf_emit._fixture_child_reaped(child[0])
         os.set_blocking(started_r, False)
@@ -5862,6 +5877,37 @@ def _watchdog_completion_case(mode, tree=None):
         with patch.object(emit, "_fixture_signal", census_only), \
                 patch.object(runner_module, "_DEADLINE_EXECUTION_BOUND", 1.6):
             assert flipped("transient-census") == EXIT_FINDING
+    elif mode == "deadline-no-child":
+        # A deadline run that forked no child (here a refused fork) is no
+        # verdict naming that cause, never an IndexError failure and never a
+        # pass; with a fault row recorded and no owned child it is a failure.
+        import contextlib
+        import errno
+        import io
+
+        def refused_fork():
+            raise BlockingIOError(errno.EAGAIN, "INJECTED-FORK-REFUSAL")
+        unestablished = object()
+        with patch.object(os, "fork", refused_fork), \
+                contextlib.redirect_stdout(io.StringIO()):
+            got = _watchdog_deadline_case("pipe-stall", unestablished=unestablished)
+        assert got is unestablished, got
+        buffer = io.StringIO()
+        with patch.object(os, "fork", refused_fork), contextlib.redirect_stdout(buffer):
+            rc = _watchdog_deadline_case("pipe-stall")
+        out = buffer.getvalue()
+        assert _watchdog_completion_verdict(rc, out) == "cannot-evaluate", (rc, out)
+        assert "no child was forked" in out and "INJECTED-FORK-REFUSAL" in out, out
+
+        def drained_no_fork(thunk, **kwargs):
+            emit._fixture_drain(0, deadline=0)          # the case's recording hook
+            return "SETUP-ERROR:INJECTED"
+        buffer = io.StringIO()
+        with patch.object(emit, "_fixture_drain", lambda *args, **kwargs: None), \
+                patch.object(emit, "run_bounded", drained_no_fork), \
+                contextlib.redirect_stdout(buffer):
+            rc = _watchdog_deadline_case("pipe-stall")
+        assert rc == EXIT_FINDING, (rc, buffer.getvalue())
     elif mode == "subject-setup":
         real_subreaper, real_setsid = emit._fixture_subreaper, os.setsid
         in_guardian = [False]
@@ -16604,8 +16650,8 @@ def _watchdog_regression_self_test():
                         "nested-timeout", "nested-cancel", "nested-orders",
                         "no-signal-echild",
                         "guardian-error", "empty-children", "bounded-diagnostics",
-                        "cleanup-budget", "deadline-flips", "subject-setup",
-                        "overdue-success", "launch-ownership", "launch-cancel",
+                        "cleanup-budget", "deadline-flips", "deadline-no-child",
+                        "subject-setup", "overdue-success", "launch-ownership", "launch-cancel",
                         "fd-hygiene-total", "nested-keep", "fd-census",
                         "subject-gc", "guardian-preload", "subject-receipt",
                         "subject-ack", "subject-orphan", "pdeathsig",
@@ -16710,6 +16756,9 @@ def _watchdog_regression_self_test():
          + 6 * _TREE_STARTUP_BACKSTOP + 4 * _TREE_VECTOR_BACKSTOP),
         ("no-signal-echild", 15), ("guardian-error", 48), ("empty-children", 48),
         ("bounded-diagnostics", 66), ("cleanup-budget", 21), ("deadline-flips", 77),
+        # deadline-no-child: two refused-fork fixture calls, each charged its
+        # allowance (its stubbed third call makes no bounded wait).
+        ("deadline-no-child", 2 * _deadline_case_budget(_DEADLINE_CASE_TIMEOUT)),
         ("subject-setup", 22), ("overdue-success", 161.0 + 0.01), ("launch-ownership", 60),
         ("launch-cancel", 33), ("fd-hygiene-total", 92), ("nested-keep", 108),
         ("fd-census", 48), ("subject-gc", 32), ("guardian-preload", 20),
