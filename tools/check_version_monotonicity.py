@@ -79,7 +79,9 @@ row (see layer_d).
 
 Baseline resolution (Layer A), in precedence order:
   1. an explicit --base REF flag (what CI passes);
-  2. with no flag, `git merge-base HEAD origin/main`;
+  2. with no flag, `git merge-base HEAD refs/remotes/origin/main`;
+  A short origin/<branch> (the default included) is bound to refs/remotes/origin/<branch> and refused
+  (exit 2) when git's short-name lookup does not take it to exactly that ref (a same-named tag or branch);
   3. if no baseline resolves, exit 2 with a remediation message (never a silent "nothing to compare, pass").
 Three distinguishable NON-error states are each printed explicitly and contribute exit 0:
   - the baseline ref resolves but changelog.toml is absent there (introduced since base);
@@ -184,7 +186,32 @@ def _is_root_commit(root):
     return False
 
 
+def _bind_remote(root, ref):
+    """The fully qualified ref a short origin/<branch> names, refs/remotes/origin/<branch>, or ref unchanged
+    when it does not start with origin/. git's short-name order tries $GIT_DIR/<name>, refs/<name>,
+    refs/tags/<name> and refs/heads/<name> before refs/remotes/<name>, so a tag or local branch called
+    origin/<branch> would silently replace the remote-tracking baseline, and --quiet hides git's ambiguity
+    warning. A short name git does not take to exactly refs/remotes/origin/<branch> (or, for a symbolic
+    ref such as origin/HEAD, to where that ref points) is refused (GateError, exit 2); pass the full ref."""
+    if not ref.startswith("origin/"):
+        return ref
+    full = "refs/remotes/" + ref
+    if _git(root, ["show-ref", "--verify", "--quiet", full]).returncode != 0:
+        raise GateError("baseline ref {!r} does not resolve: {} does not exist".format(ref, full))
+    named = _git(root, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", ref])
+    accepted = {full}
+    target = _git(root, ["symbolic-ref", "--quiet", full])
+    if target.returncode == 0 and target.stdout.strip():
+        accepted.add(target.stdout.strip())
+    if named.returncode != 0 or named.stdout.strip() not in accepted:
+        raise GateError("baseline ref {!r} is ambiguous or does not name {} (a tag, local branch or other "
+                        "ref of the same short name shadows it, or it is not a plain branch name); pass "
+                        "the fully qualified ref {}".format(ref, full, full))
+    return full
+
+
 def _resolve_commit(root, ref):
+    ref = _bind_remote(root, ref)
     proc = _git(root, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
     if proc.returncode != 0:
         raise GateError("cannot resolve baseline ref {!r} to a commit".format(ref))
@@ -192,10 +219,14 @@ def _resolve_commit(root, ref):
 
 
 def _default_base(root):
-    proc = _git(root, ["merge-base", "HEAD", "origin/main"])
+    try:
+        full = _bind_remote(root, "origin/main")
+    except GateError as exc:
+        raise GateError("no baseline resolved: {}; pass --base REF, or fetch origin/main".format(exc))
+    proc = _git(root, ["merge-base", "HEAD", full])
     if proc.returncode != 0:
-        raise GateError("no baseline resolved: `git merge-base HEAD origin/main` failed; pass --base REF, "
-                        "or fetch origin/main")
+        raise GateError("no baseline resolved: `git merge-base HEAD refs/remotes/origin/main` failed; pass "
+                        "--base REF, or fetch origin/main")
     return proc.stdout.strip()
 
 
@@ -2871,6 +2902,38 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                 failures.append("git case: rewriting 1.0.0 to 0.9.0 with --base HEAD expected exit 1")
             if _run_quiet(r1, "no-such-ref-xyz") != 2:
                 failures.append("git case: a garbage --base expected fail-closed exit 2")
+            # (4a) a short origin/<branch>, as --base or as the default, names refs/remotes/origin/<branch>
+            # only. A tag or local branch of the same short name comes first in git's short-name order;
+            # here it names the changelog-less root commit instead of the 1.0.0 tip, which would turn the
+            # 1.0.0 -> 0.9.0 rewrite into a NOT APPLICABLE pass, so the shadowed short name is refused
+            # (exit 2). The fully qualified ref beside the shadowing tag still compares against the
+            # remote-tracking tip and keeps the rewrite a finding (exit 1).
+            def _r1_git(*args):
+                subprocess.run(["git", "-C", str(r1), *args], check=True, capture_output=True, text=True)
+
+            _r1_git("update-ref", "refs/remotes/origin/main", "HEAD")
+            if _run_quiet(r1, "origin/main") != 1:
+                failures.append("git case 4a: an unambiguous --base origin/main expected exit 1")
+            if _run_quiet(r1, None) != 1:
+                failures.append("git case 4a: the default base with an unambiguous origin/main expected "
+                                "exit 1")
+            _r1_git("tag", "origin/main", "HEAD~1")
+            if _run_quiet(r1, "origin/main") != 2:
+                failures.append("git case 4a: --base origin/main shadowed by a same-named tag expected "
+                                "fail-closed exit 2")
+            if _run_quiet(r1, None) != 2:
+                failures.append("git case 4a: the default base with origin/main shadowed by a same-named tag "
+                                "expected fail-closed exit 2")
+            if _run_quiet(r1, "refs/remotes/origin/main") != 1:
+                failures.append("git case 4a: the fully qualified --base refs/remotes/origin/main beside a "
+                                "same-named tag expected exit 1")
+            _r1_git("tag", "-d", "origin/main")
+            _r1_git("branch", "origin/main", "HEAD~1")
+            if _run_quiet(r1, "origin/main") != 2:
+                failures.append("git case 4a: --base origin/main shadowed by a same-named local branch "
+                                "expected fail-closed exit 2")
+            _r1_git("branch", "-D", "origin/main")
+            _r1_git("update-ref", "-d", "refs/remotes/origin/main")
 
             # (3) a base commit lacking changelog.toml yields the printed NOT APPLICABLE (exit 0). The
             # root commit here has no changelog; changelog arrives at HEAD, so --base HEAD~1 is "absent".

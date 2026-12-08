@@ -704,9 +704,37 @@ def _load_table_specs(rows, path):
     return tuple(specs)
 
 
+def _bind_remote(root, ref, label):
+    """refs/remotes/origin/<branch> for a short origin/<branch>, or ref unchanged otherwise. git's
+    short-name order tries $GIT_DIR/<name>, refs/<name>, refs/tags/<name> and refs/heads/<name> before
+    refs/remotes/<name>, so a tag or local branch called origin/<branch> would silently replace the
+    remote-tracking commit; a short name git does not take to exactly that ref (or, for a symbolic ref
+    such as origin/HEAD, to where it points) is refused (GateError, exit 2)."""
+    if not ref.startswith("origin/"):
+        return ref
+    full = "refs/remotes/" + ref
+    try:
+        _git(root, ["show-ref", "--verify", "--quiet", full])
+    except GateError:
+        raise GateError("{} {!r} does not resolve: {} does not exist".format(label, ref, full))
+    named = _text(_git(root, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name",
+                              "--end-of-options", ref]), label).strip()
+    accepted = {full}
+    try:
+        accepted.add(_text(_git(root, ["symbolic-ref", "--quiet", full]), label).strip())
+    except GateError:
+        pass
+    if named not in accepted:
+        raise GateError("{} {!r} is ambiguous or does not name {} (a tag, local branch or other ref of "
+                        "the same short name shadows it, or it is not a plain branch name); pass the "
+                        "fully qualified ref {}".format(label, ref, full, full))
+    return full
+
+
 def _resolve_commit(root, ref, label):
     if not isinstance(ref, str) or not ref or any(ord(ch) < 32 for ch in ref):
         raise GateError("{} must be a non-empty ref with no control characters".format(label))
+    ref = _bind_remote(root, ref, label)
     out = _text(_git(root, ["rev-parse", "--verify", "--end-of-options",
                             "{}^{{commit}}".format(ref)]), label).splitlines()
     if len(out) != 1 or not OID_RE.fullmatch(out[0]):
@@ -1732,6 +1760,40 @@ def _self_test_isolated():
         if code != 2 or needle not in text:
             failures.append("{}: got (exit {}, {!r}), want exit 2 naming {!r}"
                             .format(name, code, text.strip(), needle))
+
+    # A short origin/<branch> ref names refs/remotes/origin/<branch> only. A tag or local branch of
+    # the same short name comes first in git's short-name order and would move the resolved commit
+    # to the older one; the shadowed short name is refused, and the fully qualified ref beside the
+    # shadowing tag still resolves to the remote-tracking tip.
+    with tempfile.TemporaryDirectory(prefix="aiqt-record-sections-shadow-") as shadow_dir:
+        def shadow_git(*args):
+            return subprocess.run(
+                ["git", "-C", shadow_dir, "-c", "user.name=Record Sections Self Test",
+                 "-c", "user.email=record-sections@example.invalid", "-c", "commit.gpgsign=false",
+                 *args], check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+
+        def shadow_resolved(ref):
+            try:
+                return _resolve_commit(Path(shadow_dir), ref, "base ref")
+            except GateError as exc:
+                return "refused" if "ambiguous or does not name" in str(exc) else str(exc)
+
+        shadow_git("init", "-q", "-b", "main")
+        shadow_git("commit", "-q", "--allow-empty", "-m", "older")
+        older = shadow_git("rev-parse", "HEAD")
+        shadow_git("commit", "-q", "--allow-empty", "-m", "remote tip")
+        tip = shadow_git("rev-parse", "HEAD")
+        shadow_git("update-ref", "refs/remotes/origin/main", tip)
+        expect("shadow: an unambiguous origin/main", shadow_resolved("origin/main"), tip)
+        shadow_git("tag", "origin/main", older)
+        expect("shadow: origin/main shadowed by a same-named tag", shadow_resolved("origin/main"),
+               "refused")
+        expect("shadow: the full ref beside the shadowing tag",
+               shadow_resolved("refs/remotes/origin/main"), tip)
+        shadow_git("tag", "-d", "origin/main")
+        shadow_git("update-ref", "refs/heads/origin/main", older)
+        expect("shadow: origin/main shadowed by a same-named local branch",
+               shadow_resolved("origin/main"), "refused")
 
     # F-TOML-BARE-VALUEERROR-CLASS: an integer literal past CPython's
     # 4300-digit int-string limit makes tomllib raise a BARE ValueError

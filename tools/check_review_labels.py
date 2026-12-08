@@ -572,10 +572,35 @@ def _resolve_commit(root, revision, what):
     return lines[0]
 
 
+def _bind_remote(root, revision):
+    """refs/remotes/origin/<branch> for a short origin/<branch>, or revision unchanged otherwise. git's
+    short-name order tries $GIT_DIR/<name>, refs/<name>, refs/tags/<name> and refs/heads/<name> before
+    refs/remotes/<name>, so a tag or local branch called origin/<branch> would silently replace the
+    protected line; a short name git does not take to exactly that ref (or, for a symbolic ref such as
+    origin/HEAD, to where it points) is CannotEvaluate (exit 2)."""
+    if not revision.startswith("origin/"):
+        return revision
+    full = "refs/remotes/" + revision
+    if _git(root, "show-ref", "--verify", "--quiet", full).returncode != 0:
+        raise CannotEvaluate("protected branch {!r} does not resolve: {} does not exist".format(
+            revision, full))
+    named = _git(root, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options",
+                 revision)
+    accepted = {full}
+    target = _git(root, "symbolic-ref", "--quiet", full)
+    if target.returncode == 0:
+        accepted.add(target.stdout.decode("utf-8", "backslashreplace").strip())
+    if named.returncode != 0 or named.stdout.decode("utf-8", "backslashreplace").strip() not in accepted:
+        raise CannotEvaluate("protected branch {!r} is ambiguous or does not name {} (a tag, local branch "
+                             "or other ref of the same short name shadows it, or it is not a plain branch "
+                             "name); pass the fully qualified ref {}".format(revision, full, full))
+    return full
+
+
 def protected_ref(root, explicit, environ):
     """(ref, source): the protected branch, derived in the docstring's order; CannotEvaluate when none."""
     if explicit is not None:
-        return explicit, "--protected"
+        return _bind_remote(root, explicit), "--protected"
     base_ref = environ.get(BASE_REF_VAR, "")
     if base_ref:
         return ORIGIN_PREFIX + base_ref, BASE_REF_VAR
@@ -2328,6 +2353,7 @@ def _existing_rows(tmp):
     _hardening_rows(tmp, labels)
     _replace_ref_rows(tmp, labels)
     _git_output_rows()
+    _shadowed_protected_rows(tmp)
     _bound_and_cli_rows()
 
 
@@ -5236,6 +5262,35 @@ def _refused(function, *args):
     except Exception as exc:
         return "error " + type(exc).__name__
     return "accepted"
+
+
+def _shadowed_protected_rows(tmp):
+    """A short --protected origin/<branch> names refs/remotes/origin/<branch> only. A tag or local branch
+    of the same short name comes first in git's short-name order and would move the protected commit to
+    the base commit; the shadowed short name is refused, and the fully qualified ref beside the shadowing
+    tag still reads the remote-tracking tip."""
+    repo = _base_repo(tmp, "shadowed-protected")
+    base = _fx_git(repo, "rev-parse", "HEAD")
+    tip = _commit_all(repo, "the protected line moves on")
+    _fx_git(repo, "update-ref", "refs/remotes/origin/main", tip)
+
+    def resolved(explicit):
+        try:
+            return _resolve_commit(repo, protected_ref(repo, explicit, {})[0], "protected branch")
+        except CannotEvaluate as exc:
+            return "refused" if "ambiguous or does not name" in str(exc) else str(exc)
+
+    got = resolved("origin/main")
+    check("protected/short-origin-name-unambiguous", got == tip, got)
+    _fx_git(repo, "tag", "origin/main", base)
+    got = resolved("origin/main")
+    check("protected/short-origin-name-shadowed-by-tag", got == "refused", got)
+    got = resolved(ORIGIN_PREFIX + "main")
+    check("protected/full-ref-beside-shadowing-tag", got == tip, got)
+    _fx_git(repo, "tag", "-d", "origin/main")
+    _fx_git(repo, "update-ref", "refs/heads/origin/main", base)
+    got = resolved("origin/main")
+    check("protected/short-origin-name-shadowed-by-branch", got == "refused", got)
 
 
 def _git_output_rows():

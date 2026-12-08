@@ -138,7 +138,34 @@ def _repo_root(requested):
     return resolved
 
 
+def _bind_remote(root, revision, kind):
+    """The fully qualified ref a short origin/<branch> names, refs/remotes/origin/<branch>, or revision
+    unchanged when it does not start with origin/. git's short-name order tries $GIT_DIR/<name>,
+    refs/<name>, refs/tags/<name> and refs/heads/<name> before refs/remotes/<name>, so a tag or local
+    branch called origin/<branch> would silently replace the protected line, and --quiet hides git's
+    ambiguity warning. A short name git does not take to exactly refs/remotes/origin/<branch> (or, for a
+    symbolic ref such as the default origin/HEAD, to where that ref points) is cannot-evaluate (exit 2)."""
+    if not revision.startswith("origin/"):
+        return revision
+    full = "refs/remotes/" + revision
+    if _git(root, "show-ref", "--verify", "--quiet", full).returncode != 0:
+        return full
+    named = _git(root, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options",
+                 revision)
+    accepted = {full}
+    target = _git(root, "symbolic-ref", "--quiet", full)
+    if target.returncode == 0 and target.stdout.strip():
+        accepted.add(target.stdout.strip())
+    if named.returncode != 0 or named.stdout.strip() not in accepted:
+        raise CannotEvaluate(
+            "{} ref {!r} is ambiguous or does not name {} (a tag, local branch or other ref of the same "
+            "short name shadows it, or it is not a plain branch name); pass the fully qualified ref "
+            "{}".format(kind, revision, full, full))
+    return full
+
+
 def _resolve_commit(root, revision, kind):
+    revision = _bind_remote(root, revision, kind)
     probe = _git(
         root, "rev-parse", "--verify", "--quiet", "--end-of-options",
         "{}^{{commit}}".format(revision),
@@ -1458,6 +1485,31 @@ def self_test(_vectors=True):
         # V5: default derivation cannot find origin/HEAD.
         v5 = _fixture_repo(temp, "v5-no-origin-head")
         case("V5 protected underivable", 2, v5)
+
+        # V5a: a short origin/<branch> --protected, and the default origin/HEAD, name the remote-tracking
+        # ref only. The protected line is 4 commits past the fork the feature sits on, so with --max-lag 2
+        # the remote-tracking tip makes it STALE (exit 1). A tag or local branch of the same short name
+        # comes first in git's short-name order; set at the fork it would turn that into a lag-0 PASS, so
+        # the shadowed short name is refused (exit 2). The fully qualified ref beside the shadowing tag
+        # still reads the remote-tracking tip (exit 1).
+        v5a = _fixture_repo(temp, "v5a-shadowed-remote")
+        fork = _fixture_git(v5a, "rev-parse", "HEAD")
+        _fixture_git(v5a, "branch", "feature", fork)
+        for i in range(4):
+            _fixture_commit(v5a, "protected-{}".format(i))
+        _fixture_git(v5a, "update-ref", "refs/remotes/origin/main", "refs/heads/protected")
+        _fixture_git(v5a, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        feature = "refs/heads/feature"
+        case("V5a unambiguous origin/main", 1, v5a, "origin/main", feature, 2)
+        case("V5a unambiguous default origin/HEAD", 1, v5a, None, feature, 2)
+        _fixture_git(v5a, "tag", "origin/main", fork)
+        _fixture_git(v5a, "tag", "origin/HEAD", fork)
+        case("V5a origin/main shadowed by a tag", 2, v5a, "origin/main", feature, 2)
+        case("V5a default origin/HEAD shadowed by a tag", 2, v5a, None, feature, 2)
+        case("V5a full ref beside the shadowing tag", 1, v5a, "refs/remotes/origin/main", feature, 2)
+        _fixture_git(v5a, "tag", "-d", "origin/main", "origin/HEAD")
+        _fixture_git(v5a, "branch", "origin/main", fork)
+        case("V5a origin/main shadowed by a local branch", 2, v5a, "origin/main", feature, 2)
 
         # V6: the candidate revision does not exist.
         case("V6 missing head", 2, v1, "refs/heads/protected", "refs/heads/no-such-head")

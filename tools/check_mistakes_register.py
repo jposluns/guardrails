@@ -549,6 +549,38 @@ def verify_lines(lines, root=None, prefix="MR-"):
     return problems
 
 
+def _bound_origin_head(root):
+    """refs/remotes/origin/HEAD, the fully qualified authority ref, once git's short-name lookup is
+    confirmed to take origin/HEAD to exactly it (or to where that symbolic ref points). git tries
+    $GIT_DIR/<name>, refs/<name>, refs/tags/<name> and refs/heads/<name> before refs/remotes/<name>, so a
+    tag or local branch called origin/HEAD would silently move the append-only authority; that, or an
+    absent refs/remotes/origin/HEAD, is CannotEvaluate (exit 2), never a fallback."""
+    full = "refs/remotes/origin/HEAD"
+
+    def git(*args):
+        try:
+            return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+                                  timeout=10, env=git_authority_env())
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise CannotEvaluate("cannot compute the register authority from origin/HEAD: "
+                                 "{}".format(exc))
+
+    if git("show-ref", "--verify", "--quiet", full).returncode != 0:
+        raise CannotEvaluate("cannot compute the register authority from origin/HEAD: {} does not "
+                             "exist".format(full))
+    named = git("rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options",
+                "origin/HEAD")
+    accepted = {full}
+    target = git("symbolic-ref", "--quiet", full)
+    if target.returncode == 0 and target.stdout.strip():
+        accepted.add(target.stdout.strip())
+    if named.returncode != 0 or named.stdout.strip() not in accepted:
+        raise CannotEvaluate("cannot compute the register authority from origin/HEAD: the short name "
+                             "is ambiguous or does not name {} (a tag, local branch or other ref of the "
+                             "same short name shadows it)".format(full))
+    return full
+
+
 def verify_append_only(root, path, lines, allow_missing_anchor=False):
     """Tracked register: exact full-line prefix of the merge-base state. Untracked: the anchor file.
     Returns a list of violations. Raises CannotEvaluate when the append-only AUTHORITY itself cannot be
@@ -588,9 +620,10 @@ def verify_append_only(root, path, lines, allow_missing_anchor=False):
                                      probe.returncode,
                                      probe.stderr.decode("utf-8", "replace").strip()))
         if probe.returncode == 0:
+            authority = _bound_origin_head(root)
             try:
                 base = subprocess.run(["git", "-C", str(root), "merge-base", "HEAD",
-                                       "origin/HEAD"], capture_output=True, text=True,
+                                       authority], capture_output=True, text=True,
                                       timeout=10, env=git_authority_env())
             except (OSError, subprocess.SubprocessError) as exc:
                 raise CannotEvaluate("cannot compute the register authority from origin/HEAD: "
@@ -1795,6 +1828,12 @@ def self_test():
             def runner(cmd, *args, **kwargs):
                 if isinstance(cmd, list) and "merge-base" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="1234abcd\n", stderr="")
+                # the authority binding (_bound_origin_head) reads as present and unambiguous here
+                if isinstance(cmd, list) and "show-ref" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                if isinstance(cmd, list) and "--symbolic-full-name" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="refs/remotes/origin/HEAD\n",
+                                                       stderr="")
                 if isinstance(cmd, list) and "show" in cmd:
                     raise raised
                 return real_sp_run(cmd, *args, **kwargs)
@@ -2194,6 +2233,49 @@ def self_test():
                        timeout=30)
         if run(trk) != 0:
             failures.append("a clean tracked register with a computable merge-base should pass")
+        # the authority is refs/remotes/origin/HEAD only. HEAD rewrites the register the remote
+        # line holds, a finding (exit 1). A tag of the symbolic ref's target short name
+        # (origin/main) leaves it a finding: the symbolic ref stores the fully qualified name. A tag
+        # or local branch called origin/HEAD comes first in git's short-name order; set at HEAD it
+        # would compare HEAD with itself and pass, so the shadowed short name is cannot-evaluate.
+        shd = tmp / "trk-shadow"
+        shd.mkdir()
+        subprocess.run(["git", "init", "-q", str(shd)], check=True, capture_output=True,
+                       timeout=30)
+        (shd / ".aiqt").mkdir()
+        (shd / ".aiqt" / "orchestration.local.json").write_text(json.dumps(
+            {"version": 1, "mistakes_register": "shd-reg.jsonl"}), encoding="utf-8")
+        (shd / "shd-reg.jsonl").write_text("\n".join(chain(
+            lambda p: row(1, "MR-1", "proposed", p),
+            lambda p: row(2, "MR-2", "proposed", p))) + "\n", encoding="utf-8")
+        _git_ci(shd, ".aiqt/orchestration.local.json", "shd-reg.jsonl", msg="track register")
+
+        def _shd_git(*args):
+            subprocess.run(["git", "-C", str(shd), *args], check=True, capture_output=True,
+                           timeout=30)
+
+        _shd_git("update-ref", "refs/remotes/origin/main", "HEAD")
+        _shd_git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        (shd / "shd-reg.jsonl").write_text("\n".join(chain(
+            lambda p: row(1, "MR-1", "proposed", p),
+            lambda p: row(2, "MR-3", "proposed", p))) + "\n", encoding="utf-8")
+        _git_ci(shd, "shd-reg.jsonl", msg="rewrite register")
+        if run(shd) != 1:
+            failures.append("a tracked rewrite against an unambiguous origin/HEAD should be a "
+                            "finding (exit 1)")
+        _shd_git("tag", "origin/main", "HEAD")
+        if run(shd) != 1:
+            failures.append("a tag origin/main beside the fully qualified origin/HEAD target "
+                            "should leave the rewrite a finding (exit 1)")
+        _shd_git("tag", "origin/HEAD", "HEAD")
+        if run(shd) != 2:
+            failures.append("origin/HEAD shadowed by a same-named tag should be cannot-evaluate "
+                            "(exit 2)")
+        _shd_git("tag", "-d", "origin/HEAD", "origin/main")
+        _shd_git("update-ref", "refs/heads/origin/HEAD", "HEAD")
+        if run(shd) != 2:
+            failures.append("origin/HEAD shadowed by a same-named local branch should be "
+                            "cannot-evaluate (exit 2)")
         trk_anchor = Path(str(trk_reg) + ".anchor")
         trk_anchor.symlink_to("missing-trk-anchor-target")
         if run(trk, update=True) != 2:
