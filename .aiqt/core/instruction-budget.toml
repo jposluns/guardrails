@@ -319,22 +319,29 @@
 #                        onto main 80926c42: measured PACK 143027 on the refreshed tree, 408 units over the
 #                        ratchet 142619; rule files 126404; managed block 360 and file headers 16263. The
 #                        ratchet is set to the measured PACK.
-#                        Raised 143027 -> 145208 on 2026-12-08 under the same authorization of 2026-11-08
-#                        (raises up to 148000), when records-first gained its paragraph that a message in an
-#                        inbox, queue or topic is archived, deleted, moved out, acknowledged, marked handled or
-#                        otherwise consumed only after its record is written to the durable store and the write
-#                        is observed, that the record names the message by the identifier the receiving system
-#                        assigns and holds the exact acknowledgement issued, and that a failed write stops it
-#                        (recfst.8 to recfst.17 added; recfst.1 to recfst.7 unchanged): measured PACK 143027 at
-#                        main e5f119b7 -> 145208 with this change (+2181 units); rule files 126404 -> 128585;
-#                        managed block 360 and file headers 16263 unchanged. The ratchet is set to the
-#                        measured PACK.
+#                        Raised 143027 -> 145608 on 2026-12-08 under the same authorization of 2026-11-08 (raises
+#                        up to 148000), when records-first gained its paragraph that the assistant consumes a
+#                        message in a mailbox, queue or topic only after it has written that message's record to
+#                        a durable store, held under separate authority, that lets it append the record but not
+#                        alter or erase it, and observed the write succeed; that the record names the message by
+#                        the identifier the receiving system assigns and holds the exact acknowledgement; that
+#                        the assistant issues that acknowledgement only while every qualifier the record holds is
+#                        unchanged and the record still exists, and a different or further acknowledgement needs
+#                        a record of its own first; that every erasure of the record is itself recorded; and that
+#                        a store without those properties, a failed or unobserved write, a message that cannot be
+#                        named, a changed qualifier, a record that no longer exists or a message no permitted
+#                        form can consume stops the acknowledgement, the stop recorded as a blocker or reported
+#                        to the operator where it cannot be recorded (recfst.8 to recfst.17 added; recfst.1 to
+#                        recfst.7 keep their text and span, with the new source digest): measured PACK 143027 at
+#                        main e5f119b7 -> 145608 with this change (+2581 units); rule files 126404 -> 128985;
+#                        managed block 360 and file headers 16263 unchanged. The ratchet is set to the measured
+#                        PACK.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 145208
+ratchet = 145608
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"
