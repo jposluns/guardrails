@@ -9645,7 +9645,8 @@ def _raw_scope_lossy(command):
 # still counts. The reading is bounded to commands where the message word is certainly literal data that nothing
 # in the command can make git run: a pristine single bare git command (_pristine_single_bare_git: no shell
 # metacharacter anywhere, even quoted, so no substitution, separator, glob, brace or redirection can stand in any
-# word) on a certain lex, whose raw words, split at unquoted blanks and de-quoted here, are exactly the lexer's
+# word, except inside a single-quoted span of a message value the reading removes, _single_quoted_meta_only,
+# where bash reads every character literally) on a certain lex, whose raw words, split at unquoted blanks and de-quoted here, are exactly the lexer's
 # words, and whose every word is a plain literal (_pristine_word_plain: each unquoted character is an ASCII letter
 # or digit or one of _ . / @ : = + , % -, so no tilde in any position, and no other character the shell may
 # expand, can stand outside quotes, where an expansion such as '~' could become an option word like -e, or any
@@ -9665,7 +9666,9 @@ def _raw_scope_lossy(command):
 # DATA, below) are removed; each option word stays. Every other word stays: git, the subcommand, every
 # recognized flag and every operand (a pathspec, a tag name, the object a tag points at), so
 # 'git -C <repo> commit -m ok reset' and 'git log --grep=reset' are in scope as before. A command outside these
-# bounds keeps the full scan (a message holding a metacharacter such as '!', '?' or ';', a wrapped or compound
+# bounds keeps the full scan (a metacharacter such as '!', '?' or ';' outside single quotes, inside double quotes
+# or in any word other than a removed message value, an ANSI-C or locale quote (its '$' stands outside the single
+# quotes), a wrapped or compound
 # command, a leading assignment, a non-cosmetic ambient GIT_* variable, an inline -c, '--end-of-options', any
 # '--no-' option, any option the reading does not recognize, or any word with an unquoted character outside the
 # plain literal class, such as a tilde, '^' or a non-ASCII letter), the over-refusal direction. None when the
@@ -9687,7 +9690,8 @@ def _raw_scope_lossy(command):
 # spelling (not read here; its grammar decides). A path option with no value word keeps the full scan.
 _GIT_PATH_VALUE_OPTS = frozenset(("-C", "--git-dir", "--work-tree"))
 # The options of git commit and git tag the reading positively recognizes, each read as taking no value except m:
-# commit's -a/--all and --amend, tag's -a/--annotate, and -m/--message on both. git reads a short cluster letter
+# commit's -a/--all, -q/--quiet and --amend, tag's -a/--annotate, and -m/--message on both (-q only suppresses
+# the summary git prints after the commit; it opens no editor and runs nothing). git reads a short cluster letter
 # by letter, so '-am' is -a then -m, and the rest of the word after its m, or else the next word, is the message.
 # A long option is recognized by its exact name only, never by an abbreviation. Every other option word keeps the
 # full scan: '--end-of-options' (after it git reads '-m' as a pathspec, so a value removed past it would hide an
@@ -9695,7 +9699,7 @@ _GIT_PATH_VALUE_OPTS = frozenset(("-C", "--git-dir", "--work-tree"))
 # -m discards the message and git opens the editor; '--no-no-verify' reads as '--verify'); an abbreviation; and
 # every option not named here (-e/--edit, -c, -C, -F, -p, -n, --author, --trailer, -s and the rest). The
 # over-refusal direction: a harmless option such as --no-edit, -s or -v keeps the full scan too.
-_GIT_MESSAGE_FLAGS = {"commit": (frozenset("a"), frozenset(("all", "amend"))),
+_GIT_MESSAGE_FLAGS = {"commit": (frozenset("aq"), frozenset(("all", "amend", "quiet"))),
                       "tag": (frozenset("a"), frozenset(("annotate",)))}
 
 
@@ -9722,8 +9726,8 @@ def _git_message_option(tok, sub):
 
 
 def _pristine_raw_words(command):
-    """The raw spelling of each word of a command holding no shell metacharacter, split at unquoted spaces and
-    tabs, or None on an unclosed quote."""
+    """The raw spelling of each word of a command holding no shell metacharacter outside single quotes
+    (_single_quoted_meta_only), split at unquoted spaces and tabs, or None on an unclosed quote."""
     words, cur, quote, started = [], [], None, False
     for ch in command:
         if quote:
@@ -9748,8 +9752,9 @@ def _pristine_raw_words(command):
 
 
 def _pristine_word_text(word):
-    """The word a raw word of a metacharacter-free command passes, its quote characters removed (no '$',
-    backquote or backslash can stand in it, so text inside either quote is literal)."""
+    """The word a raw word of a command whose metacharacters stand only inside single quotes
+    (_single_quoted_meta_only) passes, its quote characters removed (no '$', backquote or backslash can stand
+    outside single quotes, so text inside either quote is literal)."""
     out, quote = [], None
     for ch in word:
         if quote:
@@ -9770,9 +9775,10 @@ _GIT_MESSAGE_PLAIN_RE = re.compile(r"[A-Za-z0-9_./@:=+,%-]*")
 
 
 def _pristine_word_plain(word):
-    """True when every unquoted character of a raw word of a metacharacter-free command is in the plain literal
-    class (_GIT_MESSAGE_PLAIN_RE), so the word bash passes is its de-quoted text: no tilde in any position and no
-    other character the shell may expand stands outside quotes. Text inside either quote is literal there."""
+    """True when every unquoted character of a raw word of such a command (_pristine_raw_words) is in the plain
+    literal class (_GIT_MESSAGE_PLAIN_RE), so the word bash passes is its de-quoted text: no tilde in any
+    position and no other character the shell may expand stands outside quotes. Text inside either quote is
+    literal there."""
     bare, quote = [], None
     for ch in word:
         if quote:
@@ -9793,12 +9799,16 @@ def _git_message_free_text(command, segments):
         return None  # a non-cosmetic ambient GIT_* variable, which the command inherits
     if _lex_uncertain(command):
         return None
-    tokens = _pristine_single_bare_git(command, segments)
+    tokens = _pristine_single_bare_git(command, segments, quoted_meta=True)
     if tokens is None:
         return None
     raw = _pristine_raw_words(command)
     if raw is None or [_pristine_word_text(w) for w in raw] != list(tokens):
         return None
+    # Each raw word holding a metacharacter (inside single quotes only, _single_quoted_meta_only) must be a
+    # message value this reading removes; one in any other word keeps the full scan.
+    quoted = {k for k, w in enumerate(raw) if _SHELL_META_RE.search(w)}
+    removed = set()
     if not all(_pristine_word_plain(w) for w in raw):
         return None  # an unquoted character outside the plain literal class ('~', '^', a non-ASCII letter)
     if _command_word_index(tokens) != 0:
@@ -9845,7 +9855,10 @@ def _git_message_free_text(command, segments):
             j += 1
         elif value is not None:
             # An attached value ('-mMSG', '-amMSG', '--message=MSG'): keep the option text before it.
-            kept.append(tok[:len(tok) - len(value)])
+            prefix = tok[:len(tok) - len(value)]
+            kept.append(prefix)
+            if raw[j].startswith(prefix):
+                removed.add(j)  # the raw word spells the option text bare, so all its quoted text is the value
             found = True
             j += 1
         elif j + 1 >= n:
@@ -9853,8 +9866,11 @@ def _git_message_free_text(command, segments):
             j += 1
         else:
             kept.append(raw[j])
+            removed.add(j + 1)
             found = True
             j += 2
+    if not quoted <= removed:
+        return None  # a metacharacter outside a removed message value: the full scan is kept
     return " ".join(kept) if found else None
 
 
@@ -13621,7 +13637,26 @@ def _git_discard_alias_deny(built=False):
         "prsunc); run the aliased command explicitly, or commit or stash first.")
 
 
-def _pristine_single_bare_git(command, segments):
+def _single_quoted_meta_only(command):
+    """True when every quote of command is closed and every shell metacharacter (_SHELL_META_RE) in it stands
+    inside a single-quoted span: bash reads each character there literally (no expansion, substitution,
+    separator, redirection, glob, history expansion or escape), so such a character is only literal text of
+    its word. A metacharacter outside quotes or inside double quotes returns False."""
+    quote = None
+    for ch in command:
+        if quote == "'":
+            if ch == "'":
+                quote = None
+        elif quote == '"' and ch == '"':
+            quote = None
+        elif quote is None and ch in "'\"":
+            quote = ch
+        elif _SHELL_META_RE.match(ch):
+            return False
+    return quote is None
+
+
+def _pristine_single_bare_git(command, segments, quoted_meta=False):
     """Return the token list of the sole git command when `command` is a PRISTINE SINGLE BARE 'git <verb>'
     invocation, else None (=> the caller ASKS). ULTRA-CONSERVATIVE and PURELY LEXICAL - the bash grammar is
     never parsed. Pristine requires ALL of:
@@ -13635,8 +13670,10 @@ def _pristine_single_bare_git(command, segments):
         (not a path like /usr/bin/git, and not a wrapper such as sudo/env/sh -c/... whose word is not 'git').
     Anything else - a compound, a wrapper/redirect/reserved-word, or a command word that is not literally
     'git' - returns None so the guard ASKS rather than trust the clean probe on a command it cannot read
-    with certainty."""
-    if _SHELL_META_RE.search(command):
+    with certainty. With quoted_meta True (the commit and tag message reading, _git_message_free_text, alone)
+    a metacharacter is admitted inside a single-quoted span (_single_quoted_meta_only); that reading then
+    requires each word holding one to be a message value it removes."""
+    if _SHELL_META_RE.search(command) and not (quoted_meta and _single_quoted_meta_only(command)):
         return None  # any shell metacharacter (even quoted): not pristine -> ASK
     # With no metacharacter there is exactly one operator-free segment; require precisely that.
     populated = [(toks, sep) for toks, sep in segments if toks or sep]
@@ -15882,7 +15919,8 @@ def git_discard(data):
     # (gd-dequote-prose-* vectors). The read is kept: quoted text is code under eval, 'bash -c' or
     # 'sh -c', and this read is what brings a fragmented verb there into scope.
     # A commit's or a tag's message value is data git runs nothing from: on a pristine single bare git
-    # commit or tag the scan is rerun over the text with each -m/--message value removed, so a keyword there
+    # commit or tag (a metacharacter admitted only inside a single-quoted message value) the scan is rerun
+    # over the text with each -m/--message value removed, so a keyword there
     # no longer brings the command into scope while one in any other word still does (A COMMIT OR TAG
     # MESSAGE IS DATA, above _git_message_free_text). The plain value of a -C, --git-dir or --work-tree
     # option is removed on the same bounded command (A REPOSITORY PATH IS DATA TOO, above it).

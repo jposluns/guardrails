@@ -24067,6 +24067,48 @@ _GD_MSG_ROWS = (
     ("allow-x-bare-plain-class", "git -C {T} commit -am restore.a/b@c:d=e+f,g%h-i_j", "allow", ""),
     ("allow-x-mixed-quotes", "git -C {T} commit -m re\"store the\"' cache'", "allow", ""),
     ("allow-x-dq-plain-class", 'git -C {T} commit -m "reset a.b/c@d:e=f+g,h%i-j"', "allow", ""),
+    # (gd-msg-sqm-*) Each allow row was denied at e5f119b7: commit's -q/--quiet was outside the recognized options,
+    # and a metacharacter inside a single-quoted message value made the command not pristine, so the full scan
+    # read the message (outside the recognized lossy-verb set, or the closed allowlist grammar). Bash reads every
+    # character inside single quotes literally, so such a value is data and is now removed like any other. Each
+    # deny row keeps its outcome: a metacharacter outside single quotes, inside double quotes or in any word that
+    # is not a removed message value, an ANSI-C or locale quote, a substitution, a quoted option word, an alias,
+    # an option the reading does not recognize, a leading assignment, a second segment, and a lossy verb outside
+    # the message.
+    ("allow-sqm-q-branch", "git -C {T} commit -q -m 'subject' -m 'body names the branch'", "allow", ""),
+    ("allow-sqm-q-branch-paren", "git -C {T} commit -q -m 'subject' -m 'body names the branch (x)'", "allow", ""),
+    ("allow-sqm-quiet-message", "git -C {T} commit --quiet --message 'switch (default)'", "allow", ""),
+    ("allow-sqm-message-eq", "git -C {T} commit --message='restore; done'", "allow", ""),
+    ("allow-sqm-attached", "git -C {T} commit -m'reset (x)'", "allow", ""),
+    ("allow-sqm-qam", "git -C {T} commit -qam 'stash it!'", "allow", ""),
+    ("allow-sqm-tag-m", "git -C {T} tag -a v9 -m 'clean up (release)'", "allow", ""),
+    ("allow-sqm-two-m", "git -C {T} commit -m 'a (b)' -m 'rm $HOME `x` \\ ; | & < > { } * ? ['", "allow", ""),
+    ("allow-sqm-checkout", "git -C {T} commit -q -m 's' -m 'checkout (1)'", "allow", ""),
+    ("allow-sqm-switch", "git -C {T} commit -q -m 's' -m 'switch (1)'", "allow", ""),
+    ("allow-sqm-restore", "git -C {T} commit -q -m 's' -m 'restore (1)'", "allow", ""),
+    ("allow-sqm-reset", "git -C {T} commit -q -m 's' -m 'reset (1)'", "allow", ""),
+    ("allow-sqm-clean", "git -C {T} commit -q -m 's' -m 'clean (1)'", "allow", ""),
+    ("allow-sqm-stash", "git -C {T} commit -q -m 's' -m 'stash (1)'", "allow", ""),
+    ("allow-sqm-rm", "git -C {T} commit -q -m 's' -m 'rm (1)'", "allow", ""),
+    ("allow-sqm-branch", "git -C {T} commit -q -m 's' -m 'branch (1)'", "allow", ""),
+    ("deny-sqm-q-operand", "git -C {T} commit -q -m ok reset", "deny", "outside the recognized lossy-verb set"),
+    ("deny-sqm-operand", "git -C {T} commit -m 'ok (x)' reset", "deny", "closed allowlist grammar"),
+    ("deny-sqm-operand-quoted", "git -C {T} commit -m ok 'reset (x)'", "deny", "closed allowlist grammar"),
+    ("deny-sqm-after-dashdash", "git -C {T} commit -m 'ok (x)' -- reset", "deny", "closed allowlist grammar"),
+    ("deny-sqm-compound", "git -C {T} commit -m 'x (y)' && git -C {T} reset --hard", "deny",
+     "closed allowlist grammar"),
+    ("deny-sqm-segment", "git -C {T} commit -q -m 'a'; git -C {T} branch -D other", "deny",
+     "closed allowlist grammar"),
+    ("deny-sqm-ansi-c", "git -C {T} commit -m $'reset (x)'", "deny", "closed allowlist grammar"),
+    ("deny-sqm-locale", 'git -C {T} commit -m $"reset (x)"', "deny", "closed allowlist grammar"),
+    ("deny-sqm-dq-subst", 'git -C {T} commit -q -m "$(git reset --hard)"', "deny", "closed allowlist grammar"),
+    ("deny-sqm-dq-paren", 'git -C {T} commit -q -m "reset (x)"', "deny", "closed allowlist grammar"),
+    ("deny-sqm-quoted-option", "git -C {T} commit '-m reset (x)'", "deny", "closed allowlist grammar"),
+    ("deny-sqm-alias", "git -C {T} -c alias.ci=reset ci -q -m 'x (y)'", "deny", "git alias"),
+    ("deny-sqm-edit", "git -C {T} commit -e -m 'git clean -fdx (x)'", "deny", "closed allowlist grammar"),
+    ("deny-sqm-quiet-abbrev", "git -C {T} commit --qui -m 'reset (x)'", "deny", "closed allowlist grammar"),
+    ("deny-sqm-assign", "GIT_EDITOR=sh git -C {T} commit -m 'reset (x)'", "deny", "closed allowlist grammar"),
+    ("deny-sqm-tag-q", "git -C {T} tag -q -m 'restore'", "deny", "outside the recognized lossy-verb set"),
 )
 # (gd-msg-ambient-*) The same reading with an ambient variable in the hook's environment, which the command
 # inherits: (name, environment, command, expected decision, reason needle). A non-cosmetic GIT_* variable (an
