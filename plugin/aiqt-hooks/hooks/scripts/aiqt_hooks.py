@@ -29470,28 +29470,57 @@ def _apv_store_text(reg, root):
     if len(data) > _ORCH_BARRIER_MAX_BYTES:
         return (None, "the declared pending-decisions record is larger than the {}-byte bound: "
                       "cannot-evaluate".format(_ORCH_BARRIER_MAX_BYTES))
+    try:
+        data.decode("utf-8", "strict")
+    except UnicodeDecodeError as exc:
+        # a lenient decode would replace the bad bytes and silently miss a term spanning them
+        return (None, "the declared pending-decisions record is not valid UTF-8 (at byte {}): "
+                      "cannot-evaluate".format(exc.start))
     return (_orch_record_surface_text(data).translate(_ORCH_HYPHEN_FOLD), None)
 
 
-def _apv_trailer(tool_input):
-    """H1: read the ASK-PRELOAD trailer from the question string of each entry of the questions list:
-    ({'terms': [case-folded term, ...], 'hits': {decision id: 'cite' or 'dismiss'}}, None), or (None,
-    problem). An input with no questions list, or entries with no string question, reads as no trailer.
-    Exactly one searched line is required; every other ASK-PRELOAD line must be a hit line or an observed
-    line (reserved for step 2, accepted and not read); at least one nonempty term is required; one decision
-    id given two different dispositions is a problem."""
-    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
-    lines = []
-    for entry in questions if isinstance(questions, list) else []:
+def _apv_question_texts(tool_input):
+    """H1: the question string of each entry of the questions list, in list order: (texts, None), or (None,
+    problem) when the tool input is not an object, carries no nonempty questions list, or holds an entry
+    that is not an object with a string question (a question the hook cannot read is never skipped)."""
+    if not isinstance(tool_input, dict):
+        return (None, "the tool input is not an object, so no question can be read")
+    questions = tool_input.get("questions")
+    if not isinstance(questions, list) or not questions:
+        return (None, "the tool input carries no nonempty questions list")
+    texts = []
+    for number, entry in enumerate(questions, 1):
         text = entry.get("question") if isinstance(entry, dict) else None
         if not isinstance(text, str):
-            continue
-        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-            line = line.strip().translate(_ORCH_HYPHEN_FOLD)
-            if line.startswith(_APV_PREFIX):
-                lines.append(line)
+            return (None, "question {} carries no string question text".format(number))
+        texts.append(text)
+    return (texts, None)
+
+
+def _apv_heads_problem(count):
+    """H1: the problem when one question's trailer does not carry exactly one searched line, else None."""
+    if count != 1:
+        return "the trailer carries {} 'ASK-PRELOAD searched=' lines; exactly one is required".format(count)
+    return None
+
+
+def _apv_conflict(hits, rid, disposition):
+    """H1: whether the trailer already gives decision rid a disposition other than this one."""
+    return hits.get(rid, disposition) != disposition
+
+
+def _apv_trailer_of(text):
+    """H1 for one question string: ({'terms': [case-folded term, ...], 'hits': {decision id: 'cite' or
+    'dismiss'}}, None), or (None, problem). Exactly one searched line is required; every other ASK-PRELOAD
+    line must be a hit line or an observed line (reserved for step 2, accepted and not read); at least one
+    nonempty term is required; one decision id given two different dispositions is a problem."""
+    lines = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = line.strip().translate(_ORCH_HYPHEN_FOLD)
+        if line.startswith(_APV_PREFIX):
+            lines.append(line)
     if not lines:
-        return (None, "the question carries no ASK-PRELOAD trailer")
+        return (None, "it carries no ASK-PRELOAD trailer")
     heads, hits = [], {}
     for line in lines:
         head = _APV_HEAD_RE.match(line)
@@ -29501,7 +29530,7 @@ def _apv_trailer(tool_input):
         hit = _APV_HIT_RE.match(line)
         if hit:
             rid, disposition = hit.group(1), ("cite" if hit.group(2) == "cite" else "dismiss")
-            if hits.get(rid, disposition) != disposition:
+            if _apv_conflict(hits, rid, disposition):
                 return (None, "decision {} is both cited and dismissed".format(
                     _orch_clip(rid, _ORCH_NAMED_ID_MAX)))
             hits[rid] = disposition
@@ -29510,13 +29539,29 @@ def _apv_trailer(tool_input):
             continue
         return (None, "an ASK-PRELOAD line is in no accepted shape: {}".format(
             _orch_clip(line, _ORCH_NAMED_REASON_MAX)))
-    if len(heads) != 1:
-        return (None, "the trailer carries {} 'ASK-PRELOAD searched=' lines; exactly one is required".format(
-            len(heads)))
+    problem = _apv_heads_problem(len(heads))
+    if problem is not None:
+        return (None, problem)
     terms = [t.strip().casefold() for t in heads[0].group(2).split("|") if t.strip()]
     if not terms:
         return (None, "the searched line names no nonempty term")
     return ({"terms": terms, "hits": hits}, None)
+
+
+def _apv_trailer(tool_input):
+    """H1, PER QUESTION: every entry of the questions list carries its own trailer, read from its own
+    question string (a trailer on one question never answers another): ([trailer of question 1, ...],
+    None), or (None, problem), the problem naming the question by its one-based position."""
+    texts, problem = _apv_question_texts(tool_input)
+    if problem is not None:
+        return (None, problem)
+    trailers = []
+    for number, text in enumerate(texts, 1):
+        trailer, problem = _apv_trailer_of(text)
+        if problem is not None:
+            return (None, "question {}: {}".format(number, problem))
+        trailers.append(trailer)
+    return (trailers, None)
 
 
 def _apv_answered(trailer):
@@ -29524,10 +29569,32 @@ def _apv_answered(trailer):
     return set(trailer["hits"])
 
 
+def _apv_term_in(term, low):
+    """Whether the case-folded term occurs in the case-folded line as a whole word or phrase: not
+    directly preceded or followed by a letter, a digit or an underscore (so 'on' does not match
+    'monitoring', and 'sandbox' does not match 'sandboxes')."""
+    return re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", low) is not None
+
+
+def _apv_record_ids(text):
+    """The decision ids the record holds at the row-id position (_ORCH_PENDING_ROW_ID)."""
+    ids = set()
+    for line in text.split("\n"):
+        m = _APV_ROW_RE.match(line)
+        if m:
+            ids.add(m.group(1) or m.group(2))
+    return ids
+
+
+def _apv_unknown_hits(trailer, ids):
+    """H3: the decision ids the trailer's hit lines name that no row of the record holds, sorted."""
+    return sorted(set(trailer["hits"]) - ids)
+
+
 def _apv_unanswered_rows(text, trailer):
     """H3: [(decision id, term)] in record order, one entry per id, for each line of the record holding a
-    decision id at the row-id position (_ORCH_PENDING_ROW_ID) whose case-folded text contains a case-folded
-    term, when _apv_answered does not hold that id."""
+    decision id at the row-id position (_ORCH_PENDING_ROW_ID) whose case-folded text holds a case-folded
+    term as a whole word or phrase (_apv_term_in), when _apv_answered does not hold that id."""
     answered, out, seen = _apv_answered(trailer), [], set()
     for line in text.split("\n"):
         m = _APV_ROW_RE.match(line)
@@ -29535,7 +29602,7 @@ def _apv_unanswered_rows(text, trailer):
             continue
         rid = m.group(1) or m.group(2)
         low = line.casefold()
-        term = next((t for t in trailer["terms"] if t in low), None)
+        term = next((t for t in trailer["terms"] if _apv_term_in(t, low)), None)
         if term is not None and rid not in answered and rid not in seen:
             seen.add(rid)
             out.append((rid, term))
@@ -29543,24 +29610,39 @@ def _apv_unanswered_rows(text, trailer):
 
 
 def _apv_deny(root, reason, event_detail):
-    """The ask_preload_verify deny: its guard-events row carries event_detail (decision ids only, never the
-    question text or the terms); a failed append adds the recording-failure warning to the reason and the
-    banner while the deny stands."""
-    tail = _orch_warn_tail(_orch_event_warn(root, "ask-preload", "deny", event_detail))
+    """The ask_preload_verify deny: its guard-events row carries event_detail, which is a fixed label (H1,
+    or the cannot-evaluate kind) or, for H3, that label and the decision ids, never the question text or
+    the terms; a failed append (or no root to append under) adds the recording-failure warning to the
+    reason and the banner while the deny stands."""
+    if root is None:
+        warn = ("Additionally, the guard-events row for this deny (ask-preload) could not be written; record "
+                "it manually (nocncl).")
+    else:
+        warn = _orch_event_warn(root, "ask-preload", "deny", event_detail)
+    tail = _orch_warn_tail(warn)
     return _deny("AskUserQuestion BLOCKED (ask-preload-verify, deccls): " + reason + tail,
                  "AIQT guardrail: denied a question that does not show its search of the decision record."
                  + tail)
 
 
 def ask_preload_verify(data):
-    """deccls at the AskUserQuestion boundary, step 1: H1 (the question carries a readable ASK-PRELOAD
-    trailer) and H3 (the hook runs the search itself over the declared pending-decisions record, and a
-    matching row the trailer neither cites nor dismisses denies). Deny-only: it never asks. Inert with no
-    registry or no declared record.pending_decisions; a present registry that cannot be read, or a declared
-    record that cannot be read in full, denies as a cannot-evaluate."""
+    """deccls at the AskUserQuestion boundary, step 1: H1 (each question carries its own readable
+    ASK-PRELOAD trailer) and H3 (the hook runs the search itself over the declared pending-decisions record
+    for each question's terms; a matching row that question neither cites nor dismisses, or a hit line
+    naming an id the record does not hold, denies). Deny-only: it never asks. Inert with no registry or no
+    declared record.pending_decisions, and out of scope (allow) where the session cwd is missing, not a
+    nonempty string, or not inside a git work tree, or the git call fails, as in orch_ask_guard and the
+    (None, False) answers of _orch_stop_root; a repository toplevel that is not decodable text, a present
+    registry that cannot be read, or a declared record that cannot be read in full denies as a
+    cannot-evaluate."""
     if data.get("tool_name") != "AskUserQuestion":
         return _allow()
-    root = _orch_root(data)
+    root, undecodable = _orch_stop_root(data)
+    if undecodable:
+        return _apv_deny(root, "the repository toplevel is not decodable text, so the registry under it "
+                               "cannot be located: cannot-evaluate. Run the session from a repository "
+                               "whose path is valid text, then re-issue the question.",
+                         "cannot-evaluate: toplevel undecodable")
     if root is None:
         return _allow()
     status, reg = _orch_registry(root)
@@ -29577,21 +29659,33 @@ def ask_preload_verify(data):
     if detail is not None:
         return _apv_deny(root, detail + ". Repair the registry or the declared record, then re-issue the "
                                         "question.", "cannot-evaluate: pending-decisions record")
-    tool_input = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
-    trailer, problem = _apv_trailer(tool_input)
+    trailers, problem = _apv_trailer(data.get("tool_input"))
     if problem is not None:
         return _apv_deny(root, "H1: " + problem + ". " + _APV_FIX, "H1")
-    rows = _apv_unanswered_rows(text, trailer)
+    ids = _apv_record_ids(text)
+    rows, unknown = [], []
+    for number, trailer in enumerate(trailers, 1):
+        unknown.extend((number, rid) for rid in _apv_unknown_hits(trailer, ids))
+        rows.extend((number, rid, term) for rid, term in _apv_unanswered_rows(text, trailer))
+    if unknown:
+        named = unknown[:_ORCH_MAX_NAMED]
+        more = len(unknown) - len(named)
+        listed = "; ".join("{} (question {})".format(_orch_clip(rid, _ORCH_NAMED_ID_MAX), number)
+                           for number, rid in named)
+        return _apv_deny(root, "H3: a hit line names a decision id that no row of the declared "
+                               "pending-decisions record holds: {}{}. {}".format(
+                                   listed, " and {} more".format(more) if more > 0 else "", _APV_FIX),
+                         "H3 unknown ids " + ",".join(_orch_clip(rid, _ORCH_NAMED_ID_MAX) for _n, rid in named))
     if rows:
         named = rows[:_ORCH_MAX_NAMED]
         more = len(rows) - len(named)
-        listed = "; ".join("{} (term '{}')".format(_orch_clip(rid, _ORCH_NAMED_ID_MAX),
-                                                   _orch_clip(term, _ORCH_NAMED_ID_MAX))
-                           for rid, term in named)
+        listed = "; ".join("{} (question {}, term '{}')".format(_orch_clip(rid, _ORCH_NAMED_ID_MAX), number,
+                                                               _orch_clip(term, _ORCH_NAMED_ID_MAX))
+                           for number, rid, term in named)
         return _apv_deny(root, "H3: the declared pending-decisions record holds rows that match a searched "
                                "term and that the question neither cites nor dismisses: {}{}. {}".format(
                                    listed, " and {} more".format(more) if more > 0 else "", _APV_FIX),
-                         "H3 rows " + ",".join(_orch_clip(rid, _ORCH_NAMED_ID_MAX) for rid, _t in named))
+                         "H3 rows " + ",".join(_orch_clip(rid, _ORCH_NAMED_ID_MAX) for _n, rid, _t in named))
     return _allow()
 
 

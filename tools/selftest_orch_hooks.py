@@ -21962,7 +21962,7 @@ def _ask_preload_cases(tmp, hooks=aiqt_hooks):
     result = ask(f.root, "Re-enable the sandbox?")
     check("apv/no-trailer-denies", (_verdict(result), "H1" in reason(result)), ("deny", True))
     real = hooks._apv_trailer
-    hooks._apv_trailer = lambda ti: ({"terms": ["zz"], "hits": {}}, None)
+    hooks._apv_trailer = lambda ti: ([{"terms": ["zz"], "hits": {}}], None)
     try:
         check("apv/no-trailer-denies-mutant", _verdict(ask(f.root, "Re-enable the sandbox?")), "allow")
     finally:
@@ -22005,6 +22005,236 @@ def _ask_preload_cases(tmp, hooks=aiqt_hooks):
         check("apv/no-registry-inert-mutant", _verdict(ask(bare, "Re-enable the sandbox?")), "deny")
     finally:
         hooks._APV_INERT_REGISTRY = real
+    _ask_preload_round2_cases(tmp, hooks)
+
+
+def _ask_preload_round2_cases(tmp, hooks=aiqt_hooks):
+    """ask-preload-verify round 2: each row pins one cannot-evaluate deny, one trailer-grammar behaviour, the
+    per-question trailer, the whole-word term match, the unknown-id deny or the cwd scope, and runs once
+    against the real handler and once (id + '-mutant') against an in-process mutant that removes exactly that
+    behaviour, restored in a finally; every mutant row expects the outcome the mutant produces, so a row that
+    stopped pinning its behaviour fails under its own label."""
+
+    def run(root, tool_input, cwd=True):
+        data = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "AskUserQuestion",
+                "tool_input": tool_input}
+        if cwd:
+            data["cwd"] = root if isinstance(root, str) else str(root)
+        return hooks.ask_preload_verify(data)
+
+    def qs(*texts):
+        return {"questions": [{"question": t} for t in texts]}
+
+    def reason(result):
+        _c, obj, _e = result
+        if isinstance(obj, dict) and isinstance(obj.get("hookSpecificOutput"), dict):
+            return obj["hookSpecificOutput"].get("permissionDecisionReason", "")
+        return ""
+
+    def banner(result):
+        _c, obj, _e = result
+        return obj.get("systemMessage", "") if isinstance(obj, dict) else ""
+
+    def pair(observe, mutations):
+        """(observation against the real handler, observation with each module attribute in mutations
+        (name -> f(real) giving the replacement) swapped in, restored in a finally); each caller checks
+        both under its own literal ids."""
+        real_obs = observe()
+        saved = {attr: getattr(hooks, attr) for attr in mutations}
+        try:
+            for attr, make in mutations.items():
+                setattr(hooks, attr, make(saved[attr]))
+            mutant_obs = observe()
+        finally:
+            for attr, value in saved.items():
+                setattr(hooks, attr, value)
+        return real_obs, mutant_obs
+
+    def edit_registry(f, change):
+        path = f.root / ".aiqt" / "orchestration.local.json"
+        reg = json.loads(path.read_text(encoding="utf-8"))
+        change(reg)
+        path.write_text(json.dumps(reg), encoding="utf-8")
+
+    def denies_with(root, tool_input, marker):
+        def observe():
+            result = run(root, tool_input)
+            return (_verdict(result), marker in reason(result))
+        return observe
+
+    def verdict_of(root, tool_input, cwd=True):
+        return lambda: _verdict(run(root, tool_input, cwd))
+
+    # The mutant that removes the record cannot-evaluate: every unreadable, oversized, non-regular, non-UTF-8
+    # or wrongly declared record reads as undeclared (inert), as the review's mutant did.
+    def store_fails_open(real):
+        def mutant(reg, root):
+            text, detail = real(reg, root)
+            return (None, None) if detail is not None else (text, detail)
+        return mutant
+    registry_fails_open = {"_APV_INERT_REGISTRY": lambda real: frozenset(("absent", "bad"))}
+    zz = "Q?\nASK-PRELOAD searched=pending_decisions terms=zz"
+    skip_question_read = {"_apv_question_texts": lambda real: (lambda ti: ([zz], None))}
+    pooled = {"_apv_question_texts": lambda real: (
+        lambda ti: (lambda r: (["\n".join(r[0])], None) if r[1] is None else r)(real(ti)))}
+    head = "Re-enable the sandbox?\nASK-PRELOAD searched=pending_decisions terms=sandbox"
+    row9 = "D-9: keep the sandbox on\n"
+    want_deny, mutant_allow = ("deny", True), ("allow", False)
+
+    # cannot-evaluate: the registry is not valid JSON, or is present but unreadable (a directory)
+    f = Fixture(tmp, "apv2-registry-malformed")
+    (f.root / ".aiqt" / "orchestration.local.json").write_text("{not json", encoding="utf-8")
+    got, mgot = pair(denies_with(f.root, qs(zz), "registry cannot be read"), registry_fails_open)
+    check("apv/registry-malformed-denies", got, want_deny)
+    check("apv/registry-malformed-denies-mutant", mgot, mutant_allow)
+    f = Fixture(tmp, "apv2-registry-unreadable")
+    (f.root / ".aiqt" / "orchestration.local.json").unlink()
+    (f.root / ".aiqt" / "orchestration.local.json").mkdir()
+    got, mgot = pair(denies_with(f.root, qs(zz), "registry cannot be read"), registry_fails_open)
+    check("apv/registry-unreadable-denies", got, want_deny)
+    check("apv/registry-unreadable-denies-mutant", mgot, mutant_allow)
+    # cannot-evaluate: the declared record is missing, oversized, a FIFO, or not valid UTF-8
+    store_open = {"_apv_store_text": store_fails_open}
+    f = Fixture(tmp, "apv2-record-missing")
+    f.pending.unlink()
+    got, mgot = pair(denies_with(f.root, qs(zz), "record cannot be read"), store_open)
+    check("apv/record-missing-denies", got, want_deny)
+    check("apv/record-missing-denies-mutant", mgot, mutant_allow)
+    f = Fixture(tmp, "apv2-record-oversized")
+    f.pending.write_bytes(b"x" * (hooks._ORCH_BARRIER_MAX_BYTES + 1))
+    got, mgot = pair(denies_with(f.root, qs(zz), "-byte bound"), store_open)
+    check("apv/record-oversized-denies", got, want_deny)
+    check("apv/record-oversized-denies-mutant", mgot, mutant_allow)
+    f = Fixture(tmp, "apv2-record-fifo")
+    f.pending.unlink()
+    os.mkfifo(str(f.pending))
+    got, mgot = pair(denies_with(f.root, qs(zz), "not a regular file"), store_open)
+    check("apv/record-fifo-denies", got, want_deny)
+    check("apv/record-fifo-denies-mutant", mgot, mutant_allow)
+    f = Fixture(tmp, "apv2-record-not-utf8")
+    f.pending.write_bytes(b"D-9: keep the sand\xffbox on\n")
+    got, mgot = pair(denies_with(f.root, qs(zz), "not valid UTF-8"), store_open)
+    check("apv/record-not-utf8-denies", got, want_deny)
+    check("apv/record-not-utf8-denies-mutant", mgot, mutant_allow)
+    # cannot-evaluate: a record block that is not a table, and a pending_decisions value of the wrong type
+    f = Fixture(tmp, "apv2-record-block-list")
+    edit_registry(f, lambda reg: reg.__setitem__("record", []))
+    got, mgot = pair(denies_with(f.root, qs(zz), "Repair the registry or the declared record"), store_open)
+    check("apv/record-block-not-table-denies", got, want_deny)
+    check("apv/record-block-not-table-denies-mutant", mgot, mutant_allow)
+    f = Fixture(tmp, "apv2-record-value-number")
+    edit_registry(f, lambda reg: reg["record"].__setitem__("pending_decisions", 7))
+    got, mgot = pair(denies_with(f.root, qs(zz), "Repair the registry or the declared record"), store_open)
+    check("apv/record-value-wrong-type-denies", got, want_deny)
+    check("apv/record-value-wrong-type-denies-mutant", mgot, mutant_allow)
+    # H1 cannot-evaluate on the input: a tool input that is not an object, a question that is not a string
+    f = Fixture(tmp, "apv2-input")
+    f.pending.write_text(row9, encoding="utf-8")
+    got, mgot = pair(denies_with(f.root, "Re-enable the sandbox?", "not an object"), skip_question_read)
+    check("apv/tool-input-not-object-denies", got, want_deny)
+    check("apv/tool-input-not-object-denies-mutant", mgot, mutant_allow)
+    got, mgot = pair(denies_with(f.root, {"questions": [{"question": head}, {"question": 7}]},
+                                 "question 2 carries no string question text"), skip_question_read)
+    check("apv/question-not-string-denies", got, want_deny)
+    check("apv/question-not-string-denies-mutant", mgot, mutant_allow)
+    # H1 grammar: two searched lines, one id both cited and dismissed, a malformed ASK-PRELOAD line
+    got, mgot = pair(denies_with(f.root, qs(zz + "\nASK-PRELOAD searched=pending_decisions terms=zz"),
+                                 "2 'ASK-PRELOAD searched=' lines"),
+                     {"_apv_heads_problem": lambda real: (lambda count: None)})
+    check("apv/two-searched-lines-denies", got, want_deny)
+    check("apv/two-searched-lines-denies-mutant", mgot, mutant_allow)
+    got, mgot = pair(denies_with(f.root, qs(head + "\nASK-PRELOAD hit=D-9 cite\nASK-PRELOAD hit=D-9 dismiss:stale"),
+                                 "D-9 is both cited and dismissed"),
+                     {"_apv_conflict": lambda real: (lambda hits, rid, disposition: False)})
+    check("apv/cited-and-dismissed-denies", got, want_deny)
+    check("apv/cited-and-dismissed-denies-mutant", mgot, mutant_allow)
+    got, mgot = pair(denies_with(f.root, qs(zz + "\nASK-PRELOAD hit=D-9 maybe"), "no accepted shape"),
+                     {"_APV_OBSERVED_RE": lambda real: re.compile(r"^ASK-PRELOAD")})
+    check("apv/malformed-line-denies", got, want_deny)
+    check("apv/malformed-line-denies-mutant", mgot, mutant_allow)
+    # look-alike hyphens fold to ASCII on both sides (U+2011 in a record row, U+2010 in a hit line)
+    f = Fixture(tmp, "apv2-hyphen")
+    f.pending.write_text("D‑9: keep the sandbox on\n| D-12 | sandbox dropped |\n", encoding="utf-8")
+    got, mgot = pair(
+         verdict_of(f.root, qs(head + "\nASK-PRELOAD hit=D-9 cite\nASK-PRELOAD hit=D‐12 dismiss:old")),
+         {"_ORCH_HYPHEN_FOLD": lambda real: {}})
+    check("apv/hyphen-folded-allows", got, "allow")
+    check("apv/hyphen-folded-allows-mutant", mgot, "deny")
+    # H3 overflow: twelve matching rows name ten and say "and 2 more"
+    f = Fixture(tmp, "apv2-overflow")
+    f.pending.write_text("".join("D-{}: sandbox item\n".format(n) for n in range(1, 13)), encoding="utf-8")
+    got, mgot = pair(denies_with(f.root, qs(head), "and 2 more"), {"_ORCH_MAX_NAMED": lambda real: 20})
+    check("apv/overflow-and-more-denies", got, want_deny)
+    check("apv/overflow-and-more-denies-mutant", mgot, ("deny", False))
+    # inert: a registry that declares no record.pending_decisions allows a question with no trailer
+    f = Fixture(tmp, "apv2-undeclared")
+    edit_registry(f, lambda reg: reg["record"].pop("pending_decisions"))
+    got, mgot = pair(verdict_of(f.root, qs("Re-enable the sandbox?")),
+                     {"_apv_store_text": lambda real: (
+                         lambda reg, root: (lambda r: ("", None) if r == (None, None) else r)(real(reg, root)))})
+    check("apv/undeclared-store-inert", got, "allow")
+    check("apv/undeclared-store-inert-mutant", mgot, "deny")
+
+    # the recording-failure warning: a failed guard-events append adds it to the reason and the banner
+    def failed_append():
+        real_event = hooks._orch_guard_event
+        hooks._orch_guard_event = lambda *args, **kwargs: False
+        try:
+            result = run(f.root, qs("Re-enable the sandbox?"))
+        finally:
+            hooks._orch_guard_event = real_event
+        return (_verdict(result), "could not be written" in reason(result),
+                "could not be written" in banner(result))
+    f = Fixture(tmp, "apv2-record-fail")
+    f.pending.write_text(row9, encoding="utf-8")
+    got, mgot = pair(failed_append, {"_orch_warn_tail": lambda real: (lambda *warns: "")})
+    check("apv/recording-failure-warns", got, ("deny", True, True))
+    check("apv/recording-failure-warns-mutant", mgot, ("deny", False, False))
+    # per question: a trailer on each of two questions allows; a trailer on question 2 only denies
+    f = Fixture(tmp, "apv2-per-question")
+    f.pending.write_text(row9 + "D-7: renew the lease weekly\n", encoding="utf-8")
+    got, mgot = pair(verdict_of(f.root, qs(head + "\nASK-PRELOAD hit=D-9 cite",
+                                           "Renew the lease?\nASK-PRELOAD searched=pending_decisions terms=lease\n"
+                                           "ASK-PRELOAD hit=D-7 cite")), pooled)
+    check("apv/trailer-each-question-allows", got, "allow")
+    check("apv/trailer-each-question-allows-mutant", mgot, "deny")
+    got, mgot = pair(denies_with(f.root, qs("Re-enable the sandbox?", zz),
+                                 "question 1: it carries no ASK-PRELOAD trailer"), pooled)
+    check("apv/trailer-question-2-only-denies", got, want_deny)
+    check("apv/trailer-question-2-only-denies-mutant", mgot, mutant_allow)
+    # H3: a hit line naming an id the record does not hold denies
+    got, mgot = pair(denies_with(f.root, qs(head + "\nASK-PRELOAD hit=D-9 cite\nASK-PRELOAD hit=D-999 cite"),
+                                 "D-999"),
+                     {"_apv_unknown_hits": lambda real: (lambda trailer, ids: [])})
+    check("apv/unknown-hit-id-denies", got, want_deny)
+    check("apv/unknown-hit-id-denies-mutant", mgot, mutant_allow)
+    # whole-word terms: 'on' matches D-8 ('turn it on') but not D-9 ('monitoring', 'confirms')
+    f = Fixture(tmp, "apv2-whole-word")
+    f.pending.write_text("D-8: turn it on\nD-9: monitoring confirms the owner\n", encoding="utf-8")
+    on = "Switch it?\nASK-PRELOAD searched=pending_decisions terms=on"
+    substring = {"_apv_term_in": lambda real: (lambda term, low: term in low)}
+    got, mgot = pair(verdict_of(f.root, qs(on + "\nASK-PRELOAD hit=D-8 cite")), substring)
+    check("apv/term-whole-word-allows", got, "allow")
+    check("apv/term-whole-word-allows-mutant", mgot, "deny")
+
+    def names_rows():
+        text = reason(run(f.root, qs(on)))
+        return ("D-8 (" in text, "D-9 (" in text)
+    got, mgot = pair(names_rows, substring)
+    check("apv/term-whole-word-names-match", got, (True, False))
+    check("apv/term-whole-word-names-match-mutant", mgot, (True, True))
+    # cwd scope: no cwd allows (out of scope, stated in the residue); an undecodable toplevel denies
+    got, mgot = pair(verdict_of(f.root, qs("Re-enable the sandbox?"), cwd=False),
+                     {"_orch_stop_root": lambda real: (lambda data: (None, True))})
+    check("apv/no-cwd-inert", got, "allow")
+    check("apv/no-cwd-inert-mutant", mgot, "deny")
+    raw = os.fsencode(str(tmp)) + b"/apv2-undecodable-\xff"
+    os.mkdir(raw)
+    subprocess.run(["git", "init", "-q", "-b", "main", raw], check=True, capture_output=True, timeout=30)
+    got, mgot = pair(denies_with(os.fsdecode(raw), qs("Re-enable the sandbox?"), "toplevel is not decodable"),
+                     {"_orch_stop_root": lambda real: (lambda data: (real(data)[0], False))})
+    check("apv/undecodable-toplevel-denies", got, want_deny)
+    check("apv/undecodable-toplevel-denies-mutant", mgot, mutant_allow)
 
 
 def main(report_path=None):
