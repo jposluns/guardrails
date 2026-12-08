@@ -3377,7 +3377,8 @@ expected-check-ids = [
 [[suite]]
 # The git-side gate record (rule gatdis): recorder rows W1-W8, verifier rows V1-V18, binding rows V19-V25
 # (orphan bar, the check's process group, every worktree's log, the stub's copy in the git directory, bounds,
-# the O_NOFOLLOW directory, the parent commit), the remote proof and program rows V26-V35, pinned residual
+# the O_NOFOLLOW directory, the parent commit), the remote proof and program rows V26-V35, the child-status
+# row V36 (gate-record with SIGCHLD ignored cannot evaluate), pinned residual
 # rows X1-X4, installer rows I1-I6 and the hand-back record rows H1-H30 (rule vfxcmt), each
 # refusal with its flip, over real git commits in throwaway repositories.
 id = "gate-record-selftest"
@@ -3510,6 +3511,10 @@ expected-check-ids = [
   "V34/recorded-program-missing-cannot-evaluate",
   "V35/symbolic-branch-to-pull-ref-refused",
   "V35/flip-symbolic-branch-to-tag-pushes",
+  "V36/sig-ign-root-off-default-cannot-evaluate",
+  "V36/flip-default-sigchld-root-off-default-refused",
+  "V36/sig-ign-run-cannot-evaluate",
+  "V36/sig-ign-verify-commit-cannot-evaluate",
   # ---------- the pinned residuals ----------
   "X1/no-verify-commits",
   "X2/hookspath-commits",

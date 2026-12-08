@@ -61,6 +61,10 @@ Rows (the plan's section 7.2; exit 0 pass, 1 refused, 2 cannot evaluate):
          cannot evaluate. Its flip: a recorded commit pushes past a planted python3 that would refuse.
   V35    a remote branch that is a symbolic ref to a pull-request ref is no proof. Its flip: a symbolic branch to a
          tag holding the commit leaves it pushing.
+  V36    gate-record run with SIGCHLD ignored (under which CPython reads a failed child's exit as 0) cannot
+         evaluate, naming SIGCHLD: verify-push of a root commit off the default branch that lowers the bar (read
+         as contained before the fix, and accepted), run (no record appended) and verify-commit. Its flip: the
+         same push under the default SIGCHLD is refused.
   X1-X4  the pinned residuals: --no-verify, core.hooksPath on the command line, a forged pass line, and git push
          --receive-pack on the command line delivering to another repository than its URL (the text guard denies
          the spellings it reads).
@@ -104,6 +108,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -197,6 +202,18 @@ def gate(repo, *args, extra=None, data=None, timeout=300):
     return subprocess.run([sys.executable, "-I", "-B", str(HOOKS_SRC), "gate-record"] + list(args), cwd=str(repo),
                           env=fixture_env(extra), input=data, capture_output=True, text=True, timeout=timeout,
                           check=False)
+
+
+def _ignore_sigchld():
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+
+def gate_sigchld_ignored(repo, *args, data=None):
+    """gate() with SIGCHLD ignored in the child only: set between fork and exec, so exec keeps it, while this
+    process keeps the default and reads the child's own exit."""
+    return subprocess.run([sys.executable, "-I", "-B", str(HOOKS_SRC), "gate-record"] + list(args), cwd=str(repo),
+                          env=fixture_env(), input=data, capture_output=True, text=True, timeout=300, check=False,
+                          preexec_fn=_ignore_sigchld)
 
 
 def write(repo, rel, text):
@@ -806,6 +823,35 @@ def forge_graph_parent(repo, commit, parent):
 
 def push_line(sha, ref="refs/heads/x"):
     return "refs/heads/main {} {} {}\n".format(sha, ref, "0" * len(sha))
+
+
+def rows_child_status(base):
+    # V36: with SIGCHLD ignored a failed git child reads as exit 0, so git merge-base --is-ancestor read a root
+    # commit off the default branch as contained, and verify-push judged it by its own lowered configuration and
+    # accepted it. gate-record now runs the child-status probe first and cannot evaluate. The flip: the same push
+    # under the default SIGCHLD is refused for setting its own bar.
+    repo = fixture(base, installed=False)
+    git_out(repo, "checkout", "-q", "--orphan", "v36")
+    stage(repo, ".aiqt/gate-record.toml", LOWERED)
+    recorded = gate(repo, "run").returncode
+    done = commit(repo, "v36 root off the default branch")
+    if done.returncode != 0:
+        raise RuntimeError("fixture commit v36 failed: " + done.stderr.strip())
+    root = head(repo)
+    git_out(repo, "checkout", "-q", "main")
+    line = push_line(root, "refs/heads/v36")
+    done = gate_sigchld_ignored(repo, "verify-push", data=line)
+    check("V36/sig-ign-root-off-default-cannot-evaluate", (recorded, done.returncode, "SIGCHLD" in done.stderr),
+          (0, 2, True))
+    done = gate(repo, "verify-push", data=line)
+    check("V36/flip-default-sigchld-root-off-default-refused", (done.returncode, "own bar" in done.stderr), (1, True))
+    stage(repo, "b.txt", "b\n")
+    count = len(records(repo))
+    done = gate_sigchld_ignored(repo, "run")
+    check("V36/sig-ign-run-cannot-evaluate", (done.returncode, "SIGCHLD" in done.stderr, len(records(repo))),
+          (2, True, count))
+    done = gate_sigchld_ignored(repo, "verify-commit")
+    check("V36/sig-ign-verify-commit-cannot-evaluate", (done.returncode, "SIGCHLD" in done.stderr), (2, True))
 
 
 def rows_substituted_state(base):
@@ -1756,6 +1802,7 @@ def run_checks():
         rows_recorder(base)
         rows_verify(base)
         rows_class(base)
+        rows_child_status(base)
         rows_install(base)
         rows_handback(base)
     finally:

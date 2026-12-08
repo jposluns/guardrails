@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "de48af95bda2478747d117df03c7fe89a9ea8082900244a052e938b473ee9836"
+tree-sha256 = "4e8f21c62055b6c847c7209348572b59d0907437b3eb7da8140b8716031e4a79"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3783923
-sha256 = "065cbc7ea14b279b1f216c3203562bf35bdad0e891e7728d23f9992af2dc5575"
+bytes = 3784626
+sha256 = "24ce6cb830bc5fc1e32d3f6e1c7204861c8c326a0ab888ff99fbc7a52fb2d834"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -2452,8 +2452,8 @@ sha256 = "de1454053882f0e9b19111e0c8927aa0d167a0ad104241b5c6b629d9bdabd24a"
 
 [[sources]]
 path = "CHANGELOG.md"
-bytes = 6831
-sha256 = "314825860958bd0a79a60020307580bf5deb13fe71c9522a18363141fd18c1e4"
+bytes = 7552
+sha256 = "ecc534acc3c9cccebb55d17bd49472d801b67e1f01568e8576362b02bd1e67f6"
 
 [[sources]]
 path = "DISCLOSURE.md"
@@ -2527,8 +2527,8 @@ sha256 = "79f4539151ecb22ab0bca929f9d0ec7b6efc2541dd8da708b259ea8642d3ec5a"
 
 [[sources]]
 path = "changelog.toml"
-bytes = 9842
-sha256 = "4638c2d91a7c0a0e9525d46674218f4c715e76be0492c53ed54a21bb7edb0a32"
+bytes = 10566
+sha256 = "700202570262760068fd05291fe41844ab32d87f7b3c8b958e5eb24ae8d12bea"
 
 [[sources]]
 path = "disclosure.toml"
@@ -3197,8 +3197,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3783923
-sha256 = "065cbc7ea14b279b1f216c3203562bf35bdad0e891e7728d23f9992af2dc5575"
+bytes = 3784626
+sha256 = "24ce6cb830bc5fc1e32d3f6e1c7204861c8c326a0ab888ff99fbc7a52fb2d834"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -4442,8 +4442,8 @@ sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 375125
-sha256 = "c807f34ab3773ace342d2fccb700706abda62250ad0a3520ee8916d3c3089ba2"
+bytes = 375393
+sha256 = "75a86165e9ede1164b75f3c5377153a47d1f5ac4529858c2bd1864bba230ca3b"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
@@ -4452,8 +4452,8 @@ sha256 = "bbbf318b91c30299580b93a85efc77130d68baca5644ff470b9f3d01c3906da7"
 
 [[sources]]
 path = "tools/selftest_gate_record.py"
-bytes = 97570
-sha256 = "98c28f9eecf4615363e90f0db4e0a2876aecf2ac0a6c0a20b703827289c4135b"
+bytes = 100280
+sha256 = "1938d7a13cf90a83739d68bb615640728b519a72e637750cc6eb2a936c22a87a"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env.py"

@@ -58423,7 +58423,16 @@ def main(argv):
     mode = argv[0] if argv else None
     if mode == "gate-record":
         # Not a Claude Code hook: the git-side gate record (gate_record_main), run by a person or by the git
-        # hook stubs it installs, with its own exit contract (0 pass, 1 refused, 2 cannot evaluate).
+        # hook stubs it installs, with its own exit contract (0 pass, 1 refused, 2 cannot evaluate). Its decisions
+        # read git's exit codes (git merge-base --is-ancestor among them), and with SIGCHLD ignored a failed git
+        # reads as exit 0, so a root commit off the default branch read as contained and was judged by its own
+        # configuration; the same child-status probe the hook modes run below comes first, and an unobservable
+        # child status cannot evaluate (exit 2), the gate record's own posture, never restored and run.
+        refusal = _child_status_refusal()
+        if refusal is not None:
+            _stderr_note("aiqt gate-record: cannot evaluate: {}, so a failed git child would read as a success"
+                         .format(refusal))
+            return 2
         return gate_record_main(argv[1:])
     if mode not in HANDLERS:
         _stderr_note("aiqt_hooks: usage: aiqt_hooks.py <{}>".format("|".join(sorted(HANDLERS))))
