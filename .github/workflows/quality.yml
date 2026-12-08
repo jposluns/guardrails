@@ -510,6 +510,14 @@ jobs:
         shell: bash
         run: python3 -I -B tools/check_headers.py
 
+      - name: Pending pull request claims self-test (execution-reconciled)
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --suite pending-pr-claims-selftest
+
+      - name: Pending pull request claims inputs
+        shell: bash
+        run: python3 -I -B tools/check_pending_pr_claims.py --check-inputs
+
       - name: Render driver behaviour self-test
         shell: bash
         run: python3 -I -B tools/selftest_opf_render.py

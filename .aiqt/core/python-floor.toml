@@ -143,6 +143,7 @@ guarded-surfaces = [
     "tools/check_opf_enforce_residuals.py",
     "tools/check_opf_standalone_closure.py",
     "tools/check_overclaim.py",
+    "tools/check_pending_pr_claims.py",
     "tools/check_portability.py",
     "tools/check_python_floor.py",
     "tools/check_python_host_pin.py",

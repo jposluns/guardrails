@@ -425,6 +425,15 @@ class = "c"
 residue = "It checks that site/.well-known/security.txt exists as a regular file whose lines are exactly the 6 owner fields (Contact, Expires, Encryption, Policy, Preferred-Languages, Canonical) in that order, each once, with the owner's values and the Canonical URL of that root's own domain; a missing, unreadable, oversized, non-UTF-8 or not field-shaped file fails closed. It covers a recognizable SUBSET (class c, partial): it reads the repository only, so it does not show that Cloudflare serves the file, at that path, with a text/plain type, nor that the Contact, Encryption and Policy targets resolve, nor that the Expires date is still in the future at serving time. Its linkage to a single corpus rule is arguable, so none is claimed here."
 
 [[gate]]
+id = "pending-pr-claims-inputs"
+script = "tools/check_pending_pr_claims.py"
+rules = []
+platform = "ci"
+default = "block"
+class = "c"
+residue = "It validates the format of TODO.md only (--check-inputs): a regular file of at most 65536 bytes, strict UTF-8 holding only printable ASCII and LF, tables of the exact header and delimiter rows, four-cell rows whose Status cell is Not started, Planned, Partly done or In progress with one or more pull request numbers, no markup (a '<', '~~', a fence, '&#' or a character reference) on any line, no '|' outside a backtick span on a line that is not a row, and no pull request reference outside a Status cell except the history form closed pull request #N; anything else is cannot evaluate (exit 2). It reads no pull request state in CI or in tools/run_all_checks.sh: the lifecycle mode (--all --live, through tools/_pr_state.py and the gh CLI) is wired to no workflow, runner or schedule, so a claim about a merged or closed pull request is found only when someone runs that mode, and its self-test uses synthetic responses, never GitHub. Only TODO.md is read; a claim written without '#' and a digit or 'pull/' and a digit is not seen; the history form is trusted whatever wording follows it. It covers a recognizable SUBSET (class c, partial), and its linkage to a single corpus rule is arguable, so none is claimed here."
+
+[[gate]]
 id = "selftest-removal"
 script = "tools/check_selftest_removal.py"
 rules = ["gatdis"]

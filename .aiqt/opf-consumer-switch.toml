@@ -271,6 +271,12 @@ disposition = "stays-outside-store"
 reason = "It renders ROADMAP.md from roadmap.toml through the shared driver tools/opf_render.py, beside the changelog renderer, whose OPF home awaits the maintainer's ruling; no OPF home for roadmap.toml has been chosen."
 
 [[reader]]
+path = "tools/check_pending_pr_claims.py"
+records = ["TODO.md"]
+disposition = "stays-outside-store"
+reason = "It reads TODO.md, the public index generated from the maintainer's private backlog, to check the pull requests its Status cells name; no OPF home for TODO.md has been chosen."
+
+[[reader]]
 path = "tools/check_links.py"
 records = ["roadmap.toml"]
 disposition = "stays-outside-store"

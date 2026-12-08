@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "de48af95bda2478747d117df03c7fe89a9ea8082900244a052e938b473ee9836"
+tree-sha256 = "a73152f583f8eca2d702197dbfbae618ee59e5bd4a7bbf68b42e49d8ad5244c3"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 702171
-sha256 = "116a1ec86e25a2d8537a82425d03f9007a3e2e7be9ba2848a5ea0ea2b8b4c1d0"
+bytes = 703549
+sha256 = "c2820a12bc9e36e85d3f032208ceca6a0f8bf1ffe15ef449fb3696e673d3bfa5"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -147,8 +147,8 @@ sha256 = "7665572c121fb72a7493bbcff903b66e61dcd6255baf0b82c23dd3c47f2d0897"
 
 [[sources]]
 path = ".aiqt/core/python-floor.toml"
-bytes = 10026
-sha256 = "e746034f31563091d70a08ac4038dde6c6524e39423f86e483f87df8192d27df"
+bytes = 10066
+sha256 = "8b226a037e029565f348f539644a9fe476e1f88bcc5f26f734af55ddf5aa6d3b"
 
 [[sources]]
 path = ".aiqt/core/references.toml"
@@ -2377,8 +2377,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 50732
-sha256 = "ec3c6af2cd11eb1d7a8f6651f3395d471d6c1f418f573cc4d0e0e2a2e17c32de"
+bytes = 50808
+sha256 = "6ebfbc7c6ad23877ae077b24492736521380aa71c69ca2d6217aae25c38fd385"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -2488,7 +2488,7 @@ sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
 [[sources]]
 path = "README.md"
 bytes = 5727
-sha256 = "3a25a231578a7af40b9e28e30f015f0d1ddffe62756c8970afbc69404a037659"
+sha256 = "b95a96f8753e4d68d2ab1f5f08da210e422b89522a286958e9f2f41c5ab4798a"
 
 [[sources]]
 path = "RELEASING.md"
@@ -3801,6 +3801,11 @@ bytes = 8768
 sha256 = "e9b6c3ced99a505d4d1a2eebd3eb31b941c5b001d6cb786c1703d52de792a6e6"
 
 [[sources]]
+path = "tools/_pr_state.py"
+bytes = 13476
+sha256 = "669134f8b716875bbcc975b88fcb92605060ac0e0c34694beeb7e4a6c75bc7af"
+
+[[sources]]
 path = "tools/_qa_adapter.py"
 bytes = 199939
 sha256 = "221a387a4812762e1f5e58f84fbfcdbc0ac2d36296079e8d3e9220e1ac0c04fd"
@@ -3887,8 +3892,8 @@ sha256 = "d3a2187402505350fc24fe0e30cd807ffe0de75172af8844057c55a5a45f456f"
 
 [[sources]]
 path = "tools/check_child_status_coverage.py"
-bytes = 232132
-sha256 = "6e3bc85d77e47f2dea7d24f78e0d3dc356e3244ae64a39dfd4ddd286bb96922c"
+bytes = 232253
+sha256 = "252e3b446255ff958a9e0dbbefd77cdb541782c1f5213b61016217377cbbf832"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
@@ -4049,6 +4054,11 @@ sha256 = "b1680dac0bca7cdd6be05e454bbcc7b034f7d66859119863e2df1caee2c06694"
 path = "tools/check_overclaim.py"
 bytes = 285111
 sha256 = "b4eb9f437a8a07c598e9d2f71d8e486ed4d0ea9e70c7f5cb17929893a91014ca"
+
+[[sources]]
+path = "tools/check_pending_pr_claims.py"
+bytes = 32959
+sha256 = "abf6755c1f1012a684e178486c19946252b222fdee4d24125e095828d9110d11"
 
 [[sources]]
 path = "tools/check_portability.py"
@@ -4427,8 +4437,8 @@ sha256 = "05f07946185501aca25b433ddda7ce9985e6b96b05e8b5cdbf08777f001963f3"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 37984
-sha256 = "df2514dd7ec7e63967c723f38778cf63902ca83175674cc4b65ff3d4111c0af2"
+bytes = 38507
+sha256 = "c5b3ca1acc7a495ef1a19439cd0dedfe2f058fbc290bb809550fdc1f109caa46"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"
@@ -4442,8 +4452,8 @@ sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 375125
-sha256 = "c807f34ab3773ace342d2fccb700706abda62250ad0a3520ee8916d3c3089ba2"
+bytes = 376747
+sha256 = "7a17f0376fcff1bb95a477a876837fe456e9181995c9bb01146b26dcd9a1f3c3"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
