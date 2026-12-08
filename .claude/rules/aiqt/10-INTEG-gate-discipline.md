@@ -63,7 +63,9 @@ reported failure is a missing result, never a pass. A pushed revision, an acknow
 elapsed wait is not evidence the trigger fired; a run is confirmed to exist for the revision under gate
 before anything is read from its outcome.
 
-A refused command or edit is never re-routed to evade the guard (script, stdin, subprocess, split calls):
-hold its step and report the refusal; re-issue only in a form the refusal names that the guard reads whole,
-or on explicit, recorded maintainer authorization. Where a guard reads commands, interpreters never run
+A tool call, command or edit refused by a hook, a permission rule, the operator or another guard is never
+re-routed to reach the same outcome another way (a reshaped or split call, another tool, a script, stdin, a
+subprocess, a subagent): hold its step and report the refusal; re-issue only in a form the refusal names
+that the refuser reads whole, or on explicit, recorded maintainer authorization.
+Where a guard reads commands, interpreters never run
 programs from stdin or process substitution.
