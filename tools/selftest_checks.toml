@@ -2951,6 +2951,68 @@ expected-check-ids = [
 ]
 
 [[suite]]
+id = "train-regen-selftest"
+runner = "tools/train_regen.py"
+expected-check-ids = [
+  "outputs/equal-generator-outputs",
+  # ---------- F-stub: replay, conflict policy, REGEN, verdict ----------
+  "G-1/only-outputs-conflict",
+  "G-1/verdict-0",
+  "flip/G-1/no-regenerate",
+  "G-3/crlf-root-txt",
+  "R-10/crlf-source",
+  "R-10/no-final-lf",
+  "flip/G-3/normalized-compare",
+  "flip/R-10/normalized-compare",
+  "G-4/no-generator",
+  "flip/G-4/no-generator",
+  "G-4/generator-exit-3",
+  "flip/G-4/generator-exit-3",
+  "G-4/untracked-sixth-path",
+  "flip/G-4/untracked-sixth-path",
+  "G-4/check-fails",
+  "flip/G-4/check-fails",
+  "G-11/aiqt-release-file",
+  "flip/G-11/no-p3",
+  "G-11/record-names-output-and-source",
+  "flip/G-11/record-paths-not-joined",
+  "G-12/e-mode-100644",
+  "G-12/t-equal-e",
+  "G-12/t-100755",
+  "flip/G-12/keep-tm-mode",
+  "G-13/missing-output-created",
+  "flip/G-13/refuse-missing",
+  "G-14/tracked-sixth-path",
+  "flip/G-14/no-diff-tree",
+  "G-14/readme-edited",
+  "flip/G-14/no-diff-files",
+  "G-15/truncated",
+  "flip/G-15/truncated",
+  "G-15/malformed",
+  "flip/G-15/malformed",
+  "G-15/exit-5",
+  "flip/G-15/exit-5",
+  "G-16/no-head",
+  "flip/G-16/status-porcelain",
+  "flip/G-16/no-refresh",
+  "R-11c/binary-conflict",
+  "R-11c/symlink-conflict",
+  "flip/R-11c/no-p1",
+  # ---------- F-real: this checkout's HEAD tree with the real generator ----------
+  "G-10/e1-equals-e2",
+  "flip/G-10/no-scrub-no-pins",
+  "G-6/conflicted-gitattributes-crlf",
+  "flip/G-6/conversions-on",
+  "R-11a/declared-binary",
+  "R-11a/undeclared-non-utf8",
+  "flip/R-11a/exit-2-as-1",
+  "R-11b/symlink",
+  "R-11b/gitlink",
+  "flip/R-11b/drop-symlink",
+  "flip/R-11b/drop-gitlink",
+]
+
+[[suite]]
 id = "ci-site-scope-selftest"
 runner = "tools/ci_site_scope.py"
 expected-check-ids = [

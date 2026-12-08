@@ -1416,6 +1416,10 @@ jobs:
         shell: bash
         run: python3 -I -B tools/check_selftest_execution.py --suite merge-pr-selftest
 
+      - name: Train regeneration self-test (execution-reconciled)
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --suite train-regen-selftest
+
       - name: Gate-record self-test (execution-reconciled)
         shell: bash
         run: python3 -I -B tools/check_selftest_execution.py --suite gate-record-selftest

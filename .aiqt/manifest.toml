@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "de48af95bda2478747d117df03c7fe89a9ea8082900244a052e938b473ee9836"
+tree-sha256 = "2162199dd7c725707e0add4d3cda49ca0ec7ba6a868bfd42ea9cd202cf2deb50"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -147,8 +147,8 @@ sha256 = "7665572c121fb72a7493bbcff903b66e61dcd6255baf0b82c23dd3c47f2d0897"
 
 [[sources]]
 path = ".aiqt/core/python-floor.toml"
-bytes = 10026
-sha256 = "e746034f31563091d70a08ac4038dde6c6524e39423f86e483f87df8192d27df"
+bytes = 10054
+sha256 = "eed6607becba9425109b33532ec38ba7b2c0948377b8e04ed18d33983f9f9f69"
 
 [[sources]]
 path = ".aiqt/core/references.toml"
@@ -2377,8 +2377,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 50732
-sha256 = "ec3c6af2cd11eb1d7a8f6651f3395d471d6c1f418f573cc4d0e0e2a2e17c32de"
+bytes = 50765
+sha256 = "d5ddc4b26d180659f524fbb62e38d341060afcdcc734c472cfcf074808dfb093"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -3887,13 +3887,13 @@ sha256 = "d3a2187402505350fc24fe0e30cd807ffe0de75172af8844057c55a5a45f456f"
 
 [[sources]]
 path = "tools/check_child_status_coverage.py"
-bytes = 232132
-sha256 = "6e3bc85d77e47f2dea7d24f78e0d3dc356e3244ae64a39dfd4ddd286bb96922c"
+bytes = 232176
+sha256 = "43f7ac38ca9d47690be0502a0ecb473f5b896b78a234f8b44cbc36b7bab9ec83"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 559350
-sha256 = "fb3a92194b0b634d5b86c5563ad7798ac1b44ff8e3229c8a23830cab405f99fc"
+bytes = 559420
+sha256 = "a83d36979f4516faafcbac2d4c16f1458d5e6f6ae883006377b0157aef7c851d"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -4427,8 +4427,8 @@ sha256 = "05f07946185501aca25b433ddda7ce9985e6b96b05e8b5cdbf08777f001963f3"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 37984
-sha256 = "df2514dd7ec7e63967c723f38778cf63902ca83175674cc4b65ff3d4111c0af2"
+bytes = 38093
+sha256 = "b0c922baa5aaf216831d859b7ffdc00b868b117c07d5c187b17518ce5a943b4a"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"
@@ -4442,8 +4442,8 @@ sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 375125
-sha256 = "c807f34ab3773ace342d2fccb700706abda62250ad0a3520ee8916d3c3089ba2"
+bytes = 376826
+sha256 = "509bf2ab241240ffe701be9f53c03db76c2bf958172a15d9f88601e994747b2c"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
@@ -4457,8 +4457,8 @@ sha256 = "98c28f9eecf4615363e90f0db4e0a2876aecf2ac0a6c0a20b703827289c4135b"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env.py"
-bytes = 509664
-sha256 = "bb298aa9da350a1a28f891035b97b1db8ea9bf3a2afd307993cec4f8f204879b"
+bytes = 510479
+sha256 = "eef017856478baca5a42f4f696227a1b050b881886c0a2916def939bc6795ff7"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_config_combined.py"
@@ -4509,6 +4509,11 @@ sha256 = "9159f0c51f6269626c2c446b4db76977b6d5fe84bc9cfe4cd9df50bafc6944f0"
 path = "tools/tomllib_parse_sites.toml"
 bytes = 30526
 sha256 = "b2fa6ed32404421451d1664b65a6a535819709d080be26b51410a215cae95db0"
+
+[[sources]]
+path = "tools/train_regen.py"
+bytes = 50115
+sha256 = "0098976298429eceafb24ffdb2f73a7f886a3579ec5e83b3821bf49c348c66cc"
 
 [[artifacts]]
 artifact-id = "claude:.claude/RULES-INDEX.md"

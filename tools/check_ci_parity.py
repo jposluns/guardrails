@@ -905,6 +905,7 @@ HEAVY_COMMANDS = frozenset({
     "tools/check_selftest_execution.py --suite brief-capability-selftest",
     "tools/check_selftest_execution.py --suite hook-latency-selftest",
     "tools/check_selftest_execution.py --suite entry-guard-selftest",
+    "tools/check_selftest_execution.py --suite train-regen-selftest",
     "tools/check_selftest_execution.py --suite git-fixture-env-core",
     "tools/check_selftest_execution.py --suite git-fixture-env-config-combined",
     "tools/check_selftest_execution.py --suite git-fixture-env-config-malformed",

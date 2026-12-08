@@ -764,6 +764,15 @@ CONFIG_EXCLUSIONS = {
             " the direct self-test launch CONFIG_DIRECT_SELFTESTS keeps, so each poisoned lane"
             " still enters that self-test's own entry point without any launcher sanitizing the"
             " environment first.",
+        ("tools/train_regen.py",):
+            "A bare launch is a usage error by design, not a self-test: the tool is a library whose"
+            " only command line is --self-test, so with no arguments it prints one usage line and"
+            " exits 2 (fail closed) in every lane and under any configuration, before any read and"
+            " running no git; its self-test stays in this roster twice: as the train-regen-selftest"
+            " suite step, whose launcher sanitizes the child environment, and as the direct"
+            " self-test launch CONFIG_DIRECT_SELFTESTS keeps, so each poisoned lane still enters"
+            " that self-test's own entry point without any launcher sanitizing the environment"
+            " first.",
     },
     "archive": {
         ("tools/check_release_build.py", "--self-test"):
@@ -801,6 +810,7 @@ CONFIG_DIRECT_SELFTESTS = {
     "selftest-removal-selftest": ("tools/check_selftest_removal.py", "--self-test"),
     "review-labels-selftest": ("tools/check_review_labels.py", "--self-test"),
     "merge-pr-selftest": ("tools/merge_pr.py", "--self-test"),
+    "train-regen-selftest": ("tools/train_regen.py", "--self-test"),
 }
 
 # The one coverage rule for a bare suite runner CONFIG_EXCLUSIONS["all"] excludes: the roster must

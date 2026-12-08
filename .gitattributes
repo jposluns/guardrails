@@ -904,3 +904,4 @@ tools/selftest_orch_hooks.py text eol=lf
 tools/selftest_orch_round_gate.py text eol=lf
 tools/sized-instructions-source.sha256 text eol=lf
 tools/tomllib_parse_sites.toml text eol=lf
+tools/train_regen.py text eol=lf

@@ -247,7 +247,7 @@ CLI_COPIES = (("opf/tools/opf.py", "opf.py"), ("tools/check_selftest_execution.p
               ("tools/check_baseline_pin.py", "check_baseline_pin.py"),
               ("tools/orch_dispatch_marker.py", "orch_dispatch_marker.py"),
               ("tools/selftest_orch_dispatch_marker.py", "selftest_orch_dispatch_marker.py"),
-              ("tools/merge_pr.py", "merge_pr.py"))
+              ("tools/merge_pr.py", "merge_pr.py"), ("tools/train_regen.py", "train_regen.py"))
 # The CLI copy whose __main__ body is the one call _entry() (it raises its own exit rather than calling sys.exit):
 # its guard is the first statement of its one top-level _entry(), exactly ENTRY_GUARD.
 ENTRY_COPIES = (("tools/check_opf_declaration.py", "check_opf_declaration.py"),)
