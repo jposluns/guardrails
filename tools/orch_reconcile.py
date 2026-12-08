@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Owed-work reader: list every working branch with its current head and the head its last finished
-verification covered, and report the branches that owe a review, from git, the hook-written dispatch
-ledger and one append-only log the orchestrator writes. It writes nothing.
+"""Owed-work reader: list every working branch with its current head and the head named by the last
+verify dispatch for it whose task the dispatch ledger shows as read back, and report the branches that
+owe a review by that rule, from git, the hook-written dispatch ledger and one append-only log the
+orchestrator writes. The reporting modes write nothing. This version judges the branch review rule
+only: it is not a full inventory of owed work (pull request state, such as a branch with no pull
+request, is not read).
 
-  orch_reconcile.py [--root PATH]          a table; exit 0 nothing owed, 1 owed work, 2 cannot evaluate
+  orch_reconcile.py [--root PATH]          a table; exit 0 no branch owes a review by the branch rule,
+                                           1 a branch owes one, 2 cannot evaluate
   orch_reconcile.py [--root PATH] --json   the same as one deterministic JSON object, same exits
-  orch_reconcile.py --self-test            the reader's own vectors, each with the revert that turns it red
+  orch_reconcile.py --self-test            the reader's own vectors, and a set of reverts each of which
+                                           must turn exactly its named check red
   any other argument list is refused with exit 2
 
---root defaults to the repository this file is installed in, and must be the top of a git work tree.
+--root defaults to the repository this file is installed in, and must be the top of a git work tree; a
+given --root is resolved through symbolic links first.
 Configuration is the "reconcile" key of the orchestration registry (.aiqt/orchestration.local.json or
 .aiqt/orchestration.json, read through the hook library's own loader); with no registry, or no such key,
 the reader is NOT CONFIGURED and exits 2. The key holds exactly:
@@ -20,7 +26,8 @@ Any other member is refused (exit 2). The dispatch ledger is <state_dir>/dispatc
 directory the hook library resolves from the same registry; it must exist.
 
 THE LOG is UTF-8, one fact per line, each line ended by LF (no CR anywhere, no blank line), fields
-separated by single spaces, a UTC ISO-8601 timestamp as the second field:
+separated by single spaces, a UTC timestamp as the second field in exactly the form
+YYYY-MM-DDTHH:MM:SSZ or YYYY-MM-DDTHH:MM:SS.ffffffZ (1 to 6 fraction digits; no other offset):
   DISPATCH <ts> <task_id> fix|verify <ref> <input_commit>
   APPLIED <ts> <task_id> <sha256> <commit>
   SET-ASIDE <ts> <task_id> <sha256> <reason ...>
@@ -28,21 +35,30 @@ separated by single spaces, a UTC ISO-8601 timestamp as the second field:
   PR-STEP <ts> <number> <head_commit> continue|wait|close <text ...>
 Every line form is parsed and checked; this version judges only the branch rule from DISPATCH lines.
 A task id is 1 to 128 ASCII characters, a letter or digit first, then letters, digits, '.', '_', ':' or
-'-'. A sha256 is 64 lowercase hex digits. A commit is a full 40 or 64 hex digit id; every DISPATCH and
+'-'. A ref is a full ref name under refs/ that git check-ref-format accepts (no '..', '@{', '//',
+control character, space, '~', '^', ':', '?', '*', '[' or backslash; no component starting with '.' or
+ending in '.lock'; not ending in '/' or '.'; non-ASCII letters are allowed).
+A sha256 is 64 lowercase hex digits. A commit is a full 40 or 64 hex digit id; every DISPATCH and
 APPLIED commit must resolve to a commit in the repository (a PR-STEP head is a forge head and is checked
 for shape only).
 
 THE BRANCH RULE: every ref under refs/heads/ that is not an integration ref is a working branch. Its
 reviewed head is the input_commit of the last DISPATCH verify line naming that ref whose task finished; a
 task is finished when its last launch or complete row in the dispatch ledger is a complete row. The
-branch owes a review when it has no reviewed head or its current head differs from it.
+branch owes a review when it has no reviewed head or its current head differs from it. A complete row
+records only that TaskOutput was called with the task id (the hook writes it without reading the call's
+result), so "reviewed" means the verify task was read back, not that its review finished or passed; the
+reader cannot show more from its inputs, and this is a disclosed residual below.
 
 CANNOT EVALUATE (exit 2), named on stderr as "CANNOT EVALUATE: <input>: line <n>: <reason>" where there
-is a line: no registry, a bad registry, no reconcile key or a bad member; an absent, unreadable or
-malformed log or dispatch ledger (a launch or complete row without a string task_id or a parseable ts, a
-launch without a boolean wake, or a task id outside the rule above; rows for other events are ignored, as
-the hook library ignores them); a commit id that does not resolve; a missing integration ref; a root
-that is not the top of a git work tree; any git failure. A missing input is never read as nothing owed.
+is a line: no registry, a bad registry, no reconcile key or a bad member; a configured path or state
+directory that cannot name a file (a NUL or a character the filesystem cannot encode); an absent,
+unreadable, non-regular (a FIFO or device is opened without blocking and refused) or malformed log or
+dispatch ledger (a ledger line that is not strict JSON: NaN, Infinity, a duplicate member or nesting too
+deep to parse; a launch or complete row without a string task_id or a parseable ts, a launch without a
+boolean wake, or a task id outside the rule above; rows for other events are ignored, as the hook library
+ignores them); a commit id that does not resolve; a missing integration ref; a root that is not the top
+of a git work tree; any git failure. A missing input is never read as nothing owed.
 
 READ-ONLY: the reporting modes read files and run only `git rev-parse` and `git for-each-ref` (any other
 subcommand raises before git starts), with every GIT_ variable removed, GIT_OPTIONAL_LOCKS=0, commit
@@ -52,8 +68,11 @@ is imported only after bytecode writing is turned off.
 RESIDUALS: the log is not tamper-resistant (the orchestrator owns it); hostile symbolic links in
 configured paths are not defended against; no input has a size limit; only the session holding the
 lease writes the dispatch ledger, so dispatches from other sessions are not seen; a task whose output
-is never read through TaskOutput never finishes; clock skew between the hook's timestamps and the log's
-is not corrected; a pruned commit named in the log is cannot-evaluate until the log is corrected.
+is never read through TaskOutput never finishes; a task read through TaskOutput finishes whatever the
+read returned (a still-running or failed verify counts as reviewed); clock skew between the hook's
+timestamps and the log's is not corrected; a pruned commit named in the log is cannot-evaluate until the
+log is corrected; the hook creates the dispatch ledger only on its first append, so a fresh setup is
+cannot-evaluate until the operator creates a 0-byte ledger.
 
 The entry line runs an inline copy of the canonical child-status guard (opf/tools/_child_status.py) before
 main(), since the reader reads git's exit statuses.
@@ -90,7 +109,8 @@ LEDGER_NAME = "dispatch-ledger.jsonl"
 TASK_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-REF_RE = re.compile(r"refs/[A-Za-z0-9._/+-]+")
+LOG_TS_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z")
+REF_FORBIDDEN = frozenset(" ~^:?*[\\\x7f") | frozenset(chr(c) for c in range(32))
 NUMBER_RE = re.compile(r"[1-9][0-9]{0,18}")
 # verb: (the fixed field count, or the least count when the last field is free text)
 LOG_FORMS = {"DISPATCH": (6, False), "APPLIED": (5, False), "SET-ASIDE": (5, True),
@@ -100,7 +120,38 @@ PR_STEPS = ("continue", "wait", "close")
 
 
 class CannotEvaluate(Exception):
-    """An input the reader cannot judge; the run exits 2 naming it, never an empty inventory."""
+    """An input the reader cannot judge; the run exits 2 naming it, never an empty report."""
+
+
+def valid_ref(ref):
+    """True when ref is a full ref name under refs/ that git check-ref-format accepts (its rules 1 to
+    10, without --allow-onelevel, --refspec-pattern or --normalize)."""
+    if not isinstance(ref, str) or not ref.startswith("refs/") or ref.endswith(("/", ".")):
+        return False
+    if ".." in ref or "@{" in ref or ref == "@" or any(ch in REF_FORBIDDEN for ch in ref):
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/"))
+
+
+def _strict_pairs(pairs):
+    """A JSON object's members, refusing a duplicate name (json.loads keeps the last one by default)."""
+    names = [name for name, _value in pairs]
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate member name")
+    return dict(pairs)
+
+
+def _refuse_constant(name):
+    raise ValueError("non-JSON constant {}".format(name))
+
+
+def strict_json(text):
+    """json.loads that refuses NaN, Infinity, -Infinity and duplicate member names, and reports nesting
+    too deep for the parser as ValueError instead of RecursionError."""
+    try:
+        return json.loads(text, parse_constant=_refuse_constant, object_pairs_hook=_strict_pairs)
+    except RecursionError:
+        raise ValueError("nesting too deep") from None
 
 
 def _no_bytecode():
@@ -179,15 +230,25 @@ def branch_heads(root, integration_refs):
 
 
 def _read_bytes(path, what):
+    """The bytes of a regular file, or None when it is absent. The open never blocks (O_NONBLOCK, so a
+    FIFO with no writer is refused by the regular-file check, not waited on), and a path that cannot
+    name a file (a NUL, or a character the filesystem encoding cannot encode) is cannot-evaluate."""
     try:
-        with open(path, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise CannotEvaluate("{} {}: not a regular file".format(what, path))
-            return handle.read()
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
     except FileNotFoundError:
-        raise CannotEvaluate("{} {}: absent".format(what, path)) from None
+        return None
+    except (OSError, ValueError) as exc:
+        raise CannotEvaluate("{} {!r}: unusable ({}: {})".format(what, path, type(exc).__name__, exc)) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise CannotEvaluate("{} {}: not a regular file".format(what, path))
+        os.set_blocking(fd, True)
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read()
     except OSError as exc:
         raise CannotEvaluate("{} {}: unreadable ({})".format(what, path, type(exc).__name__)) from None
+    finally:
+        os.close(fd)
 
 
 def _lines(data, path, what):
@@ -230,17 +291,20 @@ def _config(root, hooks):
         raise CannotEvaluate("registry: reconcile.log is not a non-empty string")
     refs = cfg["integration_refs"]
     if not isinstance(refs, list) or not refs or not all(
-            isinstance(r, str) and REF_RE.fullmatch(r) for r in refs) or len(set(refs)) != len(refs):
+            valid_ref(r) for r in refs) or len(set(refs)) != len(refs):
         raise CannotEvaluate("registry: reconcile.integration_refs is not a non-empty list of distinct "
                              "full ref names")
+    problem = hooks._orch_state_dir_problem(root, reg)
+    if problem is not None:
+        raise CannotEvaluate("registry: state directory: {}".format(problem))
     ledger = os.path.join(hooks._state_dir_from_registry(root, reg), LEDGER_NAME)
     return {"log": log, "integration_refs": tuple(refs), "ledger": ledger}
 
 
 def _field_errors(verb, fields, parse_utc):
     """The first reason the fields of one log line are malformed, or None."""
-    if parse_utc(fields[1]) is None:
-        return "timestamp {!r} does not parse".format(fields[1])
+    if not LOG_TS_RE.fullmatch(fields[1]) or parse_utc(fields[1]) is None:
+        return "timestamp {!r} is not a UTC YYYY-MM-DDTHH:MM:SS[.ffffff]Z time".format(fields[1])
     if verb == "PR-STEP":
         if not NUMBER_RE.fullmatch(fields[2]):
             return "pull request number {!r} is not a positive integer".format(fields[2])
@@ -254,7 +318,7 @@ def _field_errors(verb, fields, parse_utc):
     if verb == "DISPATCH":
         if fields[3] not in DISPATCH_KINDS:
             return "kind {!r} is not fix or verify".format(fields[3])
-        if not REF_RE.fullmatch(fields[4]):
+        if not valid_ref(fields[4]):
             return "ref {!r} is not a full ref name".format(fields[4])
         if not COMMIT_RE.fullmatch(fields[5]):
             return "input commit {!r} is not a full commit id".format(fields[5])
@@ -272,6 +336,8 @@ def read_log(path, parse_utc):
     """[(line number, fields)] of the owed-work log; an absent file is cannot-evaluate, a 0-byte file is
     the explicit first run."""
     data = _read_bytes(path, "log")
+    if data is None:
+        raise CannotEvaluate("log {}: absent".format(path))
     entries = []
     for number, line in enumerate(_lines(data, path, "log"), 1):
         fields = line.split(" ")
@@ -293,13 +359,15 @@ def read_log(path, parse_utc):
 def read_dispatch_ledger(path, parse_utc):
     """{task_id: last event} over the launch and complete rows, in file order; the file must exist."""
     data = _read_bytes(path, "dispatch ledger")
+    if data is None:
+        raise CannotEvaluate("dispatch ledger {}: absent".format(path))
     last = {}
     for number, line in enumerate(_lines(data, path, "dispatch ledger"), 1):
         where = "dispatch ledger {}: line {}".format(path, number)
         try:
-            row = json.loads(line)
-        except ValueError:
-            raise CannotEvaluate("{}: not JSON".format(where)) from None
+            row = strict_json(line)
+        except ValueError as exc:
+            raise CannotEvaluate("{}: not JSON ({})".format(where, exc)) from None
         if not isinstance(row, dict):
             raise CannotEvaluate("{}: not a JSON object".format(where))
         event = row.get("event")
@@ -363,7 +431,12 @@ def main(argv=None):
         return _self_test()
     root = str(ROOT)
     if len(argv) >= 2 and argv[0] == "--root":
-        root, argv = os.path.abspath(argv[1]), argv[2:]
+        try:
+            root = os.path.realpath(argv[1])
+        except (OSError, ValueError) as exc:
+            sys.stderr.write("CANNOT EVALUATE: --root {!r}: {}\n".format(argv[1], type(exc).__name__))
+            return 2
+        argv = argv[2:]
     if argv in ([], ["--json"]):
         try:
             code, report = evaluate(root)
@@ -443,7 +516,10 @@ class _Fixture:
         import io
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = module.main(["--root", str(self.root)] + list(mode))
+            try:
+                code = module.main(["--root", str(self.root)] + list(mode))
+            except Exception as exc:  # an escaping exception is a failed check, never a crashed self-test
+                code = "raised {}".format(type(exc).__name__)
         return code, out.getvalue(), err.getvalue()
 
 
@@ -477,11 +553,13 @@ def _row_branches(m, tmp):
                    for n in ("b1", "b2", "main-fix")) + "owed 3\n"
     out_json = fx.run(m, "--json")
     parsed = json.loads(out_json[1]) if out_json[0] == 1 else {}
+    want_json = {"version": 1, "owed": 3, "branches": [
+        {"ref": "refs/heads/" + n, "head": c1, "reviewed": None, "owes_review": True}
+        for n in ("b1", "b2", "main-fix")]}
     return [("branches/listed-with-full-heads", (code, out, err) == (1, want, ""), (code, out, err)),
             ("branches/integration-ref-excluded", "refs/heads/main " not in out, out),
             ("branches/integration-ref-exact", "refs/heads/main-fix " in out, out),
-            ("branches/json-same-report", [b["ref"] for b in parsed.get("branches", [])]
-             == ["refs/heads/b1", "refs/heads/b2", "refs/heads/main-fix"] and parsed.get("owed") == 3, out_json)]
+            ("branches/json-same-report", parsed == want_json and out_json[2] == "", out_json)]
 
 
 def _review_fixture(tmp, name):
@@ -544,9 +622,35 @@ def _bad_inputs(fx):
             path.unlink()
         return setup
 
+    def state_dir(value):
+        def setup():
+            fx.reg = dict(fx.reg, state_dir=value)
+            fx.write(log=d)
+        return setup
+
     base = {"log": str(fx.log), "integration_refs": ["refs/heads/main"]}
     sha = "a" * 64
+    done = '"tool": "TaskOutput", "wake": true, "ts": "2026-01-01T00:01:00+00:00"'
     return [
+        ("ledger-nan", ledger(_rows(_launch("t-va")) + (
+            '{"event": "complete", "task_id": "t-va", ' + done + ', "n": NaN}\n').encode()), ": line 2: not JSON"),
+        ("ledger-infinity", ledger(_rows(_launch("t-va")) + (
+            '{"event": "complete", "task_id": "t-va", ' + done + ', "n": -Infinity}\n').encode()),
+         ": line 2: not JSON"),
+        ("ledger-duplicate-member", ledger(_rows(_launch("t-va")) + (
+            '{"event": "launch", "event": "complete", "task_id": "t-va", ' + done + '}\n').encode()),
+         ": line 2: not JSON (duplicate member name)"),
+        ("ledger-deep-nesting", ledger(b"[" * 200000 + b"\n"), ": line 1: not JSON"),
+        ("log-path-nul", cfg(dict(base, log=str(fx.log) + "\0x")), "unusable (ValueError"),
+        ("state-dir-nul", state_dir(str(fx.state) + "\0x"), "registry: state directory"),
+        ("log-ts-date-only", log(d + "APPLIED 2026-01-01 t-va {} {}\n".format(sha, h1).encode()),
+         ": line 2: timestamp '2026-01-01'"),
+        ("log-ts-offset", log(d + "APPLIED 2026-01-01T00:00:00+04:00 t-va {} {}\n".format(sha, h1).encode()),
+         ": line 2: timestamp '2026-01-01T00:00:00+04:00'"),
+        ("log-ref-dot-dot", log(d.replace(b" refs/heads/b1 ", b" refs/heads/a..b ")),
+         ": line 1: ref 'refs/heads/a..b'"),
+        ("log-bad-pr-action", log("PR-STEP 2026-01-01T00:00:00Z 7 {} merge x\n".format(h1).encode()),
+         ": line 1: step 'merge'"),
         ("no-registry", no_registry, "NOT CONFIGURED"),
         ("no-reconcile-key", cfg(None), "NOT CONFIGURED: no reconcile key"),
         ("unknown-member", cfg(dict(base, delivery_tools=["Agent"])), "unknown member(s) ['delivery_tools']"),
@@ -565,7 +669,7 @@ def _bad_inputs(fx):
         ("log-not-utf8", log(d + b"SET-ASIDE 2026-01-01T00:00:00Z t-va " + sha.encode() + b" \xff\n"),
          ": line 2: not UTF-8"),
         ("log-no-final-lf", log(d[:-1]), ": line 1: no LF at the end"),
-        ("log-bad-pr-step", log("PR-STEP 2026-01-01T00:00:00Z 07 {} continue x\n".format(h1).encode()),
+        ("log-bad-pr-number", log("PR-STEP 2026-01-01T00:00:00Z 07 {} continue x\n".format(h1).encode()),
          ": line 1: pull request number '07'"),
         ("ledger-absent", absent(fx.ledger), "dispatch ledger {}: absent".format(fx.ledger)),
         ("ledger-bad-json", ledger(b"{not json\n"), ": line 1: not JSON"),
@@ -609,6 +713,47 @@ def _row_cannot_evaluate(m, tmp):
     return out
 
 
+REF_VECTORS = ("refs/heads/main", "refs/heads/main-fix", "refs/heads/café", "refs/heads/a.b", "refs/heads/x+y",
+               "refs/tags/v1.0", "refs/heads/@", "refs/heads/@x", "refs/heads/a..b", "refs/heads/.hidden",
+               "refs/heads/a/.b", "refs/heads/x.lock", "refs/heads/a.lock/b", "refs/heads/a/", "refs/heads/a.",
+               "refs/heads/a//b", "refs/heads/a@{b", "refs/heads/a b", "refs/heads/a~1", "refs/heads/a^",
+               "refs/heads/a:b", "refs/heads/a?", "refs/heads/a*", "refs/heads/a[b", "refs/heads/a\\b",
+               "refs/heads/a\x7fb", "refs/heads/a\tb", "refs/")
+
+
+def _row_ref_rule(m, tmp):
+    """The reader's ref rule agrees with git check-ref-format on every vector, accepted and refused."""
+    fx = _Fixture(tmp, "refrule")
+    disagree = []
+    for ref in REF_VECTORS:
+        git_ok = subprocess.run(["git", "-C", str(fx.root), "check-ref-format", ref], capture_output=True,
+                                env=fx.env, timeout=GIT_TIMEOUT, check=False).returncode == 0
+        if m.valid_ref(ref) != git_ok:
+            disagree.append((ref, git_ok))
+    return [("ref-rule/matches-git-check-ref-format", not disagree, disagree)]
+
+
+def _row_fifo(source, tmp):
+    """A FIFO with no writer at the log or the ledger path is exit 2 within the time limit, not a hang;
+    a scratch copy of the tool runs in a child so a blocking open is bounded by the child's timeout."""
+    top = _bytecode_tree(tmp, source)
+    out = []
+    for check_id, which in (("cannot-evaluate-fifo/log-fifo", "log"), ("cannot-evaluate-fifo/ledger-fifo", "ledger")):
+        fx = _review_fixture(tmp, which + "-fifo")
+        fx.write(log=fx.dispatch, ledger=_rows(_launch("t-va"), _complete("t-va")))
+        path = fx.log if which == "log" else fx.ledger
+        path.unlink()
+        os.mkfifo(path)
+        try:
+            proc = subprocess.run([sys.executable, "-I", "-B", str(top / "tools" / "orch_reconcile.py"), "--root",
+                                   str(fx.root)], capture_output=True, timeout=15, check=False)
+            got = (proc.returncode, proc.stderr.decode("utf-8", "replace")[-300:])
+        except subprocess.TimeoutExpired:
+            got = ("timed out", "")
+        out.append((check_id, got[0] == 2 and "not a regular file" in got[1], got))
+    return out
+
+
 def _snapshot(*dirs):
     state = {}
     for top in dirs:
@@ -626,8 +771,10 @@ def _snapshot(*dirs):
 
 
 def _row_read_only(m, tmp):
-    """Every reporting mode changes no file under the repository, the state directory or the log's
-    directory, and runs only allowlisted git subcommands; any other subcommand raises before git starts."""
+    """Every reporting mode changes no file under the repository, the state directory, the log's
+    directory or the hook library's directory, and runs only allowlisted git subcommands; any other
+    subcommand raises before git starts. HOME and XDG_STATE_HOME are not watched; the hook library's
+    import-time writes are covered by the bytecode row, which imports it fresh in a child."""
     fx = _review_fixture(tmp, "readonly")
     fx.write(log=fx.dispatch, ledger=_rows(_launch("t-va"), _complete("t-va")))
     fx.ref("b1", fx.h2)
@@ -638,13 +785,13 @@ def _row_read_only(m, tmp):
         trace.append(args[0] if args else None)
         return real(repo, *args)
 
-    before = _snapshot(fx.dir)
+    before = _snapshot(fx.dir, HOOKS_DIR)
     m._git = traced
     try:
         codes = [fx.run(m)[0], fx.run(m, "--json")[0]]
     finally:
         m._git = real
-    after = _snapshot(fx.dir)
+    after = _snapshot(fx.dir, HOOKS_DIR)
     out = [("read-only/no-file-changed", codes == [1, 1] and before == after,
             (codes, sorted(set(before) ^ set(after)))),
            ("read-only/git-subcommands-allowlisted", bool(trace) and set(trace) <= set(GIT_SUBCOMMANDS), trace)]
@@ -685,26 +832,64 @@ def _row_no_bytecode(source, tmp):
              (proc.returncode, proc.stderr[-300:], caches))]
 
 
-# Each flip: (name, the exact source text, its revert, the row it turns red). The self-test loads a scratch
-# copy of this file with that one text replaced and requires the row to fail there.
+# Each flip: (name, the exact source text, its revert, the row it runs, the exact check ids it must turn
+# red). The self-test loads a scratch copy of this file with that one text replaced and requires the set
+# of failing checks of that row to be exactly the named ones: a revert that fails some other check, or
+# fails more or fewer, is itself a failure.
+CE = "cannot-evaluate/"
+STRICT_LINE = ("        return json.loads(text, parse_constant=_refuse_constant, "
+               "object_pairs_hook=_strict_pairs)\n")
 FLIPS = (
     ("empty-log-read-as-malformed", "    if not data:\n        return []\n",
-     "    if not data:\n        raise CannotEvaluate('{} {}: empty'.format(what, path))\n", "_row_empty"),
+     "    if not data:\n        raise CannotEvaluate('{} {}: empty'.format(what, path))\n", "_row_empty",
+     ("first-run/empty-inputs-nothing-owed",)),
     ("integration-exclusion-removed", "        if ref in integration_refs:\n            continue\n",
-     "", "_row_branches"),
+     "", "_row_branches",
+     ("branches/listed-with-full-heads", "branches/integration-ref-excluded", "branches/json-same-report")),
     ("integration-prefix-compare", "        if ref in integration_refs:\n",
-     "        if any(ref.startswith(r) for r in integration_refs):\n", "_row_branches"),
+     "        if any(ref.startswith(r) for r in integration_refs):\n", "_row_branches",
+     ("branches/listed-with-full-heads", "branches/integration-ref-exact", "branches/json-same-report")),
     ("finished-test-removed", "            if fields[3] == \"verify\" and last.get(fields[2]) == \"complete\":\n",
-     "            if fields[3] == \"verify\":\n", "_row_review"),
+     "            if fields[3] == \"verify\":\n", "_row_review", ("review/unfinished-verify-owes-review",)),
     ("ledger-existence-unchecked",
-     "    except FileNotFoundError:\n        raise CannotEvaluate(\"{} {}: absent\".format(what, path)) from None\n",
-     "    except FileNotFoundError:\n        return b\"\"\n", "_row_cannot_evaluate"),
+     "    if data is None:\n        raise CannotEvaluate(\"dispatch ledger {}: absent\".format(path))\n",
+     "    if data is None:\n        data = b\"\"\n", "_row_cannot_evaluate", (CE + "ledger-absent",)),
     ("resolve-commit-skipped", "            commit = resolve_commit(root, fields[5], where)\n",
-     "            commit = fields[5]\n", "_row_cannot_evaluate"),
+     "            commit = fields[5]\n", "_row_cannot_evaluate", (CE + "input-commit-not-a-commit",)),
+    ("json-constants-accepted", STRICT_LINE, STRICT_LINE.replace("parse_constant=_refuse_constant, ", ""),
+     "_row_cannot_evaluate", (CE + "ledger-nan", CE + "ledger-infinity")),
+    ("json-duplicates-accepted", STRICT_LINE, STRICT_LINE.replace("=_strict_pairs", "=dict"),
+     "_row_cannot_evaluate", (CE + "ledger-duplicate-member",)),
+    ("json-recursion-escapes", "    except RecursionError:\n        raise ValueError(\"nesting too deep\") from None\n",
+     "    except ArithmeticError:\n        raise\n", "_row_cannot_evaluate", (CE + "ledger-deep-nesting",)),
+    ("path-value-error-escapes", "    except (OSError, ValueError) as exc:\n        raise CannotEvaluate(\"{} {!r}: unusable",
+     "    except OSError as exc:\n        raise CannotEvaluate(\"{} {!r}: unusable", "_row_cannot_evaluate",
+     (CE + "log-path-nul",)),
+    ("state-dir-problem-unchecked", "    if problem is not None:\n", "    if False:\n", "_row_cannot_evaluate",
+     (CE + "state-dir-nul",)),
+    ("utc-form-unchecked", "    if not LOG_TS_RE.fullmatch(fields[1]) or parse_utc(fields[1]) is None:\n",
+     "    if parse_utc(fields[1]) is None:\n", "_row_cannot_evaluate",
+     (CE + "log-ts-date-only", CE + "log-ts-offset")),
+    ("ref-dot-dot-accepted", "    if \"..\" in ref or \"@{\" in ref", "    if \"@{\" in ref", "_row_cannot_evaluate",
+     (CE + "log-ref-dot-dot",)),
+    ("ref-rule-ascii-only", "    if not isinstance(ref, str) or not ref.startswith(\"refs/\")",
+     "    if not isinstance(ref, str) or not ref.isascii() or not ref.startswith(\"refs/\")", "_row_ref_rule",
+     ("ref-rule/matches-git-check-ref-format",)),
+    ("open-blocks", "        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, \"O_NOCTTY\", 0))\n",
+     "        fd = os.open(path, os.O_RDONLY | getattr(os, \"O_NOCTTY\", 0))\n", "_row_fifo",
+     ("cannot-evaluate-fifo/log-fifo", "cannot-evaluate-fifo/ledger-fifo")),
+    ("pr-step-unchecked", "        if fields[4] not in PR_STEPS:\n", "        if False:\n", "_row_cannot_evaluate",
+     (CE + "log-bad-pr-action",)),
+    ("json-branch-fields-dropped", "    return json.dumps(report, sort_keys=True, ensure_ascii=True) + \"\\n\"\n",
+     "    return json.dumps(dict(report, branches=[{\"ref\": b[\"ref\"]} for b in report[\"branches\"]]), "
+     "sort_keys=True, ensure_ascii=True) + \"\\n\"\n", "_row_branches", ("branches/json-same-report",)),
     ("git-allowlist-removed", "    if not args or args[0] not in GIT_SUBCOMMANDS:\n",
-     "    if False:\n", "_row_read_only"),
-    ("bytecode-left-on", "    sys.dont_write_bytecode = True\n", "    pass\n", "_row_no_bytecode"),
+     "    if False:\n", "_row_read_only", ("read-only/other-subcommand-refused",)),
+    ("bytecode-left-on", "    sys.dont_write_bytecode = True\n", "    pass\n", "_row_no_bytecode",
+     ("read-only/no-bytecode-without-dash-b",)),
 )
+# The number of checks a passing self-test runs: a vector list that silently shrinks fails the run.
+EXPECTED_CHECKS = 69
 
 
 def _variant(tmp, source, old, new, index):
@@ -729,32 +914,35 @@ def _self_test():
     this = sys.modules[__name__]
     source = Path(__file__).read_text(encoding="utf-8")
     rows = {"_row_empty": _row_empty, "_row_branches": _row_branches, "_row_review": _row_review,
-            "_row_cannot_evaluate": _row_cannot_evaluate, "_row_read_only": _row_read_only}
+            "_row_cannot_evaluate": _row_cannot_evaluate, "_row_ref_rule": _row_ref_rule,
+            "_row_read_only": _row_read_only}
+    by_source = {"_row_no_bytecode": _row_no_bytecode, "_row_fifo": _row_fifo}
     results = []
     with fixture_git_lifecycle(), tempfile.TemporaryDirectory(prefix="aiqt-orch-reconcile-") as tmp:
         for row in rows.values():
             results.extend(row(this, tmp))
-        results.extend(_row_no_bytecode(source, tmp))
-        for index, (name, old, new, row) in enumerate(FLIPS):
+        for row in by_source.values():
+            results.extend(row(source, tmp))
+        for index, (name, old, new, row, want) in enumerate(FLIPS):
             text, module = _variant(tmp, source, old, new, index)
-            if row == "_row_no_bytecode":
-                got = _row_no_bytecode(text, tmp)
-            else:
-                got = rows[row](module, tmp)
-            red = [check_id for check_id, ok, _detail in got if not ok]
-            results.append(("flip/" + name, bool(red), red))
+            got = by_source[row](text, tmp) if row in by_source else rows[row](module, tmp)
+            red = sorted(check_id for check_id, ok, _detail in got if not ok)
+            results.append(("flip/" + name, red == sorted(want), {"red": red, "named": sorted(want)}))
     ids = [check_id for check_id, _ok, _detail in results]
     failed = [(check_id, detail) for check_id, ok, detail in results if not ok]
-    if len(set(ids)) != len(ids) or failed:
+    if len(set(ids)) != len(ids) or failed or len(results) != EXPECTED_CHECKS:
         print("SELF-TEST FAIL: orch_reconcile {} of {} check(s) failed".format(len(failed), len(results)))
         for check_id, detail in failed:
             print("  - {}: {!r}".format(check_id, detail)[:800])
         if len(set(ids)) != len(ids):
             print("  - duplicate check ids")
+        if len(results) != EXPECTED_CHECKS:
+            print("  - {} checks ran, {} expected".format(len(results), EXPECTED_CHECKS))
         return 1
     print("SELF-TEST PASS: orch_reconcile {} checks (first run, branch listing, review coverage, each "
-          "cannot-evaluate input, read-only reporting and no bytecode hold, and each of {} reverts turns "
-          "its row red in a scratch copy)".format(len(results), len(FLIPS)))
+          "cannot-evaluate input, the ref rule against git, read-only reporting and no bytecode hold, and "
+          "each of {} reverts turns exactly its named checks red in a scratch copy)".format(
+              len(results), len(FLIPS)))
     return 0
 
 
