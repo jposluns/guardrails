@@ -1,8 +1,8 @@
 === meta ===
 name: aiqt
-version: 1.0.6
+version: 1.0.7
 license: Apache-2.0
-date: 2026-10-03
+date: 2026-12-08
 apex-id: prjint1
 
 === description ===
@@ -88,7 +88,11 @@ without examining it first. Describe a thing only after you have looked at it.
 [obsbeh]
 **Observe before asserting behaviour.** Do not claim what a system shows, prints, or does live unless you
 observed it. Reading a setting or source tells you what is configured, not what it produces; either observe
-and quote what you saw, or state the claim as an inference and name what would confirm it.
+and quote what you saw, or state the claim as an inference and name what would confirm it. Before you say or
+report that a shared or external resource has failed, or that it has blocked you, read the resource's own
+state, the host's available capacity, and your own footprint; a symptom seen only in your own work, such as a
+killed worker or a rejected payload, cannot rule out a local cause, so without that reading treat it as a local
+error to investigate while work continues, never as a stop or a resource-wide alarm.
 
 [evgcmp]
 **Ground "done" in evidence.** Before you call something done, fixed, or verified, check the thing itself,

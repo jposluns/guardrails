@@ -67,10 +67,10 @@ id = "download"
 [[body]]
 component = "download"
 label = "The Skill"
-href = "/downloads/aiqt-skill-1.0.6.zip"
-filename = "aiqt-skill-1.0.6.zip"
+href = "/downloads/aiqt-skill-1.0.7.zip"
+filename = "aiqt-skill-1.0.7.zip"
 size = "zip, 28 KB"
-html = '''For assistants that accept Skills, such as Claude and ChatGPT. In some situations, a paid plan may be needed to install skills via zip. Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT pack release 1.0.5.'''
+html = '''For assistants that accept Skills, such as Claude and ChatGPT. In some situations, a paid plan may be needed to install skills via zip. Do not unzip it. The Skill carries its own version, 1.0.7.'''
 
 [[body]]
 component = "download"

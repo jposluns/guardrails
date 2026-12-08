@@ -244,7 +244,7 @@ KEPT_LIVE_PATHS = (
     "/downloads/aiqt-instructions-5k.md",
     "/downloads/aiqt-instructions-8k.md",
     "/downloads/aiqt-instructions.md",
-    "/downloads/aiqt-skill-1.0.6.zip",
+    "/downloads/aiqt-skill-1.0.7.zip",
     "/downloads/mappings.csv",
     "/downloads/mappings.json",
     "/enforcement",

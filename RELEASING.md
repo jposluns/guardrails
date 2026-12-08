@@ -260,7 +260,7 @@ within the windows above.
    "VERSION N-dev is a development version and there is no [unreleased] table").
 
    Version bump checklist. The skill and the two plugins are versioned independently before the 1.1.1
-   pack release (skill 1.0.6 under pack release 1.0.5, and both plugins at 0.7.0 on main before the 1.1.1
+   pack release (skill 1.0.7 under pack release 1.0.5, and both plugins at 0.7.0 on main before the 1.1.1
    cut); from the 1.1.1 pack release on,
    the skill version and both plugin versions equal the pack version, so this checklist runs with each
    release cut, in this order:
@@ -296,7 +296,7 @@ within the windows above.
    missing one as latest-only drift. The concrete version-numbered
    filename `aiqt-<skill version>.zip` (the fleet standard's name of step 2, which
    `gen_skill.versioned_zip_basename` gives every skill version from 1.1.1 on; the zips published before,
-   up to `aiqt-skill-1.0.6.zip`, keep their old name) is spelled as a literal in four places, kept consistent by a
+   up to `aiqt-skill-1.0.7.zip`, keep their old name) is spelled as a literal in four places, kept consistent by a
    fail-closed version-match assertion in `gen_skill.build_outputs` plus `gen_skill.py`'s latest-only
    refusal and `--check` (each names a stale version-numbered zip; the generator never deletes it), not by
    true single-sourcing (`versioned_zip_basename` is only the shared
@@ -330,8 +330,8 @@ within the windows above.
    file and moving the copy over it; never `git rm` an input.
    Then run `python3 tools/gen_skill.py`. The generator never deletes a file: this first run refuses
    (exit 2) and names the stale prior-version zip, `aiqt-<old>.zip` (at the 1.1.1 cut it is
-   `aiqt-skill-1.0.6.zip`, the last zip published under the old name). Remove it yourself with
-   `git rm site/downloads/aiqt-<old>.zip` (at the 1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.6.zip`),
+   `aiqt-skill-1.0.7.zip`, the last zip published under the old name). Remove it yourself with
+   `git rm site/downloads/aiqt-<old>.zip` (at the 1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.7.zip`),
    then rerun `python3 tools/gen_skill.py`, which repacks
    both zips (a surviving stale zip stays a `--check` latest-only drift), and stage the new zip with
    `git add site/downloads/aiqt-<new>.zip`. Note that from the 1.1.1 pack
@@ -365,7 +365,7 @@ within the windows above.
    hand-written condensations (`site/downloads/aiqt-instructions-8k.md`, `-5k.md`) and
    re-bless them with `python3 tools/check_sized_instructions.py --update`. Before the generator sweep,
    confirm that both index changes are in place: `git rm site/downloads/aiqt-<old>.zip` (at the 1.1.1 cut,
-   `aiqt-skill-1.0.6.zip`) and `git add site/downloads/aiqt-<new>.zip`. Otherwise `gen_manifest.py` refuses the untracked binary
+   `aiqt-skill-1.0.7.zip`) and `git add site/downloads/aiqt-<new>.zip`. Otherwise `gen_manifest.py` refuses the untracked binary
    (exit 2, "is not a tracked in-scope path; fail-closed"). Stage the cut records the same way
    (`git add .aiqt/release-cut.toml .aiqt/core/ownership.toml`, plus `.aiqt/pending-fixes.toml` when the
    cut keeps one): `gen_manifest.py` reads the tracked set from the git index, so it refuses an unstaged
@@ -449,7 +449,7 @@ within the windows above.
    check S0) when `gen_skill.versioned_zip_basename`, `build_plugin_release.skill_archive_name` and the
    `aiqt-N.zip` of the command above name different files, or when the checklists in step 1 (from the
    version bump checklist up to the OPF declaration checklist) name any `aiqt-skill-` zip other than a
-   published pre-1.1.1 one such as `aiqt-skill-1.0.6.zip`. The hosted marketplace, `SHA256SUMS` and the
+   published pre-1.1.1 one such as `aiqt-skill-1.0.7.zip`. The hosted marketplace, `SHA256SUMS` and the
    latest aliases are not recorded: they are rendered from these digests.
 3. Record. Add a `[release.artifacts]` sub-table to the latest `[[release]]` in `changelog.toml`,
    listing every release artifact from step 2 with its `sha256:<64 lowercase hex>` digest. This arms the

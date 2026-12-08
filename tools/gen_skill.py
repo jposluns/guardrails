@@ -18,7 +18,7 @@ beside it in site/downloads/, and the skill plugin's copy of SKILL.md, written o
   site/downloads/aiqt/provenance.md   human-readable provenance for the same facts
   site/downloads/aiqt-instructions.md   the same body wrapped in the no-Skills-feature preamble
   site/downloads/aiqt-skill.zip       the public download, packed deterministically from that SKILL.md
-  site/downloads/aiqt-skill-1.0.6.zip the version-numbered copy the site links to (byte-identical alias)
+  site/downloads/aiqt-skill-1.0.7.zip the version-numbered copy the site links to (byte-identical alias)
   plugin/aiqt/skills/aiqt/SKILL.md    the same skill inside the Claude Code skill plugin aiqt: the SAME bytes as
                                       site/downloads/aiqt/SKILL.md (one render, no plugin variant)
 
@@ -145,10 +145,10 @@ ZIP_PARTS = ("site", "downloads", "aiqt-skill.zip")       # a standalone named B
 # "latest" alias, kept byte-identical to the version-numbered copy so a direct link never breaks across
 # releases. The site links to the version-numbered copy; both are written from the same bytes, so
 # gen_skill --check (which compares each to disk) keeps the two byte-identical.
-ZIP_VERSIONED_PARTS = ("site", "downloads", "aiqt-skill-1.0.6.zip")  # the version-numbered copy the site
+ZIP_VERSIONED_PARTS = ("site", "downloads", "aiqt-skill-1.0.7.zip")  # the version-numbered copy the site
 # links to. The literal version here is tied to the skill meta version (skill-source.md) by a fail-closed
 # assertion in build_outputs, so a skill bump that forgets to update this name fails closed.
-# Skill version policy: the skill is versioned on its own before the 1.1.1 pack release (skill 1.0.6 under
+# Skill version policy: the skill is versioned on its own before the 1.1.1 pack release (skill 1.0.7 under
 # pack release 1.0.5). From the 1.1.1 pack release on, the skill version equals the pack version: build_outputs
 # refuses (exit 2) a skill meta version that differs from the pack version once it is at or above
 # PACK_ALIGN_FIRST_VERSION (pack_alignment_problem). The rule is a release-time rule of the authoring
@@ -404,7 +404,7 @@ GENSRC_OUTPUTS = (
      "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/",
                  ".aiqt/core/hooks/manifest.toml", "LICENSE"),
      "regenerate": "python3 tools/gen_skill.py"},
-    {"target": "site/downloads/aiqt-skill-1.0.6.zip", "kind": "file",
+    {"target": "site/downloads/aiqt-skill-1.0.7.zip", "kind": "file",
      "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/",
                  ".aiqt/core/hooks/manifest.toml", "LICENSE"),
      "regenerate": "python3 tools/gen_skill.py"},
