@@ -1050,9 +1050,15 @@ ALLOWLIST = (
             "commit object records, read with replace objects and grafts "
             "off, the commit the merge was made on, so a rule the target "
             "branch gained after the merge was made is not read as a "
-            "removal; a HEAD that is not a commit object, has a parent "
-            "line outside the block after the tree line, or does not "
-            "record exactly two parents is exit 2. The local runner has "
+            "removal; a HEAD that does not resolve, is not a commit object "
+            "(an annotated tag included) or cannot be read, whose raw "
+            "commit object has no header end, does not begin with a tree "
+            "line carrying a full object id, has a malformed parent id, a "
+            "parent id of another width than the tree id or a parent line "
+            "outside the block after the tree line, does not record exactly "
+            "two parents, or whose first parent is not a commit object, is "
+            "exit 2, and so is a SHA-256 repository (40-hex ids only). The "
+            "local runner has "
             "no test merge, so the bare leg "
             "(default base: the merge base with origin/main) runs on both "
             "sides."
@@ -11448,8 +11454,24 @@ def self_test():
             return "no single Must-deliver prefix step"
         end = text.find("\n      - name: ", start + 1)
         step = text[start:] if end < 0 else text[start:end + 1]
-        if step.count("          EVENT_NAME: ${{ github.event_name }}\n") != 1:
+        md_env = "          EVENT_NAME: ${{ github.event_name }}\n"
+        if step.count(md_env) != 1:
             return "the step's EVENT_NAME is not github.event_name"
+        # The env line is the step's only write of EVENT_NAME: every other line naming it
+        # must be an if or elif test reading "$EVENT_NAME", so an assignment, export, read,
+        # unset or ${EVENT_NAME:=...} in the run script is refused, and so is any builtin
+        # that can assign a variable through a name built at run time.
+        for md_line in re.findall(r"[^\n]*\n?", step):
+            md_words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", md_line))
+            if md_words & {"eval", "declare", "typeset", "export", "readonly", "local",
+                           "read", "mapfile", "readarray", "getopts", "source", "printf",
+                           "let", "unset", "alias", "enable", "builtin", "command"}:
+                return "the step's run script can assign a variable by name"
+            if "EVENT_NAME" not in md_line or md_line == md_env:
+                continue
+            if not re.fullmatch(r' *(?:if|elif) \[ "\$EVENT_NAME" = "[a-z_]+" \]; then\n',
+                                md_line):
+                return "the step writes or reads EVENT_NAME other than its env line and tests"
         if text.count(md_new) != 1 or step.count(md_predicate + md_new) != 1:
             return "the --merge-first-parent line is not the step's pull_request branch"
         if step.count(md_predicate) != 1 or md_old in text:
@@ -11479,6 +11501,26 @@ def self_test():
             failures.append("49 live parity passed the old must-deliver pull_request "
                             "base (origin/${{GITHUB_BASE_REF}}): code {}\n{}".format(
                                 md_report.code, render(md_report)))
+
+    # 50: vector 49's binding reads the EVENT_NAME the step tests, not only its spelling.
+    # A run-script line that sets EVENT_NAME before the pull_request test would send every
+    # event to --merge-first-parent while the predicate and its line stay in place, so
+    # each such line, put in memory directly before the test, must be refused by
+    # md_binding_problem (a binding that checks only the predicate text passes them).
+    count += 1
+    if md_diagnostic is None and md_binding_problem(md_ci) is None:
+        for md_write in ('            EVENT_NAME=pull_request\n',
+                         '            export EVENT_NAME=pull_request\n',
+                         '            : "${EVENT_NAME:=pull_request}"\n',
+                         '            read -r EVENT_NAME <<< pull_request\n',
+                         '            eval "EVENT_""NAME=pull_request"\n',
+                         '            printf -v "EVENT_""NAME" pull_request\n'):
+            if md_ci.count(md_predicate) != 1 or md_binding_problem(
+                    md_ci.replace(md_predicate, md_write + md_predicate, 1)) is None:
+                failures.append("50 a run-script write of EVENT_NAME before the must-deliver "
+                                "pull_request test was not caught: {!r}".format(md_write))
+    else:
+        failures.append("50 the live must-deliver step does not pass vector 49's binding")
 
     if failures:
         print("SELF-TEST FAIL:")

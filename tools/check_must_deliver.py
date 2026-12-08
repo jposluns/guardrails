@@ -51,11 +51,14 @@ this default, when HEAD^ does not resolve). --merge-first-parent,
 accepted only as the whole command line, takes as the base the first parent HEAD's raw commit object
 records (git cat-file -t of HEAD's exact object id must say commit, then git cat-file commit of it
 with replace objects and grafts off, its header parsed as the scope job's tools/ci_site_scope.py
-head_parents parses it: only the parent block directly after the tree line): the commit the pull
+head_parents parses it: only the parent block directly after the tree line; stricter than it, the
+tree line must carry a full object id and every parent id must have its width): the commit the pull
 request's test merge was made on, so a rule the target branch gained after the test merge was made is
 not reported as dropped by a tree that never held it, as a comparison with the fetched target tip
-would report it. A HEAD that names another object type (an annotated tag included), has a parent line
-outside that block or a malformed parent id, or does not record exactly two parents is exit 2
+would report it. A HEAD that names another object type (an annotated tag included), whose raw object
+has no header end, does not begin with a tree line or carries a malformed tree id, has a parent line
+outside that block or a malformed parent id or one of another width than the tree id, does not record
+exactly two parents, or whose first parent names another object type than commit, is exit 2
 (fail-closed), never a weaker base. Like --base, this mode handles SHA-1 (40-hex) ids only: a SHA-256
 repository's 64-hex first parent is refused by the explicit-base grammar (exit 2). The
 base file is read from the base commit through the same strict parser as the working file; a base
@@ -492,24 +495,31 @@ def _raw_object_id(value):
 
 def _raw_commit_parents(raw):
     """(the parent ids a raw commit object records, in order, None), or (None, reason) when its header
-    cannot be parsed. This mirrors tools/ci_site_scope.py head_parents line for line (that function
-    runs its own git call on the name HEAD, so it is mirrored here rather than reused): the header ends
-    at the first empty line and must have one; it must begin with a tree line; the parents are the
-    parent lines that directly follow the tree line, each a full object id; a parent line anywhere else
-    in the header (before the tree line, after author or committer) or a malformed id is unparseable,
-    never read as a smaller or larger list."""
+    cannot be parsed. This follows tools/ci_site_scope.py head_parents (that function runs its own git
+    call on the name HEAD, so it is followed here rather than reused) and is stricter in two checks it
+    does not make: the header ends at the first empty line and must have one; it must begin with a tree
+    line carrying a full object id (head_parents checks only the tree prefix); the parents are the
+    parent lines that directly follow the tree line, each a full object id of the tree id's width
+    (head_parents accepts a 40 and a 64 digit id side by side); a parent line anywhere else in the
+    header (before the tree line, after author or committer), a malformed tree id or a malformed or
+    mixed-width parent id is unparseable, never read as a smaller or larger list."""
     header, separator, _ = raw.partition(b"\n\n")
     if not separator:
         return None, "its raw commit object has no header end"
     lines = header.split(b"\n")
     if not lines[0].startswith(b"tree "):
         return None, "its raw commit object does not begin with a tree line"
+    tree = _raw_object_id(lines[0][len(b"tree "):])
+    if tree is None:
+        return None, "its raw commit object has a malformed tree line"
     parents = []
     index = 1
     while index < len(lines) and lines[index].startswith(b"parent "):
         value = _raw_object_id(lines[index][len(b"parent "):])
         if value is None:
             return None, "its raw commit object has a malformed parent line"
+        if len(value) != len(tree):
+            return None, "its raw commit object has a parent id whose width differs from its tree id's"
         parents.append(value)
         index += 1
     for line in lines[index:]:
@@ -525,10 +535,12 @@ def merge_first_parent(root):
     say commit (cat-file commit would peel an annotated tag to the commit it names, so a tag at HEAD is
     refused here, never read through); the object is then read with git cat-file commit under _git_env,
     so replace objects and grafts are off and the parents are the ones the object records. The header is
-    parsed by _raw_commit_parents, which mirrors tools/ci_site_scope.py head_parents (the parent block
-    directly after the tree line, every other shape unparseable), and must record exactly two parents; a
-    HEAD naming another object type, an unparseable header, a HEAD with one parent, none or more than
-    two, and an unreadable object, are a DemoError (exit 2), never a weaker base. That first parent is
+    parsed by _raw_commit_parents, which follows tools/ci_site_scope.py head_parents (the parent block
+    directly after the tree line, every other shape unparseable) and also requires a full tree id and
+    parent ids of its width, and must record exactly two parents, the first naming a commit object (git
+    cat-file -t of its exact id); a HEAD naming another object type, an unparseable header, a HEAD with
+    one parent, none or more than two, a first parent naming another object type, and an unreadable
+    object, are a DemoError (exit 2), never a weaker base. That first parent is
     the commit the test merge was made on, so the ratchet compares the tree under test with the list
     that tree inherited, never with a target tip that moved after the merge was made."""
     head = _exact_ref_oid(root, "HEAD")
@@ -556,6 +568,18 @@ def merge_first_parent(root):
         raise DemoError("no comparison base resolves: HEAD {} records {} parent line(s) in its raw commit "
                         "object; {} requires the two-parent test merge a pull_request run checks "
                         "out".format(head[:12], len(parents), MERGE_FIRST_PARENT_FLAG))
+    # The first parent is checked as HEAD is: git cat-file -t of its exact id must say commit, since
+    # the comparison would otherwise peel an annotated tag a crafted header names to the commit it
+    # names.
+    parent_kind = _git(root, ["cat-file", "-t", parents[0]])
+    if parent_kind.returncode != 0:
+        raise DemoError("no comparison base resolves: git cat-file -t {} (HEAD's first parent) failed "
+                        "({})".format(parents[0], _git_err(parent_kind)))
+    parent_kind_name = parent_kind.stdout.decode("ascii", "replace").strip()
+    if parent_kind_name != "commit":
+        raise DemoError("no comparison base resolves: HEAD {}'s first parent {} names a {} object, not a "
+                        "commit; {} reads only a commit object as the base, never one it peels to".format(
+                            head[:12], parents[0][:12], parent_kind_name, MERGE_FIRST_PARENT_FLAG))
     return parents[0]
 
 
@@ -1111,9 +1135,11 @@ def main():
 #       boundary at the merge still reads the raw first parent, exit 0 (a mutant resolving HEAD^1 after
 #       the raw count exits 2); an annotated tag object at HEAD is exit 2 (a mutant without the cat-file
 #       -t check reads through the tag, exit 0); literal commit objects with a parent line after author,
-#       both after committer, one before the tree line, or an uppercase first parent id are each exit 2
-#       naming the shape (a mutant counting every header parent line, or without the full object id
-#       guard, does not name it). T42 also drives
+#       both after committer, one before the tree line, an uppercase first parent id, no header end, an
+#       empty tree id, a 64 digit second parent beside a 40 digit tree id, or a first parent naming an
+#       annotated tag object are each exit 2 naming the shape (a mutant counting every header parent
+#       line, or without the full object id guard, the header end refusal, the tree id check, the width
+#       check or the first parent type check, does not name it). T42 also drives
 #       main() with --merge-first-parent alone (dispatched) and mixed with any other argument (exit 2).
 
 import gen_first_pin_demo as gfpd  # noqa: E402  fixture helpers (_write_tree, _tuned) and CAP_BYTES
@@ -2564,7 +2590,8 @@ def _self_test_main_isolated():
         # An annotated tag object at HEAD: git cat-file commit would peel it to the test merge, so a
         # mutant without the cat-file -t check reads the merge's first parent and exits 0.
         fixture_git(t58, "tag", "-a", "-m", "fixture annotated tag", "t58-tag", merge58)
-        head_at58(fixture_git(t58, "rev-parse", "refs/tags/t58-tag"))
+        tag58 = fixture_git(t58, "rev-parse", "refs/tags/t58-tag")
+        head_at58(tag58)
         code, out = capture_merge(t58)
         if code != 2 or "names a tag object, not a commit" not in out:
             failures.append("T58: --merge-first-parent with an annotated tag object at HEAD must be exit 2 "
@@ -2574,25 +2601,44 @@ def _self_test_main_isolated():
         # somewhere in its header: only the parent block directly after the tree line is read, as
         # tools/ci_site_scope.py head_parents reads it, so each is exit 2 (a mutant counting every
         # parent line in the header reads A and exits 0). The uppercase id row covers the full object
-        # id guard (a mutant without it returns no base and falls to the default merge base).
+        # id guard (a mutant without it returns no base and falls to the default merge base). The
+        # header without an end (no empty line; git itself reads such an object) covers the header end
+        # refusal, the empty tree id the tree id check, the 64 digit second parent beside a 40 digit
+        # tree id the width check (each mutant without its check reads A and exits 0), and the first
+        # parent naming the annotated tag object the first parent type check (a mutant without it
+        # peels the tag to M and exits 0).
         lit58 = tmp / "t58-literal"
         lit58.mkdir()
         ident58 = "must-deliver self-test <selftest@example.invalid> 0 +0000"
-        for label58, lines58, want58 in (
+        body58 = "\n\nfixture literal commit\n"
+        for label58, lines58, end58, want58 in (
                 ("a parent line after author",
                  ("tree " + tree58, "parent " + base58, "author " + ident58, "parent " + head58,
-                  "committer " + ident58), "a parent line outside the parent block"),
+                  "committer " + ident58), body58, "a parent line outside the parent block"),
                 ("both parent lines after committer",
                  ("tree " + tree58, "author " + ident58, "committer " + ident58, "parent " + base58,
-                  "parent " + head58), "a parent line outside the parent block"),
+                  "parent " + head58), body58, "a parent line outside the parent block"),
                 ("a parent line before the tree line",
                  ("parent " + base58, "tree " + tree58, "parent " + head58, "author " + ident58,
-                  "committer " + ident58), "does not begin with a tree line"),
+                  "committer " + ident58), body58, "does not begin with a tree line"),
                 ("an uppercase first parent id",
                  ("tree " + tree58, "parent " + base58.upper(), "parent " + head58, "author " + ident58,
-                  "committer " + ident58), "a malformed parent line")):
+                  "committer " + ident58), body58, "a malformed parent line"),
+                ("no header end",
+                 ("tree " + tree58, "parent " + base58, "parent " + head58, "author " + ident58,
+                  "committer " + ident58), "\n", "has no header end"),
+                ("an empty tree id",
+                 ("tree ", "parent " + base58, "parent " + head58, "author " + ident58,
+                  "committer " + ident58), body58, "a malformed tree line"),
+                ("a 64 digit second parent beside a 40 digit tree id",
+                 ("tree " + tree58, "parent " + base58, "parent " + head58 + "0" * 24,
+                  "author " + ident58, "committer " + ident58), body58,
+                 "a parent id whose width differs from its tree id's"),
+                ("a first parent naming an annotated tag object",
+                 ("tree " + tree58, "parent " + tag58, "parent " + head58, "author " + ident58,
+                  "committer " + ident58), body58, "names a tag object, not a commit")):
             path58 = lit58 / "object"
-            path58.write_bytes(("\n".join(lines58) + "\n\nfixture literal commit\n").encode("ascii"))
+            path58.write_bytes(("\n".join(lines58) + end58).encode("ascii"))
             head_at58(fixture_git(t58, "hash-object", "-t", "commit", "--literally", "-w", str(path58)))
             code, out = capture_merge(t58)
             if code != 2 or want58 not in out:
@@ -2662,8 +2708,9 @@ def _self_test_verdict(fixture_error, t49_error, failures, skipped):
           "--merge-first-parent reads the first parent a test merge's raw commit object records, so a "
           "rule the target tip gained after the merge is not a drop (also under a replace ref and past a "
           "shallow boundary at the merge), and a HEAD with one or three parents, an annotated tag object "
-          "at HEAD, and a literal commit object with a parent line outside the block after the tree line "
-          "or a malformed parent id fail closed; "
+          "at HEAD, and a literal commit object with a parent line outside the block after the tree line, "
+          "a malformed parent id, no header end, an empty tree id, a parent id wider than the tree id or "
+          "a first parent naming a tag object fail closed; "
           "and a symlinked base list, a --base starting with -, an expression led by a shadowed "
           "remote-tracking name, an absent remote-tracking ref of a configured remote, and an expression "
           "led by one (also with its /HEAD planted) fail closed; and a listed rule's core sentence at the "

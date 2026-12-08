@@ -1133,18 +1133,24 @@ jobs:
         shell: bash
         run: python3 -I -B tools/check_must_deliver.py --self-test
       # The list ratchet's base: a push compares against the event's before SHA, as the Release cut
-      # step reads it, so a rule dropped in any commit of a multi-commit push is caught; a missing or
+      # step reads it, so a rule the pushed tip no longer lists is caught even when an earlier commit
+      # of a multi-commit push dropped it (a rule dropped in one commit and restored by a later one is
+      # not reported: the step compares the before SHA's list with the final list only); a missing or
       # all-zero before SHA (no prior tip) fails the step closed (exit 1, the one exit the parity
       # grammar admits), never a weaker base. A pull_request passes --merge-first-parent: the gate
       # compares against the first parent HEAD's raw commit object records, read with replace objects
       # and grafts off (git cat-file -t of HEAD's object id must say commit, then git cat-file commit
       # of it, its header parsed as the scope job's tools/ci_site_scope.py head_parents parses it:
-      # only the parent block directly after the tree line), the commit the test merge was made on, so
-      # a rule the target branch gained after the test merge was made is not reported as a removal the
-      # pull request never made, as a comparison with the fetched origin/$GITHUB_BASE_REF tip would
-      # report it; a HEAD that names another object type, has a parent line elsewhere in its header,
-      # or does not record exactly two parents fails the step closed (exit 2), and so does a SHA-256
-      # repository (this mode reads 40-hex ids only). Any other event (a workflow_dispatch run)
+      # only the parent block directly after the tree line; stricter than it, a full tree id and
+      # parent ids of its width), the commit the test merge was made on, so a rule the target branch
+      # gained after the test merge was made is not reported as a removal the pull request never made,
+      # as a comparison with the fetched origin/$GITHUB_BASE_REF tip would report it; a HEAD that does
+      # not resolve, names another object type or cannot be read, whose raw object has no header end,
+      # does not begin with a tree line carrying a full id, has a malformed parent id, one of another
+      # width than the tree id or a parent line elsewhere in its header, does not record exactly two
+      # parents, or whose first parent is not a commit object fails the step closed (exit 2), and so
+      # does a SHA-256 repository (this mode reads 40-hex ids only). Any other event (a
+      # workflow_dispatch run)
       # passes HEAD^ when it resolves, otherwise the gate's own default base (the merge base with
       # origin/main) decides.
       - name: Must-deliver prefix
