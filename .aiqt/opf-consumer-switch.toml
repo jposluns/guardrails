@@ -229,6 +229,12 @@ disposition = "switch"
 reason = "It reads what the stop guard reads, through the hook library, which finds each record through the orchestration registry; backlog items move into the store."
 
 [[reader]]
+path = "tools/orch_reconcile.py"
+records = ["dispatch ledger", "owed-work log"]
+disposition = "stays-outside-store"
+reason = "It reads the hook-written dispatch ledger in the orchestration state directory and the owed-work log the registry's reconcile key names, through the hook library's registry loader; both are machine-local run records outside the tracked tree, and neither is a record kind this list switches."
+
+[[reader]]
 path = "tools/_qa_adapter.py"
 records = ["backlog"]
 disposition = "switch"

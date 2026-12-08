@@ -1352,6 +1352,15 @@ default = "block"
 class = "c"
 residue = "Runs only the self-test of tools/check_finding_dispositions.py, the pre-merge check that every finding recorded in a change's findings ledger has exactly one valid disposition: it proves that tool's refusals on fixture ledgers and fixture repositories and judges no real change. The check itself reads an orchestrator ledger kept outside the tracked tree, so no CI step runs it; it binds a merge only where the orchestrator runs it before landing (from a declared landing command, say). It reads the rule's blocker sentence as governing its disposition list: a blocker or major finding closes only by a fix or the maintainer's acceptance, is never refuted or deferred, and is a duplicate only of a finding at least as severe; a refutation cites the revision the finding was raised against; a fix commit must come after the revision the finding was raised against, and a deferral names an item the backlog lists as open. Even then it does not see a finding never written into the ledger; whether a fix, a refutation, a duplicate link or a severity is right; whether a maintainer acceptance is genuine; a ledger replaced whole, or edited, together with its anchor (the anchor comes from the same caller as the ledger, and nothing binds a ledger to one change or to the passes run for it, so a fresh ledger that leaves out earlier passes and their findings passes under its own anchor); which backlog file the caller names; a follow-up item closed or deleted after merge; or a ledger at an untracked path inside the work tree that a later change commits."
 
+[[gate]]
+id = "orch-reconcile-selftest"
+script = "tools/orch_reconcile.py"
+rules = []
+platform = "ci"
+default = "block"
+class = "c"
+residue = "Runs only the self-test of tools/orch_reconcile.py, the read-only owed-work reader: it proves the reader's branch listing, its review coverage rule, its cannot-evaluate refusals and its read-only reporting on fixture repositories, and that each named revert turns its row red, and judges no real orchestration state. The reader itself runs only where the orchestrator runs it. It does not see a log edited or replaced by whoever writes it, a hostile symbolic link in a configured path, a dispatch made by a session that does not hold the lease, a task whose output is never read through TaskOutput (it never finishes), or clock skew between the hook's timestamps and the log's; it sets no size limit on any input."
+
 # --- VER-CORE Section 12 step 7 (VC-7): pin lifecycle and the core doctor ------------------------------
 
 [[gate]]

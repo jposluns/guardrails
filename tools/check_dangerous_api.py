@@ -732,6 +732,11 @@ ALLOWLIST = (
      " with one reviewed whole-line substitution from its fixed LAUNCHER_MUTANTS table, or the"
      " unmutated copy as the control, written under the self-test's temporary directory; no"
      " external input"),
+    ("tools/orch_reconcile.py", "_variant", "code", 1,
+     "self-test mutant: exec_module of a scratch copy of this tool's own source (read from __file__"
+     " by its one caller) with one reviewed literal substitution from its fixed FLIPS table, each"
+     " anchor matched exactly once, written under the self-test's temporary directory; no external"
+     " input"),
     ("tools/check_python_host_pin.py", "_copy", "code", 1,
      "self-test mutant loader: exec_module of a copy, written under the self-test's temporary"
      " directory, of this gate's own source (read from __file__) with reviewed literal"

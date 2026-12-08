@@ -910,6 +910,70 @@ silently replaced and its line dropped. Any nonphysical line-boundary or separat
 otherwise smuggle a second item onto one physical line or embed content inside a sentinel; the enumerator
 rejects it rather than guess. Lines are otherwise split on physical newlines only (CR, LF, CRLF).
 
+## The owed-work reconciler
+
+`tools/orch_reconcile.py` is a read-only reader that answers one question at each status update: which
+working branches owe a review. It reads git, the hook-written `dispatch-ledger.jsonl` in the state
+directory, and one append-only log that only the orchestrator writes. It writes nothing and creates no
+file names.
+
+    python3 -I -B tools/orch_reconcile.py [--root PATH]          a table
+    python3 -I -B tools/orch_reconcile.py [--root PATH] --json   one JSON object, the same exits
+    python3 -I -B tools/orch_reconcile.py --self-test
+
+Exits: 0 nothing owed, 1 owed work, 2 cannot evaluate. Any other argument list is exit 2.
+
+Configuration is the optional `reconcile` key of this registry. It holds exactly two members, and any
+other member is exit 2:
+
+- `log`: the owed-work log, an absolute path or one relative to the root. It must exist; a 0-byte file
+  is the explicit first run.
+- `integration_refs`: a non-empty list of full ref names, such as `refs/heads/main`. Each must resolve
+  to a commit. They are left out of the branch list by exact name, never by prefix.
+
+With no registry, or no `reconcile` key, the reader is NOT CONFIGURED and exits 2. The hook library's
+registry loader checks only the `version` member to accept the file, so it accepts the extra key.
+
+**The log.** UTF-8, one fact per line, every line ended by LF, no CR and no blank line. Fields are
+separated by single spaces, and the second field is a UTC ISO-8601 timestamp:
+
+    DISPATCH <ts> <task_id> fix|verify <ref> <input_commit>
+    APPLIED <ts> <task_id> <sha256> <commit>
+    SET-ASIDE <ts> <task_id> <sha256> <reason ...>
+    SUPERSEDED <ts> <task_id> <sha256> <by_task_id>
+    PR-STEP <ts> <number> <head_commit> continue|wait|close <text ...>
+
+Every line form is parsed and checked now, so the file format is fixed from the start. This version
+judges only the branch rule below. A task id is 1 to 128 ASCII characters: a letter or digit, then
+letters, digits, `.`, `_`, `:` or `-`. A commit is a full commit id, and every `DISPATCH` and `APPLIED`
+commit must resolve in the repository. A `PR-STEP` head is a forge head, so only its shape is checked.
+
+**The branch rule.** Every ref under `refs/heads/` that is not an integration ref is a working branch.
+Its reviewed head is the `input_commit` of the last `DISPATCH ... verify <ref>` line whose task
+finished. A task is finished when its last `launch` or `complete` row in the dispatch ledger is a
+`complete` row. A branch owes a review when it has no reviewed head, or when its current head differs.
+The table prints one line per branch, `branch <ref> head <oid> reviewed <oid|-> <ok|OWES REVIEW>`, and
+a last line `owed <n>`.
+
+**Cannot evaluate.** A missing or malformed input is exit 2, never "nothing owed". The message on stderr
+is `CANNOT EVALUATE: <input>: line <n>: <reason>` where the input has lines. This covers the registry
+and its `reconcile` key, an absent or malformed log, an absent or malformed dispatch ledger (rows for
+other events are ignored, as the stop guard ignores them; a `launch` or `complete` row without a string
+`task_id` or a parseable `ts`, a `launch` without a boolean `wake`, or a task id outside the rule above
+is malformed), a commit id that does not resolve, a missing integration ref, a root that is not the top
+of a git work tree, and any git failure.
+
+**Read-only.** The reporting modes run only `git rev-parse` and `git for-each-ref`; any other subcommand
+is refused before git starts. Every `GIT_` variable is removed, optional locks are off, grafts and
+replacement objects are disabled, and the automatic-maintenance keys are pinned off. The hook library is
+imported only after bytecode writing is turned off.
+
+**Residuals.** The log is not tamper-resistant: the orchestrator owns it. Hostile symbolic links in
+configured paths are not defended against. No input has a size limit. Only the session holding the
+lease writes the dispatch ledger, so dispatches from other sessions are not seen. A task whose output is
+never read through `TaskOutput` never finishes. Clock skew between the hook's timestamps and the log's
+is not corrected. A pruned commit named in the log is cannot-evaluate until the log is corrected.
+
 ## The review dispatch binding
 
 The optional `review_dispatch` key turns on the review dispatch hook (`review-dispatch-pin`, rule

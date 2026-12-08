@@ -883,6 +883,7 @@ tools/opf_render.py text eol=lf
 tools/orch_dispatch_marker.py text eol=lf
 tools/orch_doctor.py text eol=lf
 tools/orch_preflight.py text eol=lf
+tools/orch_reconcile.py text eol=lf
 tools/orch_register.py text eol=lf
 tools/orch_round_gate.py text eol=lf
 tools/pin.py text eol=lf
