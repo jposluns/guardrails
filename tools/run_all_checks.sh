@@ -2,6 +2,13 @@
 # Run every quality gate, in the same order CI runs them.
 # Never pipe this to a truncating sink: a masked exit code defeats the gate.
 set -uo pipefail
+# This runner takes no arguments. Any argument (a mistaken --help included) is refused here, with a
+# usage message on stderr naming the first argument given (one line unless that argument holds a
+# newline), with exit 2 and before any gate runs, rather than silently ignored while the whole suite
+# runs. check_ci_parity.py admits this line only at top level before the first gate
+# (LOCAL_ARGUMENT_REFUSAL_LINE), and its self-test vector 49 runs this runner with arguments and holds
+# a copy without this line red.
+[ "$#" -eq 0 ] || { printf "usage: run_all_checks.sh takes no arguments; refused argument: '%s'\n" "$1" >&2; exit 2; }
 # The repository root, resolved in checked steps: a dirname that fails or prints nothing exits 2 here,
 # before any gate, rather than leaving the runner in the calling directory's parent or at /. CDPATH is
 # cleared for the cd, as in opf/enforcement/ci/opf-ci.sh: a relative start (tools/run_all_checks.sh)
