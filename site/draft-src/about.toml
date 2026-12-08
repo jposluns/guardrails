@@ -3,7 +3,10 @@
 # the hero kicker, its intro without the ordering line, and 2 sentences of the value paragraph); the Next block
 # is the first sentence of the standard page's introduction (standard.toml, its meta line; the second names
 # "this page", so it stays there) under the home page's "Read the standard" tile title. It is linked from no
-# page yet.
+# page yet, so the sitemap leaves it out until Home links it (tools/check_sitemap.py HOME_LINK_PENDING). The
+# install sentence states only what the install page states: its steps for each assistant (install.toml, the
+# family sections) and their test status, copied from its status paragraph (install.toml, "Every platform's
+# last verified date is pending").
 path = "about/index.html"
 title = "About"
 kind = "document"
@@ -17,7 +20,7 @@ html = "Rules for your chat assistant, enforcement controls for your codebase."
 
 [[body]]
 component = "prose"
-html = '''<p>An assistant sounds just as confident when it guesses as when it knows, and "done" often means the happy path ran once. AIQT holds it to 1 standard, Accuracy, Integrity, Quality, and Trust, above progress, speed, and cost: claims are checked or labelled, shortcuts are surfaced, and done means the stated bar was met. In Claude Code, an opt-in plugin of $HOOK_COUNT hooks blocks or warns on the actions it is built to catch.</p><p>It installs in Claude, ChatGPT, Gemini, Copilot, and Copilot Studio, <a href="$BASE/license/">open source under the Apache License 2.0</a>, except vendored third-party material, which remains under its own terms. Results depend on the assistant and the model you use.</p>'''
+html = '''<p>An assistant sounds just as confident when it guesses as when it knows, and "done" often means the happy path ran once. AIQT holds it to 1 standard, Accuracy, Integrity, Quality, and Trust, above progress, speed, and cost: claims are checked or labelled, shortcuts are surfaced, and done means the stated bar was met. In Claude Code, an opt-in plugin of $HOOK_COUNT hooks blocks or warns on the actions it is built to catch.</p><p>The <a href="$BASE/install/">install page</a> has steps for Claude, ChatGPT, Gemini, Copilot, and Copilot Studio. Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio have not yet been tested against AIQT. AIQT is <a href="$BASE/license/">open source under the Apache License 2.0</a>, except vendored third-party material, which remains under its own terms. Results depend on the assistant and the model you use.</p>'''
 
 [[body]]
 component = "next"

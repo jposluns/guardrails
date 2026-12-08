@@ -1,13 +1,20 @@
-# The aiqt.ai draft install page: the prompt for a development assistant first, then the chat assistant
-# install (the document control strip, the scope, the assistant picker, the Skill and instruction-file
-# downloads, the steps for each assistant and the check that it is on, moved here from install/details/,
-# which now points here), then the Claude Code plugin install commands, then OPF.
+# The aiqt.ai draft install page: the document control strip for the whole page first (as it opened
+# install/details/), then the prompt for a development assistant, then the chat assistant install (the scope,
+# the assistant picker, the Skill and instruction-file downloads, the steps for each assistant and the check
+# that it is on, moved here from install/details/, which now points here), then the Claude Code plugin install
+# commands, then OPF.
 path = "install/index.html"
 title = "Install"
 kind = "document"
 label = "Install"
 heading = "Add AIQT to your AI development assistant"
 meta = "Give your development assistant 1 prompt and it installs AIQT and walks you through adoption, with OPFiles for your project's records. Using a chat assistant? Download the skill."
+
+[[body]]
+component = "control"
+document = "aiqt.ai"
+source_text = "jposluns/guardrails"
+source_href = "https://github.com/jposluns/guardrails"
 
 [[body]]
 component = "label"
@@ -34,13 +41,7 @@ id = "skill"
 # details page (install-details.toml, template specification sections 7.7, 7.11, 7.12 and 7.14), under the same
 # fragment ids, so /install/details/ is now a short page pointing here (plan step 6). It replaces the 1-line
 # skill paragraph that linked there. The downloads and the evidence page link to the live site, which the
-# draft has no copy of.
-[[body]]
-component = "control"
-document = "aiqt.ai"
-source_text = "jposluns/guardrails"
-source_href = "https://github.com/jposluns/guardrails"
-
+# draft has no copy of. The document control strip moved with it, and opens this page as it opened that one.
 [[body]]
 component = "scope"
 html = '''Both shipped files are prose instructions and reference material only, with no executable code and no network calls. Claude loads a Skill when it judges the Skill relevant; an always-on instruction line instructs the assistant to apply AIQT on each turn. Results still depend on the platform and the model, and you stay in charge.'''

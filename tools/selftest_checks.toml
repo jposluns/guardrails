@@ -7874,8 +7874,14 @@ expected-check-ids = [
   "bound/size-under",
   "bound/size-at",
   "bound/size-over",
+  "held/unlinked-unlisted-passes",
+  "held/unlinked-listed-refused",
+  "held/linked-unlisted-refused",
+  "held/linked-listed-passes",
+  "held/foreign-link-not-home-link",
   "refuse/unrecognized-argument",
   "live/real-tree-passes",
+  "live/held-pages-unlisted",
 ]
 
 [[suite]]

@@ -12,7 +12,8 @@ a page maps to its served URL (index.html to the directory, x.html to /x). The r
 list each indexable page exactly once and nothing else, every <url> with a <loc> on the root's own
 https origin and a <lastmod> that is a valid YYYY-MM-DD date, and no draft URL (the path /draft or a
 path under /draft/; a path such as /drafty or /drafts/old is not a draft URL and is refused as having
-no page); the root's robots.txt must carry `Sitemap: https://<host>/sitemap.xml` exactly once. A
+no page). A page held for its Home link (HOME_LINK_PENDING) that the root's index.html does not link is
+not indexable yet: listing it is a finding, and once Home links it, it must be listed. The root's robots.txt must carry `Sitemap: https://<host>/sitemap.xml` exactly once. A
 missing sitemap or robots file, a sitemap or robots path that is not a regular file, and each of
 those defects are findings (exit 1). An input that cannot be stat'ed or read, an unwalkable
 directory, a root with no indexable page, an input over MAX_BYTES, a non-UTF-8 input (decoded
@@ -53,6 +54,12 @@ SITE_ROOTS = (
 FIXTURE_ROOTS = SITE_ROOTS + (("fixture/site", "fixture.example"),)
 # Top-level directories of a site root whose pages are never indexed: the staged draft and the downloads.
 UNINDEXED_DIRS = ("draft", "downloads")
+# Pages built ahead of their Home link: the provisional About and Details pages (site/draft-src/about.toml
+# and details.toml, "linked from no page yet"). The site plan adds their Home cards and their sitemap
+# entries in the same step, so while the root's index.html carries no link to one of them the sitemap must
+# not list it; once Home links it, it is an indexable page like any other and must be listed.
+HOME_LINK_PENDING = ("/about/", "/details/")
+HREF_RE = re.compile(r'<a\b[^>]*\bhref="([^"]*)"')
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -93,6 +100,33 @@ def indexable_pages(site_dir):
             rel = name if rel_dir == "." else "{}/{}".format(rel_dir.replace(os.sep, "/"), name)
             paths.append(page_url_path(rel))
     return sorted(paths)
+
+
+def home_unlinked(site_dir, host, pending, where="index.html"):
+    """The paths in pending that the root's index.html does not link (a root-relative href, or one on the
+    root's own https origin, with any #fragment or ?query dropped); every one of them when there is no
+    index.html. CannotEvaluate on an index.html that cannot be read or decoded."""
+    if not pending:
+        return []
+    origin = "https://{}".format(host)
+    try:
+        data = _read_bytes(Path(site_dir) / "index.html")
+    except FileNotFoundError:
+        return list(pending)
+    except OSError as exc:
+        raise CannotEvaluate("{}: unreadable ({})".format(where, exc)) from None
+    if len(data) > MAX_BYTES:
+        raise CannotEvaluate("{}: larger than {} bytes".format(where, MAX_BYTES))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CannotEvaluate("{}: not UTF-8 ({})".format(where, exc)) from None
+    linked = set()
+    for href in HREF_RE.findall(text):
+        if href.startswith(origin + "/"):
+            href = href[len(origin):]
+        linked.add(re.split(r"[?#]", href, maxsplit=1)[0])
+    return [path for path in pending if path not in linked]
 
 
 def _read_input(path, where, findings):
@@ -150,8 +184,11 @@ def valid_date(value):
     return True
 
 
-def judge_sitemap(pairs, pages, host, where):
+def judge_sitemap(pairs, pages, host, where, held=()):
+    """Findings for the sitemap's pairs against the indexable pages; a page in held (built, but not yet
+    linked from Home) must not be listed, and is not required."""
     findings = []
+    pages = [path for path in pages if path not in held]
     origin = "https://{}".format(host)
     listed = []
     for loc, lastmod in pairs:
@@ -167,7 +204,9 @@ def judge_sitemap(pairs, pages, host, where):
         if path in listed:
             findings.append("{}: lists {} more than once".format(where, loc))
         listed.append(path)
-        if path not in pages and not is_draft:
+        if path in held:
+            findings.append("{}: lists {}, which Home does not link yet".format(where, loc))
+        elif path not in pages and not is_draft:
             findings.append("{}: {} has no page".format(where, loc))
         if not valid_date(lastmod):
             findings.append("{}: lastmod {!r} of {} is not a valid date".format(where, lastmod, loc))
@@ -204,7 +243,9 @@ def scan(root):
             text = _read_input(site_dir / "sitemap.xml", site + "/sitemap.xml", findings)
             if text is not None:
                 pairs = parse_sitemap(text, site + "/sitemap.xml")
-                findings.extend(judge_sitemap(pairs, pages, host, site + "/sitemap.xml"))
+                held = [path for path in home_unlinked(site_dir, host, HOME_LINK_PENDING, site + "/index.html")
+                        if path in pages]
+                findings.extend(judge_sitemap(pairs, pages, host, site + "/sitemap.xml", held))
         except CannotEvaluate as exc:
             errors.append(str(exc))
         try:
@@ -454,21 +495,53 @@ def _fixture_cases():
         got = (len(errors) == 1 and "larger than" in errors[0]) if refused else (findings, errors) == ([], [])
         check(name, got, (findings, errors))
 
+    # A page held for its Home link (HOME_LINK_PENDING, /held/ on the fixture roots) is kept out of the
+    # sitemap while Home does not link it, and must be listed once Home does (a root-relative link, or one on
+    # the root's own origin with a fragment).
+    held_page = {"site/held/index.html": "<!doctype html><title>x</title>\n"}
+    held_entries = _ENTRIES + (("/held/", "2026-01-01"),)
+    linking_home = {"site/index.html": '<!doctype html><title>x</title><a href="/held/">Held</a>\n'}
+    result = _scan_case(held_page)
+    check("held/unlinked-unlisted-passes", result == ([], []), result)
+    result = _scan_case(dict(held_page, **{"site/sitemap.xml": _sitemap("aiqt.ai", held_entries)}))
+    check("held/unlinked-listed-refused", _one_finding(result, "/held/, which Home does not link yet"), result)
+    result = _scan_case(dict(held_page, **linking_home))
+    check("held/linked-unlisted-refused", _one_finding(result, "indexable page https://aiqt.ai/held/ is missing"),
+          result)
+    result = _scan_case(dict(held_page, **{
+        "site/index.html": '<a class="card" href="https://aiqt.ai/held/#top">Held</a>\n',
+        "site/sitemap.xml": _sitemap("aiqt.ai", held_entries)}))
+    check("held/linked-listed-passes", result == ([], []), result)
+    result = _scan_case(dict(held_page, **{
+        "site/index.html": '<a href="https://other.example/held/">Held</a>\n',
+        "site/sitemap.xml": _sitemap("aiqt.ai", held_entries)}))
+    check("held/foreign-link-not-home-link", _one_finding(result, "which Home does not link yet"), result)
+
     got = [_main_exit(argv) for argv in (["--bogus"], ["--self-test", "--bogus"],
                                          ["--execution-report", "relative/report"])]
     check("refuse/unrecognized-argument", got == [2, 2, 2], got)
 
 
 def _self_test():
-    global SITE_ROOTS
-    # The fixture cases run on FIXTURE_ROOTS; the live roots are restored even when a case raises.
+    global SITE_ROOTS, HOME_LINK_PENDING
+    # The fixture cases run on FIXTURE_ROOTS, with /held/ as the page held for its Home link; the live roots
+    # and the live held list are restored even when a case raises.
     live_roots, SITE_ROOTS = SITE_ROOTS, FIXTURE_ROOTS
+    live_pending, HOME_LINK_PENDING = HOME_LINK_PENDING, ("/held/",)
     try:
         _fixture_cases()
     finally:
         SITE_ROOTS = live_roots
+        HOME_LINK_PENDING = live_pending
     got = run_gate(ROOT)
     check("live/real-tree-passes", got == 0, got)
+    # The live About and Details pages are built and Home does not link them yet, so the live sitemap lists
+    # neither (the plan adds their Home cards and sitemap entries together).
+    site_dir = ROOT / "site"
+    held = home_unlinked(site_dir, "aiqt.ai", HOME_LINK_PENDING)
+    listed = [loc for loc, _ in parse_sitemap((site_dir / "sitemap.xml").read_text(encoding="utf-8"), "sitemap")]
+    check("live/held-pages-unlisted", not any("https://aiqt.ai" + path in listed for path in held),
+          (held, listed))
 
     if FAILURES:
         print("SELF-TEST FAIL: check_sitemap {} of {} check(s) failed".format(len(FAILURES), len(EXECUTED)))
@@ -484,7 +557,8 @@ def _self_test():
           "parse, a non-urlset root, a DOCTYPE before or after the declaration, a non-UTF-8 body, an "
           "unexpected urlset child and a <url> without exactly one <loc> and one <lastmod> are "
           "cannot-evaluate; an unrecognized argument exits 2; the size bound holds one byte under, at and "
-          "over; the live tree passes)".format(len(EXECUTED)))
+          "over; a page held for its Home link fails when listed before Home links it and when missing "
+          "after; the live tree passes and lists no held page)".format(len(EXECUTED)))
     return 0
 
 

@@ -3,7 +3,8 @@
 # line is approved text: the heading, the lead and the technical details link from site/development.html (its
 # "The mechanics, in full" section), the standard, rules and mappings lines from the home page's tiles
 # (home.toml), the enforcement register line from the mappings page (mappings.toml) and the evidence line from
-# the Teams and Enterprise page (teams.toml). It is linked from no page yet.
+# the Teams and Enterprise page (teams.toml). It is linked from no page yet, so the sitemap leaves it out until
+# Home links it (tools/check_sitemap.py HOME_LINK_PENDING).
 path = "details/index.html"
 title = "Details"
 kind = "document"

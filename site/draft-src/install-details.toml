@@ -7,8 +7,9 @@
 # #verify, the previous version's download and "Check that it is on" sections, so an outside bookmark to them
 # still lands on a link to the moved section. Each lands on a section whose heading links the matching section
 # of /install/. Every text here is approved text: the title, the heading, the 6 family headings, the download
-# and "Check that it is on" headings and their labels from this page's previous version, and the description and the
-# step-by-step line from the install page's skill paragraph (install.toml before this change).
+# and "Check that it is on" headings and their labels from this page's previous version, the description and the
+# step-by-step line from the install page's skill paragraph (install.toml before this change), and the picker's
+# labels and reset from the install page (install.toml).
 path = "install/details/index.html"
 title = "Install the skill"
 kind = "document"
@@ -25,6 +26,37 @@ component = "label"
 text = "Pick your assistant"
 id = "pick"
 
+# The install page's picker, its labels and reset copied from install.toml, over the 6 family sections below
+# (family = true), so an old bookmark or link with ?ai=<family> or #<family> still selects that assistant here
+# (select.js shows its section and hides the others) and its heading links the same section of /install/.
+[[body]]
+component = "picker"
+reset = "Show all assistants"
+
+[[body.items]]
+family = "claude"
+label = "Claude"
+
+[[body.items]]
+family = "chatgpt"
+label = "ChatGPT"
+
+[[body.items]]
+family = "gemini"
+label = "Gemini"
+
+[[body.items]]
+family = "copilot"
+label = "Copilot"
+
+[[body.items]]
+family = "copilotstudio"
+label = "Copilot Studio"
+
+[[body.items]]
+family = "other"
+label = "Any other"
+
 [[body]]
 component = "section"
 lbl = "Get AIQT"
@@ -36,36 +68,42 @@ component = "section"
 lbl = "Claude"
 heading = '''<a href="$BASE/install/#claude">Add AIQT to Claude</a>'''
 id = "claude"
+family = true
 
 [[body]]
 component = "section"
 lbl = "ChatGPT"
 heading = '''<a href="$BASE/install/#chatgpt">Add AIQT to ChatGPT</a>'''
 id = "chatgpt"
+family = true
 
 [[body]]
 component = "section"
 lbl = "Gemini"
 heading = '''<a href="$BASE/install/#gemini">Add AIQT to Gemini</a>'''
 id = "gemini"
+family = true
 
 [[body]]
 component = "section"
 lbl = "Copilot"
 heading = '''<a href="$BASE/install/#copilot">Add AIQT to Copilot</a>'''
 id = "copilot"
+family = true
 
 [[body]]
 component = "section"
 lbl = "Copilot Studio"
 heading = '''<a href="$BASE/install/#copilotstudio">Add AIQT to Copilot Studio</a>'''
 id = "copilotstudio"
+family = true
 
 [[body]]
 component = "section"
 lbl = "Any other"
 heading = '''<a href="$BASE/install/#other">Add AIQT to any other assistant</a>'''
 id = "other"
+family = true
 
 [[body]]
 component = "section"

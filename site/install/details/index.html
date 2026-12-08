@@ -22,10 +22,11 @@
 <link rel="stylesheet" href="/draft/assets/baseline/fonts.css">
 <link rel="stylesheet" href="/draft/assets/baseline/palettes.css">
 <link rel="stylesheet" href="/draft/assets/baseline/baseline.css">
+<script src="/draft/assets/baseline/select.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main-content">Skip to content</a>
-<header class="mast"><a class="brand" href="/"><span class="name">AIQT<span class="tld">.ai</span></span><span class="rule" aria-hidden="true"></span></a><nav class="nav" aria-label="Site"><a href="/install/" aria-current="page">Install</a><a href="/standard/">The standard</a><a href="/rules/">The 5 rules</a><a href="/mappings/">Mappings</a><a href="https://github.com/jposluns/guardrails" target="_blank" rel="noopener noreferrer">GitHub<span class="vh"> (opens in a new tab)</span></a></nav><button class="scheme" type="button" data-scheme-toggle aria-pressed="false" hidden><svg class="moon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg><svg class="sun" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><span class="vh">Dark mode</span></button></header>
+<header class="mast"><a class="brand" href="/"><span class="name">AIQT<span class="tld">.ai</span></span><span class="rule" aria-hidden="true"></span></a><nav class="nav" aria-label="Site"><a href="/install/" aria-current="true">Install</a><a href="/standard/">The standard</a><a href="/rules/">The 5 rules</a><a href="/mappings/">Mappings</a><a href="https://github.com/jposluns/guardrails" target="_blank" rel="noopener noreferrer">GitHub<span class="vh"> (opens in a new tab)</span></a></nav><button class="scheme" type="button" data-scheme-toggle aria-pressed="false" hidden><svg class="moon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg><svg class="sun" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><span class="vh">Dark mode</span></button></header>
 <main id="main-content">
 <div class="wrap"><p><a href="/install/">Install</a></p></div>
 <div class="wrap"><div class="doc"><p class="lbl first">Provisional</p>
@@ -33,20 +34,33 @@
 <div class="rail"><img class="rail-logo" src="/draft/assets/baseline/logos/aiqt.svg" alt="A shield bearing a check mark, set on a guardrail"></div>
 <p><a href="/install/#pick">Step-by-step instructions for each assistant</a>, and the instruction file for assistants without skills.</p>
 <p class="lbl blk" id="pick">Pick your assistant</p>
+<ul class="picker" data-picker><li><a href="#claude" data-family-link="claude">Claude</a></li><li><a href="#chatgpt" data-family-link="chatgpt">ChatGPT</a></li><li><a href="#gemini" data-family-link="gemini">Gemini</a></li><li><a href="#copilot" data-family-link="copilot">Copilot</a></li><li><a href="#copilotstudio" data-family-link="copilotstudio">Copilot Studio</a></li><li><a href="#other" data-family-link="other">Any other</a></li></ul><button class="btn picker-reset" type="button" data-picker-reset hidden>Show all assistants</button><p class="vh" role="status" aria-live="polite" data-picker-status></p>
 <p class="lbl sec">Get AIQT</p>
 <h2 id="download"><a href="/install/#download">Get the file your assistant needs</a></h2>
+<section data-family-section="claude">
 <p class="lbl sec">Claude</p>
 <h2 id="claude"><a href="/install/#claude">Add AIQT to Claude</a></h2>
+</section>
+<section data-family-section="chatgpt">
 <p class="lbl sec">ChatGPT</p>
 <h2 id="chatgpt"><a href="/install/#chatgpt">Add AIQT to ChatGPT</a></h2>
+</section>
+<section data-family-section="gemini">
 <p class="lbl sec">Gemini</p>
 <h2 id="gemini"><a href="/install/#gemini">Add AIQT to Gemini</a></h2>
+</section>
+<section data-family-section="copilot">
 <p class="lbl sec">Copilot</p>
 <h2 id="copilot"><a href="/install/#copilot">Add AIQT to Copilot</a></h2>
+</section>
+<section data-family-section="copilotstudio">
 <p class="lbl sec">Copilot Studio</p>
 <h2 id="copilotstudio"><a href="/install/#copilotstudio">Add AIQT to Copilot Studio</a></h2>
+</section>
+<section data-family-section="other">
 <p class="lbl sec">Any other</p>
 <h2 id="other"><a href="/install/#other">Add AIQT to any other assistant</a></h2>
+</section>
 <p class="lbl sec">Confirm</p>
 <h2 id="verify"><a href="/install/#verify">Check that it is on</a></h2>
 </div></div>

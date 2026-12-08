@@ -18,8 +18,8 @@ the head (charset, viewport, the robots noindex meta while the site's base is th
 `<Page> | <Name>.ai`, the favicon, the touch icon, scheme.js with data-cfasync="false" and no defer or async,
 fonts.css, palettes.css, baseline.css, then the page's scripts with defer), the skip link, the top bar (the
 site's page links, then GitHub last; section 7.1; then the light and dark switch, hidden until scheme.js
-shows it; section 7.33; the link of the page's own slot or its top-level ancestor's slot carries
-aria-current="page", _nav), `main#main-content` (opening with the immediate-parent link, _parent_link, on every
+shows it; section 7.33; the link of the page's own slot carries aria-current="page" and its top-level
+ancestor's slot aria-current="true", _nav), `main#main-content` (opening with the immediate-parent link, _parent_link, on every
 page but Home and the 404 page), the family footer (section 7.19) and the `#copy-status` live region. The home page
 carries the "About this project" region (section 7.24), the one place that links the Disclosure and Licence
 pages. Each site's base (SITES) is the one base path for every internal href and src of that site; it
@@ -382,16 +382,18 @@ def _slot_url(site, rel):
 
 
 def _nav(site, pages, current, slot=None):
-    """The top bar's links. The nav item at the page's own URL (current) or at its top-level ancestor's URL
-    (slot, _slot_url) carries aria-current="page", which baseline.css also colours as the current slot, so the
-    mark is visible and read by screen readers."""
+    """The top bar's links. The nav item at the page's own URL (current) carries aria-current="page", which
+    baseline.css also colours as the current slot. The nav item at a deeper page's top-level ancestor URL
+    (slot, _slot_url) is the current section, not the current page, so it carries aria-current="true": screen
+    readers announce it as current without naming it the page being read (the pinned baseline.css colours only
+    the "page" value, so on a deeper page the slot is marked for screen readers only)."""
     registered = {_page_url(site, page["rel"]) for page in pages}
     items = []
     for path, label in site["nav"]:
         href = _url(site, path)
         if href not in registered:
             continue
-        mark = ' aria-current="page"' if href in (current, slot) else ""
+        mark = ' aria-current="page"' if href == current else ' aria-current="true"' if href == slot else ""
         items.append('<a href="{}"{}>{}</a>'.format(href, mark, label))
     items.append(_external(site["github"], "GitHub"))
     return '<nav class="nav" aria-label="Site">{}</nav>'.format("".join(items))
@@ -1321,12 +1323,20 @@ def _c_label(site, doc, where):
 
 
 def _c_section(site, doc, where):
-    spec = _need(doc, where, ("component", "lbl", "heading"), ("id", "rail"))
+    # `family = true` makes the section one of the picker's family sections (select.js hides the others when
+    # an assistant is chosen, from ?ai=<family>, #<family> or a picker link); it needs the id, which names the
+    # family and stays on the heading, so the fragment lands where it did.
+    spec = _need(doc, where, ("component", "lbl", "heading"), ("id", "rail", "family"))
     attr = ""
     if "id" in spec:
         attr = ' id="{}"'.format(_checked_id(spec, where))
-    return '<p class="lbl sec">{}</p>\n<h2{}>{}</h2>'.format(
+    html = '<p class="lbl sec">{}</p>\n<h2{}>{}</h2>'.format(
         _t(_text(spec, where, "lbl")), attr, _inline(site, _text(spec, where, "heading")))
+    if _flag(spec, where, "family"):
+        if "id" not in spec:
+            raise RefusedPage("{}: a family section needs the id that names its family".format(where))
+        html = '<section data-family-section="{}">\n{}\n</section>'.format(spec["id"], html)
+    return html
 
 
 def _c_entry(site, doc, where):
@@ -4847,14 +4857,15 @@ def _self_test_cases(fixture_root):
                                   for nav in navs), navs)
     # The current slot (site template, Top bar): a page takes its top-level ancestor's slot, so the Install
     # item is marked on /install/ and on /install/details/ alike; a page whose ancestor is no nav item (the
-    # licence, disclosure and 404 pages, and Home) marks none. The mark is aria-current="page", which the
-    # pinned baseline.css colours, so it is visible as well as read by screen readers.
+    # licence, disclosure and 404 pages, and Home) marks none. On /install/ itself the mark is
+    # aria-current="page", which the pinned baseline.css colours; on /install/details/ the Install item is the
+    # current section, not the current page, so its mark is aria-current="true".
     def live_nav(target):
         return re.search(r'<nav class="nav" aria-label="Site">(.*?)</nav>', live_outputs[target]).group(1)
 
-    install_item = '<a href="/install/" aria-current="page">Install</a>'
-    for target in ("site/install/index.html", "site/install/details/index.html"):
+    for target, value in (("site/install/index.html", "page"), ("site/install/details/index.html", "true")):
         nav = live_nav(target)
+        install_item = '<a href="/install/" aria-current="{}">Install</a>'.format(value)
         expect("nav/slot-current " + target, nav.count(install_item) == 1 and nav.count("aria-current") == 1, nav)
     for target in ("site/index.html", "site/404.html", "site/license/index.html", "site/disclosure/index.html"):
         expect("nav/slotless-no-mark " + target, "aria-current" not in live_nav(target), live_nav(target))
@@ -4907,6 +4918,27 @@ def _self_test_cases(fixture_root):
                fragment)
     expect("pointer/pick-kept", '<p class="lbl blk" id="pick">' in pointer
            and '<p class="lbl blk" id="pick">' in live_outputs["site/install/index.html"])
+    # The document control strip states the version and status of the whole page, so on /install/ it opens the
+    # page body (as it opened the install details page) rather than sitting inside the chat skill section.
+    install_out = live_outputs["site/install/index.html"]
+    expect("install/control-strip-opens-page",
+           install_out.count('<dl class="control">') == 1
+           and -1 < install_out.find('<dl class="control">') < install_out.find('id="install-prompt"')
+           < install_out.find('<h2 id="skill">'),
+           [install_out.find(s) for s in ('<dl class="control">', 'id="install-prompt"', '<h2 id="skill">')])
+    # An old link to /install/details/?ai=<family> keeps its selection: the pointer loads select.js, which reads
+    # ?ai= and #<family> on load, under the "Pick your assistant" label sits the install page's picker, and
+    # each family heading sits in its family section, which select.js shows while it hides the others.
+    select_js = (ROOT / _asset_folder(SITES[0]) / "select.js").read_text(encoding="utf-8")
+    expect("pointer/ai-query-selects-family",
+           '<script src="/draft/assets/baseline/select.js" defer></script>' in pointer
+           and "/[?&]ai=([a-z-]+)/.exec(location.search)" in select_js
+           and '<p class="lbl blk" id="pick">Pick your assistant</p>\n<ul class="picker" data-picker>' in pointer
+           and all('<a href="#{0}" data-family-link="{0}">'.format(family) in pointer
+                   and re.search(r'<section data-family-section="{0}">\n<p class="lbl sec">[^<]+</p>\n'
+                                 r'<h2 id="{0}"><a href="/install/#{0}">'.format(family), pointer) is not None
+                   for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio", "other")),
+           pointer.split('id="pick"', 1)[-1][:300])
     for target in ("site/index.html", "site/404.html"):
         expect("parent/omitted " + target,
                '<main id="main-content">\n<div class="wrap"><p><a ' not in live_outputs[target])
@@ -5294,6 +5326,10 @@ def _self_test_cases(fixture_root):
     expect("component/label", label == '<p class="lbl blk">Pick your AI</p>', label)
     section = rendered('component = "section"\nlbl = "Parts"\nheading = "H"\nid = "parts"\nrail = "Parts"\n')
     expect("component/section", section == '<p class="lbl sec">Parts</p>\n<h2 id="parts">H</h2>', section)
+    family_section = rendered('component = "section"\nlbl = "Claude"\nheading = "H"\nid = "claude"\nfamily = true\n')
+    expect("component/section-family", family_section == (
+        '<section data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2 id="claude">H</h2>\n</section>'),
+        family_section)
     entry = rendered('component = "entry"\nlbl = "Entry 1"\nid = "d-1"\nheading = "H"\nclaim = "C"\n'
                      'limitation = "L"\nevidence = "E"\n')
     expect("component/entry", entry == (

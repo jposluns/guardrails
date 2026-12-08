@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "9bea7fda0f14e6ab5795ce1b2b4997762e2f1bec284d5f8a01de8e9b54b40939"
+tree-sha256 = "c7d89c9482547d53068f91466205d75a2877401c9d99bc103e91f5904cd316d4"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3247,8 +3247,8 @@ sha256 = "57e10e5aa22c784fc0340fa1a600af9da719d0e67cfa374581f5e55bbd2cf818"
 
 [[sources]]
 path = "site/about/index.html"
-bytes = 7864
-sha256 = "3e10275e5794bde3dc6f461862d019d8c4f25a9aeb06d095c4c0be5e0c91dcb8"
+bytes = 8048
+sha256 = "b9dfd04fa242036d8a9a3953674769e164912deadbc30f9270542d946c5b157c"
 
 [[sources]]
 path = "site/assets/aiqt-og.png"
@@ -3332,13 +3332,13 @@ sha256 = "0e7d9fc1036d7c6c79a88e3d279ad72940a3e15dca3003841eb0a754c5f8c999"
 
 [[sources]]
 path = "site/draft-src/about.toml"
-bytes = 2015
-sha256 = "248f1c4f5f7e092f19888f9af22c7adf5d4050daabcb2a76666ea173991e2279"
+bytes = 2553
+sha256 = "01b30c049a6d67ea37a467444ae8eed4dff4eb5f66223079dd34b1e7971fe534"
 
 [[sources]]
 path = "site/draft-src/details.toml"
-bytes = 1970
-sha256 = "481a29fcec585b5e277221b4fdeb5845a476182a2440e272ee3f72cfa813a604"
+bytes = 2065
+sha256 = "7288ef930693d5a17efa900ac74f149bd49ab59853fcc65961e557e18938c767"
 
 [[sources]]
 path = "site/draft-src/disclosure.toml"
@@ -3362,13 +3362,13 @@ sha256 = "906b590ba617ac93417a4cdf61541fa40a8297b9dc4b59a73570615690b8de5b"
 
 [[sources]]
 path = "site/draft-src/install-details.toml"
-bytes = 2853
-sha256 = "0debd249a8f7af217f8ac9c3016c90938829bfe91cec2a40b253b7778c64cd0d"
+bytes = 3721
+sha256 = "eac43f920904ca1eb411e206df950c812bee03b2add6f9cc113160ef1d39b5a4"
 
 [[sources]]
 path = "site/draft-src/install.toml"
-bytes = 16238
-sha256 = "ca5c0735c710f41ef70ef40e96c0352ce4c93a17578762e28174a8c7f34dcb82"
+bytes = 16381
+sha256 = "a69647b7aeac61f00114a9ab98bb7febf110db8b29f2f30bbf8fb7d540ca8d2a"
 
 [[sources]]
 path = "site/draft-src/license.toml"
@@ -3712,13 +3712,13 @@ sha256 = "7c0116983b064ec78452f2bedee8cecd43260a519117b62655380b7548f5f47d"
 
 [[sources]]
 path = "site/install/details/index.html"
-bytes = 7596
-sha256 = "a7a21d97e98cebcae598851e82fc103b8411482930e6583955f96670f49fde38"
+bytes = 8581
+sha256 = "39353babc06efcb6908f03ad61957eeea3854bd05da904c8d623267ae580e969"
 
 [[sources]]
 path = "site/install/index.html"
 bytes = 21466
-sha256 = "ff18f4bb0bbd18881f9d18202e7fcfc26e60e9476baab6e6368237a1bd8e6188"
+sha256 = "b92e8adb53b996130397d83051dd1a77e4d6351795fc7473a52568aaa94c2021"
 
 [[sources]]
 path = "site/license/index.html"
@@ -3747,8 +3747,8 @@ sha256 = "bd3e050691e76893649ed1606c45fbf61739efaed95cbe277b213380fe41b6f0"
 
 [[sources]]
 path = "site/sitemap.xml"
-bytes = 1758
-sha256 = "6f13ec187b6dc048841732a527dc2d062949f2f03b35f42aa081af35748ce494"
+bytes = 1578
+sha256 = "64373ea70952ef224dc4621fdd3d3e68e9e6500b350b9e234104d99a7ce50841"
 
 [[sources]]
 path = "site/standard/index.html"
@@ -4187,8 +4187,8 @@ sha256 = "00215f3e3cdd2f80849878585a67aad4fbed3bfbab255edfc333a9752e57dbe0"
 
 [[sources]]
 path = "tools/check_sitemap.py"
-bytes = 23907
-sha256 = "43a944b7c725adcdb8595a924c6e421d927d03b6ab9e9ba760e831141228cd40"
+bytes = 28732
+sha256 = "aa3ff19e1310db8faab413b0ec79f2139e443f0722687f8839f28dca83e8b735"
 
 [[sources]]
 path = "tools/check_sized_instructions.py"
@@ -4287,8 +4287,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 517857
-sha256 = "48cebe5455bc16c36908e37a064cc6a4678cb940b6ec0d224e23d820931eba6c"
+bytes = 521042
+sha256 = "41923f75f5645a7c0087c3c2eafe4f0bc99fa7a8674c844bf99528fd34391616"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
@@ -4472,8 +4472,8 @@ sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 375125
-sha256 = "c807f34ab3773ace342d2fccb700706abda62250ad0a3520ee8916d3c3089ba2"
+bytes = 375326
+sha256 = "f8e3b7589c3c11a7513857b0288a99d0af25457b2614f420a282b7718f5feab6"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
