@@ -4940,38 +4940,76 @@ def _self_test_cases(fixture_root):
                    for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio", "other")),
            pointer.split('id="pick"', 1)[-1][:300])
     # The pointer's general step-by-step link stays on the page (#pick), so the URL keeps its ?ai=<family> and
-    # select.js keeps the selection; a link to /install/#pick would load another page without it.
+    # select.js keeps the selection; a link to /install/#pick would load another page without it. Its text names
+    # where it lands, the "Pick your assistant" picker, not the steps a family heading leads on to.
     expect("pointer/general-link-keeps-selection",
-           '<p><a href="#pick">Step-by-step instructions for each assistant</a>' in pointer
+           '<p><a href="#pick">Pick your assistant</a> below for its step-by-step instructions' in pointer
            and 'href="/install/#pick"' not in pointer,
            pointer.split('<main id="main-content">', 1)[-1][:300])
     # Home and About state only what the install page states about each assistant: it has steps for each (the
-    # install page carries a family section for each of the five), every last verified date is pending, and four
-    # are not yet tested (install.toml status paragraph). The install sentence must be exactly the supported one,
-    # and the five-assistant list may appear nowhere else on the page, so a reworded claim ("works in",
-    # "installs in") fails.
+    # install page carries a family section for each of the five, each holding a numbered step list), every last
+    # verified date is pending, and four are not yet tested (install.toml status paragraph). The install
+    # sentence must be exactly the supported one, once. Every other sentence of the page's text that names one
+    # of the five (Claude Code aside) or speaks of verifying, testing, support, "works in", "installs in", "all
+    # five", "every assistant" or "each assistant" must be one of the sentences in claim_sentences, so an added
+    # or reworded claim fails. The row checks sentences against that list; it does not judge meaning.
     five = "Claude, ChatGPT, Gemini, Copilot, and Copilot Studio"
     status = ("Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio "
               "have not yet been tested against AIQT.")
     supported = 'The <a href="/install/">install page</a> has steps for {}. {}'.format(five, status)
-    install_page = live_outputs["site/install/index.html"]
-    install_supports = status in install_page and all(
-        'id="{0}" data-family-section="{0}"'.format(family) in install_page
-        for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio"))
+    claim_sentences = (
+        "The install page has steps for {}.".format(five), status,
+        # Home's Start here card names the assistants the install page covers, and no claim about them.
+        "Claude, ChatGPT, Gemini, Copilot, Copilot Studio, or any other assistant; the Skill or the instruction "
+        "file.")
+    claim_re = re.compile(r"Claude(?! Code)|ChatGPT|Gemini|Copilot|verif|tested|support|works? (?:in|with)|"
+                          r"install(?:s|ed)? (?:in|on|into)|all five|every assistant|each assistant", re.I)
 
-    def install_claim_ok(page):
-        return (install_supports and page.count(supported) == 1 and page.count(five) == 1
-                and page.count("Gemini, Copilot, and Copilot Studio") == 2)
+    def page_sentences(page):
+        # The page's text split at block tags and sentence ends; inline tags join their text.
+        body = re.sub(r"<(script|style)\b.*?</\1>", " ", page, flags=re.S | re.I)
+        body = re.sub(r"</?(?:a|strong|em|b|i|code)\b[^>]*>", "", body, flags=re.I)
+        found = []
+        for block in _html.unescape(re.sub(r"<[^>]*>", "\n", body)).split("\n"):
+            block = re.sub(r"\s+", " ", block).strip()
+            found.extend(sentence for sentence in re.split(r"(?<=[.!?])\s+", block) if sentence)
+        return found
+
+    def install_supports(install_page):
+        sections = [re.search(r'<section id="{0}" data-family-section="{0}">(.*?)</section>'.format(family),
+                              install_page, re.S)
+                    for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio")]
+        return status in install_page and all(
+            section is not None and re.search(r'<ol class="steps"><li>.*?\S.*?</li>', section.group(1), re.S)
+            for section in sections)
+
+    def install_claim_ok(page, install_page=live_outputs["site/install/index.html"]):
+        return (install_supports(install_page) and page.count(supported) == 1
+                and all(sentence in claim_sentences
+                        for sentence in page_sentences(page) if claim_re.search(sentence)))
 
     for target in ("site/index.html", "site/about/index.html"):
         expect("install-claim/matches-install-page " + target, install_claim_ok(live_outputs[target]))
-    reworded = live_outputs["site/index.html"].replace(
+    home = live_outputs["site/index.html"]
+    reworded = home.replace(
         "install page</a> has steps for " + five, "install page</a> lists them. It works in " + five, 1)
-    added = live_outputs["site/index.html"].replace(
-        supported, supported + " It installs in " + five + ".", 1)
+    variants = [reworded] + [home.replace(supported, supported + " " + extra, 1) for extra in (
+        "It installs in " + five + ".", "It installs in Claude, ChatGPT, Gemini, Copilot and Copilot Studio.",
+        "All five are verified.", "It works in every assistant listed.", "All five assistants work with AIQT.")]
+    # An added claim elsewhere on the page (here in the Start here card), outside the supported paragraph,
+    # fails too.
+    variants.append(home.replace("the Skill or the instruction file.",
+                                 "the Skill or the instruction file. All five are verified.", 1))
     expect("install-claim/reworded-overclaim-fails",
-           reworded != live_outputs["site/index.html"] and not install_claim_ok(reworded)
-           and added != live_outputs["site/index.html"] and not install_claim_ok(added))
+           all(variant != home and not install_claim_ok(variant) for variant in variants))
+    # The claim needs the install page to hold steps for each of the five: an emptied family section that keeps
+    # its attributes fails the row.
+    install_page = live_outputs["site/install/index.html"]
+    emptied = re.sub(r'(<section id="gemini" data-family-section="gemini">).*?(</section>)', r"\1\2",
+                     install_page, count=1, flags=re.S)
+    expect("install-claim/emptied-family-section-fails",
+           emptied != install_page and 'id="gemini" data-family-section="gemini"' in emptied
+           and not install_claim_ok(home, emptied))
     # The 404 page has no Next block, so its lead names and links Home (site template: the 404 page names Home).
     expect("404/names-home", '<p class="lead">Return to <a href="/">Home</a>.' in live_outputs["site/404.html"]
            and '<div class="next">' not in live_outputs["site/404.html"])
