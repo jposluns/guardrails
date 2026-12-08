@@ -3038,6 +3038,45 @@ expected-check-ids = [
 ]
 
 [[suite]]
+id = "affected-gates-selftest"
+runner = "tools/affected_gates.py"
+expected-check-ids = [
+  # ---------- the closed grammar ----------
+  "grammar/version-must-be-2",
+  "grammar/unknown-key-refused",
+  "grammar/no-wildcards",
+  "grammar/prefix-ends-slash",
+  "grammar/bad-components",
+  "grammar/gate-code-refused",
+  "lane/skip-needs-reason-and-ruling",
+  "lane/skip-names-roster-member",
+  "lane/never-skip-conflict",
+  # ---------- the selection ----------
+  "select/empty-change-full",
+  "select/no-lanes-full",
+  "select/uncovered-full",
+  "select/gate-code-full",
+  "select/full-roster-path",
+  "select/gitlink-full",
+  "select/symlink-full",
+  "select/bytecode-full",
+  "select/non-utf8-cannot-evaluate",
+  "select/skip-requires-every-touched-lane",
+  "select/never-skip-honoured",
+  "select/new-member-selected-by-default",
+  "select/site-only-skips",
+  # ---------- the CLI over synthetic repositories ----------
+  "cli/rename-both-sides",
+  "cli/raw-file-only",
+  "cli/merge-base-unique",
+  "cli/shallow-refused",
+  "cli/bare-launch-usage",
+  # ---------- the production section's own source ----------
+  "structure/selector-runs-no-gate",
+  "structure/committed-inputs-only",
+]
+
+[[suite]]
 # Everything outside the three config-injection lanes: the shared scrub itself, routing/scope/
 # trust checks, roster checks, member-timeout/close controls, the
 # gen-manifest setup guards and the end-to-end leak probe.

@@ -1,0 +1,19 @@
+# tools/affected_gates.toml
+#
+# Declarations for tools/affected_gates.py, the affected-gates selector. Hand-authored SOURCE, read
+# through a closed grammar (the selector's load_declarations): any key, value or path outside it is
+# cannot-evaluate (exit 2), and the selector then prints the full roster.
+#
+# version      must be 2.
+# full-roster  repo-relative paths (an exact file, or a directory prefix ending in /) whose change
+#              always selects the full roster.
+# never-skip   roster members no lane may skip; they are always selected.
+# lane.<name>  a table with paths (exact tracked files, or tracked directory prefixes ending in /)
+#              and skip entries ({member, reason, ruling}, all three non-empty). A member is skipped
+#              only when every lane a change touches skips it.
+#
+# This version declares no lane, so every change selects the full roster.
+
+version = 2
+full-roster = []
+never-skip = ["opf/tools/_child_status.py"]
