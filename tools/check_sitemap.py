@@ -109,155 +109,167 @@ def indexable_pages(site_dir):
 
 # HTML elements with no content (no end tag follows them).
 _VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
-# Start tags that end SVG content: the HTML parser pops the SVG elements and inserts these as HTML elements
-# (a <font> does so only with a color, face or size attribute).
-_SVG_BREAKOUT_TAGS = frozenset(
-    "b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing "
-    "menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var".split())
-# SVG elements whose content the HTML parser reads as HTML (HTML integration points).
-_SVG_HTML_POINTS = frozenset(("foreignobject", "desc", "title"))
-# Inside unrendered markup, start tags whose arrival moves or bounds content (scope boundaries and tables),
-# so the unrendered element's end can no longer be placed from its own end tag.
-_SCOPE_TAGS = frozenset("applet caption html marquee object table td th template select".split() + list(
-    _SVG_HTML_POINTS))
-# Unrendered elements whose end the HTML parser may imply, or which it may reopen (formatting elements), so
-# only text may sit inside them for their end to be placed with confidence.
-_FRAGILE_TAGS = frozenset(
-    "p li dt dd option optgroup rb rp rt rtc tr td th thead tbody tfoot caption colgroup head body html "
-    "h1 h2 h3 h4 h5 h6 a b big code em font i nobr s small strike strong tt u".split())
+# The bounded markup the Home-link reader models (_HomeLinks): the constructs the live Home (site/index.html)
+# and the generator's page template (tools/gen_draft_site.py) use, plus a few inline and sectioning elements a
+# plausible Home edit adds. Any element outside these sets is cannot-evaluate.
+_HOME_HEAD_TAGS = frozenset("meta link title script style".split())
+_HOME_BODY_TAGS = frozenset(
+    "a article aside b br button code div em figcaption figure footer h1 h2 h3 h4 h5 h6 header i img li main "
+    "nav ol p section small span strong ul meta link script".split())
+# SVG icon markup: shapes and sprite symbols, none of which is a link or an HTML integration point.
+_HOME_SVG_TAGS = frozenset("svg g path circle ellipse line polyline polygon rect defs symbol use".split())
+# Start tags (of the modelled ones) whose arrival the HTML parser lets close an open <p> implicitly.
+_P_CLOSERS = frozenset(
+    "article aside div figcaption figure footer h1 h2 h3 h4 h5 h6 header li main nav ol p section ul".split())
+_HEADINGS = frozenset("h1 h2 h3 h4 h5 h6".split())
+# Attributes that leave an element's content unrendered until something opens or shows it.
+_UNRENDERED_ATTRS = frozenset(("hidden", "popover", "style"))
+# A start tag in the plain form html.parser and the HTML tokenizer read alike: a name, then attributes with a
+# quoted, unquoted or no value, then > or />.
+_PLAIN_STARTTAG_RE = re.compile(
+    r"<[A-Za-z][A-Za-z0-9]*(?:\s+[^\s\"'>/=]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?)*\s*/?>")
 
 
 class _HomeLinks(html.parser.HTMLParser):
-    """The href values of the <a> and <area> start tags this reader takes as rendered links, in document order
-    (the first href of a tag, as a browser takes it). Not collected: comments, script and style text, other
-    attributes such as data-href, an <area> inside SVG content, and the content of a <template> without
-    shadowrootmode (inert in the HTML standard). An <a> in SVG content with no href uses its xlink:href; SVG
-    content starts at <svg> (unless self-closed) and ends at its end tag, at an HTML breakout start tag (such as
-    <p> or <div>), and inside <foreignObject>, <desc> and <title> until their end tag. SVG content and templates
-    are tracked inside a template too; a <template> in SVG content is an SVG element, so <svg><template/></svg>
-    opens no template.
-    Unrendered markup does not count: an element with the hidden attribute, a <noscript> (raw text when
-    scripting is on) and a <dialog> without open, with everything inside up to the element's own end tag.
-    unresolved holds the reasons the links cannot be read with confidence, each cannot-evaluate: an unrendered
-    element holding markup whose end html.parser cannot place (an end tag of an element opened outside it, a
-    scope boundary or table start tag, any start tag inside an element whose end may be implied, a comment in
-    a <noscript>, a link inside an element still open at the end), a hidden attribute on an SVG element, a
-    declarative shadow root (a <template shadowrootmode>, rendered only on a valid host), <math> content, and
-    an end tag inside SVG content that closes no SVG element. base_href records whether the page carries a
-    <base href>; inert records whether any element carries the inert attribute, whose subtree the HTML standard
-    makes inert but whose end html.parser cannot place with confidence (an end tag may be implied)."""
+    """The href values of the <a> start tags in a Home page, read by a bounded fail-closed allowlist.
+
+    The reader keeps its own stack of open elements and accepts only markup whose tree it can place exactly as a
+    browser does. It reads these constructs, and nothing else:
+      - a doctype; an <html> as the first element holding <head> and then <body>, or no such wrappers (the
+        parser implies them); <head> content of <meta>, <link>, <title>, <script> and <style>;
+      - body content of <a>, <article>, <aside>, <b>, <br>, <button>, <code>, <div>, <em>, <figcaption>,
+        <figure>, <footer>, <h1> to <h6>, <header>, <i>, <img>, <li> (as a child of <ol> or <ul> only), <main>,
+        <nav>, <ol>, <p>, <section>, <small>, <span>, <strong>, <ul>, and <meta>, <link> and <script>;
+      - <svg> icon markup holding only <g>, <path>, <circle>, <ellipse>, <line>, <polyline>, <polygon>, <rect>,
+        <defs>, <symbol> and <use> (a self-closing slash honoured there);
+      - comments, and text (script text with no <!--; <title>, <script> and <style> content is text);
+      - an element carrying hidden, popover or style, whose content is taken as unrendered, provided no <a>
+        sits inside it (the live Home's hidden scheme <button> holds two SVG icons and no link).
+    Each non-void element must be closed by its own end tag while it is the current element. A link is the
+    first href of an <a> outside unrendered content.
+    Everything else is cannot-evaluate (unresolved), so no form the reader does not model can pass: any other
+    element (<template>, <noscript>, <dialog>, <details>, <table> and its parts, <map>/<area>, <base>, <math>,
+    <iframe>, <object>, forms and the rest), any other SVG element (an SVG <a>, <foreignObject>, <desc>,
+    <title> or an HTML breakout tag inside SVG), an <a> inside unrendered content, an inert attribute, an end tag
+    that does not close the current element, an element still open at the end, a start tag the HTML parser
+    would let close an open element implicitly (a <p> closer while a <p> is open, a heading inside a heading, an
+    <a> inside an <a>, a <button> inside a <button>, an <li> whose parent is not <ol> or <ul>), text directly in
+    <html> or <head>, markup after </body> or </html>, a start tag not in the plain form, a processing
+    instruction, and script text holding <!--. (home_unlinked refuses <![ sections and the comment forms the
+    two parsers may end apart before this reader runs.) Markup a browser hides only through a stylesheet rule
+    (a class) is outside what the reader can see."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.hrefs = []
-        self.base_href = False
-        self.inert = False
         self.unresolved = []
-        # Each open template: the length of the foreign stack when it opened.
-        self._templates = []
-        # The open elements from the outermost <svg> in: (tag, "svg") for an SVG element, (tag, "html") for an
-        # HTML element inside an HTML integration point.
-        self._foreign = []
-        # The open unrendered element: its tag, the tags opened inside it, and whether a link sat inside.
+        # The open elements: (tag, "html") or (tag, "svg").
+        self._stack = []
+        # The stack depth at which the open unrendered element sits, or None.
         self._region = None
+        self._seen = set()
+        self._ended = False
 
     def _refuse(self, reason):
         if reason not in self.unresolved:
             self.unresolved.append(reason)
 
-    def _in_svg(self):
-        return bool(self._foreign) and self._foreign[-1][1] == "svg" and self._foreign[-1][0] not in \
-            _SVG_HTML_POINTS
+    def _outside(self, tag, where):
+        self._refuse("<{}> {} is outside the markup this reader models".format(tag, where))
 
     def handle_starttag(self, tag, attrs, slash=False):
+        if _PLAIN_STARTTAG_RE.fullmatch(self.get_starttag_text() or "") is None:
+            self._refuse("a start tag <{}> not in the plain form".format(tag))
         names = {name for name, _ in attrs}
-        svg = self._in_svg()
-        if svg and (tag in _SVG_BREAKOUT_TAGS or (tag == "font" and names & {"color", "face", "size"})):
-            while self._foreign and self._foreign[-1][1] == "svg" \
-                    and self._foreign[-1][0] not in _SVG_HTML_POINTS:
-                self._foreign.pop()
-            svg = False
-        foreign = svg or tag == "svg"
-        closed = slash and foreign
-        region = self._region
-        if region is not None:
-            if region["tag"] in _FRAGILE_TAGS or tag == region["tag"] or tag in _SCOPE_TAGS:
-                self._refuse("<{}> inside unrendered <{}>, whose end cannot be placed".format(tag, region["tag"]))
-            if not closed and tag not in _VOID_TAGS:
-                region["inner"].append(tag)
-        if tag == "math":
-            self._refuse("holds <math> content, whose links are not read")
-        if "inert" in names and not self._templates:
-            self.inert = True
-        if foreign:
-            if "hidden" in names:
-                self._refuse("a hidden attribute on SVG <{}>".format(tag))
-            if not closed:
-                self._foreign.append((tag, "svg"))
-            if tag == "a" and not self._templates:
-                hrefs = [value for name, value in attrs if name == "href"] or \
-                    [value for name, value in attrs if name == "xlink:href"]
-                self._link(hrefs, region is not None)
+        current = self._stack[-1] if self._stack else None
+        if self._ended:
+            self._refuse("<{}> after </body> or </html>".format(tag))
+        if "inert" in names:
+            self._refuse("an inert attribute, whose inert subtree is not modelled")
+        if current is not None and current[1] == "svg":
+            if tag not in _HOME_SVG_TAGS:
+                self._outside(tag, "in SVG content")
+                return
+            if not slash:
+                self._stack.append((tag, "svg"))
             return
-        depth = len(self._foreign)
-        if self._foreign and tag not in _VOID_TAGS:
-            self._foreign.append((tag, "html"))
-        if tag == "template":
-            if "shadowrootmode" in names:
-                self._refuse("a declarative shadow root (<template shadowrootmode>), rendered only on a valid host")
-            self._templates.append(depth)
-            return
-        if self._templates:
-            return
-        hrefs = [value for name, value in attrs if name == "href"]
-        if tag == "base" and hrefs:
-            self.base_href = True
-        unrendered = "hidden" in names or tag == "noscript" or (tag == "dialog" and "open" not in names)
-        if tag in LINK_TAGS:
-            self._link(hrefs, region is not None or unrendered)
-        if unrendered and region is None and tag not in _VOID_TAGS:
-            self._region = {"tag": tag, "inner": [], "link": tag in LINK_TAGS and bool(hrefs)}
-
-    def _link(self, hrefs, unrendered):
-        if hrefs and hrefs[0] is not None:
+        parent = current[0] if current is not None else None
+        if tag == "html":
+            if self._seen:
+                self._outside(tag, "after other markup")
+        elif tag in ("head", "body"):
+            if parent != "html" or tag in self._seen or "body" in self._seen:
+                self._outside(tag, "outside its place in <html>")
+        elif parent == "html":
+            self._outside(tag, "directly in <html>")
+        elif parent == "head":
+            if tag not in _HOME_HEAD_TAGS:
+                self._outside(tag, "in <head>")
+        elif tag in ("title", "style"):
+            if parent is not None:
+                self._outside(tag, "in body content")
+        elif tag != "svg" and tag not in _HOME_BODY_TAGS:
+            self._outside(tag, "in body content")
+        else:
+            open_tags = {name for name, _ in self._stack}
+            if tag in _P_CLOSERS and "p" in open_tags:
+                self._refuse("<{}> would close an open <p> implicitly".format(tag))
+            if tag in _HEADINGS and open_tags & _HEADINGS:
+                self._refuse("<{}> inside a heading would close it implicitly".format(tag))
+            if tag in ("a", "button") and tag in open_tags:
+                self._refuse("<{0}> inside an open <{0}> would close it implicitly".format(tag))
+            if tag == "li" and parent not in ("ol", "ul"):
+                self._refuse("<li> outside an <ol> or <ul> parent, whose end may be implied")
+        self._seen.add(tag)
+        unrendered = self._region is not None or bool(names & _UNRENDERED_ATTRS)
+        if tag == "a":
             if unrendered:
-                if self._region is not None:
-                    self._region["link"] = True
+                self._refuse("an <a> inside unrendered content (hidden, popover or style)")
             else:
-                self.hrefs.append(hrefs[0])
+                hrefs = [value for name, value in attrs if name == "href"]
+                if hrefs and hrefs[0] is not None:
+                    self.hrefs.append(hrefs[0])
+        if tag == "svg":
+            if not slash:
+                if self._region is None and names & _UNRENDERED_ATTRS:
+                    self._region = len(self._stack)
+                self._stack.append((tag, "svg"))
+            return
+        if tag in _VOID_TAGS:
+            return
+        if self._region is None and names & _UNRENDERED_ATTRS:
+            self._region = len(self._stack)
+        self._stack.append((tag, "html"))
 
     def handle_startendtag(self, tag, attrs):
-        # The HTML parser ignores a self-closing slash on an HTML element (so <template/> still opens a
-        # template) and honours it on a foreign one such as <svg/>.
+        # The HTML parser ignores a self-closing slash on an HTML element and honours it on an SVG one.
         self.handle_starttag(tag, attrs, slash=True)
 
     def handle_endtag(self, tag):
-        if tag == "template" and self._templates and not any(
-                entry == ("template", "svg") for entry in self._foreign[self._templates[-1]:]):
-            del self._foreign[self._templates.pop():]
-        elif any(name == tag for name, _ in self._foreign):
-            index = max(i for i, (name, _) in enumerate(self._foreign) if name == tag)
-            del self._foreign[index:]
-        elif self._foreign:
-            self._refuse("an end tag </{}> inside SVG content closes no element there".format(tag))
-        region = self._region
-        if region is not None:
-            if tag in region["inner"]:
-                del region["inner"][len(region["inner"]) - 1 - region["inner"][::-1].index(tag):]
-            elif tag == region["tag"]:
-                self._region = None
-            else:
-                self._refuse("an end tag </{}> inside unrendered <{}>, whose end cannot be placed".format(
-                    tag, region["tag"]))
+        if not self._stack or self._stack[-1][0] != tag:
+            self._refuse("an end tag </{}> that does not close the current element <{}>".format(
+                tag, self._stack[-1][0] if self._stack else ""))
+            return
+        self._stack.pop()
+        if self._region is not None and len(self._stack) <= self._region:
+            self._region = None
+        if tag in ("body", "html"):
+            self._ended = True
 
-    def handle_comment(self, data):
-        if self._region is not None and self._region["tag"] == "noscript":
-            self._refuse("a comment inside <noscript>, whose raw text ends at the first </noscript>")
+    def handle_data(self, data):
+        parent = self._stack[-1][0] if self._stack else None
+        if data.strip() and (parent in ("html", "head") or self._ended):
+            self._refuse("text where the HTML parser would move it (in <html>, <head> or after </body>)")
+        if parent == "script" and "<!--" in data:
+            self._refuse("script text holding <!--, whose end the HTML parser may move")
+
+    def handle_pi(self, data):
+        self._refuse("a processing instruction")
 
     def close(self):
         super().close()
-        if self._region is not None and self._region["link"]:
-            self._refuse("a link inside unrendered <{}>, which is never closed".format(self._region["tag"]))
+        if self._stack:
+            self._refuse("<{}> still open at the end".format(self._stack[-1][0]))
 
 
 # WHATWG URL parsing pieces for a reference resolved against https://<host>/: a scheme, the ASCII tab and
@@ -367,14 +379,14 @@ def home_link_path(href, host):
 
 
 def home_unlinked(site_dir, host, pending, where="index.html"):
-    """The paths in pending that the root's index.html does not link: an <a> or <area> href, parsed with
-    html.parser and normalized by home_link_path, links a pending /x/ when its path is /x/ or /x (the same
+    """The paths in pending that the root's index.html does not link: an <a> href that _HomeLinks reads as a
+    rendered link, normalized by home_link_path, links a pending /x/ when its path is /x/ or /x (the same
     directory without its trailing slash). Every pending path when index.html does not exist.
     CannotEvaluate on an index.html that cannot be read (a dangling symlink included), is larger than
-    MAX_BYTES, is not UTF-8, carries a <![ marked section (such as <![CDATA[), markup _HomeLinks records as
-    unresolved, a <base href> (which would change how its relative links resolve) or an inert attribute, or
-    holds an href that home_link_path cannot resolve with confidence. Which tags are links, and which content
-    (template content, unrendered markup) holds none, is _HomeLinks's."""
+    MAX_BYTES, is not UTF-8, carries a <![ marked section (such as <![CDATA[), an abrupt comment (<!--> or
+    <!--->), --!> or a comment left open to the end, holds markup outside the bounded allowlist _HomeLinks
+    reads (each such construct is recorded as unresolved; a <base> and an inert attribute among them), or holds
+    an href that home_link_path cannot resolve with confidence."""
     if not pending:
         return []
     home = Path(site_dir) / "index.html"
@@ -401,15 +413,15 @@ def home_unlinked(site_dir, host, pending, where="index.html"):
         # html.parser reads <![CDATA[ to the first ]]>, while a browser ends it in HTML content at the first >.
         raise CannotEvaluate("{}: carries a <![ marked section, which html.parser and a browser end apart".format(
             where))
+    if re.search(r"<!---?>|--!>", text) or text.rfind("<!--") > text.rfind("-->"):
+        # The abrupt comment forms, --!> and a comment left open to the end, where html.parser and a browser
+        # may end a comment apart.
+        raise CannotEvaluate("{}: carries a comment form html.parser and a browser may end apart".format(where))
     parser = _HomeLinks()
     parser.feed(text)
     parser.close()
     if parser.unresolved:
         raise CannotEvaluate("{}: {}".format(where, "; ".join(parser.unresolved)))
-    if parser.base_href:
-        raise CannotEvaluate("{}: carries a <base href>, so its relative links cannot be resolved".format(where))
-    if parser.inert:
-        raise CannotEvaluate("{}: carries an inert attribute, whose inert subtree cannot be bounded".format(where))
     linked = set()
     for href in parser.hrefs:
         try:
@@ -856,35 +868,35 @@ def _fixture_cases():
                        ("home/uppercase-tag", '<A HREF="/held/">H</A>'),
                        ("home/port-443", '<a href="https://aiqt.ai:443/held/">H</a>'),
                        ("home/uppercase-host", '<a href="https://AIQT.ai/held/">H</a>'),
-                       ("home/area", '<map name="m"><area href="/held/" alt="H"></map>'),
                        ("home/absolute-dot-segments", '<a href="https://aiqt.ai/one/../held/">H</a>'),
                        ("home/protocol-relative-dot-segments", '<a href="//aiqt.ai/one/./../held/">H</a>'),
                        ("home/encoded-dot-segments", '<a href="https://aiqt.ai/one/%2E%2e/held/">H</a>'),
                        ("home/backslash-root-relative", '<a href="\\held\\">H</a>'),
                        ("home/backslash-protocol-relative", '<a href="\\\\aiqt.ai\\held\\">H</a>'),
                        ("home/https-scheme-relative", '<a href="https:held/">H</a>'),
-                       ("home/svg-xlink-href",
-                        '<svg><a xlink:href="/held/"><text>H</text></a></svg>'),
                        ("home/whitespace-around-href", '<a href=" \n/held/\t ">H</a>'),
                        ("home/tab-inside-href", '<a href="/he\tld/">H</a>'),
                        ("home/first-href-wins", '<a href="/held/" href="/other/">H</a>'),
                        ("home/valueless-href-skipped", '<a href>H</a><a href="/held/">H</a>'),
-                       ("home/template-closed-then-link",
-                        '<template><a href="/other/">O</a></template><a href="/held/">H</a>'),
                        ("home/form-feed-before-href", '<a href="\x0c/held/">H</a>'),
                        ("home/triple-slash-own-host", '<a href="///aiqt.ai/held/">H</a>'),
                        ("home/zero-padded-port", '<a href="https://aiqt.ai:0443/held/">H</a>'),
                        ("home/long-zero-padded-port",
                         '<a href="https://aiqt.ai:{}443/held/">H</a>'.format("0" * 5000)),
-                       ("home/open-dialog", '<dialog open><a href="/held/">H</a></dialog>'),
                        ("home/link-after-hidden-button",
                         '<button hidden><svg viewBox="0 0 2 2"><path d="M0 0"/></svg>x</button>'
                         '<a href="/held/">H</a>'),
-                       ("home/link-after-noscript", '<noscript><p>x</p></noscript><a href="/held/">H</a>'),
-                       ("home/link-after-closed-dialog", '<dialog><p>x</p></dialog><a href="/held/">H</a>'),
-                       ("home/link-after-svg-template", '<svg><template/></svg><a href="/held/">H</a>'),
-                       ("home/svg-xlink-after-foreignobject",
-                        '<svg><foreignObject><p>x</p></foreignObject><a xlink:href="/held/">H</a></svg>')):
+                       # The modelled document shape: html, head and body, as the live Home has them.
+                       ("home/full-document-link",
+                        '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>x</title>'
+                        '<script src="/s.js"></script></head>\n<body><header><nav><a href="/held/">H</a></nav>'
+                        '</header><main><p>x <em>y</em><br></p><ol><li><a href="/x/"><span>t</span></a></li></ol>'
+                        '</main></body>\n</html>\n'),
+                       # S9-6: a nested same-tag element and an SVG sprite, each hidden and holding no link.
+                       ("home/link-after-hidden-nested-div",
+                        '<div hidden><div>x</div></div><a href="/held/">H</a>'),
+                       ("home/link-after-hidden-svg-sprite",
+                        '<svg hidden><symbol id="i"><path d="M0 0"/></symbol></svg><a href="/held/">H</a>')):
         got = home_case(body)
         check(name, got == [], got)
     for name, body in (("home/comment-not-link", '<!-- <a href="/held/">H</a> -->'),
@@ -896,8 +908,6 @@ def _fixture_cases():
                        ("home/userinfo-not-own-origin", '<a href="https://u@aiqt.ai/held/">H</a>'),
                        ("home/deeper-path-not-link", '<a href="/held/x/">H</a>'),
                        ("home/missing-holds", None),
-                       ("home/template-not-link", '<template><a href="/held/">H</a></template>'),
-                       ("home/self-closing-template-not-link", '<template/><a href="/held/">H</a>'),
                        ("home/triple-slash-not-link", '<a href="///held/">H</a>'),
                        ("home/xlink-href-outside-svg-not-link", '<a xlink:href="/held/">H</a>'),
                        ("home/valueless-href-not-link", '<a href>H</a>'),
@@ -905,21 +915,17 @@ def _fixture_cases():
                        ("home/non-numeric-port-not-link", '<a href="https://aiqt.ai:x/held/">H</a>'),
                        ("home/long-port-not-link", '<a href="https://aiqt.ai:{}/held/">H</a>'.format("9" * 4301)),
                        ("home/bracketed-ipv6-not-link", '<a href="https://[::1]:443/held/">H</a>'),
-                       ("home/noscript-not-link", '<noscript><a href="/held/">H</a></noscript>'),
-                       ("home/hidden-attribute-not-link", '<a hidden href="/held/">H</a>'),
-                       ("home/hidden-ancestor-not-link", '<div hidden><span><a href="/held/">H</a></span></div>'),
-                       ("home/closed-dialog-not-link", '<dialog><a href="/held/">H</a></dialog>'),
-                       ("home/svg-breakout-xlink-not-link", '<svg><p><a xlink:href="/held/">H</a></p>'),
-                       ("home/foreignobject-xlink-not-link",
-                        '<svg><foreignObject><a xlink:href="/held/">H</a></foreignObject></svg>'),
                        ("home/self-closing-svg-xlink-not-link", '<svg/><a xlink:href="/held/">H</a>')):
         got = home_case(body)
         check(name, got == ["/held/"], got)
+    # Every refusal rule of the bounded reader (_HomeLinks) and of home_unlinked, one row each, plus the forms
+    # earlier rounds found read apart from a browser (hidden, noscript, SVG integration points, tables).
+    outside = "outside the markup this reader models"
     for name, body, needle in (("home/dangling-symlink-cannot-evaluate", "dangling symlink", "symlink to nothing"),
                                ("home/oversized-cannot-evaluate", " " * (MAX_BYTES + 1), "larger than"),
                                ("home/not-utf8-cannot-evaluate", b'<a href="/held/">\xff</a>', "not UTF-8"),
                                ("home/base-href-cannot-evaluate", '<base href="/x/"><a href="held/">H</a>',
-                                "<base href>"),
+                                "<base> in body content is " + outside),
                                ("home/malformed-bracket-host-cannot-evaluate", '<a href="https://[x/">H</a>',
                                 "malformed bracketed host"),
                                ("home/inert-attribute-cannot-evaluate", '<div inert><a href="/held/">H</a></div>',
@@ -932,22 +938,101 @@ def _fixture_cases():
                                 "malformed bracketed host"),
                                ("home/bracket-trailing-junk-cannot-evaluate",
                                 '<a href="https://[::1]junk/held/">H</a>', "malformed bracketed host"),
-                               ("home/shadow-root-cannot-evaluate",
-                                '<div><template shadowrootmode="open"><a href="/held/">H</a></template></div>',
-                                "declarative shadow root"),
                                ("home/cdata-cannot-evaluate", '<![CDATA[ > <a href="/held/">H</a> ]]>',
                                 "marked section"),
-                               ("home/hidden-implied-end-cannot-evaluate",
-                                '<p hidden>x<div><a href="/held/">H</a></div>', "whose end cannot be placed"),
-                               ("home/hidden-outer-end-cannot-evaluate",
-                                '<div><span hidden>x</div><a href="/held/">H</a>', "whose end cannot be placed"),
-                               ("home/hidden-never-closed-cannot-evaluate",
-                                '<div hidden><a href="/held/">H</a>', "never closed"),
+                               ("home/abrupt-comment-cannot-evaluate", '<!--><a href="/held/">H</a>-->',
+                                "comment form"),
+                               ("home/unclosed-comment-cannot-evaluate", '<a href="/held/">H</a><!-- x',
+                                "comment form"),
+                               # Elements outside the allowlist, each refused wherever it sits.
+                               ("home/shadow-root-cannot-evaluate",
+                                '<div><template shadowrootmode="open"><a href="/held/">H</a></template></div>',
+                                "<template> in body content is " + outside),
+                               ("home/template-cannot-evaluate",
+                                '<template><a href="/other/">O</a></template><a href="/held/">H</a>',
+                                "<template> in body content is " + outside),
+                               ("home/noscript-cannot-evaluate",
+                                '<noscript><p>x</p></noscript><a href="/held/">H</a>',
+                                "<noscript> in body content is " + outside),
+                               ("home/noscript-attribute-raw-text-cannot-evaluate",
+                                '<noscript><i title="</noscript><a href=\'/held/\'>H</a>"></i></noscript>',
+                                "<noscript> in body content is " + outside),
                                ("home/noscript-comment-cannot-evaluate",
-                                '<noscript><!-- </noscript> --></noscript><a href="/held/">H</a>', "comment inside"),
-                               ("home/math-cannot-evaluate", '<math><a href="/held/">H</a></math>', "<math>"),
+                                '<noscript><!-- </noscript> --></noscript><a href="/held/">H</a>',
+                                "<noscript> in body content is " + outside),
+                               ("home/dialog-cannot-evaluate", '<dialog open><a href="/held/">H</a></dialog>',
+                                "<dialog> in body content is " + outside),
+                               ("home/details-cannot-evaluate",
+                                '<details><summary>S</summary><a href="/held/">H</a></details>',
+                                "<details> in body content is " + outside),
+                               ("home/area-cannot-evaluate", '<map name="m"><area href="/held/" alt="H"></map>',
+                                "<map> in body content is " + outside),
+                               ("home/table-link-cannot-evaluate", '<table hidden><a href="/held/">H</a></table>',
+                                "<table> in body content is " + outside),
+                               ("home/math-cannot-evaluate", '<math><a href="/held/">H</a></math>',
+                                "<math> in body content is " + outside),
+                               # SVG: only icon shapes and sprite symbols are read.
+                               ("home/svg-link-cannot-evaluate", '<svg><a xlink:href="/held/"><text>H</text></a></svg>',
+                                "<a> in SVG content is " + outside),
+                               ("home/svg-template-cannot-evaluate", '<svg><template/></svg><a href="/held/">H</a>',
+                                "<template> in SVG content is " + outside),
+                               ("home/foreignobject-cannot-evaluate",
+                                '<svg><foreignObject><p>x</foreignObject><a xlink:href="/held/">H</a></svg>',
+                                "<foreignobject> in SVG content is " + outside),
+                               ("home/svg-desc-cannot-evaluate", '<svg><desc><a href="/held/">H</a></desc></svg>',
+                                "<desc> in SVG content is " + outside),
+                               ("home/svg-breakout-cannot-evaluate", '<svg><p><a xlink:href="/held/">H</a></p>',
+                                "<p> in SVG content is " + outside),
+                               # Unrendered content holding a link.
+                               ("home/hidden-link-cannot-evaluate", '<a hidden href="/held/">H</a>',
+                                "inside unrendered content"),
+                               ("home/hidden-ancestor-link-cannot-evaluate",
+                                '<div hidden><span><a href="/held/">H</a></span></div>', "inside unrendered content"),
+                               ("home/popover-link-cannot-evaluate", '<div popover><a href="/held/">H</a></div>',
+                                "inside unrendered content"),
+                               ("home/style-link-cannot-evaluate",
+                                '<div style="display:none"><a href="/held/">H</a></div>', "inside unrendered content"),
+                               # Tree shape: every end tag closes the current element, nothing stays open, and
+                               # no start tag closes an open element implicitly.
+                               ("home/hidden-outer-end-cannot-evaluate",
+                                '<div><span hidden>x</div><a href="/held/">H</a>', "does not close the current"),
+                               ("home/hidden-span-inner-p-cannot-evaluate",
+                                '<span hidden><p>x</span><a href="/held/">H</a></p>', "does not close the current"),
                                ("home/svg-outer-end-cannot-evaluate",
-                                '<div><svg></div><a xlink:href="/held/">H</a>', "inside SVG content")):
+                                '<div><svg></div><a xlink:href="/held/">H</a>', "does not close the current"),
+                               ("home/never-closed-cannot-evaluate", '<div><a href="/held/">H</a>',
+                                "still open at the end"),
+                               ("home/hidden-implied-end-cannot-evaluate",
+                                '<p hidden>x<div><a href="/held/">H</a></div>', "would close an open <p>"),
+                               ("home/p-implied-end-cannot-evaluate",
+                                '<p>x<div>y</div></p><a href="/held/">H</a>', "would close an open <p>"),
+                               ("home/heading-in-heading-cannot-evaluate",
+                                '<h1>x<h2>y</h2></h1><a href="/held/">H</a>', "inside a heading"),
+                               ("home/a-in-a-cannot-evaluate",
+                                '<a href="/x/">x<a href="/held/">H</a></a>', "inside an open <a>"),
+                               ("home/button-in-button-cannot-evaluate",
+                                '<button>x<button>y</button></button><a href="/held/">H</a>', "inside an open <button>"),
+                               ("home/li-outside-list-cannot-evaluate",
+                                '<div><li>x</li></div><a href="/held/">H</a>', "<li> outside an <ol> or <ul>"),
+                               # Document shape: html first, head then body inside it, nothing after them.
+                               ("home/late-html-cannot-evaluate", '<p>x</p><html><a href="/held/">H</a></html>',
+                                "<html> after other markup is " + outside),
+                               ("home/misplaced-body-cannot-evaluate", '<div><body><a href="/held/">H</a></body></div>',
+                                "<body> outside its place in <html> is " + outside),
+                               ("home/link-in-html-cannot-evaluate", '<html><a href="/held/">H</a></html>',
+                                "<a> directly in <html> is " + outside),
+                               ("home/link-in-head-cannot-evaluate",
+                                '<html><head><a href="/held/">H</a></head></html>', "<a> in <head> is " + outside),
+                               ("home/text-in-head-cannot-evaluate",
+                                '<html><head>x</head><body><a href="/held/">H</a></body></html>', "text where"),
+                               ("home/after-body-cannot-evaluate",
+                                '<html><body hidden></body></html><a href="/held/">H</a>', "after </body> or </html>"),
+                               # Tokenizer forms html.parser and a browser may read apart.
+                               ("home/odd-start-tag-cannot-evaluate", '<a/href="/held/">H</a>', "not in the plain form"),
+                               ("home/script-comment-cannot-evaluate",
+                                '<script><!--<script></script>--><a href="/held/">H</a></script>', "script text holding"),
+                               ("home/processing-instruction-cannot-evaluate", '<?x y?><a href="/held/">H</a>',
+                                "processing instruction")):
         got = home_case(body)
         check(name, isinstance(got, str) and got.startswith("cannot evaluate: ") and needle in got, got)
 
@@ -996,16 +1081,14 @@ def _self_test():
           "unexpected urlset child and a <url> without exactly one <loc> and one <lastmod> are "
           "cannot-evaluate; an unrecognized argument exits 2; the size bound holds one byte under, at and "
           "over; a page held for its Home link fails when listed before Home links it and when missing "
-          "after; Home's <a> and <area> links count in every own-origin form (dot segments, backslashes, a "
-          "leading form feed, ///<host>/, port 0443 or 443 after 5000 zeros, and an SVG xlink:href included, "
-          "after a closed noscript, dialog or hidden element and after <svg><template/></svg>), while a comment, "
-          "a data-href, script text, a <link>, template content, ///x/, another origin, a 4301-digit port, "
-          "noscript, hidden and closed-dialog content and an xlink:href after an SVG breakout, inside "
-          "foreignObject or after <svg/> do not; a Home that is a dangling symlink, oversized, not UTF-8, "
-          "carries a <base href>, an inert attribute, a <![ section, a declarative shadow root, <math>, an "
-          "unrendered element whose end cannot be placed or a stray end tag in SVG, or holds a malformed "
-          "bracketed host, a host needing mapping or a percent-encoded path is cannot-evaluate; the live tree "
-          "passes and lists no held page)".format(
+          "after; Home's <a> links count in every own-origin form (dot segments, backslashes, a leading form "
+          "feed, ///<host>/, port 0443 or 443 after 5000 zeros, in a full html/head/body document, and after a "
+          "hidden button, nested div or SVG sprite holding no link), while a comment, a data-href, script text, "
+          "a <link>, ///x/, another origin, a 4301-digit port and an xlink:href outside SVG do not; a Home that "
+          "is a dangling symlink, oversized, not UTF-8, holds a malformed bracketed host, a host needing "
+          "mapping or a percent-encoded path, a <![ section or an abrupt or unclosed comment, or markup outside "
+          "the bounded allowlist (each refusal rule of the reader, one row each) is cannot-evaluate; the live "
+          "tree passes and lists no held page)".format(
               len(EXECUTED)))
     return 0
 

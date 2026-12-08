@@ -4961,26 +4961,52 @@ def _self_test_cases(fixture_root):
         "The install page has steps for {}.".format(five), status,
         # Home's Start here card names the assistants the install page covers, and no claim about them.
         "Claude, ChatGPT, Gemini, Copilot, Copilot Studio, or any other assistant; the Skill or the instruction "
-        "file.")
-    claim_re = re.compile(r"Claude(?! Code)|ChatGPT|Gemini|Copilot|verif|tested|support|works? (?:in|with)|"
-                          r"install(?:s|ed)? (?:in|on|into)|all five|every assistant|each assistant", re.I)
+        "file.",
+        # The same card read with its inline spans removed (title, count, description run together).
+        "Set up in chat6 assistantsClaude, ChatGPT, Gemini, Copilot, Copilot Studio, or any other assistant; the "
+        "Skill or the instruction file.")
+    # The trigger list covers the five names, the verify/test/support/certify/prove vocabulary, "works", "runs"
+    # and "installs" with a place, "compatible", "platform(s)", "the five", and "every", "any", "all" or "each"
+    # reaching "assistant(s)", "platform(s)", "them" or "five" within the sentence.
+    claim_re = re.compile(r"Claude(?! Code)|ChatGPT|Gemini|Copilot|verif|tested|support|certif|prov(?:en|es?)\b|"
+                          r"compatib|platforms?\b|the five|(?:works?|runs?|install(?:s|ed)?) (?:in|on|with|into|"
+                          r"across)\b|\b(?:every|any|all|each)\b[^.!?]*\b(?:assistants?|platforms?|them|five)\b",
+                          re.I)
 
     def page_sentences(page):
-        # The page's text split at block tags and sentence ends; inline tags join their text.
+        # The page's text and its description metadata (meta description, og:description and
+        # twitter:description, which search results and share cards show) as sentences. The text is read twice:
+        # split at every tag, and with every tag but block tags removed, so a claim split by an inline tag
+        # (ver<span>ified</span>) is read whole.
         body = re.sub(r"<(script|style)\b.*?</\1>", " ", page, flags=re.S | re.I)
-        body = re.sub(r"</?(?:a|strong|em|b|i|code)\b[^>]*>", "", body, flags=re.I)
+        metas = [_html.unescape(match.group(2)) for match in re.finditer(
+            r'<meta (?:name|property)="(description|og:description|twitter:description)" content="([^"]*)"', body)]
+        split = re.sub(r"<[^>]*>", "\n", re.sub(r"</?(?:a|strong|em|b|i|code)\b[^>]*>", "", body, flags=re.I))
+        joined = re.sub(r"<(?!/?(?:p|div|li|ol|ul|h[1-6]|section|header|footer|nav|main|title|br|meta|head|body|"
+                        r"html|button|figure|figcaption|article|aside)\b)[^>]*>", "", body, flags=re.I)
+        joined = re.sub(r"<[^>]*>", "\n", joined)
         found = []
-        for block in _html.unescape(re.sub(r"<[^>]*>", "\n", body)).split("\n"):
+        for block in metas + _html.unescape(split).split("\n") + _html.unescape(joined).split("\n"):
             block = re.sub(r"\s+", " ", block).strip()
             found.extend(sentence for sentence in re.split(r"(?<=[.!?])\s+", block) if sentence)
         return found
 
+    def step_texts(section_html):
+        # The text inside each <li> of a family section's step list, tags removed; empty when there is no list.
+        steps = re.search(r'<ol class="steps">(.*?)</ol>', section_html, re.S)
+        if steps is None:
+            return []
+        return [_html.unescape(re.sub(r"<[^>]*>", "", item)).strip()
+                for item in re.findall(r"<li\b[^>]*>(.*?)</li>", steps.group(1), re.S)]
+
     def install_supports(install_page):
+        # Each of the five has a family section whose step list holds at least one step, and every step in it
+        # carries text (judged on the text inside each <li>, not its markup).
         sections = [re.search(r'<section id="{0}" data-family-section="{0}">(.*?)</section>'.format(family),
                               install_page, re.S)
                     for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio")]
         return status in install_page and all(
-            section is not None and re.search(r'<ol class="steps"><li>.*?\S.*?</li>', section.group(1), re.S)
+            section is not None and step_texts(section.group(1)) and all(step_texts(section.group(1)))
             for section in sections)
 
     def install_claim_ok(page, install_page=live_outputs["site/install/index.html"]):
@@ -5002,6 +5028,20 @@ def _self_test_cases(fixture_root):
                                  "the Skill or the instruction file. All five are verified.", 1))
     expect("install-claim/reworded-overclaim-fails",
            all(variant != home and not install_claim_ok(variant) for variant in variants))
+    # Paraphrased claims with none of the five names (round 9 reviews), an inline tag splitting a word included.
+    paraphrases = [home.replace(supported, supported + " " + extra, 1) for extra in (
+        "It works on every major AI assistant.", "It runs in any chat assistant today.",
+        "Certified for every AI assistant.", "Proven across the five.", "All of them are ver<span>ified</span>.",
+        "AIQT runs on all of the platforms above.", "The pack is ver<span>ified</span> there.")]
+    expect("install-claim/paraphrased-overclaim-fails",
+           all(variant != home and not install_claim_ok(variant) for variant in paraphrases))
+    # The description metadata is read too: a claim added to the meta description or og:description fails.
+    meta_claim = " It works in Claude, ChatGPT, Gemini, Copilot, and Copilot Studio."
+    meta_variants = [re.sub(r'(<meta {}="{}" content="[^"]*)"'.format(kind, name), lambda m: m.group(1) + meta_claim
+                            + '"', home, count=1) for kind, name in (("name", "description"),
+                                                                     ("property", "og:description"))]
+    expect("install-claim/meta-description-overclaim-fails",
+           all(variant != home and not install_claim_ok(variant) for variant in meta_variants))
     # The claim needs the install page to hold steps for each of the five: an emptied family section that keeps
     # its attributes fails the row.
     install_page = live_outputs["site/install/index.html"]
@@ -5010,6 +5050,14 @@ def _self_test_cases(fixture_root):
     expect("install-claim/emptied-family-section-fails",
            emptied != install_page and 'id="gemini" data-family-section="gemini"' in emptied
            and not install_claim_ok(home, emptied))
+    # A step item with no text fails, judged on the text inside the <li>, not its markup: the Gemini step list
+    # rendered from steps = [""] (<li><span></span></li>), and one with two empty items.
+    gemini = re.search(r'<section id="gemini" data-family-section="gemini">.*?</section>', install_page, re.S)
+    blanked = [install_page.replace(gemini.group(0), re.sub(
+        r'<ol class="steps">.*?</ol>', lambda m, items=items: '<ol class="steps">' + items + "</ol>",
+        gemini.group(0), count=1, flags=re.S), 1) for items in ("<li><span></span></li>", "<li></li><li></li>")]
+    expect("install-claim/blank-step-fails",
+           all(page != install_page and not install_claim_ok(home, page) for page in blanked))
     # The 404 page has no Next block, so its lead names and links Home (site template: the 404 page names Home).
     expect("404/names-home", '<p class="lead">Return to <a href="/">Home</a>.' in live_outputs["site/404.html"]
            and '<div class="next">' not in live_outputs["site/404.html"])
