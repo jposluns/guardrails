@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "773612c00a7bc8b6e0c771040866dafcb195aa6cc928d41b2e0f51cada820e96"
+tree-sha256 = "f70137e834b28bd45fece8cbff287f8c5bdd7ff25b2b9254d14468ba948ab19a"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3786000
-sha256 = "94aa55fc9d1173b753f72799ca787d79c7b26596704fb749e89e491c73f587de"
+bytes = 3787493
+sha256 = "db0323b6ddab9b68b675e339bdabf0339ee86119b42f136fdfd8e6058929e6ae"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -3197,8 +3197,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3786000
-sha256 = "94aa55fc9d1173b753f72799ca787d79c7b26596704fb749e89e491c73f587de"
+bytes = 3787493
+sha256 = "db0323b6ddab9b68b675e339bdabf0339ee86119b42f136fdfd8e6058929e6ae"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -3867,8 +3867,8 @@ sha256 = "ff4a0107ab572d209c042fb2909bc5a7140017ede2d4ca1e8aee41c921abf925"
 
 [[sources]]
 path = "tools/check_baseline_pin.py"
-bytes = 168853
-sha256 = "632a0fc45395b18469da36ef6c5f2e70c9852fbb4b95dba967de756a722d1ac5"
+bytes = 169565
+sha256 = "b7c7cd5e72d868c4f214d800d3cb6b7536e7f1401de028318a6171b13ec7ff8c"
 
 [[sources]]
 path = "tools/check_branch_root.py"
@@ -4002,8 +4002,8 @@ sha256 = "63902bb6d3098492781660326c60848ae8d9b83cf54b10f63d29ffafcd3201d3"
 
 [[sources]]
 path = "tools/check_mistakes_register.py"
-bytes = 152521
-sha256 = "732fc9a3dc2e1caffb782779cf791dfe5f9509b76dae74235f63a28c7e876c57"
+bytes = 156707
+sha256 = "0d1fa21991af778b37dfd0e446f313378de598b786ccfec759945dc9d85bf0ca"
 
 [[sources]]
 path = "tools/check_msg_leaks.py"
@@ -4082,8 +4082,8 @@ sha256 = "b23add3b35c8fc07b016318a407633ebb6e06ac04c7e285c328e6ae5913ba0d0"
 
 [[sources]]
 path = "tools/check_record_sections.py"
-bytes = 318525
-sha256 = "d5791db7e928ab640434c8592a1136de5d905a40e4871eb9e886a03f2ea1bae0"
+bytes = 321883
+sha256 = "c24f6515c094c61090dbc4174948a99946f1bdf2ddc0c802032537b73436dd46"
 
 [[sources]]
 path = "tools/check_reference_facts.py"
@@ -4097,8 +4097,8 @@ sha256 = "a279ed109e8777ab6f99dd03c247d8528d5595ab9aff09ecf4e9bae851bbd3a4"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 331782
-sha256 = "baffc4f1901053224801150077c8907f59f5af71e02da61a913c722c93cf5e61"
+bytes = 335917
+sha256 = "3a235b2043bd6c20b92146b6b3be7c08b317ad98b35fd03c35bbde4cbd8cac56"
 
 [[sources]]
 path = "tools/check_release_delta.py"
@@ -4182,8 +4182,8 @@ sha256 = "e131caaff9af4252901a7dcad13193d6f07bf1d7ba30f8e5ee6044ade26e5532"
 
 [[sources]]
 path = "tools/check_version_monotonicity.py"
-bytes = 279260
-sha256 = "a3f3bfc1fffbb1c7eb1ef1185306f55f8932c970d9ba9ca7a83f29863e3d36e0"
+bytes = 282770
+sha256 = "6159fa4d6632bce9caa3a558b04f070ca393fcb259ef26169685a94c13e8ea92"
 
 [[sources]]
 path = "tools/check_versions.py"
@@ -4437,8 +4437,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3430733
-sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
+bytes = 3435817
+sha256 = "7d62d3df726ed673f43491e20a90d9a382cb4ead4919240e9d976a29204c5485"
 
 [[sources]]
 path = "tools/selftest_checks.toml"

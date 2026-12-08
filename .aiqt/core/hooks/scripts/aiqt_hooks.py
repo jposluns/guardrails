@@ -18731,15 +18731,24 @@ def _branch_root_git(repo, *args):
 # main/master, so a repo with no remote (origin/HEAD unset) is not treated as having no protected line while
 # a local main/master exists. When NONE of these resolves, there is genuinely no protected line to root
 # against, and a MISSING protected line is not evidence a plain local branch is orphaned.
-_BRANCH_ROOT_PROTECTED_REFS = ("origin/HEAD", "main", "master")
+# Each is a FULL ref read exactly with show-ref --verify --hash: a short name (origin/HEAD, main) would let a
+# tag or branch of that name stand in, and rev-parse of an absent full ref falls through to a planted
+# refs/tags/refs/remotes/origin/HEAD, so neither can choose the protected line.
+_BRANCH_ROOT_PROTECTED_REFS = ("refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master")
 
 
 def _branch_root_protected_commit(repo):
     """The protected line's commit sha, trying origin/HEAD then a local main/master, or None
     when no protected ref resolves at all (a repo with no origin/HEAD and no local main/master)."""
     for ref in _BRANCH_ROOT_PROTECTED_REFS:
+        exact = _branch_root_git(repo, "show-ref", "--verify", "--hash", ref)
+        if exact is None or exact.returncode != 0:
+            continue
+        oid = exact.stdout.strip()
+        if len(oid) not in (40, 64) or any(c not in "0123456789abcdef" for c in oid):
+            continue
         p = _branch_root_git(
-            repo, "rev-parse", "--verify", "--quiet", "--end-of-options", "{}^{{commit}}".format(ref))
+            repo, "rev-parse", "--verify", "--quiet", "--end-of-options", "{}^{{commit}}".format(oid))
         if p is not None and p.returncode == 0 and p.stdout.strip():
             return p.stdout.strip()
     return None
@@ -35576,12 +35585,27 @@ def _citechk_covers(spans, first, last):
     return reach > last
 
 
+# The default base of a pull request's diff: the full ref, read exactly by _citechk_base, never the short
+# origin/HEAD that a tag or branch of that name would shadow.
+_CITECHK_DEFAULT_BASE = "refs/remotes/origin/HEAD"
+
+
 def _citechk_base(repo, spec, merge, deadline):
     """The commit a command's diff starts from: spec itself (HEAD for git commit) or, for a pull request,
     the merge base of spec and HEAD; None where either does not resolve, spec reads as an option, or the
     check's deadline leaves no time for a probe (each probe is given only the time left)."""
     if not spec or spec.startswith("-"):
         return None
+    if spec.startswith("refs/"):
+        # a full ref (the default refs/remotes/origin/HEAD) is read exactly with show-ref --verify --hash:
+        # rev-parse would fall through to a planted refs/tags/refs/remotes/origin/HEAD when it is absent
+        left = _cite_left(deadline)
+        exact = None if left is None else _review_git(repo, "show-ref", "--verify", "--hash", spec, timeout=left)
+        if exact is None or exact.returncode != 0:
+            return None
+        spec = exact.stdout.decode("ascii", "replace").strip()
+        if len(spec) not in (40, 64) or any(c not in "0123456789abcdef" for c in spec):
+            return None
     left = _cite_left(deadline)
     probe = None if left is None else _review_git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options",
                                                   spec + "^{commit}", timeout=left)
@@ -35770,7 +35794,7 @@ def _citechk_diff(item, real, state):
     _CITE_MAX_PATH characters, or the check's deadline reached), the bound or the budget, else None. The
     command's diff status becomes "used", or "unavailable" where the top, the base or the probe fails."""
     merge = item["cmd"] != "git-commit"
-    spec = (item["base"] or "origin/HEAD") if merge else "HEAD"
+    spec = (item["base"] or _CITECHK_DEFAULT_BASE) if merge else "HEAD"
     if item["root"] not in state["tops"]:
         state["tops"][item["root"]] = _citechk_real(item["root"], "the repository top", state["deadline"])
     top, why = state["tops"][item["root"]]

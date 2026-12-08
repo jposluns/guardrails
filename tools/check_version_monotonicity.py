@@ -210,9 +210,26 @@ def _bind_remote(root, ref):
     return full
 
 
+def _exact_ref_oid(root, full):
+    """The object id the fully qualified ref `full` holds, read with show-ref --verify --hash (that exact
+    ref name and no other), or None when there is no such ref. rev-parse of an absent refs/remotes/x falls
+    through git's short-name order to refs/tags/refs/remotes/x or refs/heads/refs/remotes/x."""
+    probe = _git(root, ["show-ref", "--verify", "--hash", full])
+    oid = probe.stdout.strip() if probe.returncode == 0 else ""
+    if len(oid) in (40, 64) and all(c in "0123456789abcdef" for c in oid):
+        return oid
+    return None
+
+
 def _resolve_commit(root, ref):
     ref = _bind_remote(root, ref)
-    proc = _git(root, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
+    spec = ref
+    if ref.startswith("refs/"):
+        spec = _exact_ref_oid(root, ref)
+        if spec is None:
+            raise GateError("cannot resolve baseline ref {!r} to a commit: show-ref --verify found no ref of "
+                            "exactly that name".format(ref))
+    proc = _git(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", spec + "^{commit}"])
     if proc.returncode != 0:
         raise GateError("cannot resolve baseline ref {!r} to a commit".format(ref))
     return proc.stdout.strip()
@@ -223,7 +240,11 @@ def _default_base(root):
         full = _bind_remote(root, "origin/main")
     except GateError as exc:
         raise GateError("no baseline resolved: {}; pass --base REF, or fetch origin/main".format(exc))
-    proc = _git(root, ["merge-base", "HEAD", full])
+    oid = _exact_ref_oid(root, full)
+    if oid is None:
+        raise GateError("no baseline resolved: {} does not exist (show-ref --verify); pass --base REF, or "
+                        "fetch origin/main".format(full))
+    proc = _git(root, ["merge-base", "HEAD", oid])
     if proc.returncode != 0:
         raise GateError("no baseline resolved: `git merge-base HEAD refs/remotes/origin/main` failed; pass "
                         "--base REF, or fetch origin/main")
@@ -2933,7 +2954,36 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                 failures.append("git case 4a: --base origin/main shadowed by a same-named local branch "
                                 "expected fail-closed exit 2")
             _r1_git("branch", "-D", "origin/main")
+            # (4b) a suffixed short name names no ref of exactly that name, so it is refused (exit 2), as
+            # is the suffixed fully qualified ref: every refs/... name is read with show-ref --verify.
+            if _run_quiet(r1, "origin/main~1") != 2:
+                failures.append("git case 4b: a suffixed --base origin/main~1 expected fail-closed exit 2")
+            if _run_quiet(r1, "refs/remotes/origin/main~1") != 2:
+                failures.append("git case 4b: a suffixed --base refs/remotes/origin/main~1 expected "
+                                "fail-closed exit 2")
+            # (4c) a planted refs/tags/refs/remotes/origin/main beside the present remote-tracking ref:
+            # the exact full ref wins, so the rewrite stays a finding (exit 1).
+            _r1_git("update-ref", "refs/tags/refs/remotes/origin/main", "HEAD~1")
+            if _run_quiet(r1, "refs/remotes/origin/main") != 1:
+                failures.append("git case 4c: --base refs/remotes/origin/main beside a planted "
+                                "refs/tags/refs/remotes/origin/main expected exit 1")
             _r1_git("update-ref", "-d", "refs/remotes/origin/main")
+            # (4d) the remote-tracking ref is absent. rev-parse of refs/remotes/origin/main would fall
+            # through git's short-name order to the planted refs/tags/refs/remotes/origin/main (or
+            # refs/heads/refs/remotes/origin/main), the changelog-less root commit, and turn the rewrite
+            # into a NOT APPLICABLE pass; the exact-ref read refuses it (exit 2) for the full ref, the
+            # short name and the default base alike.
+            for planted4d in ("refs/tags/refs/remotes/origin/main", "refs/heads/refs/remotes/origin/main"):
+                _r1_git("update-ref", planted4d, "HEAD~1")
+                for base4d, label4d in (("refs/remotes/origin/main", "--base refs/remotes/origin/main"),
+                                        ("origin/main", "--base origin/main"),
+                                        (None, "the default base")):
+                    rc4d = _run_quiet(r1, base4d)
+                    if rc4d != 2:
+                        failures.append("git case 4d: {} with refs/remotes/origin/main absent beside a "
+                                        "planted {} expected fail-closed exit 2, got {}".format(
+                                            label4d, planted4d, rc4d))
+                _r1_git("update-ref", "-d", planted4d)
 
             # (3) a base commit lacking changelog.toml yields the printed NOT APPLICABLE (exit 0). The
             # root commit here has no changelog; changelog arrives at HEAD, so --base HEAD~1 is "absent".

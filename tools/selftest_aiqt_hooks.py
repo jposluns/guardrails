@@ -23874,6 +23874,86 @@ def _skill_copy_notice_failures():
     return out
 
 
+def _origin_shadow_rows(hooks):
+    """Origin-shadow rows: the hook reads refs/remotes/origin/HEAD (and a local main or master) as exact
+    full refs, so neither a planted tag origin/HEAD (or main) nor a planted refs/tags/refs/remotes/origin/HEAD
+    beside an absent remote ref can choose the branch-root protected line (_branch_root_protected_commit),
+    the citation check's default pull-request base (_citechk_base with _CITECHK_DEFAULT_BASE) or the
+    register authority's merge-base (_orch_register_authority). Takes the hooks module so the same rows
+    run against a copy with a fix reverted. Returns the failure texts."""
+    failures = []
+    env = git_fixture_env(GIT_AUTHOR_NAME="shadow", GIT_AUTHOR_EMAIL="shadow@example.invalid",
+                          GIT_COMMITTER_NAME="shadow", GIT_COMMITTER_EMAIL="shadow@example.invalid")
+    tmp = tempfile.mkdtemp(prefix="origin-shadow-")
+
+    def git(repo, *args):
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env,
+                              check=True, timeout=60).stdout.strip()
+
+    def fixture(name):
+        # c1 is the remote line (refs/remotes/origin/main, origin/HEAD its symbolic ref, register "a");
+        # c2 is the work branch rewriting the register; fork is a child of c2 the planted refs name
+        repo = os.path.join(tmp, name)
+        os.makedirs(repo)
+        git(repo, "init", "-q", "-b", "main")
+        reg = os.path.join(repo, "register.jsonl")
+        with open(reg, "w", encoding="utf-8") as fh:
+            fh.write("a\n")
+        git(repo, "add", "register.jsonl")
+        git(repo, "commit", "-q", "-m", "c1")
+        c1 = git(repo, "rev-parse", "HEAD")
+        git(repo, "update-ref", "refs/remotes/origin/main", c1)
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        git(repo, "checkout", "-q", "-b", "work")
+        with open(reg, "w", encoding="utf-8") as fh:
+            fh.write("b\n")
+        git(repo, "commit", "-q", "-a", "-m", "c2")
+        c2 = git(repo, "rev-parse", "HEAD")
+        fork = git(repo, "commit-tree", "-p", c2, "-m", "fork", c2 + "^{tree}")
+        return repo, reg, c1, c2, fork
+
+    def row(label, got, want):
+        if got != want:
+            failures.append("(origin-shadow) {}: expected {!r}, got {!r}".format(label, want, got))
+
+    def cite(repo):
+        return hooks._citechk_base(repo, hooks._CITECHK_DEFAULT_BASE, True, time.monotonic() + 60)
+
+    try:
+        # a tag origin/HEAD beside the real remote ref: git's short-name lookup takes the tag first
+        repo, reg, c1, c2, fork = fixture("tag-shadow")
+        row("control: protected line is the remote line", hooks._branch_root_protected_commit(repo), c1)
+        row("control: default citation base is the merge base with the remote line", cite(repo), c1)
+        auth = hooks._orch_register_authority(repo, reg)
+        row("control: rewritten register holds as not append-only",
+            (auth[0], "append-only" in str(auth[1])), ("hold", True))
+        git(repo, "tag", "origin/HEAD", fork)
+        row("tag origin/HEAD does not move the protected line", hooks._branch_root_protected_commit(repo), c1)
+        row("tag origin/HEAD does not move the default citation base", cite(repo), c1)
+        auth = hooks._orch_register_authority(repo, reg)
+        row("tag origin/HEAD at a commit holding the rewrite: register authority holds as ambiguous",
+            (auth[0], "ambiguous" in str(auth[1])), ("hold", True))
+        # absent remote refs and no local main or master, beside refs that a fall-through or a short-name
+        # lookup would take: refs/tags/refs/remotes/origin/HEAD and a tag main
+        repo, reg, c1, c2, fork = fixture("absent")
+        git(repo, "update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD")
+        git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+        git(repo, "branch", "-q", "-D", "main")
+        git(repo, "update-ref", "refs/tags/refs/remotes/origin/HEAD", fork)
+        git(repo, "tag", "main", fork)
+        row("absent origin/HEAD and main beside planted refs: no protected line",
+            hooks._branch_root_protected_commit(repo), None)
+        row("absent refs/remotes/origin/HEAD beside the planted tag: no citation base", cite(repo), None)
+        auth = hooks._orch_register_authority(repo, reg)
+        row("absent refs/remotes/origin/HEAD beside the planted tag: register authority holds as absent",
+            (auth[0], "does not exist" in str(auth[1])), ("hold", True))
+    except (OSError, subprocess.SubprocessError) as exc:
+        failures.append("(origin-shadow-fixture) fixture could not be built: {}".format(exc))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return failures
+
+
 def main():
     # The lifecycle applies the git fixture scrub itself after saving the caller's environment; a
     # scrub before it would make it save, and so restore, the already scrubbed values.
@@ -32969,7 +33049,8 @@ def _main_isolated(monitor):
                 self.returncode = rc
                 self.stdout = out
         def _probe_with_shallow(shallow_result):
-            seq = [_R(0, "AAA"), _R(0, "BBB"), _R(1, ""), shallow_result]
+            # the protected line is two reads: show-ref --verify --hash of the full ref, then its peel
+            seq = [_R(0, "a" * 40), _R(0, "AAA"), _R(0, "BBB"), _R(1, ""), shallow_result]
             saved = aiqt_hooks._branch_root_git
             aiqt_hooks._branch_root_git = lambda repo, *a: seq.pop(0)
             try:
@@ -32985,6 +33066,9 @@ def _main_isolated(monitor):
             got = _probe_with_shallow(res)
             if got != want:
                 failures.append("{}: expected {}, got {}".format(label, want, got))
+        # origin-shadow rows: exact full-ref reads for the protected line, the citation base and the
+        # register authority
+        failures.extend(_origin_shadow_rows(aiqt_hooks))
 
         # H24: `git branch -c/-C` COPY makes a new ref at the SOURCE commit, so an orphaned source DENIES
         # (round-6 codex MAJOR: copy was classified non-creation and allowed); a RENAME is out of scope.

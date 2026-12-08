@@ -733,10 +733,28 @@ def _bind_remote(root, ref, label):
     return full
 
 
+def _exact_ref_oid(root, full, label):
+    """The object id of the ref named exactly FULL (refs/...), read with show-ref --verify --hash.
+    rev-parse of an absent refs/remotes/origin/<x> falls through to a planted
+    refs/tags/refs/remotes/origin/<x> or refs/heads/refs/remotes/origin/<x>; show-ref --verify reads
+    only the exact name, so an absent ref (or a suffixed name, which no ref carries) is refused
+    (GateError, exit 2), never resolved through another ref."""
+    try:
+        lines = _text(_git(root, ["show-ref", "--verify", "--hash", full]), label).splitlines()
+    except GateError:
+        raise GateError("{} {!r} does not resolve: no ref of exactly that name exists "
+                        "(show-ref --verify)".format(label, full))
+    if len(lines) != 1 or not OID_RE.fullmatch(lines[0]):
+        raise GateError("{} {!r} did not read as exactly one object id".format(label, full))
+    return lines[0]
+
+
 def _resolve_commit(root, ref, label):
     if not isinstance(ref, str) or not ref or any(ord(ch) < 32 for ch in ref):
         raise GateError("{} must be a non-empty ref with no control characters".format(label))
     ref = _bind_remote(root, ref, label)
+    if ref.startswith("refs/"):
+        ref = _exact_ref_oid(root, ref, label)
     out = _text(_git(root, ["rev-parse", "--verify", "--end-of-options",
                             "{}^{{commit}}".format(ref)]), label).splitlines()
     if len(out) != 1 or not OID_RE.fullmatch(out[0]):
@@ -1796,6 +1814,41 @@ def _self_test_isolated():
         shadow_git("update-ref", "refs/heads/origin/main", older)
         expect("shadow: origin/main shadowed by a same-named local branch",
                shadow_resolved("origin/main"), "refused")
+        shadow_git("update-ref", "-d", "refs/heads/origin/main")
+        # warnAmbiguousRefs=false makes rev-parse print the tag instead of warning; the binding
+        # compares the full name it prints, so the shadow is still refused.
+        shadow_git("config", "core.warnAmbiguousRefs", "false")
+        shadow_git("tag", "origin/main", older)
+        expect("shadow: origin/main shadowed by a tag, warnAmbiguousRefs=false",
+               shadow_resolved("origin/main"), "refused")
+        shadow_git("tag", "-d", "origin/main")
+        shadow_git("config", "--unset", "core.warnAmbiguousRefs")
+
+        def absent_resolved(ref):
+            try:
+                return _resolve_commit(Path(shadow_dir), ref, "base ref")
+            except GateError as exc:
+                return "absent" if "does not resolve" in str(exc) else str(exc)
+
+        # Issue 4: rev-parse of an absent refs/remotes/origin/<x> falls through to a planted
+        # refs/tags/refs/remotes/origin/<x> or refs/heads/refs/remotes/origin/<x>. Every full ref
+        # is read exactly (show-ref --verify --hash), so the absent ref is refused, by its short
+        # name and by its full name alike; a suffixed name, which no ref carries, is refused too.
+        shadow_git("update-ref", "refs/tags/refs/remotes/origin/gone", older)
+        expect("absent: full refs/remotes/origin/gone beside a planted tag",
+               absent_resolved("refs/remotes/origin/gone"), "absent")
+        expect("absent: short origin/gone beside a planted tag",
+               absent_resolved("origin/gone"), "absent")
+        shadow_git("update-ref", "-d", "refs/tags/refs/remotes/origin/gone")
+        shadow_git("update-ref", "refs/heads/refs/remotes/origin/gone", older)
+        expect("absent: full refs/remotes/origin/gone beside a planted local branch",
+               absent_resolved("refs/remotes/origin/gone"), "absent")
+        shadow_git("update-ref", "-d", "refs/heads/refs/remotes/origin/gone")
+        expect("suffixed: origin/main~1 is refused", absent_resolved("origin/main~1"), "absent")
+        expect("suffixed: refs/remotes/origin/main~1 is refused",
+               absent_resolved("refs/remotes/origin/main~1"), "absent")
+        expect("exact: the present full ref still resolves to the remote tip",
+               absent_resolved("refs/remotes/origin/main"), tip)
 
     # F-TOML-BARE-VALUEERROR-CLASS: an integer literal past CPython's
     # 4300-digit int-string limit makes tomllib raise a BARE ValueError

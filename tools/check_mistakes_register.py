@@ -103,6 +103,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -554,7 +555,10 @@ def _bound_origin_head(root):
     confirmed to take origin/HEAD to exactly it (or to where that symbolic ref points). git tries
     $GIT_DIR/<name>, refs/<name>, refs/tags/<name> and refs/heads/<name> before refs/remotes/<name>, so a
     tag or local branch called origin/HEAD would silently move the append-only authority; that, or an
-    absent refs/remotes/origin/HEAD, is CannotEvaluate (exit 2), never a fallback."""
+    absent refs/remotes/origin/HEAD, is CannotEvaluate (exit 2), never a fallback. Returns the object
+    id show-ref --verify --hash reads from exactly that ref, so the merge-base read takes an object
+    id, never a name git could resolve through a planted refs/tags/refs/remotes/origin/HEAD or
+    refs/heads/refs/remotes/origin/HEAD."""
     full = "refs/remotes/origin/HEAD"
 
     def git(*args):
@@ -565,9 +569,14 @@ def _bound_origin_head(root):
             raise CannotEvaluate("cannot compute the register authority from origin/HEAD: "
                                  "{}".format(exc))
 
-    if git("show-ref", "--verify", "--quiet", full).returncode != 0:
+    exact = git("show-ref", "--verify", "--hash", full)
+    if exact.returncode != 0:
         raise CannotEvaluate("cannot compute the register authority from origin/HEAD: {} does not "
                              "exist".format(full))
+    oid = exact.stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", oid):
+        raise CannotEvaluate("cannot compute the register authority from origin/HEAD: {} did not "
+                             "read as exactly one object id".format(full))
     named = git("rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options",
                 "origin/HEAD")
     accepted = {full}
@@ -578,7 +587,7 @@ def _bound_origin_head(root):
         raise CannotEvaluate("cannot compute the register authority from origin/HEAD: the short name "
                              "is ambiguous or does not name {} (a tag, local branch or other ref of the "
                              "same short name shadows it)".format(full))
-    return full
+    return oid
 
 
 def verify_append_only(root, path, lines, allow_missing_anchor=False):
@@ -1830,7 +1839,8 @@ def self_test():
                     return subprocess.CompletedProcess(cmd, 0, stdout="1234abcd\n", stderr="")
                 # the authority binding (_bound_origin_head) reads as present and unambiguous here
                 if isinstance(cmd, list) and "show-ref" in cmd:
-                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                    return subprocess.CompletedProcess(cmd, 0, stdout="1234abcd" * 5 + "\n",
+                                                       stderr="")
                 if isinstance(cmd, list) and "--symbolic-full-name" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="refs/remotes/origin/HEAD\n",
                                                        stderr="")
@@ -2276,6 +2286,61 @@ def self_test():
         if run(shd) != 2:
             failures.append("origin/HEAD shadowed by a same-named local branch should be "
                             "cannot-evaluate (exit 2)")
+        _shd_git("update-ref", "-d", "refs/heads/origin/HEAD")
+        # warnAmbiguousRefs=false makes rev-parse print the tag's full name instead of warning;
+        # the binding compares that name, so the shadow stays cannot-evaluate.
+        _shd_git("config", "core.warnAmbiguousRefs", "false")
+        _shd_git("tag", "origin/HEAD", "HEAD")
+        if run(shd) != 2:
+            failures.append("origin/HEAD shadowed by a tag with warnAmbiguousRefs=false should be "
+                            "cannot-evaluate (exit 2)")
+        _shd_git("tag", "-d", "origin/HEAD")
+        _shd_git("config", "--unset", "core.warnAmbiguousRefs")
+        # the merge-base read takes the object id show-ref --verify --hash reads from exactly
+        # refs/remotes/origin/HEAD, never a ref name git could resolve through a planted
+        # refs/tags/refs/remotes/origin/HEAD or refs/heads/refs/remotes/origin/HEAD.
+        shd_authority = subprocess.run(
+            ["git", "-C", str(shd), "show-ref", "--verify", "--hash", "refs/remotes/origin/HEAD"],
+            check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+        merge_base_args = []
+        real_sp_run_mb = subprocess.run
+
+        def _capture_merge_base(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and "merge-base" in cmd:
+                merge_base_args.append(list(cmd))
+            return real_sp_run_mb(cmd, *args, **kwargs)
+
+        subprocess.run = _capture_merge_base
+        try:
+            shd_lines = (shd / "shd-reg.jsonl").read_text(encoding="utf-8").splitlines()
+            try:
+                if not verify_append_only(shd, shd / "shd-reg.jsonl", shd_lines):
+                    failures.append("the exact-oid merge-base read should still find the rewrite")
+            except CannotEvaluate as exc:
+                failures.append("the exact-oid merge-base read refused an unambiguous origin/HEAD: "
+                                "{}".format(exc))
+        finally:
+            subprocess.run = real_sp_run_mb
+        if not merge_base_args or merge_base_args[-1][-1] != shd_authority:
+            failures.append("the merge-base read should take the exact object id {} of "
+                            "refs/remotes/origin/HEAD, got {!r}".format(
+                                shd_authority, merge_base_args[-1][-1:] if merge_base_args
+                                else None))
+        # an absent refs/remotes/origin/HEAD beside a planted refs/tags/refs/remotes/origin/HEAD
+        # or refs/heads/refs/remotes/origin/HEAD at HEAD (which would compare HEAD with itself
+        # and pass) is cannot-evaluate, never a fall-through to the planted ref.
+        _shd_git("update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD")
+        _shd_git("update-ref", "refs/tags/refs/remotes/origin/HEAD", "HEAD")
+        if run(shd) != 2:
+            failures.append("an absent refs/remotes/origin/HEAD beside a planted "
+                            "refs/tags/refs/remotes/origin/HEAD should be cannot-evaluate (exit 2)")
+        _shd_git("update-ref", "-d", "refs/tags/refs/remotes/origin/HEAD")
+        _shd_git("update-ref", "refs/heads/refs/remotes/origin/HEAD", "HEAD")
+        if run(shd) != 2:
+            failures.append("an absent refs/remotes/origin/HEAD beside a planted "
+                            "refs/heads/refs/remotes/origin/HEAD should be cannot-evaluate (exit 2)")
+        _shd_git("update-ref", "-d", "refs/heads/refs/remotes/origin/HEAD")
+        _shd_git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         trk_anchor = Path(str(trk_reg) + ".anchor")
         trk_anchor.symlink_to("missing-trk-anchor-target")
         if run(trk, update=True) != 2:

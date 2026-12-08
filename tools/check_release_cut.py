@@ -4794,6 +4794,70 @@ def _close_stage_mapping_check(parent, script):
     return [failure for failure in legs if failure]
 
 
+def _shadow_ref_rows(parent, script, env):
+    """Origin-shadow rows for resolve (origin-shadow review issue 5): a full ref is read as that exact ref.
+
+    rev-parse of an absent refs/remotes/origin/gone falls through git's short-name order to a planted
+    refs/tags/refs/remotes/origin/gone or refs/heads/refs/remotes/origin/gone, and rev-parse of a suffixed
+    full name such as refs/remotes/origin/main~1 resolves to the parent commit. resolve must refuse all
+    three. Each failing row is reported; the returned list is empty when every row holds."""
+    root = parent / "shadow-ref"
+    root.mkdir()
+
+    def command(*args):
+        result = subprocess.run(
+            ["git", "-C", str(root), "-c", "core.hooksPath=" + str(parent / "no-hooks"),
+             "-c", "commit.gpgsign=false", *args],
+            capture_output=True, env=env, timeout=TIMEOUT)
+        require(result.returncode == 0,
+                "shadow-ref: fixture git failed: " + result.stderr.decode("utf-8", "replace"))
+        return result.stdout.strip().decode("ascii")
+
+    command("init", "-q", "-b", "main", "--template=")
+    # The tip has a parent, so the suffixed name has a commit to resolve to if it is not refused.
+    command("commit", "--allow-empty", "-q", "-m", "protected parent")
+    command("commit", "--allow-empty", "-q", "-m", "protected tip")
+    tip = command("rev-parse", "HEAD")
+    command("commit", "--allow-empty", "-q", "-m", "planted")
+    planted = command("rev-parse", "HEAD")
+    command("update-ref", "refs/remotes/origin/main", tip)
+    command("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    command("update-ref", "refs/tags/refs/remotes/origin/gone", planted)
+    command("update-ref", "refs/heads/refs/remotes/origin/lost", planted)
+    command("update-ref", "refs/tags/refs/remotes/origin/main", planted)
+    failures = []
+    for label, ref in (("absent full ref beside a planted tag", "refs/remotes/origin/gone"),
+                       ("absent full ref beside a planted branch", "refs/remotes/origin/lost"),
+                       ("suffixed full name", "refs/remotes/origin/main~1")):
+        try:
+            got = resolve(root, ref)
+        except CannotEvaluate:
+            continue
+        failures.append("shadow-ref " + label + ": resolve(" + ref + ") returned " + got
+                        + " instead of refusing")
+    # The exact ref exists, so it wins over the planted refs/tags/refs/remotes/origin/main.
+    if resolve(root, "refs/remotes/origin/main") != tip:
+        failures.append("shadow-ref present full ref beside a planted tag: not the remote tip")
+    # End to end: --protected origin/gone becomes refs/remotes/origin/gone, which is absent. The planted
+    # tag names a commit other than the origin/HEAD target, so a fall-through is refused only later, by
+    # the target identity check; the row requires the refusal to name the exact-ref read. The suffixed
+    # name is refused by check-ref-format before resolve runs, with or without the exact-ref read.
+    for label, protected, needle in (
+            ("cli --protected origin/gone beside a planted tag", "origin/gone", "show-ref"),
+            ("cli --protected origin/main~1 (suffixed)", "origin/main~1", "check-ref-format")):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(script), "--root", str(root), "--protected", protected],
+            capture_output=True, env=env, timeout=TIMEOUT)
+        try:
+            report = json.loads(result.stdout)
+        except (ValueError, UnicodeError):
+            report = {}
+        if result.returncode != 2 or needle not in str(report.get("detail", "")):
+            failures.append("shadow-ref " + label + ": expected exit 2 naming " + needle + ", got exit "
+                            + str(result.returncode) + " detail " + repr(report.get("detail")))
+    return failures
+
+
 def self_test(red_on_revert):
     """Isolate fixture git calls, including in-process production helpers."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -4812,6 +4876,11 @@ def _self_test_isolated(red_on_revert):
         home.mkdir()
         (parent / "no-hooks").mkdir()
         env = fixture_environment(home)
+        shadow_failures = _shadow_ref_rows(parent, script, env)
+        for failure in shadow_failures:
+            print("FAIL " + failure, file=sys.stderr)
+        check("shadow-ref", not shadow_failures)
+        print("PASS shadow-ref rows=6")
         fixtures = {}
         for case_id, case in cases.items():
             root = fixture_repo(parent, case_id, case, env)

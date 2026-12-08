@@ -99,7 +99,13 @@ REF that descends from HEAD, such as a symbolic ref to the checked-out branch, a
 row changed in a commit on that branch is compared with itself and not seen; only a REF naming the protected line's
 own commit gives the local leg its anchor. Disclosed limit: every base read turns replacement objects off, which
 covers a graft made with git replace --graft, but not a legacy graft file (.git/info/grafts), which git still honours
-and which can change the commit a --base REF such as HEAD^ names.
+and which can change the commit a --base REF such as HEAD^ names. Disclosed limit (residual): --base REF is read
+with git rev-parse --verify REF^{commit}, not as an exact ref, and the only shadow defence is the refusal of a
+diagnostic on stderr. The system and global git config are not read, but the repository's own config is, so a
+clone whose .git/config sets core.warnAmbiguousRefs=false silences the ambiguous-name warning, and a short name
+such as origin/main is then taken through a planted tag of that name with no diagnostic. CI does not pass such
+a name: it passes only HEAD^1, HEAD^ and the push event's full before commit id (.github/workflows/quality.yml),
+and tools/run_all_checks.sh uses --local-base refs/remotes/origin/main, whose name read is described above.
 
 --probe-local-base REF runs only those --local-base reads and scans nothing, so tools/run_all_checks.sh decides
 whether to pass --local-base by this gate's own reading rather than a second one (on a genuine absence the runner
