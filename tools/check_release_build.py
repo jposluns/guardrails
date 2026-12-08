@@ -101,8 +101,10 @@ GEN_MANIFEST_PATH = str(Path(__file__).resolve().parent / "gen_manifest.py")
 # followed by anything else, another vendor's model id included (openai/claude-x), is a route/model
 # mismatch and is refused. Anything else, an unknown prefix or a different letter case included, is
 # unmapped and fails closed. Adding a vendor or prefix is a row here plus a self-test row. One route may
-# carry several rows (several bare prefixes of one vendor): every row is tried, in any order, so a new row
-# for an existing route admits its own ids and leaves every other row's ids mapping as before.
+# carry several rows (several bare prefixes of one vendor): every row is tried, so a new row for an existing
+# route admits its own ids and leaves every other row's ids mapping as before. That holds in any row order
+# only while no bare prefix (or route prefix) of one vendor starts with another vendor's; a self-test row
+# refuses a map where one does.
 OBSERVED_MODEL_VENDORS = (
     ("anthropic", "anthropic/", "claude-"),
     ("openai", "openai/", "gpt-"),
@@ -1617,6 +1619,15 @@ def _family_set_cases():
         if observed_vendor(model) != want:
             failures.append("observed_vendor({!r}) (a harness-recorded id) expected {!r}, got {!r}".format(
                 model, want, observed_vendor(model)))
+    # The map's rows are tried in any order only because no two vendors share a prefix: a bare (or route)
+    # prefix of one vendor that starts with another vendor's would make the first matching row decide, so
+    # such a map is refused here.
+    for vendor, route, bare in OBSERVED_MODEL_VENDORS:
+        for other, other_route, other_bare in OBSERVED_MODEL_VENDORS:
+            if vendor != other and (bare.startswith(other_bare) or route.startswith(other_route)):
+                failures.append("OBSERVED_MODEL_VENDORS: the {} row ({!r}, {!r}) shares a prefix with the {} row "
+                                "({!r}, {!r}); rows of different vendors must share no prefix".format(
+                                    vendor, route, bare, other, other_route, other_bare))
     # A new model prefix for an existing route needs only a map row: a hypothetical openai row for "o4-"
     # (a made-up prefix and id, not a record of any real run), placed after the existing rows and before
     # them, maps its own ids, keeps openai/gpt-6.2-sol and every listed harness id mapping, and still
@@ -1635,6 +1646,17 @@ def _family_set_cases():
             if route_mismatch("openai/o4-fixture") is not None:
                 failures.append("map with an openai o4- row {} the others: openai/o4-fixture must not be a "
                                 "route/model mismatch".format(where))
+            # The mismatch diagnostic names the route and every bare prefix that route carries, in map order.
+            bares = {"after": "'gpt-' or 'o4-'", "before": "'o4-' or 'gpt-'"}[where]
+            legs = _clean_legs()
+            legs[1]["observed-model"] = "openai/claude-x"
+            want = ["family codex: observed-model 'openai/claude-x' has the route prefix 'openai/' but the "
+                    "model id after it does not start with that vendor's own prefix ({}) (route/model "
+                    "mismatch; refused)".format(bares)]
+            got = model_findings(success_findings(legs), "codex")
+            if got != want:
+                failures.append("map with an openai o4- row {} the others: the openai/claude-x diagnostic "
+                                "expected {}, got {}".format(where, want, got))
     finally:
         globals()["OBSERVED_MODEL_VENDORS"] = saved_map
     # RED: a missing observed-model.
@@ -1756,12 +1778,23 @@ def _family_set_cases():
     # the latest): first two legs dispatched at 10 and 11 and a third at 30 (hypothetical epochs). A need
     # recorded at 20, after the first two legs and before the third, passes; one at 30 or 31 is refused;
     # and with the third leg's timestamps [30, 40], a need at 35 (after its dispatch, before its last
-    # entry) is refused.
+    # entry) is refused. The leg dispatched last is also listed first and second, and timestamp lists are
+    # also unsorted, so the rule is pinned to the dispatch order, not to the order legs or entries are
+    # listed in.
     for label, stamps, rec, ok in (
             ("recorded after the first two legs, before the third", ([10], [11], [30]), 20, True),
             ("recorded at the third leg's dispatch", ([10], [11], [30]), 30, False),
             ("recorded after the third leg's dispatch", ([10], [11], [30]), 31, False),
-            ("recorded while the third leg ran", ([10], [11], [30, 40]), 35, False)):
+            ("recorded while the third leg ran", ([10], [11], [30, 40]), 35, False),
+            ("recorded before the third leg's dispatch, that leg listed first", ([30], [10], [11]), 20, True),
+            ("recorded after the third leg's dispatch, that leg listed first", ([30], [10], [11]), 31, False),
+            ("recorded before the third leg's dispatch, that leg listed second", ([10], [30], [11]), 20, True),
+            ("recorded after the third leg's dispatch, that leg listed second", ([10], [30], [11]), 31, False),
+            ("recorded while the third leg ran, its timestamps unsorted", ([10], [11], [40, 30]), 35, False),
+            ("recorded while the third leg ran, that leg listed first with unsorted timestamps",
+             ([40, 30], [10], [11]), 35, False),
+            ("recorded at the third leg's dispatch, an earlier leg's timestamps unsorted",
+             ([10], [31, 11], [30]), 30, False)):
         legs = _clean_legs(three)
         for leg, ts in zip(legs, stamps):
             leg["timestamps-utc"] = list(ts)
@@ -3554,9 +3587,11 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
     core = ("the 2.2 STRICT success/family-set predicates (two vendors from one round clean, three only with "
             "a recorded need; a missing, empty, unmapped, route-mismatched or malformed observed-model, a "
             "malformed name, a malformed or mixed round, two legs of one vendor, fewer than two vendors, a "
-            "third with no valid need, a need not earlier than the third leg's dispatch, a need beside "
+            "third with no valid need, a need not earlier than the third leg's dispatch (whatever the order "
+            "of the legs and of their timestamps), a need beside "
             "two vendors and a fourth each refused; every listed harness id (as of this change) maps, "
-            "also with a new prefix row for an existing route; "
+            "also with a new prefix row for an existing route, whose mismatch diagnostic names every "
+            "prefix of that route; no two vendors' map rows share a prefix; "
             "failed verdict, unresolved blocker, false/string finished-signal, "
             "unknown/missing family key, boolean blocker count), genesis uniqueness, the 2.4 ordering "
             "predicate, strict QA-object "

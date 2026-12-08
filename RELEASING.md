@@ -602,8 +602,10 @@ within the windows above.
    `v` + version form. Apply the annotated tag to the step 5 merge commit checked in step 5b and push it.
    - 6a. Attestation commit. Keep main frozen. Branch from the tag, append one fully attested
      `[[release]]` row to `.aiqt/core/releases.toml` with every required field (`version`, `tag`,
-     `tag_object_sha`, `commit_sha`, `qa-sha256`, `qa-store-path`, and `attestation-timestamps`), then
-     run `python3 tools/gen_manifest.py`, which regenerates `.aiqt/manifest.toml`,
+     `tag_object_sha`, `commit_sha`, `qa-sha256`, `qa-store-path`, and `attestation-timestamps`).
+     `attestation-timestamps` carries the same distinct timestamps as the QA object's `timestamps-utc`
+     entries, each leg's dispatch time included, not only when the legs finished; the post-tag gate
+     refuses a row whose distinct timestamps differ from the object's. Then run `python3 tools/gen_manifest.py`, which regenerates `.aiqt/manifest.toml`,
      `.aiqt/release/root.txt`, and `.aiqt/release/announce-snippet.txt`. Commit only those four files.
      `python3 tools/check_release_build.py --post-tag --attestation-commit <full attestation commit SHA>
      --qa-path <QA object>` must exit 0 before the merge, and the release-delta gate
