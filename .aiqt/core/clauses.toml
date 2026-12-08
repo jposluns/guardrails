@@ -5375,7 +5375,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 17
 end-line = 17
 canonical-text = "Every ruling and decision is recorded to the durable store the session it is made."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5385,7 +5385,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 17
 end-line = 18
 canonical-text = "The record, not the\nconversation, is the source of truth: a decision that is not recorded did not happen."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5395,7 +5395,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 20
 end-line = 22
 canonical-text = "A ruling that chooses an offered option is recorded with the option chosen exactly as offered, its label or\nposition included, and the maintainer's own words verbatim, however they were given, or a note that no words\nwere given when there were none;"
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5405,7 +5405,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 22
 end-line = 23
 canonical-text = "a reply in the maintainer's own words given instead of an option is recorded\nverbatim, with the options that were offered."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5415,7 +5415,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 23
 end-line = 24
 canonical-text = "Any reading drawn from that verbatim record is kept apart and\nlabelled as interpretation;"
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5425,7 +5425,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 24
 end-line = 25
 canonical-text = "a brief or review that cites the ruling as evidence quotes the verbatim record and\nmay discuss a labelled interpretation;"
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5435,7 +5435,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 25
 end-line = 26
 canonical-text = "and a verbatim record alone does not make a ruling count, since the\ndecision-classification rule's test of the store it is recorded in still applies."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5445,7 +5445,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 28
 end-line = 31
 canonical-text = "The assistant archives, deletes, moves out, acknowledges, marks handled or otherwise consumes a message in a\nmailbox, queue or topic only after it has established, from evidence it cites in the record, such as the\nstore's configuration or its operator's written terms, that a durable store has every property set out below,\nwritten that message's record to it and observed the write succeed, under consumer-follows-its-producer."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5455,7 +5455,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 31
 end-line = 35
 canonical-text = "In\nthe record the assistant names the message by the identifier the receiving system assigns to it, with every\nqualifier, such as its server and account, its mailbox, queue or topic, any partition and that container's\ngeneration, needed to name that message alone, never by a value the sender can set or by its sender, time or\nother descriptive fields;"
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5465,7 +5465,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 35
 end-line = 35
 canonical-text = "it states that the message was processed and what was decided;"
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5475,7 +5475,7 @@ source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 35
 end-line = 36
 canonical-text = "and it writes the\nacknowledgement exactly as it will issue it, its operation and its target."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
@@ -5483,59 +5483,59 @@ clause-id = "recfst.12"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
 start-line = 36
-end-line = 41
-canonical-text = "The assistant issues that\nacknowledgement and no other, and only once it has established that every qualifier its record holds is\nunchanged and has read the record back from its store and found it holding exactly what it wrote, the\ndecision, operation and target included, both immediately before the issue, with no other act of its own\nbetween those checks and the issue; before a different or further acknowledgement for that message, it writes\na record of its own for it."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+end-line = 43
+canonical-text = "The assistant issues that\nacknowledgement and no other, and only once it has established from the receiving system's current answer that\nevery qualifier its record holds is unchanged, and has read the record back from its store and found it\nholding exactly what it wrote, the decision, operation and target included, judged against a copy kept apart\nfrom that store, with any field the store adds of its own, such as a time of receipt, set aside; it makes both\nchecks immediately before the issue, with no other act of its own between them and the issue, and makes them\nagain after any wait, such as a retry's backoff; before a different or further acknowledgement for that\nmessage, it writes a record of its own for it."
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.13"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 41
-end-line = 42
-canonical-text = "The assistant issues only a form whose target names that one message alone and,\nwhere the receiving system offers a form that it refuses once a qualifier has changed, only such a form;"
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+start-line = 43
+end-line = 45
+canonical-text = "The assistant issues only a form whose target names that one\nmessage alone and that the receiving system cannot apply to any other message, even once a qualifier has\nchanged, judged by what that system does with the form, not by which qualifiers the form carries;"
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.14"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 42
-end-line = 46
-canonical-text = "it\nuses no form whose scope covers any other message or is read from the current state of the mailbox, queue or\ntopic, and no receive that acknowledges on delivery, and any act of the assistant that consumes a message or\nmarks it handled, directly or through the receiving system or automation, is an acknowledgement under this\nparagraph."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+start-line = 45
+end-line = 48
+canonical-text = "it uses no\nform whose scope covers any other message or is read from the current state of the mailbox, queue or topic,\nand no receive that acknowledges on delivery, and any act of the assistant that consumes a message or marks it\nhandled, directly or through the receiving system or automation, is an acknowledgement under this paragraph."
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.15"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 46
-end-line = 48
-canonical-text = "The assistant keeps the record as an audit record, in a store where it can append the record and\nread it back but cannot alter or erase it, under authority separate from the assistant, so that the assistant\ncannot rewrite or erase its own trail, the purpose protect-audit-records states."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+start-line = 49
+end-line = 52
+canonical-text = "The assistant keeps the record as an audit record, in a store where it can append the record and read it back\nbut cannot alter or erase it, under authority separate from the assistant, so that the assistant cannot\nrewrite or erase its own trail: protect-audit-records accepts prevention or detection, and this paragraph\nrequires prevention."
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.16"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 48
-end-line = 55
-canonical-text = "The assistant uses only a\nstore whose retention follows data-residency-retention, where that separate authority alone alters or erases a\nrecord, and which records every alteration or erasure as a record of its own in that store, whether that rule\nor law requires it or the authority makes it at its own discretion, naming the record, never the content\nremoved; between the checks above and the issue, that authority can still alter or erase the record, and the\nreceiving system can still change a qualifier that the form issued does not carry: these are residuals this\nparagraph discloses but does not close, an alteration or erasure leaving its record in the store and a\nqualifier change leaving no trace this paragraph requires."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+start-line = 52
+end-line = 60
+canonical-text = "The assistant uses only a store whose retention follows data-residency-retention, where\nthat separate authority alone alters or erases a record, and which writes an entry of its own in that store\nfor every alteration or erasure, whether that rule or law requires it or the authority makes it at its own\ndiscretion, naming the record, never the content removed; this paragraph discloses residuals it does not\nclose: from the read-back until the issue, that authority can still alter or erase the record, and it can\nlater alter or erase the entry the store wrote for that, so this paragraph requires that entry but not that\nany trace survive; and from the qualifier check until the issue, the receiving system can still change a\nqualifier, which cannot redirect a permitted form and leaves no trace this paragraph requires unless the\nassistant detects it, which is then a stop below."
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]
 clause-id = "recfst.17"
 corpus-id = "recfst"
 source-path = ".aiqt/core/rules/trust-records-first.md"
-start-line = 55
-end-line = 61
-canonical-text = "On each of the following the assistant stops the\nacknowledgement and records the stop as a blocker under required-step-remains-required, or reports it to the\noperator where it cannot record it: a store for which it has not established every property set out above; a\nwrite that fails or is not observed to succeed; a message that cannot be named as above; a qualifier its\nrecord holds that has changed or whose current value cannot be established; a read-back that fails, is\ninconclusive, does not find the record or finds it holding anything other than what the assistant wrote; and a\nmessage that no permitted form can consume."
-source-digest = "f5b1991c9a793a0fc162a71c587f1856bf987dc872327e1675a58e2b43286990"
+start-line = 60
+end-line = 68
+canonical-text = "On each of the following the assistant stops the\nacknowledgement and records the stop as a blocker under required-step-remains-required, or reports it to the\noperator where it cannot record it: a store for which it has not established every property set out above; a\nwrite that fails or is not observed to succeed; a message that cannot be named as above; a qualifier its\nrecord holds that has changed or whose current value cannot be established; a read-back that fails, is\ninconclusive, has no copy kept apart from the store to compare with, does not find the record or finds it\nholding anything other than what the assistant wrote; a form the receiving system could apply to a message\nother than the one recorded, whatever qualifiers that form carries; and a message that no permitted form can\nconsume."
+source-digest = "f9c7ff3e57967f90fa63407703b9d302d0919750d9e767f92f4d926fae77b8ea"
 layer = "core"
 
 [[clause]]

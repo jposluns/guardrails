@@ -343,12 +343,27 @@
 #                        keep their text and span, with the new source digest): measured PACK 143027 at main
 #                        e5f119b7 -> 146614 with this change (+3587 units); rule files 126404 -> 129991; managed
 #                        block 360 and file headers 16263 unchanged. The ratchet is set to the measured PACK.
+#                        Raised 146614 -> 147319 on 2026-12-08 under the same authorization of 2026-11-08 (raises
+#                        up to 148000), when the records-first consume paragraph came to stop the
+#                        acknowledgement whenever the receiving system could apply the issued form to a message
+#                        other than the one recorded, judged by what that system does with the form, not by the
+#                        qualifiers it carries; to rest the qualifier check on the receiving system's current
+#                        answer and judge the read-back against a copy kept apart from the store, setting aside
+#                        fields the store adds of its own, with both checks made again after any wait; to start
+#                        each disclosed window at its own check; to say that the store's alteration or erasure
+#                        entry is required but need not survive and that a detected qualifier change is a stop;
+#                        and to say that protect-audit-records accepts prevention or detection while this
+#                        paragraph requires prevention (recfst.12, recfst.13, recfst.15, recfst.16 and
+#                        recfst.17 reworded; recfst.14 keeps its words, rewrapped; recfst.1 to recfst.11 keep
+#                        their text; every recfst row carries the new source digest): measured PACK 146614 at
+#                        bf892068 -> 147319 with this change (+705 units); rule files 129991 -> 130696; managed
+#                        block 360 and file headers 16263 unchanged. The ratchet is set to the measured PACK.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 146614
+ratchet = 147319
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"
