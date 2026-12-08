@@ -581,7 +581,9 @@ within the windows above.
      The QA object is a TOML file holding `candidate-sha` (the step 5 merge SHA) and one `[[family]]`
      table per verifier leg, each with `name` (a label only), `observed-model`, `round`,
      `finished-signal = true`, `verdict = "PASS"`, `unresolved-blockers = 0` and `timestamps-utc` (a
-     list of integer UTC epoch seconds); the docstring of `tools/check_release_build.py` gives the full
+     list of integer UTC epoch seconds that must include the time the leg was dispatched, so its
+     earliest entry is the leg's dispatch time, not only when the leg finished); the docstring of
+     `tools/check_release_build.py` gives the full
      schema. Copy each leg's `observed-model` from the model observed to run that leg (the `model=`
      field in the status header of the leg's reply), never from the model requested, and never rewrite
      it to fit the gate: an id the gate's vendor map does not know is refused, and adding it is a map
@@ -589,8 +591,10 @@ within the windows above.
      candidate; legs from different rounds are refused. The gate counts families by the vendor of each
      `observed-model`: two vendors, one leg each. A third vendor is accepted only when the object also
      carries a `[third-family-need]` table with `change` (the named change that needed it) and
-     `recorded-utc` (the integer UTC epoch when that need was recorded, earlier than every leg's
-     timestamps); a fourth is never accepted. Finish the object before hashing it, and carry that same
+     `recorded-utc` (the integer UTC epoch when that need was recorded, earlier than the dispatch of the
+     third leg, the leg whose earliest `timestamps-utc` entry is the latest; the need may be recorded
+     after the first two legs ran). Add that table only when a third vendor ran: beside two vendors it
+     is refused. A fourth vendor is never accepted. Finish the object before hashing it, and carry that same
      object and digest into step 6a: its `--qa-path` names the object and the row's `qa-sha256` records
      the digest.
 6. Tag. The release tag is `vX.Y.Z`, where `X.Y.Z` is the release's `changelog.toml` version (for a

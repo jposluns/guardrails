@@ -23,11 +23,14 @@ candidate-sha, an array of [[family]] tables and, only when a third family ran, 
 table. Each [[family]] table has name (a label only), observed-model (the model observed to run that leg,
 copied from the leg's run, never the model requested), round (the verification round the leg ran in, the same
 string on every leg), finished-signal (the TOML boolean true), verdict (PASS/clean), unresolved-blockers
-(the integer 0), and timestamps-utc (a list of UTC epoch seconds). The family set is counted by vendor,
+(the integer 0), and timestamps-utc (a list of UTC epoch seconds that includes the time the leg was
+dispatched, so the leg's earliest entry is its dispatch time). The family set is counted by vendor,
 derived from each observed-model through the closed OBSERVED_MODEL_VENDORS map: two distinct vendors, one
 leg each, all from one round. A third vendor is accepted only when the object carries third-family-need,
-with change (the named change that needed it) and recorded-utc (when that need was recorded, earlier than
-every leg's timestamps-utc); a fourth is never accepted. The gate checks only these recorded fields: it
+with change (the named change that needed it) and recorded-utc (when that need was recorded, strictly
+earlier than the dispatch of the third leg, the leg whose earliest timestamps-utc entry is the latest of
+all legs; the first two legs may run before it); a third-family-need beside fewer than three distinct
+vendors is refused, and a fourth vendor is never accepted. The gate checks only these recorded fields: it
 cannot see the dispatch itself, so a need, round or observed model written after the fact is the
 maintainer's misstatement, not something this gate detects.
 
@@ -97,7 +100,9 @@ GEN_MANIFEST_PATH = str(Path(__file__).resolve().parent / "gen_manifest.py")
 # SAME vendor (anthropic/claude-opus-5.5). A route prefix alone never decides the vendor: a route prefix
 # followed by anything else, another vendor's model id included (openai/claude-x), is a route/model
 # mismatch and is refused. Anything else, an unknown prefix or a different letter case included, is
-# unmapped and fails closed. Adding a vendor or prefix is a row here plus a self-test row.
+# unmapped and fails closed. Adding a vendor or prefix is a row here plus a self-test row. One route may
+# carry several rows (several bare prefixes of one vendor): every row is tried, in any order, so a new row
+# for an existing route admits its own ids and leaves every other row's ids mapping as before.
 OBSERVED_MODEL_VENDORS = (
     ("anthropic", "anthropic/", "claude-"),
     ("openai", "openai/", "gpt-"),
@@ -233,36 +238,42 @@ def observed_vendor(model):
     exception."""
     if not isinstance(model, str):
         return None
+    # A string that starts with any route prefix is matched only by the rows of that route (its own
+    # vendor's bare ids after it), never by a bare prefix; every row is tried, so no row shadows another.
+    routed = any(model.startswith(route) for _v, route, _b in OBSERVED_MODEL_VENDORS)
     for vendor, route, bare in OBSERVED_MODEL_VENDORS:
-        if model.startswith(route):
-            # The route matched: only this vendor's own bare model id may follow, and nothing after a
-            # route prefix falls through to another row.
+        if routed:
+            if not model.startswith(route):
+                continue
             body = model[len(route):]
-            if body.startswith(bare) and _MODEL_ID_RE.fullmatch(body[len(bare):]):
-                return vendor
-            return None
-        if model.startswith(bare) and _MODEL_ID_RE.fullmatch(model[len(bare):]):
+        else:
+            body = model
+        if body.startswith(bare) and _MODEL_ID_RE.fullmatch(body[len(bare):]):
             return vendor
     return None
 
 
 def route_mismatch(model):
-    """(route prefix, that vendor's bare prefix) when the string `model` starts with a route prefix of the
-    closed map but the model id after it does not start with that vendor's own bare prefix (for example
-    openai/claude-x, or a route prefix with nothing after it); None otherwise."""
+    """(route prefix, that route's bare prefixes) when the string `model` starts with a route prefix of
+    the closed map but the model id after it starts with none of the bare prefixes listed for that route
+    (for example openai/claude-x, or a route prefix with nothing after it); None otherwise."""
     if not isinstance(model, str):
         return None
-    for _vendor, route, bare in OBSERVED_MODEL_VENDORS:
-        if model.startswith(route) and not model[len(route):].startswith(bare):
-            return route, bare
+    for _vendor, route, _bare in OBSERVED_MODEL_VENDORS:
+        if model.startswith(route):
+            bares = tuple(b for _v, r, b in OBSERVED_MODEL_VENDORS if r == route)
+            if not any(model[len(route):].startswith(b) for b in bares):
+                return route, bares
     return None
 
 
 def third_family_need_findings(need, families):
     """The shape and timing of a QA object's third-family-need (_ABSENT when the object has none): a table
     of exactly THIRD_FAMILY_NEED_KEYS, change a non-empty string naming the change, recorded-utc an integer
-    epoch strictly earlier than every integer entry of every leg's timestamps-utc (recorded before the
-    legs ran). Returns (findings, valid)."""
+    epoch strictly earlier than the third leg's dispatch. A leg's timestamps-utc includes its dispatch
+    time, so a leg's dispatch is its earliest integer entry, and the third leg is the leg dispatched last
+    (the latest of those earliest entries). The need may be recorded after the first two legs ran, so long
+    as it precedes that dispatch. Returns (findings, valid)."""
     if need is _ABSENT:
         return [], False
     if not isinstance(need, dict):
@@ -281,13 +292,18 @@ def third_family_need_findings(need, families):
     if not isinstance(rec, int) or isinstance(rec, bool):
         findings.append("third-family-need: recorded-utc must be an integer epoch, not {!r}".format(rec))
     else:
-        leg_epochs = [t for f in families if isinstance(f.get("timestamps-utc"), list)
-                      for t in f["timestamps-utc"] if isinstance(t, int) and not isinstance(t, bool)]
-        late = sorted(t for t in leg_epochs if not rec < t)
-        if late:
-            findings.append("third-family-need: recorded-utc {} is not strictly earlier than leg "
-                            "timestamp(s) {} (the need must be recorded before the legs ran)".format(
-                                rec, late))
+        dispatches = []
+        for f in families:
+            ts = f.get("timestamps-utc") if isinstance(f, dict) else None
+            ints = [t for t in ts if isinstance(t, int) and not isinstance(t, bool)] \
+                if isinstance(ts, list) else []
+            if ints:
+                dispatches.append(min(ints))
+        if dispatches and not rec < max(dispatches):
+            findings.append("third-family-need: recorded-utc {} is not strictly earlier than {}, the "
+                            "dispatch of the third leg (the latest earliest timestamps-utc entry of any "
+                            "leg; the need must be recorded before the third leg is dispatched)".format(
+                                rec, max(dispatches)))
     return findings, not findings
 
 
@@ -301,7 +317,8 @@ def success_findings(families, third_family_need=_ABSENT):
     unresolved-blockers MUST be present and a real integer zero; timestamps-utc MUST be a non-empty list of
     integer epochs. The FAMILY SET is counted by vendor: each vendor on at most one leg (two legs of one
     vendor are one family, never two), at least MIN_FAMILY_VENDORS distinct vendors, a third only with a
-    valid third_family_need (see third_family_need_findings), and never more than MAX_FAMILY_VENDORS. Each
+    valid third_family_need (see third_family_need_findings), a third_family_need only beside a third
+    vendor, and never more than MAX_FAMILY_VENDORS. Each
     refusal has its own finding text. A permissive or malformed attestation is a FAIL, never a false
     clean."""
     findings = []
@@ -334,8 +351,9 @@ def success_findings(families, third_family_need=_ABSENT):
         mismatch = route_mismatch(text) if text is not None and vendor is None else None
         if mismatch is not None:
             findings.append("family {}: observed-model {!r} has the route prefix {!r} but the model id "
-                            "after it does not start with that vendor's own prefix {!r} (route/model "
-                            "mismatch; refused)".format(who, model, mismatch[0], mismatch[1]))
+                            "after it does not start with that vendor's own prefix ({}) (route/model "
+                            "mismatch; refused)".format(who, model, mismatch[0],
+                                                        " or ".join(repr(b) for b in mismatch[1])))
         elif text is not None and vendor is None:
             findings.append("family {}: observed-model {!r} maps to no vendor in the closed "
                             "OBSERVED_MODEL_VENDORS map (unmapped; fail-closed)".format(who, model))
@@ -377,6 +395,11 @@ def success_findings(families, third_family_need=_ABSENT):
     # A present but invalid need is refused by its own findings here; an absent one is refused below only
     # when a third vendor ran.
     findings += third_family_need_findings(third_family_need, families)[0]
+    # A need is recorded only when a third family ran: beside fewer vendors it is stale, refused.
+    if third_family_need is not _ABSENT and len(vendor_legs) <= MIN_FAMILY_VENDORS:
+        findings.append("third-family-need is recorded but only {} distinct vendor(s) observed ({}): the "
+                        "table belongs only on an object where a third vendor ran".format(
+                            len(vendor_legs), ", ".join(sorted(vendor_legs)) or "none"))
     if len(vendor_legs) > MAX_FAMILY_VENDORS:
         findings.append("{} distinct vendors observed ({}): at most {} are accepted (two, and a third only "
                         "for a recorded need)".format(len(vendor_legs), ", ".join(sorted(vendor_legs)),
@@ -1547,13 +1570,12 @@ def _family_set_cases():
     # A valid need: a named change (hypothetical) recorded at epoch 1, before every leg's timestamp 5.
     need = {"change": "fixture-change", "recorded-utc": 1}
     three = _FIXTURE_LEGS + (_THIRD_LEG,)
-    # GREEN: two distinct vendors (any two), three with a recorded need, an unused need beside two, and
-    # matched route-prefixed ids, the real header ids among them.
+    # GREEN: two distinct vendors (any two), three with a recorded need, and matched route-prefixed ids,
+    # the real header ids among them. (A need beside only two vendors is refused, a RED row below.)
     for label, legs, n in (
             ("two distinct vendors", _FIXTURE_LEGS, _ABSENT),
             ("two distinct vendors (anthropic and google)", (_FIXTURE_LEGS[0], _THIRD_LEG), _ABSENT),
             ("three distinct vendors with a recorded need", three, need),
-            ("two distinct vendors beside a recorded need", _FIXTURE_LEGS, need),
             ("matched route-prefixed observed models", (("a", "anthropic/claude-fixture-model"),
                                                         ("b", "openai/gpt-fixture-model")), _ABSENT),
             ("a matched google route", (("a", "claude-fixture-model"),
@@ -1595,6 +1617,26 @@ def _family_set_cases():
         if observed_vendor(model) != want:
             failures.append("observed_vendor({!r}) (a harness-recorded id) expected {!r}, got {!r}".format(
                 model, want, observed_vendor(model)))
+    # A new model prefix for an existing route needs only a map row: a hypothetical openai row for "o4-"
+    # (a made-up prefix and id, not a record of any real run), placed after the existing rows and before
+    # them, maps its own ids, keeps openai/gpt-6.2-sol and every listed harness id mapping, and still
+    # refuses another vendor's id behind the route. The map is restored afterwards.
+    saved_map = globals()["OBSERVED_MODEL_VENDORS"]
+    extra_row = ("openai", "openai/", "o4-")
+    try:
+        for where, new_map in (("after", saved_map + (extra_row,)), ("before", (extra_row,) + saved_map)):
+            globals()["OBSERVED_MODEL_VENDORS"] = new_map
+            for model, want in ((("openai/o4-fixture", "openai"), ("o4-fixture", "openai"),
+                                 ("openai/gpt-6.2-sol", "openai"), ("openai/claude-x", None),
+                                 ("anthropic/o4-fixture", None)) + _HARNESS_MODEL_IDS):
+                if observed_vendor(model) != want:
+                    failures.append("map with an openai o4- row {} the others: observed_vendor({!r}) expected "
+                                    "{!r}, got {!r}".format(where, model, want, observed_vendor(model)))
+            if route_mismatch("openai/o4-fixture") is not None:
+                failures.append("map with an openai o4- row {} the others: openai/o4-fixture must not be a "
+                                "route/model mismatch".format(where))
+    finally:
+        globals()["OBSERVED_MODEL_VENDORS"] = saved_map
     # RED: a missing observed-model.
     legs = _clean_legs()
     del legs[0]["observed-model"]
@@ -1710,6 +1752,29 @@ def _family_set_cases():
         if not has(got, text):
             failures.append("family set: a third-family-need with {} must be refused, got {}".format(
                 label, got))
+    # The need must precede the third leg's dispatch only (the leg whose earliest timestamps-utc entry is
+    # the latest): first two legs dispatched at 10 and 11 and a third at 30 (hypothetical epochs). A need
+    # recorded at 20, after the first two legs and before the third, passes; one at 30 or 31 is refused;
+    # and with the third leg's timestamps [30, 40], a need at 35 (after its dispatch, before its last
+    # entry) is refused.
+    for label, stamps, rec, ok in (
+            ("recorded after the first two legs, before the third", ([10], [11], [30]), 20, True),
+            ("recorded at the third leg's dispatch", ([10], [11], [30]), 30, False),
+            ("recorded after the third leg's dispatch", ([10], [11], [30]), 31, False),
+            ("recorded while the third leg ran", ([10], [11], [30, 40]), 35, False)):
+        legs = _clean_legs(three)
+        for leg, ts in zip(legs, stamps):
+            leg["timestamps-utc"] = list(ts)
+        got = success_findings(legs, dict(need, **{"recorded-utc": rec}))
+        if ok and got:
+            failures.append("family set: a need {} expected no finding, got {}".format(label, got))
+        if not ok and not has(got, "not strictly earlier"):
+            failures.append("family set: a need {} must be refused, got {}".format(label, got))
+    # RED: a valid need beside only two vendors is stale (no third family ran), refused.
+    got = success_findings(_clean_legs(), need)
+    if not has(got, "third-family-need is recorded but only 2 distinct"):
+        failures.append("family set: a third-family-need beside two vendors must be refused, got {}".format(
+            got))
     # RED: never a fourth vendor, even with a recorded need. The closed map has three vendors, so a
     # hypothetical fourth row is added for this row only and removed afterwards.
     saved_map = globals()["OBSERVED_MODEL_VENDORS"]
@@ -3489,7 +3554,9 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
     core = ("the 2.2 STRICT success/family-set predicates (two vendors from one round clean, three only with "
             "a recorded need; a missing, empty, unmapped, route-mismatched or malformed observed-model, a "
             "malformed name, a malformed or mixed round, two legs of one vendor, fewer than two vendors, a "
-            "third with no valid need and a fourth each refused; every harness-recorded model id maps; "
+            "third with no valid need, a need not earlier than the third leg's dispatch, a need beside "
+            "two vendors and a fourth each refused; every listed harness id (as of this change) maps, "
+            "also with a new prefix row for an existing route; "
             "failed verdict, unresolved blocker, false/string finished-signal, "
             "unknown/missing family key, boolean blocker count), genesis uniqueness, the 2.4 ordering "
             "predicate, strict QA-object "
