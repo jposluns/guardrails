@@ -4945,15 +4945,33 @@ def _self_test_cases(fixture_root):
            '<p><a href="#pick">Step-by-step instructions for each assistant</a>' in pointer
            and 'href="/install/#pick"' not in pointer,
            pointer.split('<main id="main-content">', 1)[-1][:300])
-    # Home and About state only what the install page states about each assistant: it has steps for each, every
-    # last verified date is pending, and four are not yet tested (install.toml status paragraph), never that
-    # AIQT "installs in" them.
+    # Home and About state only what the install page states about each assistant: it has steps for each (the
+    # install page carries a family section for each of the five), every last verified date is pending, and four
+    # are not yet tested (install.toml status paragraph). The install sentence must be exactly the supported one,
+    # and the five-assistant list may appear nowhere else on the page, so a reworded claim ("works in",
+    # "installs in") fails.
+    five = "Claude, ChatGPT, Gemini, Copilot, and Copilot Studio"
     status = ("Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio "
               "have not yet been tested against AIQT.")
+    supported = 'The <a href="/install/">install page</a> has steps for {}. {}'.format(five, status)
+    install_page = live_outputs["site/install/index.html"]
+    install_supports = status in install_page and all(
+        'id="{0}" data-family-section="{0}"'.format(family) in install_page
+        for family in ("claude", "chatgpt", "gemini", "copilot", "copilotstudio"))
+
+    def install_claim_ok(page):
+        return (install_supports and page.count(supported) == 1 and page.count(five) == 1
+                and page.count("Gemini, Copilot, and Copilot Studio") == 2)
+
     for target in ("site/index.html", "site/about/index.html"):
-        expect("install-claim/matches-install-page " + target,
-               status in live_outputs[target] and status in live_outputs["site/install/index.html"]
-               and "installs in" not in live_outputs[target])
+        expect("install-claim/matches-install-page " + target, install_claim_ok(live_outputs[target]))
+    reworded = live_outputs["site/index.html"].replace(
+        "install page</a> has steps for " + five, "install page</a> lists them. It works in " + five, 1)
+    added = live_outputs["site/index.html"].replace(
+        supported, supported + " It installs in " + five + ".", 1)
+    expect("install-claim/reworded-overclaim-fails",
+           reworded != live_outputs["site/index.html"] and not install_claim_ok(reworded)
+           and added != live_outputs["site/index.html"] and not install_claim_ok(added))
     # The 404 page has no Next block, so its lead names and links Home (site template: the 404 page names Home).
     expect("404/names-home", '<p class="lead">Return to <a href="/">Home</a>.' in live_outputs["site/404.html"]
            and '<div class="next">' not in live_outputs["site/404.html"])

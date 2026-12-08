@@ -43,7 +43,6 @@ import os
 import re
 import stat
 import tempfile
-import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -109,39 +108,134 @@ def indexable_pages(site_dir):
 
 class _HomeLinks(html.parser.HTMLParser):
     """The href values of the <a> and <area> start tags of a page, in document order (the first href of a
-    tag, as a browser takes it). Comments, script and style text, and other attributes such as data-href are
-    not links and are not collected; base_href records whether the page carries a <base href>."""
+    tag, as a browser takes it; inside <svg>, an <a> with no href uses its xlink:href). Comments, script and
+    style text, other attributes such as data-href, and everything inside a <template> (whose content the HTML
+    standard keeps inert) are not links and are not collected. base_href records whether the page carries a
+    <base href>; inert records whether any element carries the inert attribute, whose subtree the HTML standard
+    makes inert but whose end html.parser cannot place with confidence (an end tag may be implied)."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.hrefs = []
         self.base_href = False
+        self.inert = False
+        self._template = 0
+        self._svg = 0
 
     def handle_starttag(self, tag, attrs):
+        if tag == "template":
+            self._template += 1
+        if self._template:
+            return
+        if tag == "svg":
+            self._svg += 1
+        if any(name == "inert" for name, _ in attrs):
+            self.inert = True
         hrefs = [value for name, value in attrs if name == "href"]
         if tag == "base" and hrefs:
             self.base_href = True
+        if not hrefs and tag == "a" and self._svg:
+            hrefs = [value for name, value in attrs if name == "xlink:href"]
         if tag in LINK_TAGS and hrefs and hrefs[0] is not None:
             self.hrefs.append(hrefs[0])
+
+    def handle_startendtag(self, tag, attrs):
+        # The HTML parser ignores a self-closing slash on an HTML element (so <template/> still opens a
+        # template) and honours it on a foreign one such as <svg/>.
+        self.handle_starttag(tag, attrs)
+        if tag == "svg" and not self._template:
+            self._svg -= 1
+
+    def handle_endtag(self, tag):
+        if tag == "template" and self._template:
+            self._template -= 1
+        elif tag == "svg" and self._svg and not self._template:
+            self._svg -= 1
+
+
+# WHATWG URL parsing pieces for a reference resolved against https://<host>/: a scheme, the ASCII tab and
+# newline the parser removes anywhere, the C0 controls and space it strips at both ends, and the dot segments.
+_SCHEME_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*):")
+_TAB_NEWLINE_RE = re.compile(r"[\t\n\r]")
+_C0_SPACE = "".join(chr(code) for code in range(0x21))
+_PLAIN_HOST_RE = re.compile(r"[a-z0-9.\-]+")
+_BRACKET_HOST_RE = re.compile(r"\[[0-9a-f:.]+\]")
+
+
+def _is_dot(segment, count):
+    """Whether a path segment is a single (count 1) or double (count 2) dot segment, %2e forms included."""
+    return segment.lower().replace("%2e", ".") == "." * count
 
 
 def home_link_path(href, host):
     """The URL path an href on the root's Home page (https://<host>/) links on the root's own origin, or None
-    for a link elsewhere. Every relative form resolves against Home's own URL as RFC 3986 section 5 (Python's
-    urljoin) does: a path-relative href (about/, ./about/, ../about/), a root-relative one (/about/), a
-    query-only or fragment-only one, and a protocol-relative one (//<host>/about/). The origin matches when the
-    scheme is https, the host is <host> in any letter case, the port is absent or 443, and there is no user
-    information. The ?query and #fragment are dropped, and a trailing index.html names its directory."""
-    url = urllib.parse.urljoin("https://{}/".format(host), href.strip(" \t\n\r\f"))
-    try:
-        parts = urllib.parse.urlsplit(url)
-        port = parts.port
-    except ValueError:
-        return None
-    if (parts.scheme != "https" or parts.hostname != host.lower() or port not in (None, 443)
-            or parts.username is not None or parts.password is not None):
-        return None
-    path = parts.path or "/"
+    for a link elsewhere or an href a browser fails to parse; CannotEvaluate for a form resolved here without
+    confidence. The href is resolved as the WHATWG URL standard does for the https scheme (not as RFC 3986):
+    C0 controls and spaces are stripped at both ends and every ASCII tab and newline is removed; a backslash
+    counts as a slash; an href starting with two slashes or backslashes, or https: followed by them, has an
+    authority after every further leading slash and backslash (so ///about/ is the host "about"); https:
+    followed by anything else is relative; another scheme is elsewhere; a path-relative href (about/,
+    ./about/, ../about/), a root-relative one (/about/), and a query-only or fragment-only one resolve
+    against Home's path /. Dot segments (., .., %2e forms) are removed from every path, those of a reference
+    with a host included. The origin matches when the host is <host> in any letter case, the port is absent,
+    empty or 443, and there is no user information. The ?query and #fragment are dropped, and a trailing
+    index.html names its directory. Handled as elsewhere: another scheme, another plain ASCII host, a bracketed
+    IP literal, a port other than 443, user information, and an empty or non-numeric port or an empty host
+    (both parse failures). Residual, cannot-evaluate: a host carrying anything but ASCII letters, digits,
+    dots and hyphens (percent-encoding, non-ASCII or IDNA forms, which a browser maps), a malformed bracketed
+    host, and a path holding a percent sign (a server may decode it to a pending path)."""
+    ref = _TAB_NEWLINE_RE.sub("", href.strip(_C0_SPACE))
+    scheme = _SCHEME_RE.match(ref)
+    if scheme is not None:
+        if scheme.group(1).lower() != "https":
+            return None
+        ref = ref[scheme.end():]
+    rest = ref.replace("\\", "/")
+    if rest.startswith("//"):
+        rest = rest.lstrip("/")
+        end = min([index for index in (rest.find(mark) for mark in "/?#") if index != -1] + [len(rest)])
+        authority, rest = rest[:end], rest[end:]
+        if "@" in authority:
+            return None
+        if authority.startswith("["):
+            close = authority.find("]")
+            if close == -1 or _BRACKET_HOST_RE.fullmatch(authority[:close + 1].lower()) is None:
+                raise CannotEvaluate("Home link {!r}: malformed bracketed host".format(href))
+            return None
+        name, _, port = authority.partition(":")
+        if not name or re.fullmatch(r"[0-9]*", port) is None:
+            return None
+        if port not in ("", "443") and int(port) != 443:
+            return None
+        if _PLAIN_HOST_RE.fullmatch(name.lower()) is None:
+            raise CannotEvaluate("Home link {!r}: host {!r} needs mapping".format(href, name))
+        if name.lower() != host.lower():
+            return None
+        path = rest
+    elif rest.startswith("/"):
+        path = rest
+    else:
+        path = "/" + rest
+    for mark in "?#":
+        path = path.split(mark, 1)[0]
+    path = path or "/"
+    segments = []
+    pieces = path.split("/")[1:]
+    for position, segment in enumerate(pieces):
+        last = position == len(pieces) - 1
+        if _is_dot(segment, 2):
+            if segments:
+                segments.pop()
+            if last:
+                segments.append("")
+        elif _is_dot(segment, 1):
+            if last:
+                segments.append("")
+        else:
+            segments.append(segment)
+    path = "/" + "/".join(segments)
+    if "%" in path:
+        raise CannotEvaluate("Home link {!r}: percent-encoded path {!r}".format(href, path))
     if path.endswith("/index.html"):
         path = path[:-len("index.html")]
     return path
@@ -152,7 +246,9 @@ def home_unlinked(site_dir, host, pending, where="index.html"):
     html.parser and normalized by home_link_path, links a pending /x/ when its path is /x/ or /x (the same
     directory without its trailing slash). Every pending path when index.html does not exist.
     CannotEvaluate on an index.html that cannot be read (a dangling symlink included), is larger than
-    MAX_BYTES, is not UTF-8, or carries a <base href> (which would change how its relative links resolve)."""
+    MAX_BYTES, is not UTF-8, carries a <base href> (which would change how its relative links resolve) or an
+    inert attribute, or holds an href that home_link_path cannot resolve with confidence. A link inside a
+    <template> does not count (_HomeLinks)."""
     if not pending:
         return []
     home = Path(site_dir) / "index.html"
@@ -180,9 +276,14 @@ def home_unlinked(site_dir, host, pending, where="index.html"):
     parser.close()
     if parser.base_href:
         raise CannotEvaluate("{}: carries a <base href>, so its relative links cannot be resolved".format(where))
+    if parser.inert:
+        raise CannotEvaluate("{}: carries an inert attribute, whose inert subtree cannot be bounded".format(where))
     linked = set()
     for href in parser.hrefs:
-        path = home_link_path(href, host)
+        try:
+            path = home_link_path(href, host)
+        except CannotEvaluate as exc:
+            raise CannotEvaluate("{}: {}".format(where, exc)) from None
         if path is not None:
             linked.update((path, path if path.endswith("/") else path + "/"))
     return [path for path in pending if path not in linked]
@@ -575,6 +676,13 @@ def _fixture_cases():
         "site/index.html": '<a href="https://other.example/held/">Held</a>\n',
         "site/sitemap.xml": _sitemap("aiqt.ai", held_entries)}))
     check("held/foreign-link-not-home-link", _one_finding(result, "which Home does not link yet"), result)
+    # A malformed bracketed host reaches the gate's cannot-evaluate (exit 2), never a traceback.
+    try:
+        result = _scan_case(dict(held_page, **{"site/index.html": '<a href="https://[x/">H</a>\n'}))
+    except Exception as exc:
+        result = "raised: {!r}".format(exc)
+    check("held/malformed-href-cannot-evaluate", isinstance(result, tuple) and result[0] == []
+          and len(result[1]) == 1 and "site/index.html: Home link" in result[1][0], result)
 
     # The Home link forms one at a time, through home_unlinked on a lone index.html: each real <a> or <area>
     # link to /held/ on the root's own origin counts, whatever its quoting, case, relative form, port 443,
@@ -590,6 +698,9 @@ def _fixture_cases():
                 return home_unlinked(tmp, "aiqt.ai", ("/held/",))
             except CannotEvaluate as exc:
                 return "cannot evaluate: " + str(exc)
+            except Exception as exc:
+                # A crash fails its row instead of aborting the suite.
+                return "raised: {!r}".format(exc)
 
     for name, body in (("home/root-relative-query", '<a href="/held/?x=1">H</a>'),
                        ("home/relative", '<a href="held/">H</a>'),
@@ -604,7 +715,21 @@ def _fixture_cases():
                        ("home/uppercase-tag", '<A HREF="/held/">H</A>'),
                        ("home/port-443", '<a href="https://aiqt.ai:443/held/">H</a>'),
                        ("home/uppercase-host", '<a href="https://AIQT.ai/held/">H</a>'),
-                       ("home/area", '<map name="m"><area href="/held/" alt="H"></map>')):
+                       ("home/area", '<map name="m"><area href="/held/" alt="H"></map>'),
+                       ("home/absolute-dot-segments", '<a href="https://aiqt.ai/one/../held/">H</a>'),
+                       ("home/protocol-relative-dot-segments", '<a href="//aiqt.ai/one/./../held/">H</a>'),
+                       ("home/encoded-dot-segments", '<a href="https://aiqt.ai/one/%2E%2e/held/">H</a>'),
+                       ("home/backslash-root-relative", '<a href="\\held\\">H</a>'),
+                       ("home/backslash-protocol-relative", '<a href="\\\\aiqt.ai\\held\\">H</a>'),
+                       ("home/https-scheme-relative", '<a href="https:held/">H</a>'),
+                       ("home/svg-xlink-href",
+                        '<svg><a xlink:href="/held/"><text>H</text></a></svg>'),
+                       ("home/whitespace-around-href", '<a href=" \n/held/\t ">H</a>'),
+                       ("home/tab-inside-href", '<a href="/he\tld/">H</a>'),
+                       ("home/first-href-wins", '<a href="/held/" href="/other/">H</a>'),
+                       ("home/valueless-href-skipped", '<a href>H</a><a href="/held/">H</a>'),
+                       ("home/template-closed-then-link",
+                        '<template><a href="/other/">O</a></template><a href="/held/">H</a>')):
         got = home_case(body)
         check(name, got == [], got)
     for name, body in (("home/comment-not-link", '<!-- <a href="/held/">H</a> -->'),
@@ -615,14 +740,29 @@ def _fixture_cases():
                        ("home/other-port-not-own-origin", '<a href="https://aiqt.ai:8443/held/">H</a>'),
                        ("home/userinfo-not-own-origin", '<a href="https://u@aiqt.ai/held/">H</a>'),
                        ("home/deeper-path-not-link", '<a href="/held/x/">H</a>'),
-                       ("home/missing-holds", None)):
+                       ("home/missing-holds", None),
+                       ("home/template-not-link", '<template><a href="/held/">H</a></template>'),
+                       ("home/self-closing-template-not-link", '<template/><a href="/held/">H</a>'),
+                       ("home/triple-slash-not-link", '<a href="///held/">H</a>'),
+                       ("home/xlink-href-outside-svg-not-link", '<a xlink:href="/held/">H</a>'),
+                       ("home/valueless-href-not-link", '<a href>H</a>'),
+                       ("home/out-of-range-port-not-link", '<a href="https://aiqt.ai:99999/held/">H</a>'),
+                       ("home/non-numeric-port-not-link", '<a href="https://aiqt.ai:x/held/">H</a>')):
         got = home_case(body)
         check(name, got == ["/held/"], got)
     for name, body, needle in (("home/dangling-symlink-cannot-evaluate", "dangling symlink", "symlink to nothing"),
                                ("home/oversized-cannot-evaluate", " " * (MAX_BYTES + 1), "larger than"),
                                ("home/not-utf8-cannot-evaluate", b'<a href="/held/">\xff</a>', "not UTF-8"),
                                ("home/base-href-cannot-evaluate", '<base href="/x/"><a href="held/">H</a>',
-                                "<base href>")):
+                                "<base href>"),
+                               ("home/malformed-bracket-host-cannot-evaluate", '<a href="https://[x/">H</a>',
+                                "malformed bracketed host"),
+                               ("home/inert-attribute-cannot-evaluate", '<div inert><a href="/held/">H</a></div>',
+                                "inert attribute"),
+                               ("home/percent-host-cannot-evaluate", '<a href="https://aiqt%2Eai/held/">H</a>',
+                                "needs mapping"),
+                               ("home/percent-path-cannot-evaluate", '<a href="/h%65ld/">H</a>',
+                                "percent-encoded path")):
         got = home_case(body)
         check(name, isinstance(got, str) and got.startswith("cannot evaluate: ") and needle in got, got)
 
@@ -667,9 +807,11 @@ def _self_test():
           "unexpected urlset child and a <url> without exactly one <loc> and one <lastmod> are "
           "cannot-evaluate; an unrecognized argument exits 2; the size bound holds one byte under, at and "
           "over; a page held for its Home link fails when listed before Home links it and when missing "
-          "after; Home's <a> and <area> links count in every own-origin form, while a comment, a data-href, "
-          "script text, a <link> and another origin do not; a Home that is a dangling symlink, oversized, not "
-          "UTF-8 or carries a <base href> is cannot-evaluate; the live tree passes and lists no held page)".format(
+          "after; Home's <a> and <area> links count in every own-origin form (dot segments, backslashes and an "
+          "SVG xlink:href included), while a comment, a data-href, script text, a <link>, template content, "
+          "///x/ and another origin do not; a Home that is a dangling symlink, oversized, not UTF-8, carries a "
+          "<base href> or an inert attribute, or holds a malformed bracketed host, a host needing mapping or a "
+          "percent-encoded path is cannot-evaluate; the live tree passes and lists no held page)".format(
               len(EXECUTED)))
     return 0
 

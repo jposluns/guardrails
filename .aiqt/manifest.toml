@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "4498f96d91325e33af1c232e03864d19bb92e1bb7d6aa15c4d0290b88bb8ec22"
+tree-sha256 = "51c5f131fc5faf6e4dbfa48058a7e41d2072af0bf6108d3ad8d4747f0c3e1610"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4187,8 +4187,8 @@ sha256 = "00215f3e3cdd2f80849878585a67aad4fbed3bfbab255edfc333a9752e57dbe0"
 
 [[sources]]
 path = "tools/check_sitemap.py"
-bytes = 35554
-sha256 = "f6088968aee44e5b953f0805da575999ba7ec51380701b20230c0fce415b331a"
+bytes = 43978
+sha256 = "a05d25d2375fbde7fc6c42aa717d98e31f753712e2a54adab93a9ad9368949c2"
 
 [[sources]]
 path = "tools/check_sized_instructions.py"
@@ -4287,8 +4287,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 522993
-sha256 = "b304e4e3a5a0dfc5d160aa5f676d8ec2f4042b22c5525cc93a6e54eb2c0f27dd"
+bytes = 524241
+sha256 = "46f4520e641bb6d5c7f961eb6885391a13f231d6239b66fd80b09f0b12bebc46"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
@@ -4472,8 +4472,8 @@ sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 376076
-sha256 = "95839ce7ded4f73b55cedb0d29b09e548afe11b6c73ba795c82a6a27e2ce0e97"
+bytes = 376923
+sha256 = "868561af005269e4637e0827f9658e1a1c948b21eef53cb7cec4cad083d6aa18"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
