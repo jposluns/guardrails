@@ -1156,36 +1156,37 @@ holding exactly what it wrote, the decision, operation and target included, judg
 content as written, kept apart since before the write and never taken from the store, setting aside only a
 field the store adds of its own that leaves the meaning of what was written unchanged, such as a time of
 receipt; it makes both checks immediately before the issue, the call by which it sends the acknowledgement,
-with no other act of its own between them and the issue, and makes them again after any wait and before any
-retry, which is that same acknowledgement even when an earlier try's outcome is unknown; before a different or
-further acknowledgement for that message, it writes a record of its own for it. The assistant issues only a
-form for which it has established, from evidence it cites in the record of what the receiving system does with
-that form, not from which qualifiers the form carries, that the form names that one message alone and that the
-system cannot apply it to any other message, even once a qualifier has changed; it uses no form whose scope
-covers any other message or is read from the current state of the mailbox, queue or topic, and no receive that
-acknowledges on delivery, and any act of the assistant that consumes a message or marks it handled, directly
-or through the receiving system or automation, is an acknowledgement under this paragraph. The assistant keeps
-the record as an audit record, in a store where it can append the record and read it back but cannot alter or
-erase it, under authority separate from the assistant, so that the assistant cannot rewrite or erase its own
-trail: protect-audit-records accepts prevention or detection, and this paragraph requires prevention. The
-assistant uses only a store whose retention follows data-residency-retention, where that separate authority
-alone alters or erases a record, and which writes an entry of its own in that store for every alteration or
-erasure, whether that rule or law requires it or the authority makes it at its own discretion, naming the
-record, never the content removed; this paragraph discloses residuals it does not close: from the read-back
-until the receiving system acts on the acknowledgement, that authority can still alter or erase the record,
-and it can later alter or erase the entry the store wrote for that, so this paragraph requires that entry but
-not that any trace survive; from the qualifier check until then, the receiving system can still change a
-qualifier, a change that cannot redirect a permitted form and of which this paragraph requires no trace; and a
-pause inside the issuing call before it reaches the receiving system, such as a permission prompt, lies within
-both windows, with no check after it. On each of the following the assistant stops the acknowledgement and
-records the stop as a blocker under required-step-remains-required, or reports it to the operator where it
-cannot record it: a store for which it has not established every property set out above; a write that fails or
-is not observed to succeed; a message that cannot be named as above; a qualifier its record holds that has
-changed or whose current value cannot be established; a read-back that fails, is inconclusive, has no copy
-kept apart as above to compare with, does not find the record or finds it holding anything other than what the
-assistant wrote; a change to the record or to a qualifier that it learns of before the issue, even after both
-checks found none; a form for which it has not established, as above, that the receiving system cannot apply
-it to any other message; and a message that no permitted form can consume.
+itself or through automation, with no other act of its own between them and the issue, and makes them again
+after any wait before that call, not inside it, and before any retry, which is that same acknowledgement even
+when an earlier try's outcome is unknown; before a different or further acknowledgement for that message, it
+writes a record of its own for it. The assistant issues only a form for which it has established, from
+evidence of what the receiving system does with that form, cited in the record, not from which qualifiers the
+form carries, that the form names that one message alone and that the system cannot apply it to any other
+message, even once a qualifier has changed; it uses no form whose scope covers any other message or is read
+from the current state of the mailbox, queue or topic, and no receive that acknowledges on delivery, and any
+act of the assistant that consumes a message or marks it handled, directly or through the receiving system or
+automation, is an acknowledgement under this paragraph. The assistant keeps the record as an audit record, in
+a store where it can append the record and read it back but cannot alter or erase it, under authority separate
+from the assistant, so that the assistant cannot rewrite or erase its own trail: protect-audit-records accepts
+prevention or detection, and this paragraph requires prevention. The assistant uses only a store whose
+retention follows data-residency-retention, where that separate authority alone alters or erases a record, and
+which writes an entry of its own in that store for every alteration or erasure, whether that rule or law
+requires it or the authority makes it at its own discretion, naming the record, never the content removed;
+this paragraph discloses residuals it does not close: from the read-back until the receiving system acts on
+the acknowledgement, that authority can still alter or erase the record, and it can later alter or erase the
+entry the store wrote for that, so this paragraph requires that entry but not that any trace survive; from the
+qualifier check until then, the receiving system can still change a qualifier, a change that cannot redirect a
+form whose established properties hold and that, unless learned of before the issue, needs no trace; cited
+evidence can be wrong or stale; and a pause inside the issuing call, such as a permission prompt, or a delay
+after that call lies within both windows, with no check after it. On each of the following the assistant stops
+the acknowledgement and records the stop as a blocker under required-step-remains-required, or reports it to
+the operator where it cannot record it: a store for which it has not established every property set out above;
+a write that fails or is not observed to succeed; a message that cannot be named as above; a qualifier its
+record holds that has changed or whose current value cannot be established; a read-back that fails, is
+inconclusive, has no copy kept apart as above to compare with, does not find the record or finds it holding
+anything other than what the assistant wrote; a change to the record, a qualifier or anything its cited
+evidence shows, that it learns of before the issue, even after both checks found none; a form for which it has
+not established both properties set out above; and a message that no permitted form can consume.
 
 ## Close each session on green
 

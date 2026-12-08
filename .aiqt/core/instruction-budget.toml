@@ -370,12 +370,28 @@
 #                        text; every recfst row carries the new source digest): measured PACK 147319 at f7accdf8
 #                        -> 147864 with this change (+545 units); rule files 130696 -> 131241; managed block 360
 #                        and file headers 16263 unchanged. The ratchet is set to the measured PACK.
+#                        Raised 147864 -> 147979 on 2026-12-08 under the same authorization of 2026-11-08 (raises
+#                        up to 148000), when the records-first consume paragraph came to make both checks again
+#                        after a wait before the issuing call, not inside it; to count a call that acts through
+#                        automation as the issue and disclose a delay after that call; to say that a qualifier
+#                        change cannot redirect a form whose established properties hold and needs no trace
+#                        unless learned of before the issue, and to disclose that cited evidence can be wrong or
+#                        stale; to stop on a change to what cited evidence shows, learned of before the issue,
+#                        and on a form lacking either established property; and to set off the cited-evidence
+#                        clause (recfst.12, recfst.13, recfst.16 and recfst.17 reworded; recfst.14 and recfst.15
+#                        keep their words, rewrapped; recfst.1 to recfst.11 keep their text; every recfst row
+#                        carries the new source digest): measured PACK 147864 at 892bfca6 -> 147979 with this
+#                        change (+115 units); rule files 131241 -> 131356; managed block 360 and file headers
+#                        16263 unchanged. The ratchet is set to the measured PACK. The entry above also omitted
+#                        two changes of its own: both disclosed windows came to end when the receiving system
+#                        acts on the acknowledgement instead of at the issue, and the clause "unless the
+#                        assistant detects it, which is then a stop below" was removed.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 147864
+ratchet = 147979
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"
