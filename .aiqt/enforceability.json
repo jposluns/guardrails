@@ -577,10 +577,20 @@
       "family": "aiqt",
       "gates": [],
       "githooks": [],
-      "hooks": [],
+      "hooks": [
+        {
+          "class": "c",
+          "default": "block",
+          "event": "PreToolUse",
+          "id": "ask-preload-verify",
+          "matcher": "AskUserQuestion",
+          "platform": "claude-code",
+          "residue": "Registry-scoped (deccls, step 1 of the ask-preload-verify seed): inert with no registry at the session cwd's git-resolved toplevel, and inert when the registry declares no record.pending_decisions. A registry that is present but cannot be read, a record block that is present and not a table, a record.pending_decisions value that is not a non-empty string, and a declared pending-decisions record that cannot be read in full (missing, not a regular file such as a FIFO, a device or a directory, opened without waiting for a writer, or larger than the 65536-byte bound) each DENY the question, naming the reason. It never asks: every outcome is a deny or a silent allow. Where a pending-decisions record is declared and read, the question text of an entry of the questions list must carry exactly one line 'ASK-PRELOAD searched=<store>[,<store>...] terms=<term>[|<term>...]' and any number of lines 'ASK-PRELOAD hit=<decision id> cite' or 'ASK-PRELOAD hit=<decision id> dismiss:<reason>'. A missing or second searched line, an ASK-PRELOAD line in neither shape (an 'ASK-PRELOAD observed=' line is accepted and not read), no nonempty term, or one decision id given two different dispositions denies (H1). The hook then runs the search itself (H3): every line of the record holding a decision id at the row-id position the stop guard reads ('<id>:' or '| <id> |', look-alike hyphens read as ASCII) whose case-folded text contains a case-folded term is a matching row, and a matching row whose id no hit line names denies, the deny naming up to ten such rows and one matching term for each. Each deny appends a guard-events row naming decision ids only, never the question text or the terms; a failed append adds a short recording-failure warning to the deny reason and the banner while the deny stands. RESIDUALS this hook cannot see: whether the terms are the subject's key terms (a synonym, or a term the record spells differently, passes); decision text on a line with no row id (a continuation line) and a row whose id is not an uppercase-prefixed decision id such as D-12, neither of which is searched; whether the searched list names the stores the registry declares; every store other than record.pending_decisions (decided_steps, notes logs and undeclared stores are not searched); whether a cited row comes from a record the assistant can write; whether a dismissal reason is sound; whether the question carries a current observation of the state it concerns, or one newer than the rows it cites; and a question raised outside the AskUserQuestion tool, any other question tool and plain assistant text included. The pack reads the questions list of the AskUserQuestion input; the per-question question field is the shape the pack's own test payloads use, so a platform input carrying its text under another field reads as no trailer and is denied. Whether the platform honours a PreToolUse deny on AskUserQuestion is unverified platform behaviour. DEADLINE: main() gives this check 8 seconds (the 10-second hook timeout less 2), counted from before its payload read, and fails closed with exit 2 when it has not decided by then; no timing for this check has been recorded yet."
+        }
+      ],
       "previews": [],
       "source": ".aiqt/core/rules/progr-decision.md",
-      "status": "prose-only"
+      "status": "hook-linked"
     },
     {
       "corpus-id": "dfdpth",

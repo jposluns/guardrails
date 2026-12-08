@@ -27116,6 +27116,8 @@ def _orch_registry(root, nofollow=False, files=_ORCH_REGISTRY_FILES):
     to that XDG default and reads the write-scope declaration there, so a declaration present at the XDG
     default ARMS slice confinement on an ABSENT registry (by design: the harness writes the declaration);
     _companion_stores yields no stores, so cross-repo writes deny exactly as with no stores declared.
+    ask_preload_verify ALLOWS (inert) on 'absent' but, unlike orch_ask_guard, DENIES on 'bad': a registry
+    it cannot read may declare a pending-decisions record it cannot search.
     orch_truncation_guard does not scope through this loader (its own ancestor walk unioned with the git
     toplevel decides its scope, and its opt-in registry-required mode denies an absent registry).
     review_dispatch_pin (_rdp_scope) reads each registry file on its own and skips an absent one, so its
@@ -29425,6 +29427,171 @@ def _orch_ask_attended(data, reg, root):
     if tail:
         # a clean ALLOW whose spoof or checkpoint record FAILED still surfaces it (never a silent None)
         return _allow_note("AIQT guardrail:" + tail)
+    return _allow()
+
+
+# ask-preload-verify (deccls, step 1: H1 trailer and H3 hook-run search). The registry statuses that leave
+# the hook inert: only a registry that is genuinely not present; a present registry that cannot be read is a
+# cannot-evaluate deny, because it may declare a pending-decisions record the hook cannot search.
+_APV_INERT_REGISTRY = frozenset(("absent",))
+_APV_ID = "(" + _ORCH_DECISION_ID_RE.pattern[1:-1] + ")"
+_APV_ROW_RE = re.compile(_ORCH_PENDING_ROW_ID.format(_APV_ID))  # two groups: the table cell or the "id:" form
+_APV_PREFIX = "ASK-PRELOAD"
+_APV_HEAD_RE = re.compile(r"^ASK-PRELOAD searched=([^\s,]+(?:,[^\s,]+)*) terms=([^|\t]+(?:\|[^|\t]+)*)[ \t]*$")
+_APV_HIT_RE = re.compile(r"^ASK-PRELOAD hit=" + _APV_ID + r" (cite|dismiss:[ \t]*\S.*?)[ \t]*$")
+_APV_OBSERVED_RE = re.compile(r"^ASK-PRELOAD observed=\S")  # reserved for step 2 (H4): accepted, not judged
+_APV_FIX = ("Search the decision record by the subject's key terms, then put in the question text one line "
+            "'ASK-PRELOAD searched=<store>[,<store>...] terms=<term>[|<term>...]' and, for each matching "
+            "row, one line 'ASK-PRELOAD hit=<decision id> cite' or 'ASK-PRELOAD hit=<decision id> "
+            "dismiss:<reason>', then re-issue the question.")
+
+
+def _apv_store_text(reg, root):
+    """The declared pending-decisions record for ask_preload_verify: (text, None) when it was read in full,
+    (None, None) when the registry declares no record.pending_decisions (nothing to search), and
+    (None, detail) for a cannot-evaluate: a record block that is not a table, a value _orch_path refuses, a
+    record _orch_record_surface_read cannot read (a FIFO, a device or a directory included, opened without
+    waiting), or one larger than _ORCH_BARRIER_MAX_BYTES. The text has CR and CRLF read as LF and
+    look-alike hyphens read as ASCII, as the stop guard's row counting reads them."""
+    undeclared = object()
+    rec, finding = _orch_record_block(reg)
+    if finding is not None:
+        return (None, finding)
+    value = rec.get("pending_decisions", undeclared)
+    if value is undeclared:
+        return (None, None)
+    path = _orch_path(root, value)
+    if not path:
+        return (None, _orch_record_unusable("pending_decisions", value))
+    data, detail = _orch_record_surface_read(path)
+    if detail is not None:
+        return (None, "the declared pending-decisions record cannot be read ({}): cannot-evaluate".format(
+            _orch_clip(detail, _ORCH_NAMED_REASON_MAX)))
+    if len(data) > _ORCH_BARRIER_MAX_BYTES:
+        return (None, "the declared pending-decisions record is larger than the {}-byte bound: "
+                      "cannot-evaluate".format(_ORCH_BARRIER_MAX_BYTES))
+    return (_orch_record_surface_text(data).translate(_ORCH_HYPHEN_FOLD), None)
+
+
+def _apv_trailer(tool_input):
+    """H1: read the ASK-PRELOAD trailer from the question string of each entry of the questions list:
+    ({'terms': [case-folded term, ...], 'hits': {decision id: 'cite' or 'dismiss'}}, None), or (None,
+    problem). An input with no questions list, or entries with no string question, reads as no trailer.
+    Exactly one searched line is required; every other ASK-PRELOAD line must be a hit line or an observed
+    line (reserved for step 2, accepted and not read); at least one nonempty term is required; one decision
+    id given two different dispositions is a problem."""
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    lines = []
+    for entry in questions if isinstance(questions, list) else []:
+        text = entry.get("question") if isinstance(entry, dict) else None
+        if not isinstance(text, str):
+            continue
+        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+            line = line.strip().translate(_ORCH_HYPHEN_FOLD)
+            if line.startswith(_APV_PREFIX):
+                lines.append(line)
+    if not lines:
+        return (None, "the question carries no ASK-PRELOAD trailer")
+    heads, hits = [], {}
+    for line in lines:
+        head = _APV_HEAD_RE.match(line)
+        if head:
+            heads.append(head)
+            continue
+        hit = _APV_HIT_RE.match(line)
+        if hit:
+            rid, disposition = hit.group(1), ("cite" if hit.group(2) == "cite" else "dismiss")
+            if hits.get(rid, disposition) != disposition:
+                return (None, "decision {} is both cited and dismissed".format(
+                    _orch_clip(rid, _ORCH_NAMED_ID_MAX)))
+            hits[rid] = disposition
+            continue
+        if _APV_OBSERVED_RE.match(line):
+            continue
+        return (None, "an ASK-PRELOAD line is in no accepted shape: {}".format(
+            _orch_clip(line, _ORCH_NAMED_REASON_MAX)))
+    if len(heads) != 1:
+        return (None, "the trailer carries {} 'ASK-PRELOAD searched=' lines; exactly one is required".format(
+            len(heads)))
+    terms = [t.strip().casefold() for t in heads[0].group(2).split("|") if t.strip()]
+    if not terms:
+        return (None, "the searched line names no nonempty term")
+    return ({"terms": terms, "hits": hits}, None)
+
+
+def _apv_answered(trailer):
+    """The decision ids the question cites or dismisses."""
+    return set(trailer["hits"])
+
+
+def _apv_unanswered_rows(text, trailer):
+    """H3: [(decision id, term)] in record order, one entry per id, for each line of the record holding a
+    decision id at the row-id position (_ORCH_PENDING_ROW_ID) whose case-folded text contains a case-folded
+    term, when _apv_answered does not hold that id."""
+    answered, out, seen = _apv_answered(trailer), [], set()
+    for line in text.split("\n"):
+        m = _APV_ROW_RE.match(line)
+        if not m:
+            continue
+        rid = m.group(1) or m.group(2)
+        low = line.casefold()
+        term = next((t for t in trailer["terms"] if t in low), None)
+        if term is not None and rid not in answered and rid not in seen:
+            seen.add(rid)
+            out.append((rid, term))
+    return out
+
+
+def _apv_deny(root, reason, event_detail):
+    """The ask_preload_verify deny: its guard-events row carries event_detail (decision ids only, never the
+    question text or the terms); a failed append adds the recording-failure warning to the reason and the
+    banner while the deny stands."""
+    tail = _orch_warn_tail(_orch_event_warn(root, "ask-preload", "deny", event_detail))
+    return _deny("AskUserQuestion BLOCKED (ask-preload-verify, deccls): " + reason + tail,
+                 "AIQT guardrail: denied a question that does not show its search of the decision record."
+                 + tail)
+
+
+def ask_preload_verify(data):
+    """deccls at the AskUserQuestion boundary, step 1: H1 (the question carries a readable ASK-PRELOAD
+    trailer) and H3 (the hook runs the search itself over the declared pending-decisions record, and a
+    matching row the trailer neither cites nor dismisses denies). Deny-only: it never asks. Inert with no
+    registry or no declared record.pending_decisions; a present registry that cannot be read, or a declared
+    record that cannot be read in full, denies as a cannot-evaluate."""
+    if data.get("tool_name") != "AskUserQuestion":
+        return _allow()
+    root = _orch_root(data)
+    if root is None:
+        return _allow()
+    status, reg = _orch_registry(root)
+    if status in _APV_INERT_REGISTRY:
+        return _allow()
+    if status != "ok":
+        return _apv_deny(root, "the orchestration registry cannot be read ({}), so the decision record it "
+                               "may declare cannot be searched: cannot-evaluate. Repair the registry, then "
+                               "re-issue the question.".format(_orch_clip(reg, _ORCH_NAMED_REASON_MAX)),
+                         "cannot-evaluate: registry unreadable")
+    text, detail = _apv_store_text(reg, root)
+    if text is None and detail is None:
+        return _allow()
+    if detail is not None:
+        return _apv_deny(root, detail + ". Repair the registry or the declared record, then re-issue the "
+                                        "question.", "cannot-evaluate: pending-decisions record")
+    tool_input = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    trailer, problem = _apv_trailer(tool_input)
+    if problem is not None:
+        return _apv_deny(root, "H1: " + problem + ". " + _APV_FIX, "H1")
+    rows = _apv_unanswered_rows(text, trailer)
+    if rows:
+        named = rows[:_ORCH_MAX_NAMED]
+        more = len(rows) - len(named)
+        listed = "; ".join("{} (term '{}')".format(_orch_clip(rid, _ORCH_NAMED_ID_MAX),
+                                                   _orch_clip(term, _ORCH_NAMED_ID_MAX))
+                           for rid, term in named)
+        return _apv_deny(root, "H3: the declared pending-decisions record holds rows that match a searched "
+                               "term and that the question neither cites nor dismisses: {}{}. {}".format(
+                                   listed, " and {} more".format(more) if more > 0 else "", _APV_FIX),
+                         "H3 rows " + ",".join(_orch_clip(rid, _ORCH_NAMED_ID_MAX) for rid, _t in named))
     return _allow()
 
 
@@ -55991,6 +56158,7 @@ HANDLERS = {
     "orch_teammate_idle": orch_teammate_idle,
     "orch_yield_tool": orch_yield_tool,
     "orch_ask_guard": orch_ask_guard,
+    "ask_preload_verify": ask_preload_verify,
     "orch_truncation_guard": orch_truncation_guard,
     "orch_untracked_wait_loop": orch_untracked_wait_loop,
     "orch_dispatch_ledger": orch_dispatch_ledger,
@@ -56045,6 +56213,7 @@ HANDLER_EVENT = {
     "orch_teammate_idle": "TeammateIdle",
     "orch_yield_tool": PRETOOL,
     "orch_ask_guard": PRETOOL,
+    "ask_preload_verify": PRETOOL,
     "orch_truncation_guard": PRETOOL,
     "orch_untracked_wait_loop": PRETOOL,
     "orch_dispatch_ledger": "PostToolUse",

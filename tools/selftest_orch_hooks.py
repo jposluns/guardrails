@@ -21939,6 +21939,74 @@ def _stop_state_and_lease_hold_cases(tmp):
     write()
 
 
+def _ask_preload_cases(tmp, hooks=aiqt_hooks):
+    """ask-preload-verify (deccls, step 1) rows A1, A3, A4 and A8 of the seed, each run against the real
+    handler and against an in-process mutant that reverts the part of the hook the row exists to pin (the
+    mutant restored in a finally): A1 the H1 trailer read, A3 the H3 search, A4 the acceptance of a dismissal,
+    A8 the scope test that keeps the hook inert with no registry."""
+
+    def ask(root, text):
+        return hooks.ask_preload_verify({"hook_event_name": "PreToolUse", "cwd": str(root), "session_id": "s1",
+                                         "tool_name": "AskUserQuestion",
+                                         "tool_input": {"questions": [{"question": text}]}})
+
+    def reason(result):
+        _c, obj, _e = result
+        if isinstance(obj, dict) and isinstance(obj.get("hookSpecificOutput"), dict):
+            return obj["hookSpecificOutput"].get("permissionDecisionReason", "")
+        return ""
+    searched = "Re-enable the sandbox?\nASK-PRELOAD searched=pending_decisions terms=sandbox"
+    # A1: a declared record and a question with no trailer denies (H1).
+    f = Fixture(tmp, "apv-no-trailer")
+    f.pending.write_text("D-9: keep the sandbox on\n", encoding="utf-8")
+    result = ask(f.root, "Re-enable the sandbox?")
+    check("apv/no-trailer-denies", (_verdict(result), "H1" in reason(result)), ("deny", True))
+    real = hooks._apv_trailer
+    hooks._apv_trailer = lambda ti: ({"terms": ["zz"], "hits": {}}, None)
+    try:
+        check("apv/no-trailer-denies-mutant", _verdict(ask(f.root, "Re-enable the sandbox?")), "allow")
+    finally:
+        hooks._apv_trailer = real
+    # A3: a row matching a searched term that the trailer neither cites nor dismisses denies, naming the
+    # row and the term (H3).
+    f = Fixture(tmp, "apv-uncited")
+    f.pending.write_text("D-9: keep the sandbox on\n", encoding="utf-8")
+    result = ask(f.root, searched)
+    check("apv/uncited-match-denies-names-row",
+          (_verdict(result), "D-9" in reason(result), "sandbox" in reason(result)), ("deny", True, True))
+    real = hooks._apv_unanswered_rows
+    hooks._apv_unanswered_rows = lambda text, tr: []
+    try:
+        check("apv/uncited-match-denies-mutant", _verdict(ask(f.root, searched)), "allow")
+    finally:
+        hooks._apv_unanswered_rows = real
+    # A4: each matching row dismissed or cited allows (no over-fire); the table-row form is read too.
+    f = Fixture(tmp, "apv-answered")
+    f.pending.write_text("D-9: keep the sandbox on\n| D-12 | sandbox dropped for distinct-UID admission |\n",
+                         encoding="utf-8")
+    answered = searched + "\nASK-PRELOAD hit=D-9 dismiss:superseded by D-12\nASK-PRELOAD hit=D-12 cite"
+    check("apv/dismissed-and-cited-allows", _verdict(ask(f.root, answered)), "allow")
+    real = hooks._apv_answered
+    hooks._apv_answered = lambda tr: {i for i, d in tr["hits"].items() if d == "cite"}
+    try:
+        result = ask(f.root, answered)
+        check("apv/dismissed-and-cited-allows-mutant", (_verdict(result), "D-9" in reason(result)),
+              ("deny", True))
+    finally:
+        hooks._apv_answered = real
+    # A8: no registry at the git toplevel leaves the hook inert.
+    bare = tmp / "apv-bare"
+    bare.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main", str(bare)], check=True, capture_output=True, timeout=30)
+    check("apv/no-registry-inert", _verdict(ask(bare, "Re-enable the sandbox?")), "allow")
+    real = hooks._APV_INERT_REGISTRY
+    hooks._APV_INERT_REGISTRY = frozenset()
+    try:
+        check("apv/no-registry-inert-mutant", _verdict(ask(bare, "Re-enable the sandbox?")), "deny")
+    finally:
+        hooks._APV_INERT_REGISTRY = real
+
+
 def main(report_path=None):
     if report_path is not None:
         # The execution report is finalized at interpreter exit, after this run's cleanup
@@ -21975,6 +22043,7 @@ def _main_isolated(report_path=None):
         _decided_steps_cases(tmp)
         _stop_unreadable_input_cases(tmp)
         _stop_state_and_lease_hold_cases(tmp)
+        _ask_preload_cases(tmp)
         # ---------- component 1: the stop guard ----------
         f = Fixture(tmp, "stop")
         stop = lambda: aiqt_hooks.orch_stop_guard(f.payload("Stop"))
