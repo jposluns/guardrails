@@ -11238,11 +11238,13 @@ def self_test(report_path=None):
         t1_refuse_lines = t1_refuse_printed.getvalue().splitlines()
         # T1 is ADVISORY: exit 0, no finding line of its own, one WARN at the end of the OK summary line; and with
         # a refusal from another rule, the exit code is that rule's and the WARN ends the REFUSE line
+        # the finding lines begin with the brief path, so the temp directory is removed before looking for T1
         check("t1/main-refuse-line",
               (t1_code, len(t1_lines), t1_lines[-1].startswith("OK: family alpha"),
                t1_lines[-1].endswith(t1_warn_text), t1_lines[-1].count("WARN T1"),
                t1_refuse_code, t1_refuse_lines[-1].startswith("REFUSE: family gamma"),
-               t1_refuse_lines[-1].endswith(t1_warn_text), any("T1" in line for line in t1_refuse_lines[:-1])),
+               t1_refuse_lines[-1].endswith(t1_warn_text),
+               any("T1" in line.replace(str(t1_tmp), "") for line in t1_refuse_lines[:-1])),
               (EXIT_OK, 1, True, True, 1, EXIT_REFUSE, True, True, False))
     finally:
         shutil.rmtree(t1_tmp, ignore_errors=True)
