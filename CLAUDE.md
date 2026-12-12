@@ -37,7 +37,7 @@ what is particular to this repo (and has no source rule) lives here.
 - **Confirmed defects are recorded.** Every confirmed defect gets a row in the operational
   `open-findings` register the moment it is confirmed, and leaves only via FIXED, ROUTED, REFUTED, or
   ACCEPTED. Severity is graded after the fix decision.
-- **Verification floor.** The first review round and the gate use two model families; fix rounds
+- **Verification floor.** The first round of review and the gate use two model families; fix rounds
   between them use one. Each fix round has a fresh fixer and a separate fresh verifier that carries
   every open finding forward. At the first round in which the fix-round family reports no high or
   medium finding, the gate runs: both families review the whole change against its base on that
