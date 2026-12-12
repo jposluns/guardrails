@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.31** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.32** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -37,11 +37,23 @@ what is particular to this repo (and has no source rule) lives here.
 - **Confirmed defects are recorded.** Every confirmed defect gets a row in the operational
   `open-findings` register the moment it is confirmed, and leaves only via FIXED, ROUTED, REFUTED, or
   ACCEPTED. Severity is graded after the fix decision.
-- **Verification floor.** This repo's standing floor is TRIPLE-family (a Claude-family, a GPT/Codex-
-  family, and a Gemini-family verifier), for interoperability and platform neutrality; the only
-  sanctioned reduction is a family's genuine unavailability (an outage or an exhausted rate limit, not
-  merely a budget choice), noted and re-run when it returns. A further family or independent pass is
-  reserved for critical changes. Quick, purely-bookkeeping changes need no standing verifier; the
+- **Verification floor.** The first round of review and the gate use two model families; fix rounds
+  between them use one. Each fix round has a fresh fixer and a separate fresh verifier that carries
+  every open finding forward. At the first round in which the fix-round family reports no high or
+  medium finding, the gate runs: both families review the whole change against its base on that
+  pinned head, and the second family confirms each carried finding itself; for the highest-assurance
+  changes the gate keeps a blind refute lens. A medium or higher finding at the gate returns the
+  change to fix rounds. After the gate, a low-only fix uses one family, unless it changes normative,
+  published or false text, which gets a two-family review of that fix. Exceptions: work that must use
+  the security route, and managed-host network, SSH and firewall work, use two families in every
+  round; for release-integrity work the gate re-derives digests, file lists and rows, and any fix
+  that changes one gets a two-family review; a fix to guard decision logic gets a two-family review;
+  normative rule text gets the first round, the gate and a two-family review of any later fix. A
+  third family joins only at a gate, for normative rule text or a named critical change, with its
+  need recorded before the review is dispatched; it is never a standing reviewer. If a family a
+  round needs is unavailable (an outage or an exhausted rate limit; a budget choice never counts),
+  the change waits for it; nothing proceeds without it. Quick, purely-bookkeeping changes need no
+  standing verifier; the
   mechanical gates suffice.
 - **Sole orchestrator.** ONE orchestrator is the sole writer and merge authority for this repo.
 - **Change tracking.** The public `CHANGELOG.md` carries user-facing release notes per release,
