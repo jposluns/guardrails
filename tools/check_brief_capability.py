@@ -7341,6 +7341,18 @@ def _quiet(fn, *args):
         return fn(*args)
 
 
+def _tmp_shown(text, tmp):
+    """`text` a self-test case captured (printed output or an exception message) with each printed form of the
+    case's temporary directory `tmp` replaced by a fixed name, before it is split into lines or searched: the
+    path as given (a finding line's prefix, a T1 WARN) as <tmp>, then the D1 WARN's escaped form (d1_escaped),
+    where it differs, as <tmp-escaped>. So no rule marker, hint text or line separator in the temporary root
+    reaches an assertion, and a path printed in another form, or without its directory, is still seen."""
+    raw = str(tmp)
+    shown = text.replace(raw, "<tmp>")
+    escaped = d1_escaped(raw)
+    return shown if escaped == raw else shown.replace(escaped, "<tmp-escaped>")
+
+
 def _expected_check_ids():
     try:
         with open(CHECKS_MANIFEST, "rb") as handle:
@@ -7396,21 +7408,22 @@ def _injected_memory_exhaustion():
         tomllib.loads, tomllib.load = real_loads, real_load
 
 
-def _boundary(argv, refusal):
+def _boundary(argv, refusal, tmp=None):
     """(exit, refusal seen, traceback seen) of main(argv) alone. What is judged: the text main writes
     through sys.stdout and sys.stderr, captured together in process, must contain the refusal and must
     not contain the traceback marker; other text in it is not judged, and a write that bypasses
     sys.stdout and sys.stderr (sys.__stderr__, file descriptors 1 and 2, a child process) is not
-    captured. A SystemExit out of main (check() refusing a duplicate id when the suite is re-entered)
-    is returned with the captured diagnostic in place of the tuple, so it fails the compared value by
-    name instead of ending the run with no output."""
+    captured. With `tmp`, the temporary directory the vector names is replaced (_tmp_shown) before
+    either text is looked for. A SystemExit out of main (check() refusing a duplicate id when the suite
+    is re-entered) is returned with the captured diagnostic in place of the tuple, so it fails the
+    compared value by name instead of ending the run with no output."""
     printed = io.StringIO()
     try:
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             code_seen = main(argv)
     except SystemExit as exc:
         return "SystemExit({!r}) out of main: {}".format(exc.code, printed.getvalue().strip())
-    transcript = printed.getvalue()
+    transcript = printed.getvalue() if tmp is None else _tmp_shown(printed.getvalue(), tmp)
     return code_seen, refusal in transcript, TRACEBACK_MARK in transcript
 
 
@@ -7447,10 +7460,11 @@ def _manifest_refusal(path):
         with _patched(CHECKS_MANIFEST=path):
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
                 got = _expected_check_ids()
-            command = _boundary(["--self-test"], MANIFEST_PARSE_REFUSAL)
+            command = _boundary(["--self-test"], MANIFEST_PARSE_REFUSAL, Path(path).parent)
     except (ValueError, RecursionError, MemoryError) as exc:
         return "escaped " + type(exc).__name__
-    transcript = printed.getvalue()
+    # the refusal names the manifest path, so its temporary directory is replaced before either text is looked for
+    transcript = _tmp_shown(printed.getvalue(), Path(path).parent)
     return (got, MANIFEST_PARSE_REFUSAL in transcript, TRACEBACK_MARK in transcript), command
 
 
@@ -11033,7 +11047,7 @@ def self_test(report_path=None):
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
                 code_seen = main([str(tmp / name)] + tail)
-            hinted.append((code_seen, COMMAND_LINE_HINT in printed.getvalue()))
+            hinted.append((code_seen, COMMAND_LINE_HINT in _tmp_shown(printed.getvalue(), tmp)))
         # a command-line refusal (S2, S3) says how to rewrite; an executable fence alone (S1) has no command line
         check("main/command-line-hint", hinted, [(1, True), (1, True), (1, False)])
         check("main/missing-brief-2", _quiet(main, [str(tmp / "absent.md")] + tail), 2)
@@ -11042,7 +11056,7 @@ def self_test(report_path=None):
             _read_regular(str(tmp), "brief")
             refused = "read"
         except CannotEvaluate as exc:
-            refused = "not a regular file" in str(exc)
+            refused = "not a regular file" in _tmp_shown(str(exc), tmp)
         check("main/directory-refused-by-type", refused, True)
         check("main/oversized-brief-2", _quiet(main, [str(tmp / "large.md")] + tail), 2)
         check("main/missing-table-2", _quiet(main, [str(tmp / "refuse.md"), "--family", "gamma", "--table",
@@ -11225,26 +11239,27 @@ def self_test(report_path=None):
         t1_printed = io.StringIO()
         with contextlib.redirect_stdout(t1_printed):
             t1_code = run(str(t1_tmp / "brief.md"), "alpha", str(t1_tmp / "table.toml"))
-        t1_lines = t1_printed.getvalue().splitlines()
-        t1_warn_text = REMOVAL_WARN.format(
+        t1_lines = _tmp_shown(t1_printed.getvalue(), t1_tmp).splitlines()
+        t1_warn_text = _tmp_shown(REMOVAL_WARN.format(
             t1_tmp / "brief.md", 2, "task line asks to remove a test and the brief has no COVERAGE-ACCOUNTING: line "
-            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test.")
+            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test."), t1_tmp)
         # with a HARD hit from another rule (S3, family gamma), the same WARN rides on the REFUSE line
         with open(t1_tmp / "brief.md", "w", encoding="utf-8") as handle:
             handle.write("Context.\nTASK: remove the flaky test.\n\nRead only `git show HEAD:x.py`.\n")
         t1_refuse_printed = io.StringIO()
         with contextlib.redirect_stdout(t1_refuse_printed):
             t1_refuse_code = run(str(t1_tmp / "brief.md"), "gamma", str(t1_tmp / "table.toml"))
-        t1_refuse_lines = t1_refuse_printed.getvalue().splitlines()
+        t1_refuse_lines = _tmp_shown(t1_refuse_printed.getvalue(), t1_tmp).splitlines()
         # T1 is ADVISORY: exit 0, no finding line of its own, one WARN at the end of the OK summary line; and with
         # a refusal from another rule, the exit code is that rule's and the WARN ends the REFUSE line
-        # the finding lines begin with the brief path, so the temp directory is removed before looking for T1
+        # the finding lines begin with the brief path and the WARN text holds it, so the temporary directory is
+        # replaced (_tmp_shown) before the output is split into lines and before T1 is looked for or counted
         check("t1/main-refuse-line",
               (t1_code, len(t1_lines), t1_lines[-1].startswith("OK: family alpha"),
                t1_lines[-1].endswith(t1_warn_text), t1_lines[-1].count("WARN T1"),
                t1_refuse_code, t1_refuse_lines[-1].startswith("REFUSE: family gamma"),
                t1_refuse_lines[-1].endswith(t1_warn_text),
-               any("T1" in line.replace(str(t1_tmp), "") for line in t1_refuse_lines[:-1])),
+               any("T1" in line for line in t1_refuse_lines[:-1])),
               (EXIT_OK, 1, True, True, 1, EXIT_REFUSE, True, True, False))
     finally:
         shutil.rmtree(t1_tmp, ignore_errors=True)
@@ -11458,11 +11473,15 @@ def self_test(report_path=None):
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 code = run(str(d1_tmp / "brief.md"), family, str(d1_tmp / "table.toml"))
-            d1_printed.append((code, printed.getvalue().splitlines()))
-        d1_warn_text = REROUTE_WARN.format(d1_tmp / "brief.md", 2, D1_MESSAGE, "If denied, run it another way.")
-        d1_t1_text = REMOVAL_WARN.format(
+            d1_printed.append((code, _tmp_shown(printed.getvalue(), d1_tmp).splitlines()))
+        # the finding lines and both WARN texts hold the brief path (the D1 WARN escaped, as reroute_warnings
+        # prints it), so the temporary directory is replaced (_tmp_shown) in the output, before it is split into
+        # lines, and in each expected text, before any D1 text is looked for or counted
+        d1_warn_text = _tmp_shown(REROUTE_WARN.format(d1_escaped(str(d1_tmp / "brief.md")), 2, D1_MESSAGE,
+                                                      "If denied, run it another way."), d1_tmp)
+        d1_t1_text = _tmp_shown(REMOVAL_WARN.format(
             d1_tmp / "brief.md", 1, "task line asks to remove a test and the brief has no COVERAGE-ACCOUNTING: line "
-            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test.")
+            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test."), d1_tmp)
         (ok_code, ok_lines), (refuse_code, refuse_lines), (both_code, both_lines), (only_code, t1_only) = d1_printed
         # D1 is ADVISORY: exit 0, no finding line of its own, one WARN at the end of the OK summary line; with a
         # refusal from another rule the exit code is that rule's and the WARN ends the REFUSE line; after a T1 WARN
@@ -11483,15 +11502,18 @@ def self_test(report_path=None):
         with open(w1_tmp / "table.toml", "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE.replace('git-write = "undeclared"', 'git-write = "no"'))
         w1_brief = str(w1_tmp / "brief.md")
+        w1_shown = _tmp_shown(w1_brief, w1_tmp)
 
         def w1_main_seen():
             """(exit, W1 HARD lines, REFUSE lines) main prints for the brief; a W1 line keeps its line number,
-            and only the brief path before it, which is known, is removed."""
+            and only the brief path before it, which is known, is removed. The temporary directory is replaced
+            (_tmp_shown) before the output is split into lines, so no text in it is read as a marker or splits
+            a line."""
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 seen_exit = main(["--family", "alpha", "--table", str(w1_tmp / "table.toml"), w1_brief])
-            seen = printed.getvalue().splitlines()
-            return (seen_exit, [line[len(w1_brief) + 1:] if line.startswith(w1_brief + ":") else line
+            seen = _tmp_shown(printed.getvalue(), w1_tmp).splitlines()
+            return (seen_exit, [line[len(w1_shown) + 1:] if line.startswith(w1_shown + ":") else line
                                 for line in seen if ": HARD W1: " in line],
                     [line.split(";", 1)[0] for line in seen if line.startswith("REFUSE: ")])
 
@@ -11559,16 +11581,19 @@ def self_test(report_path=None):
         with open(p8_tmp / "table.toml", "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE)
         p8_brief = str(p8_tmp / "brief.md")
+        p8_shown = _tmp_shown(p8_brief, p8_tmp)
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             p8_exit = main(["--family", "alpha", "--table", str(p8_tmp / "table.toml"), p8_brief])
-        p8_seen = printed.getvalue().splitlines()
+        # the temporary directory is replaced (_tmp_shown) before the output is split into lines, so the P8 marker
+        # and the hint are looked for in the printed text, never in the path
+        p8_seen = _tmp_shown(printed.getvalue(), p8_tmp).splitlines()
         # a P8 hit alone: the ADVISORY line, exit 0, and the OK line carries the hint
         check("p8/main-prints-warning-exit-0",
-              (p8_exit, [line[len(p8_brief) + 1:].split(":", 1)[0] for line in p8_seen
-                         if line.startswith(p8_brief + ":") and ": ADVISORY P8: " in line],
+              (p8_exit, [line[len(p8_shown) + 1:].split(":", 1)[0] for line in p8_seen
+                         if line.startswith(p8_shown + ":") and ": ADVISORY P8: " in line],
                [line.startswith("OK: ") and line.endswith(STATUS_HINT) for line in p8_seen
-                if not line.startswith(p8_brief + ":")]),
+                if not line.startswith(p8_shown + ":")]),
               (EXIT_OK, ["3"], [True]))
 
         def p8_refuse_line(rules, p8=None):
@@ -11579,7 +11604,8 @@ def self_test(report_path=None):
             with _patched(evaluate=lambda raw, family, table, scoped, repo: (EXIT_REFUSE, hits)):
                 with contextlib.redirect_stdout(printed):
                     code = run(p8_brief, "alpha", str(p8_tmp / "table.toml"))
-            return code, [line for line in printed.getvalue().splitlines() if line.startswith("REFUSE: ")]
+            return code, [line for line in _tmp_shown(printed.getvalue(), p8_tmp).splitlines()
+                          if line.startswith("REFUSE: ")]
 
         # the S, W1 and P5 REFUSE lines carry the P8 hint only when a P8 hit is among the findings; run returns the
         # refusal either way
@@ -12151,7 +12177,10 @@ def self_test(report_path=None):
                         read = repr(exists_at_revision(repo, head, "docs/present.md"))
                     except CannotEvaluate as exc:
                         read = str(exc)
-                out.append((code, names_ownership(printed.getvalue()), names_ownership(read)))
+                # both texts name the fixture repository under base, so base is replaced before the words are
+                # looked for
+                out.append((code, names_ownership(_tmp_shown(printed.getvalue(), base)),
+                            names_ownership(_tmp_shown(read, base))))
             return out
 
         check("preflight/p3-git-env-scrubbed", under_foreign_git_env(), ((0, []), (0, [("P3", "ADVISORY")])))
@@ -12440,7 +12469,8 @@ def self_test(report_path=None):
             with contextlib.redirect_stdout(printed):
                 p9_exit = run(str(p9_tmp / "brief.md"), "alpha", str(p9_tmp / "table.toml"), True, repo)
             check("preflight/p9-refuse-line-beside-p5",
-                  (p9_exit, [HANDBACK_BASE_HINT in line for line in printed.getvalue().splitlines()
+                  (p9_exit, [HANDBACK_BASE_HINT in line
+                             for line in _tmp_shown(printed.getvalue(), p9_tmp).splitlines()
                              if line.startswith("REFUSE: ")]), (EXIT_REFUSE, [True]))
         finally:
             shutil.rmtree(p9_tmp, ignore_errors=True)
@@ -13396,13 +13426,20 @@ def self_test(report_path=None):
         printed = io.StringIO()
         brief_path, table_path = inputs / "brief.md", inputs / "table.toml"
         with open(brief_path, "w", encoding="utf-8") as handle:
-            handle.write("INPUT: {}/missing.md\n".format(inputs))
+            # one code span holds {T} verbatim with any space in the temporary root (verbatim_tempdir draws no
+            # backtick), so the brief reaches the missing-input refusal, never a malformed declaration
+            handle.write("INPUT: `{}/missing.md`\n".format(inputs))
         with open(table_path, "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE)
         with contextlib.redirect_stdout(printed):
             refused = run(str(brief_path), "alpha", table_path)
-        check("preflight/p6-refuse-line", (refused, "declares an input that does not exist" in printed.getvalue(),
-                                           INPUT_HINT in printed.getvalue()), (1, True, True))
+        # the finding line names {T}, so both texts are looked for on the REFUSE line, the temporary directory
+        # replaced (_tmp_shown) before the output is split into lines
+        check("preflight/p6-refuse-line",
+              (refused, [("declares an input that does not exist" in line, INPUT_HINT in line)
+                         for line in _tmp_shown(printed.getvalue(), inputs).splitlines()
+                         if line.startswith("REFUSE: ")]),
+              (1, [(True, True)]))
         missing = lambda: p6_code("INPUT: {T}/missing.md\n")  # noqa: E731
         check("revert/p6-red", *flip([missing], [0], rule_p6=nothing))
         check("revert/p6-probe-red", *flip([missing], [0], input_state=lambda path: (None, None)))
