@@ -7,11 +7,11 @@ the same frozen content produce the same published artifacts and the same record
 
 A release's integrity rests on a SHA-256 digest published through a channel independent of the download.
 From release 1.1.1 on, each release records its artifact digests in `changelog.toml` under
-`[release.artifacts]` (held in this GitHub repository), and the same digests appear on the evidence
-page. Because the recorded digest lives
-in the repository, separate from the download host, an adopter can verify that what they downloaded
-matches the authenticated reference even if the download host is compromised. Releases are not separately
-signed; the independently published digest is the authenticated reference.
+`[release.artifacts]` (held in this GitHub repository), and the evidence page shows the latest
+release's digests. Because the recorded digest lives in the repository, separate from the download
+host, an adopter can verify that what they downloaded matches the authenticated reference even if the
+download host is compromised. Releases are not separately signed; the independently published digest
+is the authenticated reference.
 
 ## Steps
 
