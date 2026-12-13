@@ -93,7 +93,7 @@ caption = "Which file each assistant uses"
 head = ["Assistant", "Uses"]
 rows = [
     ["Claude", "the Skill (.zip)"],
-    ["ChatGPT", "the Skill (.zip); otherwise attach the full instruction file to a chat. In some situations, a paid plan may be needed to install skills via zip."],
+    ["ChatGPT", "the Skill (.zip); if you cannot use Skills, attach the full instruction file to a chat. In some situations, a paid plan may be needed to install skills via zip."],
     ["Gemini", "the full instruction file, pasted into a Gem"],
     ["Copilot", "the 8k instruction file, pasted into a Copilot agent"],
     ["Copilot Studio", "the Skill (.zip), uploaded as a Skill"],
