@@ -19898,6 +19898,32 @@ def _gate_closed_grammar_scan(command, heredoc_message=False):
     return None
 
 
+# Text that can run a command inside an argument or redirection of a segment (a command or process substitution,
+# a here-document or here-string body): a grep-only command holding any of these keeps the closed-grammar scan.
+_GATE_GREP_ONLY_OPENERS = ("`", "$(", "<(", ">(", "<<")
+
+
+def _gate_grep_only(command, records):
+    """True when a command the shared lexer PARSED (records, every reading) runs nothing but grep: every segment
+    has a word, its first word is the command word and is exactly grep, egrep or fgrep (_GIT_ALIAS_GREP_WORDS; a
+    path, a wrapper, an assignment before it or a word built at run time does not qualify), and the raw text holds
+    no command or process substitution, here-document or here-string (_GATE_GREP_ONLY_OPENERS). grep reads its
+    words as options, patterns and file names and executes none of them, so a 'git' naming there is data, and
+    gate_weakening's raw closed-grammar scan is not run on such a command ('grep -n "git rev-parse" $F').
+    RESIDUAL: a shell function or alias named grep defined in an earlier turn or a startup file is not seen (the
+    persistent-shell-state residual the git guards already disclose); a command the lexer cannot parse never
+    reaches this test and keeps the scan's denial."""
+    if any(opener in command for opener in _GATE_GREP_ONLY_OPENERS):
+        return False
+    if not records:
+        return False
+    for seg in records:
+        tokens = seg.argv
+        if not tokens or _command_word_index(tokens) != 0 or tokens[0] not in _GIT_ALIAS_GREP_WORDS:
+            return False
+    return True
+
+
 def _name_parts_hit(name):
     """True when a name, split on non-alphanumerics and lowercased, carries a checker-shaped PART
     (exact part match: 'run_all_checks.sh' hits on 'checks', while 'latest' never hits on a 'test'
@@ -22597,8 +22623,10 @@ def gate_weakening(data):
     # with its own message; the closed-grammar deny and a verification-sink deny then outrank (and
     # suppress) the broad-tier note. The sink check judges each reading of an uncertain '#' on its own and
     # denies on the first reading that holds the shape. The lexer parsed this command, so the grammar also
-    # accepts the git commit message form (_gate_heredoc_message).
-    grammar_hit = _gate_closed_grammar_scan(command, heredoc_message=True)
+    # accepts the git commit message form (_gate_heredoc_message). A parsed command that runs only grep
+    # (_gate_grep_only) names git as data alone, so the raw scan is not run on it.
+    grammar_hit = (None if _gate_grep_only(command, records)
+                   else _gate_closed_grammar_scan(command, heredoc_message=True))
     if grammar_hit is not None:
         kind, what, how = grammar_hit
         reason, banner = _gate_grammar_messages(kind, what, how, False)
@@ -47526,6 +47554,122 @@ def _wrtscp_target_repo(target):
     return ("unknown", anchor)
 
 
+# The built-in Claude Code memory-folder allow (wrtscp, 0.7.1): the folder name, the file suffix and the tools it
+# covers. Built in and never configurable: no registry, declaration or environment value widens it.
+_WRTSCP_MEMORY_DIR = "memory"
+_WRTSCP_MEMORY_SUFFIX = ".md"
+_WRTSCP_MEMORY_TOOLS = frozenset(("Write", "Edit"))
+
+
+def _wrtscp_memory_no_link(path, want_dir):
+    """True when path is an absolute, already-normalized path (no '.', '..', repeated or trailing separator, no
+    leading '//') every component of which exists and none of which is a symbolic link (read by lstat, never
+    followed), and whose last component is a directory when want_dir, else a regular file. False for every other
+    outcome, a read fault included."""
+    if not isinstance(path, str) or not path or "\x00" in path or not os.path.isabs(path):
+        return False
+    if os.path.normpath(path) != path or path.startswith("//"):
+        return False
+    parts = [part for part in path.split(os.sep) if part]
+    if not parts:
+        return False
+    probe = os.sep
+    try:
+        for index, part in enumerate(parts):
+            probe = os.path.join(probe, part)
+            mode = os.lstat(probe).st_mode
+            if stat.S_ISLNK(mode):
+                return False
+            if index < len(parts) - 1:
+                if not stat.S_ISDIR(mode):
+                    return False
+            elif want_dir:
+                return stat.S_ISDIR(mode)
+            else:
+                return stat.S_ISREG(mode)
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def _wrtscp_memory_projects_root(environ):
+    """The platform projects folder, resolved, for the memory-folder allow: projects/ under CLAUDE_CONFIG_DIR when
+    that variable is set, else under ~/.claude, resolved as _console_prefix_transcript_root resolves it. None (the
+    allow does not apply) when CLAUDE_CONFIG_DIR is set but is not a non-empty absolute path (which folder the
+    platform uses is then ambiguous, so this does not fall back to ~/.claude), or when no absolute home directory
+    can be established."""
+    base = environ.get(_CONSOLE_PREFIX_CONFIG_ENV)
+    if base is not None:
+        if not (base and os.path.isabs(base) and "\x00" not in base):
+            return None
+    else:
+        home = os.path.expanduser("~")
+        if not isinstance(home, str) or not os.path.isabs(home) or "\x00" in home:
+            return None
+        base = os.path.join(home, ".claude")
+    try:
+        return _console_prefix_real_root(os.path.join(base, "projects"))
+    except (OSError, ValueError):
+        return None
+
+
+def _wrtscp_memory_target(data, tool_name, file_path, target):
+    """The CURRENT session's Claude Code memory folder when this covered write may use the built-in memory-folder
+    allow, else None (the write keeps every other wrtscp outcome, the outside-repository deny included). The
+    project folder is taken from the platform's own placement, never derived from the session root: it is the
+    parent directory of the payload's transcript_path. Every condition must hold, and any doubt is None:
+    the tool is Write or Edit; transcript_path is a string with no control character, absolute and normalized, and
+    an existing regular file reached with no symbolic link at any component; the transcript's parent's parent is
+    exactly the resolved projects folder (_wrtscp_memory_projects_root), compared by whole components as
+    _console_prefix_confined confines a transcript; the write target's lexical path is normalized, its directory is
+    exactly <project folder>/memory, an existing directory reached with no symbolic link at any component, and its
+    name is one path component ending .md with at least one character before the suffix; the resolved target is
+    that same lexical path (no link anywhere); and the target is absent or a regular file with link count 1 (never
+    a symbolic link, a hard-linked file or any other kind). RESIDUAL: the checks run once before the write, so a
+    component swapped for a link between this check and the platform's write (TOCTOU) is not seen, as for every
+    wrtscp path decision; doing that needs write access to the user's own Claude Code configuration folder. A
+    transcript or configuration folder the platform reaches through a symbolic link fails closed (the allow
+    does not apply), a disclosed over-deny."""
+    if tool_name not in _WRTSCP_MEMORY_TOOLS:
+        return None
+    transcript = data.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in transcript):
+        return None
+    if not _wrtscp_memory_no_link(transcript, want_dir=False):
+        return None
+    projects = _wrtscp_memory_projects_root(os.environ)
+    if projects is None:
+        return None
+    project = os.path.dirname(transcript)
+    if os.path.dirname(project) != projects or not _console_prefix_inside(projects, project):
+        return None
+    if not _console_prefix_names_file(os.path.basename(project)):
+        return None
+    memory = os.path.join(project, _WRTSCP_MEMORY_DIR)
+    if not _wrtscp_memory_no_link(memory, want_dir=True):
+        return None
+    if os.path.normpath(file_path) != file_path or file_path.startswith("//"):
+        return None
+    head, name = os.path.split(file_path)
+    if head != memory or not _console_prefix_names_file(name):
+        return None
+    if not name.endswith(_WRTSCP_MEMORY_SUFFIX) or len(name) <= len(_WRTSCP_MEMORY_SUFFIX):
+        return None
+    if target != file_path:
+        return None
+    try:
+        st = os.lstat(file_path)
+    except FileNotFoundError:
+        return memory
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        return None
+    return memory
+
+
 def _wrtscp_outside_deny(root, target, tool_name):
     """The write-scope DENY for a covered write whose target resolves outside the session repository and into no
     declared companion store (rows 7/16). The decision is the same in every branch; the reason names the cause
@@ -47935,6 +48079,21 @@ def write_scope_guard(data):
                 return _allow_note("AIQT guardrail: allowed a {} to the declared companion store {} "
                                    "(rule wrtscp). {}".format(tool_name, store, ev))
             return _allow()                                                                   # companion store
+        # BUILT-IN CLAUDE CODE MEMORY-FOLDER allow (0.7.1, maintainer ruling): a Write or Edit of an immediate
+        # *.md child of the CURRENT session's memory folder (<projects>/<project>/memory, the project folder being
+        # the parent of the payload's transcript_path) is allowed and audited, after the frozen-registry, gate-record
+        # and floor denials above, never configurable, failing closed to the deny below on any doubt
+        # (_wrtscp_memory_target).
+        memory = _wrtscp_memory_target(data, tool_name, file_path, target)
+        if memory is not None:
+            ev = _orch_event_warn(root, "wrtscp", "allow",
+                                  "Claude Code memory-folder write to the current session's memory folder {} "
+                                  "(target {})".format(memory, target))
+            if ev:
+                # the allow stands; its unwritten audit row is surfaced, never lost silently
+                return _allow_note("AIQT guardrail: allowed a {} to the current session's Claude Code memory "
+                                   "folder {} (rule wrtscp). {}".format(tool_name, memory, ev))
+            return _allow()                                                                   # memory folder
         return _wrtscp_outside_deny(root, target, tool_name)                                 # rows 7/16
     nested = _wrtscp_nested_repo(target, root_c)
     if nested is None:

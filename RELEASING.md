@@ -261,7 +261,7 @@ within the windows above.
    "VERSION N-dev is a development version and there is no [unreleased] table").
 
    Version bump checklist. The skill and the two plugins are versioned independently before the 1.1.1
-   pack release (skill 1.0.6 under pack release 1.0.5, and both plugins at 0.7.0 on main before the 1.1.1
+   pack release (skill 1.0.6 under pack release 1.0.5, and both plugins at 0.7.1 on main before the 1.1.1
    cut); from the 1.1.1 pack release on,
    the skill version and both plugin versions equal the pack version, so this checklist runs with each
    release cut, in this order:

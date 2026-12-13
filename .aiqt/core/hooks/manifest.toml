@@ -86,7 +86,7 @@
 
 [plugin]
 name = "aiqt-hooks"
-version = "0.7.0"
+version = "0.7.1"
 description = "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus."
 author-name = "Jeff Posluns"
 author-email = "jeff@posluns.ca"

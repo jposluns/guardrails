@@ -9,13 +9,13 @@
       "name": "aiqt",
       "source": "./plugin/aiqt",
       "description": "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules.",
-      "version": "0.7.0"
+      "version": "0.7.1"
     },
     {
       "name": "aiqt-hooks",
       "source": "./plugin/aiqt-hooks",
       "description": "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus.",
-      "version": "0.7.0"
+      "version": "0.7.1"
     }
   ]
 }

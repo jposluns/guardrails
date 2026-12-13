@@ -268,10 +268,13 @@ def _test_wrtmem_rows(failures, tmp):
     denies in every branch, and its reason names the cause, with the companion_stores hint only where declaring a
     store could apply (in no git repository: no hint; in another repository: the hint; repository unresolved, here a
     broken .git file: the qualified hint). wm-grep-*: a grep whose pattern names git beside an unquoted variable
-    is not a git command for the four git guards that share _git_local_alias, while a git command with a built word
-    in its region, the same word behind eval, and a grep function body that runs git keep their denial. Each
-    wm-out and wm-grep-allow row fails on the 0.7.0 source (the old single outside reason; the grep segment walked
-    as a git region)."""
+    is not a git command for the three rules that read it through _git_local_alias (prsunc, brnrot and
+    prtbrn/artbr1), nor for gatdis, whose raw closed-grammar scan is not run on a parsed grep-only command
+    (_gate_grep_only); a git command with a built word in its region, the same word behind eval, a grep function
+    body that runs git, a grep piped into a shell, a grep with a command substitution and an unparseable grep keep
+    their denial. Each wm-out and wm-grep-allow row fails on the 0.7.0 source (the old single outside reason; the
+    grep segment walked as a git region), and the gatdis allow rows fail on round 1's source (the raw scan run on
+    every parsed command)."""
     base = os.path.join(str(tmp), "wrtmem")
     sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
     other = _wrtmem_fake_repo(os.path.join(base, "other"))
@@ -307,7 +310,7 @@ def _test_wrtmem_rows(failures, tmp):
                                        "tool_input": {"command": command}, "cwd": sess}))
 
     guards = (("git_discard", aiqt_hooks.git_discard), ("branch_root", aiqt_hooks.branch_root),
-              ("protected_line", aiqt_hooks.protected_line))
+              ("protected_line", aiqt_hooks.protected_line), ("gate_weakening", aiqt_hooks.gate_weakening))
     for label, command in (("wm-grep-allow-1", 'grep -n "git rev-parse" $F'),
                            ("wm-grep-allow-2", "grep -rn 'git rev-parse --show-toplevel' $SRC_FILE"),
                            ("wm-grep-allow-3", 'fgrep "git -c" $F')):
@@ -316,11 +319,18 @@ def _test_wrtmem_rows(failures, tmp):
             if reason is not None:
                 failures.append("({}) {} on {!r}: expected no deny, got {!r}".format(label, name, command,
                                                                                    reason[:200]))
-    # gatdis keeps its own raw closed-grammar scan, which starts at a git word wherever it stands (the comment
-    # above _GATE_GRAMMAR_WORD_CHARS), so it still denies these greps; that denial is by design and unchanged.
-    if bash(aiqt_hooks.gate_weakening, 'grep -n "git rev-parse" $F') is None:
-        failures.append("(wm-grep-keep-gatdis) gate_weakening on a grep naming git: expected its closed-grammar "
-                        "deny, got no deny")
+    # gatdis keeps its raw closed-grammar scan for every command that is not a parsed grep-only command: a grep
+    # piped into a shell, a grep beside a command substitution, a here-string or a here-document, a grep behind an
+    # assignment, and a grep the lexer cannot parse still deny (the same quoted pattern the allow rows carry, which
+    # only that scan refuses).
+    for label, command in (("wm-grep-keep-gatdis-1", 'grep -n "git rev-parse" $F | sh'),
+                           ("wm-grep-keep-gatdis-2", 'grep -n "git rev-parse" $(echo $F)'),
+                           ("wm-grep-keep-gatdis-3", 'grep -n "git rev-parse" $F \'x'),
+                           ("wm-grep-keep-gatdis-4", 'grep -n "git rev-parse" <<< $F'),
+                           ("wm-grep-keep-gatdis-5", 'X=1 grep -n "git rev-parse" $F'),
+                           ("wm-grep-keep-gatdis-6", 'grep -n "git rev-parse" <<EOF\nx\nEOF')):
+        if bash(aiqt_hooks.gate_weakening, command) is None:
+            failures.append("({}) gate_weakening on {!r}: expected deny, got no deny".format(label, command))
     for label, command, want in (("wm-grep-keep-1", "git -C $D log", True),
                                  ("wm-grep-keep-2", 'eval "git -C" $D log', True),
                                  ("wm-grep-keep-3", "/usr/bin/grep -n 'git x' $F", True),
@@ -335,6 +345,143 @@ def _test_wrtmem_rows(failures, tmp):
     if reason is None:
         failures.append("(wm-grep-keep-4) git_discard on a grep function whose body runs git with a built word: "
                         "expected deny, got no deny")
+
+
+def _test_wrtmem2_rows(failures, tmp):
+    """Rows for the built-in Claude Code memory-folder allow (wrtscp, 0.7.1). wm2-allow-*: a Write or Edit of an
+    immediate *.md child of the current session's memory folder (<projects>/<project>/memory, the project folder
+    being the parent of the payload's transcript_path) is allowed with a wrtscp allow audit row, under
+    CLAUDE_CONFIG_DIR and under ~/.claude, and from session roots whose names carry dots, spaces and a trailing
+    slash (the project folder is never derived from the session root; its name here is a made-up example).
+    wm2-deny-*: every failed condition keeps the outside-repository deny. Each allow row fails on the source without
+    the allow (that deny); the deny rows pin the fail-closed conditions."""
+    base = os.path.realpath(os.path.join(str(tmp), "wrtmem2"))
+    os.makedirs(base, exist_ok=True)
+    config = os.path.join(base, "config")
+    projects = os.path.join(config, "projects")
+    elsewhere = os.path.join(base, "elsewhere")
+    os.makedirs(elsewhere, exist_ok=True)
+
+    def touch(path, text="x\n"):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return path
+
+    def project(root, name, memory=True):
+        folder = os.path.join(root, name)
+        os.makedirs(folder, exist_ok=True)
+        if memory:
+            os.makedirs(os.path.join(folder, "memory"), exist_ok=True)
+        return folder, touch(os.path.join(folder, "session.jsonl"), "{}\n")
+
+    sess = _wrtmem_fake_repo(os.path.join(base, "repos", "my.proj name"))
+    dots = _wrtmem_fake_repo(os.path.join(base, "repos", "a.b.c"))
+    spaces = _wrtmem_fake_repo(os.path.join(base, "repos", "with some spaces"))
+    proj, transcript = project(projects, "-hypothetical-my-proj-name")
+    mem = os.path.join(proj, "memory")
+    existing = touch(os.path.join(mem, "MEMORY.md"))
+    other_proj, _other_t = project(projects, "-hypothetical-other")
+    out_proj, out_transcript = project(os.path.join(base, "not-projects"), "-hypothetical-out")
+    link_proj, link_transcript = project(projects, "-hypothetical-linked-memory", memory=False)
+    os.makedirs(os.path.join(elsewhere, "realmem"), exist_ok=True)
+    os.symlink(os.path.join(elsewhere, "realmem"), os.path.join(link_proj, "memory"))
+    os.symlink(touch(os.path.join(elsewhere, "real.md")), os.path.join(mem, "linked.md"))
+    os.link(touch(os.path.join(elsewhere, "hard-src.md")), os.path.join(mem, "hard.md"))
+    os.makedirs(os.path.join(mem, "sub"), exist_ok=True)
+    os.symlink(transcript, os.path.join(proj, "linked.jsonl"))
+    nested_proj, nested_transcript = project(os.path.join(projects, "-hypothetical-nest"), "sub")
+    home = os.path.join(base, "home")
+    home_proj, home_transcript = project(os.path.join(home, ".claude", "projects"), "-hypothetical-home")
+
+    audits = []
+    real_warn = aiqt_hooks._orch_event_warn
+
+    def recording_warn(root, kind, decision, detail):
+        audits.append((kind, decision, detail))
+        return real_warn(root, kind, decision, detail)
+
+    def run(tool, path, cwd=sess, tpath=transcript):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool,
+                   "tool_input": {"file_path": path, "content": "x", "old_string": "x", "new_string": "y"},
+                   "cwd": cwd}
+        if tpath is not None:
+            payload["transcript_path"] = tpath
+        del audits[:]
+        return _wrtmem_reason(aiqt_hooks.write_scope_guard(payload)), list(audits)
+
+    saved = {key: os.environ.get(key) for key in ("CLAUDE_CONFIG_DIR", "HOME")}
+
+    def setenv(key, value):
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+    aiqt_hooks._orch_event_warn = recording_warn
+    try:
+        setenv("CLAUDE_CONFIG_DIR", config)
+        allows = [("wm2-allow-new", "Write", os.path.join(mem, "notes.md"), sess, transcript),
+                  ("wm2-allow-existing", "Write", existing, sess, transcript),
+                  ("wm2-allow-edit", "Edit", existing, sess, transcript),
+                  ("wm2-allow-dots", "Write", os.path.join(mem, "a.md"), dots, transcript),
+                  ("wm2-allow-spaces", "Write", os.path.join(mem, "b.md"), spaces, transcript),
+                  ("wm2-allow-trailing-slash", "Write", os.path.join(mem, "c.md"), sess + os.sep, transcript)]
+        denies = [("wm2-deny-symlinked-memory", "Write", os.path.join(link_proj, "memory", "x.md"), link_transcript),
+                  ("wm2-deny-symlinked-target", "Write", os.path.join(mem, "linked.md"), transcript),
+                  ("wm2-deny-hardlinked-target", "Write", os.path.join(mem, "hard.md"), transcript),
+                  ("wm2-deny-subfolder", "Write", os.path.join(mem, "sub", "x.md"), transcript),
+                  ("wm2-deny-not-md", "Write", os.path.join(mem, "x.txt"), transcript),
+                  ("wm2-deny-md-suffix-only", "Write", os.path.join(mem, ".md"), transcript),
+                  ("wm2-deny-md-then-txt", "Write", os.path.join(mem, "x.md.txt"), transcript),
+                  ("wm2-deny-dotdot", "Write", mem + os.sep + ".." + os.sep + "memory" + os.sep + "x.md", transcript),
+                  ("wm2-deny-other-project", "Write", os.path.join(other_proj, "memory", "x.md"), transcript),
+                  ("wm2-deny-multiedit", "MultiEdit", os.path.join(mem, "x.md"), transcript),
+                  ("wm2-deny-no-transcript", "Write", os.path.join(mem, "x.md"), None),
+                  ("wm2-deny-relative-transcript", "Write", os.path.join(mem, "x.md"),
+                   os.path.relpath(transcript, base)),
+                  ("wm2-deny-missing-transcript", "Write", os.path.join(mem, "x.md"),
+                   os.path.join(proj, "absent.jsonl")),
+                  ("wm2-deny-symlinked-transcript", "Write", os.path.join(mem, "x.md"),
+                   os.path.join(proj, "linked.jsonl")),
+                  ("wm2-deny-transcript-outside-projects", "Write", os.path.join(out_proj, "memory", "x.md"),
+                   out_transcript),
+                  ("wm2-deny-transcript-nested", "Write", os.path.join(nested_proj, "memory", "x.md"),
+                   nested_transcript)]
+        for label, tool, path, cwd, tpath in allows:
+            reason, rows = run(tool, path, cwd, tpath)
+            if reason is not None:
+                failures.append("({}) write_scope_guard {} {}: expected allow, got deny {!r}".format(
+                    label, tool, path, reason[:200]))
+            elif not any(kind == "wrtscp" and decision == "allow" and mem in detail for kind, decision, detail in rows):
+                failures.append("({}) write_scope_guard {} {}: allowed with no wrtscp allow audit row".format(
+                    label, tool, path))
+        for label, tool, path, tpath in denies:
+            reason, rows = run(tool, path, sess, tpath)
+            if reason is None:
+                failures.append("({}) write_scope_guard {} {}: expected deny, got no deny".format(label, tool, path))
+            if any(decision == "allow" for _kind, decision, _detail in rows):
+                failures.append("({}) write_scope_guard {} {}: wrote an allow audit row".format(label, tool, path))
+        # CLAUDE_CONFIG_DIR set but unusable is ambiguous: no fallback to ~/.claude, even where that would match.
+        setenv("HOME", home)
+        for label, value in (("wm2-deny-config-empty", ""), ("wm2-deny-config-relative", "config")):
+            setenv("CLAUDE_CONFIG_DIR", value)
+            reason, _rows = run("Write", os.path.join(home_proj, "memory", "x.md"), sess, home_transcript)
+            if reason is None:
+                failures.append("({}) write_scope_guard with CLAUDE_CONFIG_DIR={!r}: expected deny, got no deny"
+                                .format(label, value))
+        setenv("CLAUDE_CONFIG_DIR", None)
+        reason, rows = run("Write", os.path.join(home_proj, "memory", "x.md"), sess, home_transcript)
+        if reason is not None or not rows:
+            failures.append("(wm2-allow-home) write_scope_guard under ~/.claude/projects: expected an audited allow, "
+                            "got {!r}".format((reason or "")[:200]))
+        reason, _rows = run("Write", os.path.join(mem, "x.md"), sess, transcript)
+        if reason is None:
+            failures.append("(wm2-deny-config-elsewhere) write_scope_guard with the transcript under a "
+                            "CLAUDE_CONFIG_DIR that is not set: expected deny, got no deny")
+    finally:
+        aiqt_hooks._orch_event_warn = real_warn
+        for key, value in saved.items():
+            setenv(key, value)
 
 
 def _reduce_result(code, stdout_obj):
@@ -45789,6 +45936,7 @@ def _main_isolated(monitor):
         _test_clock_hooks(failures, tmp)
         _test_landing_route(failures, tmp)
         _test_wrtmem_rows(failures, tmp)
+        _test_wrtmem2_rows(failures, tmp)
 
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable
