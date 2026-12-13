@@ -416,7 +416,7 @@ DENY_CONSTRUCTORS = (
     "_deny_unreadable_command", "_deny_with_recovery", "_discard_deny", "_expbnd_breadth_publish_deny", "_gate_alias_deny",
     "_gate_check_then_git_deny", "_gate_plumbing_deny", "_gate_push_redirect_deny", "_gate_runtime_deny", "_git_discard_alias_deny", "_git_discard_fallback", "_hash_doubt_opaque_deny",
     "_protected_line_fallback", "_raw_push_guard", "_reading_limit_deny", "_redirect_deny",
-    "_reset_ancestry_deny", "_static_reading_uncertain_deny", "_wrtscp_deny")
+    "_reset_ancestry_deny", "_static_reading_uncertain_deny", "_wrtscp_deny", "_wrtscp_outside_deny")
 
 def _allow():
     """A clean pass: no decision at all (never an explicit allow, which would bypass the user's own
@@ -620,13 +620,16 @@ _DQ_LIST_EXPANSION_RE = re.compile(
 class _SpelledWords(list):
     """The decoded words of one segment (its argv) as a lex inside _WordSpellings returns them: the same words, in
     the same order, as any other lex of the command returns, with spelling beside them, a tuple holding the
-    _WordSpelling of each word."""
+    _WordSpelling of each word. grep_command is True only where a guard that parsed the whole command found every
+    segment of every reading a plain grep-only segment (_grep_command_mark); it starts False, and a copy, a slice
+    or a list any other reader builds does not carry it."""
 
-    __slots__ = ("spelling",)
+    __slots__ = ("spelling", "grep_command")
 
     def __init__(self, words, spelling):
         list.__init__(self, words)
         self.spelling = tuple(spelling)
+        self.grep_command = False
 
 
 class _WordSpellings:
@@ -9919,7 +9922,8 @@ def _git_sub_and_args(tokens):
 # names a word read so as one the shell builds at run time, with the fix, and keeps the alias wording for a
 # definition its decoded words spell (_git_alias_built). Disclosed over-refusal (the safe direction): an unquoted variable in a git option or subcommand
 # position now reads as an alias ('git -C $D log', 'git $SUB', 'git -c core.pager=$P log'), as does one after any
-# other word the readers take for a git word ('grep -r git $D'), and a git command inside an unquoted backquote
+# other word the readers take for a git word (outside a plain grep segment, which _git_local_alias does not walk:
+# 'grep -r git $D' defines none), and a git command inside an unquoted backquote
 # substitution whose closing backquote the lexer reads into the subcommand word ('echo `git status`'); quoting
 # the expansion restores the plain reading. A key that is literal in effect but spelled through an expansion ("-c
 # $'core.pager'=cat", '-c "${K:-core.pager}"=cat') reads as an alias, and so does a brace word in the region that
@@ -9937,6 +9941,10 @@ def _git_sub_and_args(tokens):
 # stands inside double quotes and expands to one word, which keeps the plain reading by decision, so one that names
 # an option at run time ('git -"$C" alias.l=log l' with C set to c) is not read as one.
 _GIT_ALIAS_KEY_RE = re.compile(r"(?i)(?:alias|include|includeif)\.")
+# The command words whose segment runs no git command of its own (_git_local_alias): the grep family, which never
+# executes a word it is given. Exact words spelled as plain literal text, as the segment's first word, only
+# (_grep_only_word): a path, a wrapper, an assignment before it or a word built at run time keeps the full read.
+_GIT_ALIAS_GREP_WORDS = frozenset(("grep", "egrep", "fgrep"))
 _GIT_CONFIG_ENV_ASSIGN_RE = re.compile(r"GIT_CONFIG_(?:PARAMETERS|KEY_[0-9]+)\+?=")
 
 
@@ -9991,10 +9999,33 @@ def _git_local_alias(tokens):
     $'git status'"), where no word of the region carries an expansion. A segment none of whose words names git, read
     as one search over its words joined at blanks (a blank is neither a letter of git nor a character allowed
     between them, so a match there lies inside one word, with the same characters around it), defines none, and
-    its words are not walked one by one."""
+    its words are not walked one by one.
+    A segment of a command every segment of every reading of which is a plain grep-only segment (tokens marked by
+    _grep_command_mark, the test _gate_grep_only applies, made by the guard that parsed the whole command; a
+    segment of any other command, of a command the lexer could not parse, or of a fallback or re-lexed reading is
+    never marked), whose first word is its command word, exactly grep, egrep or fgrep spelled as plain literal text
+    (_grep_only_word: no assignment or wrapper before it, no word built at run time, and only where tokens carries
+    the spelling record), and none of whose words holds a substitution opener (_grep_only_opener: a backquote, '$(',
+    '<(', '>(', '<<', a '${' that is not exactly '${NAME}' (a bash 5.3 '${ ...; }' or '${| ...; }', the lone '${'
+    word the lexer leaves of an unquoted one, a prompt, offset, subscript, indirect or assigning expansion), or an
+    arithmetic place cmtidn catalogues ('$[...]' among them), read also with backslash-newlines removed), defines
+    none: grep reads its words as options, patterns and file names and executes none of them, so a word there that
+    names git ('grep -n "git rev-parse" $F') is grep's operand, not a git word. Every other grep segment is walked as
+    before: a backquoted git command left in its words ('grep x `git ...`', the lexer keeping the substitution's
+    body among the segment's words) runs git, and is read as a git region. The exemption is decided for the whole
+    command, not the segment: a segment that is not grep (a function named grep, egrep or fgrep, a hash, alias or
+    enable word, a PATH assignment, a cd, any other command) or a command substitution anywhere in the raw text
+    ('$(...) grep git ...', where grep is an operand of the command the substitution builds) leaves every grep
+    segment of that command walked as before, so no earlier or neighbouring segment can change what grep runs.
+    RESIDUAL: a shell function, alias, hash entry or PATH that makes grep run another program, set in an earlier
+    turn or a startup file, is not seen (the persistent-shell-state residual the git guards already disclose). A
+    here-document body is not among the words and is read here no more than before the exemption."""
     if not _GIT_WORD_RE.search(" ".join(tokens)):
         return False
     start = _command_word_index(tokens)
+    if (getattr(tokens, "grep_command", False) and _grep_only_word(tokens)
+            and not any(_grep_only_opener(word) for word in tokens)):
+        return False
     assigned = any(_git_alias_defined_at(tokens, j) for j in range(start))
     spelling = getattr(tokens, "spelling", None)
     n = len(tokens)
@@ -10169,6 +10200,7 @@ def _git_alias_spelled_segments(command):
     command here, so each line is read on its own and a line naming no git is not split into words at all."""
     text = _joined_text(command).replace("'", "").replace('"', "").replace(chr(92), "")
     segments = []
+    glued = set()  # (segment index, word index) of each word glued right after a ')': built at run time
     for line in _git_alias_git_lines(text):
         words = []
         target = False  # the next word is the target of a redirection, which no argv holds
@@ -10180,11 +10212,14 @@ def _git_alias_spelled_segments(command):
                     target = False
                     last_end = -1
                 else:
+                    if match.start() > 0 and line[match.start() - 1] == ")":
+                        glued.add((len(segments), len(words)))  # '$(...)grep': the word after ')' joins it
                     words.append(match.group())
                     last_end = match.end()
                 continue
             if kind == "redirect":
                 if last_end == match.start() and (words[-1].isdigit() or _FD_VAR_RE.match(words[-1])):
+                    glued.discard((len(segments), len(words) - 1))
                     words.pop()  # an IO number or a '{name}' before the operator is part of the redirection
                 target = True
             else:
@@ -10198,15 +10233,20 @@ def _git_alias_spelled_segments(command):
     # A word holding no '$', backquote or '{' is all literal, with no brace and no unquoted part: each of the three
     # searches below finds nothing in it. Where the text holds none, every word is such a word, so each gets its
     # record (the shared one the lexer gives it, _WORD_SPELLINGS) with no search.
-    marked = "$" in text or "`" in text or "{" in text
+    # A word glued right after a ')' ('$(...)grep') continues the word the substitution before it builds, so it is
+    # read as built at run time: no plain literal text, an unquoted expansion (as _lex_pass marks such a word).
+    marked = "$" in text or "`" in text or "{" in text or bool(glued)
     spelled = []
-    for seg in segments:
+    for index, seg in enumerate(segments):
         if not marked:
             spelled.append(_SpelledWords(seg, [_WORD_SPELLINGS[4 * len(word)] if len(word) < 64
                                                else _WordSpelling(len(word), False, False) for word in seg]))
             continue
         spelling = []
-        for word in seg:
+        for position, word in enumerate(seg):
+            if (index, position) in glued:
+                spelling.append(_WordSpelling(0, bool(_GIT_ALIAS_SPELLED_BRACE_RE.search(word)), True))
+                continue
             mark = _GIT_ALIAS_SPELLED_MARK_RE.search(word)
             spelling.append(_WordSpelling(len(word) if mark is None else mark.start(),
                                           bool(_GIT_ALIAS_SPELLED_BRACE_RE.search(word)),
@@ -15817,6 +15857,7 @@ def git_discard(data):
         # Each word's spelling is recorded for the git alias reading below (_WordSpellings).
         with _WordSpellings():
             segments = _segments(command, skip_empty=True)
+        _grep_command_mark(command, [tokens for tokens, _sep in segments])  # the grep exemption (_git_local_alias)
     except _UncertainHashError:
         # The same raw scan, also run on the text with its backslash-newlines and then its quote characters
         # and backslashes removed: the lexer saw nothing past a '#' whose comment reading it could not judge
@@ -17099,6 +17140,8 @@ def _commit_command_syntax(command):
         return _CommitSyntax("unverifiable", (), (), (), "command size budget exhausted")
     try:
         records = tuple(_lex_command(command))
+        # The grep exemption (_git_local_alias): only this full lex is marked, never the partial records below.
+        _grep_command_mark(command, [seg.argv for seg in records])
     except ValueError as exc:
         # Partial records improve detection only. They can NEVER establish a proof. Behind a '#' whose
         # comment reading the lexer could not judge under both readings, the raw commit probe also reads the
@@ -18885,6 +18928,7 @@ def branch_root(data):
         # reserved words, its spelling records kept, and the commands of each backquote substitution.
         with _WordSpellings():
             segments = _segments_read(command, skip_empty=True)
+        _grep_command_mark(command, [tokens for tokens, _sep in segments])  # the grep exemption (_git_local_alias)
     except _ReadingLimitError:
         return _deny(*_BRNROT_READ_LIMIT)
     except ValueError as exc:
@@ -19885,6 +19929,86 @@ def _gate_closed_grammar_scan(command, heredoc_message=False):
         consumed = data_end
     _gate_scan_count(len(command) - scanned)  # the work count: the regex pass read to the end of the command
     return None
+
+
+# Text that can run a command inside an argument or redirection of a segment (a command or process substitution,
+# a here-document or here-string body): a grep-only command holding any of these keeps the closed-grammar scan.
+_GATE_GREP_ONLY_OPENERS = ("`", "$(", "<(", ">(", "<<")
+# Every '${' that is not exactly a plain name in braces ('${NAME}', which only substitutes a value): bash 5.3's
+# current-shell command substitutions '${ cmd; }' and '${| cmd; }', a '${' that ends its text (the lexer reads an
+# unquoted '${ cmd; }' as a lone '${' word, the body's words beside it), and every other parameter expansion, which
+# can evaluate text the command does not spell: a prompt expansion '${NAME@P}' (a command substitution in the value
+# runs), an offset '${NAME:OFFSET}', a subscript '${a[X]}' or an indirect '${!NAME}' expansion (an arithmetic
+# evaluation, which expands a subscript held in a variable's value), or an assignment '${NAME:=...}' that builds
+# such a value. The arithmetic places cmtidn catalogues (_CMTIDN_ARITHMETIC_RE: '$[...]', '((', a name directly
+# followed by '[', a declare -i word, an offset or indirect expansion) count too.
+_GREP_ONLY_PARAM_RE = re.compile(r"\$\{(?![A-Za-z_][A-Za-z_0-9]*\})")
+
+
+def _grep_only_opener(text):
+    """True when text holds a construct that can run a command or evaluate text it does not spell
+    (_GATE_GREP_ONLY_OPENERS, a '${' that is not exactly '${NAME}' (_GREP_ONLY_PARAM_RE: a bash 5.3 '${ ...; }' or
+    '${| ...; }', a lone '${', a prompt, offset, subscript, indirect or assigning expansion), or an arithmetic place
+    cmtidn catalogues (_CMTIDN_ARITHMETIC_RE: '$[...]' among them)), read both as written and with every
+    backslash-newline removed, as bash removes them before it reads the opener (_dollar_opener:
+    '$<backslash-newline>(' opens a command substitution). Any doubt counts as an opener."""
+    for form in (text, text.replace("\\\n", "")):
+        if (any(opener in form for opener in _GATE_GREP_ONLY_OPENERS) or _GREP_ONLY_PARAM_RE.search(form)
+                or _CMTIDN_ARITHMETIC_RE.search(form)):
+            return True
+    return False
+
+
+def _grep_only_word(tokens):
+    """True when tokens, a segment's argv lexed inside _WordSpellings, starts with exactly grep, egrep or fgrep
+    (_GIT_ALIAS_GREP_WORDS) spelled as plain literal text: every character literal, no brace, no expansion. A word
+    built at run time ('$(...)grep', whose 'grep' the lexer reads as its own word after the ')'), an assignment or
+    a wrapper before the word, or argv with no spelling record (a lex outside _WordSpellings) does not qualify."""
+    spelling = getattr(tokens, "spelling", None)
+    if spelling is None or not tokens or tokens[0] not in _GIT_ALIAS_GREP_WORDS:
+        return False
+    if _command_word_index(tokens) != 0:
+        return False
+    first = spelling[0]
+    return first.literal == len(tokens[0]) and not first.brace and not first.unquoted
+
+
+def _gate_grep_only(command, records):
+    """True when a command the shared lexer PARSED (records, every reading, lexed inside _WordSpellings) runs
+    nothing but grep: every segment has a word, and its first word is the command word, exactly grep, egrep or
+    fgrep spelled as plain literal text (_grep_only_word: a path, a wrapper, an assignment before it or a word built
+    at run time does not qualify), and the raw text holds no command or process substitution, here-document or
+    here-string, read also with backslash-newlines removed, no '${' that is not exactly '${NAME}' (a bash 5.3
+    '${ ...; }' or '${| ...; }' substitution, a prompt, offset, subscript, indirect or assigning expansion) and no
+    arithmetic place cmtidn catalogues, '$[...]' among them (_grep_only_opener). grep reads its words as options, patterns and file names and executes none of
+    them, so a 'git' naming there is data, and gate_weakening's raw closed-grammar scan is not run on such a command
+    ('grep -n "git rev-parse" $F'). Any doubt keeps the scan.
+    A segment that is not grep (a hash, alias or function definition, a PATH assignment) makes this False, so a
+    remap of grep in the same command keeps the scan. RESIDUAL: a shell function, alias, hash entry or PATH that
+    makes grep run another program, set in an earlier turn or a startup file, is not seen (the persistent-shell-state
+    residual the git guards already disclose); a command the lexer cannot parse never reaches this test and keeps
+    the scan's denial."""
+    return bool(records) and _grep_only_command(command, [seg.argv for seg in records])
+
+
+def _grep_only_command(command, argvs):
+    """The test _gate_grep_only applies, over argvs, the argv of every segment of every reading of command as a
+    lex inside _WordSpellings returned them: the raw text holds no opener (_grep_only_opener), there is a segment,
+    and every segment is a plain grep-only segment (_grep_only_word)."""
+    if _grep_only_opener(command) or not argvs:
+        return False
+    return all(_grep_only_word(argv) for argv in argvs)
+
+
+def _grep_command_mark(command, argvs):
+    """Mark the argv of every segment of a command a guard has PARSED whole (argvs, every reading, lexed inside
+    _WordSpellings) as a grep-only command's (_SpelledWords.grep_command) where _grep_only_command holds, the only
+    place _git_local_alias reads its grep exemption from. Each guard calls this on its own full lex of the whole
+    command, never on a partial, re-lexed or fallback reading, or on a body nested in another command."""
+    argvs = list(argvs)
+    if _grep_only_command(command, argvs):
+        for argv in argvs:
+            argv.grep_command = True
 
 
 def _name_parts_hit(name):
@@ -22509,6 +22633,7 @@ def gate_weakening(data):
         return _allow()
     floor = _SubstHeredocs.reads != reads  # main's reading of a body the lex read fails: its decision is a floor
     records = [seg for reading in readings for seg in reading]
+    _grep_command_mark(command, [seg.argv for seg in records])  # the grep exemption (_git_local_alias)
     pending_note = None  # the first heuristic gate-weakening allow-note; a certain --no-verify deny wins first
     # A git alias the command defines runs a subcommand, and options in its value, that this guard cannot read, so
     # a hook bypass cannot be ruled out: it denies like one. Every git command of a command whose text names a git
@@ -22586,8 +22711,10 @@ def gate_weakening(data):
     # with its own message; the closed-grammar deny and a verification-sink deny then outrank (and
     # suppress) the broad-tier note. The sink check judges each reading of an uncertain '#' on its own and
     # denies on the first reading that holds the shape. The lexer parsed this command, so the grammar also
-    # accepts the git commit message form (_gate_heredoc_message).
-    grammar_hit = _gate_closed_grammar_scan(command, heredoc_message=True)
+    # accepts the git commit message form (_gate_heredoc_message). A parsed command that runs only grep
+    # (_gate_grep_only) names git as data alone, so the raw scan is not run on it.
+    grammar_hit = (None if _gate_grep_only(command, records)
+                   else _gate_closed_grammar_scan(command, heredoc_message=True))
     if grammar_hit is not None:
         kind, what, how = grammar_hit
         reason, banner = _gate_grammar_messages(kind, what, how, False)
@@ -47483,6 +47610,199 @@ def _wrtscp_target_companion_store(target, stores):
     return top_c if top_c in stores else None
 
 
+# git's discovery failures for a directory in no repository it can find, read under LC_ALL=C: "fatal: not a git
+# repository (or any of the parent directories): .git", and the same search stopped at a filesystem boundary
+# ("... (or any parent up to mount point <dir>)"), where git, and so _recovery_toplevel and companion_stores,
+# resolve no repository either. The same words followed by ': <path>' (a broken .git file) are NOT these
+# messages, so that case reads as unresolved, not as no repository.
+_WRTSCP_NO_REPO_STDERR = ("fatal: not a git repository (or any of the parent directories)",
+                          "fatal: not a git repository (or any parent up to mount point ")
+
+
+def _wrtscp_target_repo(target):
+    """Which repository an out-of-tree write target lies in, for the deny reason only (never for a decision):
+    ("none", anchor) when git's discovery, run from the target's nearest existing ancestor directory through the
+    scrubbed primitive (_recovery_git, every ambient GIT_* removed, LC_ALL=C), reports that no repository holds it;
+    ("repo", toplevel) when it resolves to a work tree; ("unknown", anchor) for every other outcome (no existing
+    ancestor, a spawn or timeout fault, a broken .git file, a bare repository, ownership git refuses, any other
+    message). Every outcome still denies; only the reason differs. "none" means no repository git can find: git
+    stops its search at a filesystem boundary, so a repository above one is not seen (nor used by git there).
+    COST, disclosed: this starts one git rev-parse process (timeout 5 s) per outside-repository deny, in the
+    target's nearest existing directory (chosen by the write's target path); with no companion store declared,
+    _wrtscp_target_companion_store returns before running git, so that process is added to such a deny. Whether
+    rev-parse there runs a program the repository configures is not established here."""
+    anchor = _wrtscp_nearest_existing_dir(target)
+    if anchor is None:
+        return ("unknown", None)
+    try:
+        result = _recovery_git(anchor, ["rev-parse", "--show-toplevel"], env_extra={"LC_ALL": "C"}, timeout=5)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return ("unknown", anchor)
+    out = result.stdout if isinstance(result.stdout, str) else ""
+    err = result.stderr if isinstance(result.stderr, str) else ""
+    if result.returncode == 0 and out.endswith("\n") and os.path.isabs(out[:-1]):
+        return ("repo", out[:-1])
+    if result.returncode == 128 and err.startswith(_WRTSCP_NO_REPO_STDERR):
+        return ("none", anchor)
+    return ("unknown", anchor)
+
+
+# The built-in Claude Code memory-folder allow (wrtscp, 0.7.1): the folder name, the file suffix and the tools it
+# covers. Built in and never configurable: no registry, declaration or environment value widens it.
+_WRTSCP_MEMORY_DIR = "memory"
+_WRTSCP_MEMORY_SUFFIX = ".md"
+_WRTSCP_MEMORY_TOOLS = frozenset(("Write", "Edit"))
+
+
+def _wrtscp_memory_no_link(path, want_dir):
+    """True when path is an absolute, already-normalized path (no '.', '..', repeated or trailing separator, no
+    leading '//') every component of which exists and none of which is a symbolic link (read by lstat, never
+    followed), and whose last component is a directory when want_dir, else a regular file. False for every other
+    outcome, a read fault included."""
+    if not isinstance(path, str) or not path or "\x00" in path or not os.path.isabs(path):
+        return False
+    if os.path.normpath(path) != path or path.startswith("//"):
+        return False
+    parts = [part for part in path.split(os.sep) if part]
+    if not parts:
+        return False
+    probe = os.sep
+    try:
+        for index, part in enumerate(parts):
+            probe = os.path.join(probe, part)
+            mode = os.lstat(probe).st_mode
+            if stat.S_ISLNK(mode):
+                return False
+            if index < len(parts) - 1:
+                if not stat.S_ISDIR(mode):
+                    return False
+            elif want_dir:
+                return stat.S_ISDIR(mode)
+            else:
+                return stat.S_ISREG(mode)
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def _wrtscp_memory_projects_root(environ):
+    """The platform projects folder, resolved, for the memory-folder allow: projects/ under CLAUDE_CONFIG_DIR when
+    that variable is set, else under ~/.claude, resolved as _console_prefix_transcript_root resolves it. None (the
+    allow does not apply) when CLAUDE_CONFIG_DIR is set but is not a non-empty absolute path (which folder the
+    platform uses is then ambiguous, so this does not fall back to ~/.claude), or when no absolute home directory
+    can be established."""
+    base = environ.get(_CONSOLE_PREFIX_CONFIG_ENV)
+    if base is not None:
+        if not (base and os.path.isabs(base) and "\x00" not in base):
+            return None
+    else:
+        home = os.path.expanduser("~")
+        if not isinstance(home, str) or not os.path.isabs(home) or "\x00" in home:
+            return None
+        base = os.path.join(home, ".claude")
+    try:
+        return _console_prefix_real_root(os.path.join(base, "projects"))
+    except (OSError, ValueError):
+        return None
+
+
+def _wrtscp_memory_target(data, tool_name, file_path, target):
+    """The CURRENT session's Claude Code memory folder when this covered write may use the built-in memory-folder
+    allow, else None (the write keeps every other wrtscp outcome, the outside-repository deny included). The
+    project folder is taken from the platform's own placement, never derived from the session root: it is the
+    parent directory of the payload's transcript_path. Every condition must hold, and any doubt is None:
+    the tool is Write or Edit; transcript_path is a string with no control character, absolute and normalized, and
+    an existing regular file reached with no symbolic link at any component; the transcript's parent's parent is
+    exactly the resolved projects folder (_wrtscp_memory_projects_root), compared by whole components as
+    _console_prefix_confined confines a transcript; the write target's lexical path is normalized, its directory is
+    exactly <project folder>/memory, an existing directory reached with no symbolic link at any component, and its
+    name is one path component ending .md with at least one character before the suffix; the resolved target is
+    that same lexical path (no link anywhere); and the target is absent or a regular file with link count 1 (never
+    a symbolic link, a hard-linked file or any other kind). RESIDUAL: the checks run once before the write, so a
+    component swapped for a link between this check and the platform's write (TOCTOU) is not seen, as for every
+    wrtscp path decision; doing that needs write access to the user's own Claude Code configuration folder. A
+    transcript or configuration folder the platform reaches through a symbolic link fails closed (the allow
+    does not apply), a disclosed over-deny."""
+    if tool_name not in _WRTSCP_MEMORY_TOOLS:
+        return None
+    transcript = data.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in transcript):
+        return None
+    if not _wrtscp_memory_no_link(transcript, want_dir=False):
+        return None
+    projects = _wrtscp_memory_projects_root(os.environ)
+    if projects is None:
+        return None
+    project = os.path.dirname(transcript)
+    if os.path.dirname(project) != projects or not _console_prefix_inside(projects, project):
+        return None
+    if not _console_prefix_names_file(os.path.basename(project)):
+        return None
+    memory = os.path.join(project, _WRTSCP_MEMORY_DIR)
+    if not _wrtscp_memory_no_link(memory, want_dir=True):
+        return None
+    if os.path.normpath(file_path) != file_path or file_path.startswith("//"):
+        return None
+    head, name = os.path.split(file_path)
+    if head != memory or not _console_prefix_names_file(name):
+        return None
+    if not name.endswith(_WRTSCP_MEMORY_SUFFIX) or len(name) <= len(_WRTSCP_MEMORY_SUFFIX):
+        return None
+    if target != file_path:
+        return None
+    try:
+        st = os.lstat(file_path)
+    except FileNotFoundError:
+        return memory
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        return None
+    return memory
+
+
+def _wrtscp_outside_deny(root, target, tool_name):
+    """The write-scope DENY for a covered write whose target resolves outside the session repository and into no
+    declared companion store (rows 7/16). The decision is the same in every branch; the reason names the cause
+    _wrtscp_target_repo reads, and names `companion_stores` only where declaring a store could apply (the target
+    lies in, or may lie in, a git repository), never for a target in no git repository."""
+    kind, where = _wrtscp_target_repo(target)
+    if kind == "none":
+        return _wrtscp_deny(root, "outside toplevel (no git repository)",
+                            "the write target ({}) lies in no git repository that git can find: git finds no "
+                            "repository at its nearest existing directory ({}) or any parent it searches (a search "
+                            "that may stop at a filesystem boundary), so it is outside this repository. A "
+                            "guarded-tool write landing outside the session repo is denied as a floor the scope "
+                            "declaration cannot lower, and no registry declaration admits a target that is in no "
+                            "git repository.".format(target, where),
+                            "denied a {} to a target in no git repository".format(tool_name))  # rows 7/16
+    if kind == "repo":
+        return _wrtscp_deny(root, "outside toplevel (undeclared repository)",
+                            "the write target ({}) lies in another git repository ({}), which is not a declared "
+                            "companion store; a guarded-tool write landing outside the session repo is denied as a "
+                            "floor the scope declaration cannot lower. The sanctioned path for a legitimate "
+                            "cross-repo write (such as the orchestrator's own durable store) is to declare that "
+                            "repo's root in the orchestration registry's `companion_stores`; writes into a declared "
+                            "companion store are allowed and audited. An undeclared other repo stays denied."
+                            .format(target, where),
+                            "denied a {} to another git repository that is not a declared companion store"
+                            .format(tool_name))  # rows 7/16
+    return _wrtscp_deny(root, "outside toplevel (repository unresolved)",
+                        "the write target ({}) resolves outside this repository, and git could not establish "
+                        "which repository, if any, holds it (no existing ancestor, a probe fault, a broken .git "
+                        "file, a bare repository, or ownership git refuses), so it is "
+                        "denied as a floor the scope declaration cannot lower. Outside the session repo, only a "
+                        "target inside a git repository whose root is declared in the orchestration registry's "
+                        "`companion_stores` is admitted, besides the built-in allow for an .md file directly "
+                        "inside the current session's Claude Code memory folder in an un-armed session, which did "
+                        "not admit this target."
+                        .format(target),
+                        "denied a {} to a target outside this repository whose repository could not be "
+                        "resolved".format(tool_name))  # rows 7/16
+
+
 def _wrtscp_deny(root, detail, reason, banner):
     """A write-scope DENY that also appends a guard-events row (the over-fire metric) when root is
     resolvable. A failed append adds the recording-failure warning to the deny reason and the banner and
@@ -47535,8 +47855,10 @@ def write_scope_guard(data):
     The in-tree committed frozen floor .aiqt/frozen.json arms the FROZEN layer (absent -> the frozen layer is
     inert un-armed; present -> the floor is enforced). The structural other-repo/nested-repo denial applies
     to every covered write whose repository root resolves, and a covered write whose root CANNOT be resolved
-    is denied (fail-closed), not allowed. The ONE sanctioned exception to the other-repo denial is an
-    adopter-DECLARED COMPANION STORE: the orchestration registry's `companion_stores` names absolute git
+    is denied (fail-closed), not allowed. A write outside the session repo has TWO exceptions: the built-in
+    Claude Code memory-folder allow (an .md file directly inside the current session's memory folder, the folder
+    beside the payload's transcript_path; UN-ARMED sessions only, audited, _wrtscp_memory_target), and, for
+    the other-repo denial, an adopter-DECLARED COMPANION STORE: the orchestration registry's `companion_stores` names absolute git
     repo TOPLEVELS beside the session repo (e.g. the sole orchestrator's own durable store, a SECOND git repo
     by design), and a covered write whose target resolves - by EXACT repo-root match, never a prefix - into a
     declared store is ALLOWED and AUDITED (a wrtscp allow guard-event) rather than denied, so the single most
@@ -47854,15 +48176,24 @@ def write_scope_guard(data):
                 return _allow_note("AIQT guardrail: allowed a {} to the declared companion store {} "
                                    "(rule wrtscp). {}".format(tool_name, store, ev))
             return _allow()                                                                   # companion store
-        return _wrtscp_deny(root, "outside toplevel",
-                            "the write target resolves OUTSIDE this repository ({}); a guarded-tool write "
-                            "landing outside the session repo is denied as a floor the scope declaration "
-                            "cannot lower, UNLESS the target repo is declared a companion store. The "
-                            "sanctioned path for a legitimate cross-repo write (such as the orchestrator's "
-                            "own durable store) is to declare that repo's root in the orchestration "
-                            "registry's `companion_stores`; writes into a declared companion store are "
-                            "allowed and audited. An undeclared other repo stays denied.".format(target),
-                            "denied a {} to a target outside this repository".format(tool_name))  # rows 7/16
+        # BUILT-IN CLAUDE CODE MEMORY-FOLDER allow (0.7.1, maintainer ruling): a Write or Edit of an immediate
+        # *.md child of the CURRENT session's memory folder (<projects>/<project>/memory, the project folder being
+        # the parent of the payload's transcript_path) is allowed and audited, after the frozen-registry, gate-record
+        # and floor denials above, never configurable, failing closed to the deny below on any doubt
+        # (_wrtscp_memory_target). UN-ARMED SESSIONS ONLY: under an armed slice declaration the memory folder is
+        # outside the slice like any other outside target, so the write keeps the deny below (a slice-confined
+        # writer gets no write that a later session may load).
+        memory = None if armed else _wrtscp_memory_target(data, tool_name, file_path, target)
+        if memory is not None:
+            ev = _orch_event_warn(root, "wrtscp", "allow",
+                                  "Claude Code memory-folder write to the current session's memory folder {} "
+                                  "(target {})".format(memory, target))
+            if ev:
+                # the allow stands; its unwritten audit row is surfaced, never lost silently
+                return _allow_note("AIQT guardrail: allowed a {} to the current session's Claude Code memory "
+                                   "folder {} (rule wrtscp). {}".format(tool_name, memory, ev))
+            return _allow()                                                                   # memory folder
+        return _wrtscp_outside_deny(root, target, tool_name)                                 # rows 7/16
     nested = _wrtscp_nested_repo(target, root_c)
     if nested is None:
         if armed:
