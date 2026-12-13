@@ -13426,18 +13426,26 @@ def self_test(report_path=None):
             tempfile.gettempdir(), name)) for name in ("root-_k9b51z_", "root*k9", "root\\k9", "rooték9")],
               [("refused", 0, True)] * 4)
         # the draw of {T} above ends the run with one CANNOT_EVALUATE line when verbatim_tempdir refuses, through
-        # _p6_drawn_root: under a literal temporary root holding a mark (refused before any draw; a draw stops as
-        # "ceiling") it prints that one line, naming the root, and returns None, on which self_test returns exit
-        # 2; a helper that lets the refusal through ends as "raised" here, and one printing no line or another fails
+        # _p6_drawn_root, on each of its two refusals: under a literal temporary root holding a mark (refused
+        # before any draw; a draw stops as "ceiling"), and under the real root once 64 draws in a row (the
+        # default attempts) hold marks (each a real marked directory, removed by the helper; a 65th draw stops
+        # as "ceiling", and any leftover is removed here). Each prints that refusal's whole line on stdout,
+        # nothing on stderr, and returns None, on which self_test returns exit 2; a helper that lets either
+        # refusal through ends as "raised" here, and one printing no line, a different line, a further line or
+        # anything on stderr fails
         def drawn_under(root):
-            printed, saved = io.StringIO(), tempfile.tempdir
+            printed, errors, saved, made = io.StringIO(), io.StringIO(), tempfile.tempdir, []
 
             def ceiling(prefix):
-                raise _DrawCeiling()
+                if root is not None or len(made) == 64:
+                    raise _DrawCeiling()
+                made.append(tempfile.mkdtemp(prefix=prefix + "_", suffix="_"))
+                return made[-1]
 
-            tempfile.tempdir = root
+            if root is not None:
+                tempfile.tempdir = root
             try:
-                with contextlib.redirect_stdout(printed):
+                with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
                     got = _p6_drawn_root(ceiling)
             except CannotEvaluate:
                 got = "raised"
@@ -13445,10 +13453,15 @@ def self_test(report_path=None):
                 got = "ceiling"
             finally:
                 tempfile.tempdir = saved
-            return got, [(line.startswith("CANNOT_EVALUATE: self-test: the temporary root "), root in line)
-                         for line in printed.getvalue().splitlines()]
+                for directory in made:
+                    shutil.rmtree(directory, ignore_errors=True)
+            return got, printed.getvalue().splitlines(), errors.getvalue().splitlines()
 
-        check("preflight/p6-draw-refusal-line", drawn_under("/w/root-_k9b51z_"), (None, [(True, True)]))
+        check("preflight/p6-draw-refusal-line", [drawn_under("/w/root-_k9b51z_"), drawn_under(None)],
+              [(None, ["CANNOT_EVALUATE: self-test: the temporary root /w/root-_k9b51z_ holds a character the "
+                       "CommonMark reading renders, so the INPUT fixtures cannot name it verbatim"], []),
+               (None, ["CANNOT_EVALUATE: self-test: 64 temporary directory names in a row held a rendering mark"],
+                [])])
         # the up-front refusal self_test applies to its temporary root, on literal roots and never the real
         # one: a plain root and one keeping permitted punctuation (- and .) pass; a space (whitespace, not
         # Cc), a tab (both) and a BEL (Cc, not whitespace) are refused, and so are an underscore (a rendering
