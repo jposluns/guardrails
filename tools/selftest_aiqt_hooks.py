@@ -341,6 +341,7 @@ def _test_wrtmem_rows(failures, tmp):
                                  ("wm-grep-lex-1", 'grep -n "git rev-parse" $F', False)):
         with aiqt_hooks._WordSpellings():
             segs = aiqt_hooks._lex_command(command)
+        aiqt_hooks._grep_command_mark(command, [seg.argv for seg in segs])  # as each guard marks its full lex
         got = any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs)
         if got is not want:
             failures.append("({}) _git_local_alias on the lex of {!r}: expected {}, got {}".format(
@@ -588,7 +589,7 @@ def _test_wrtmem4_rows(failures, tmp):
     a tab after it), or holds a '${' that is not exactly '${NAME}' (a prompt, subscript, offset, indirect or
     assigning expansion) or a '$[...]' arithmetic expansion; a git alias defined there is read, and branch_root and
     gate_weakening deny. wm4-ggo-*: _gate_grep_only refuses the same forms in the raw command, and gatdis denies.
-    wm4-fallback-glued: on a command the lexer cannot parse, the fallback reader (_git_alias_spelled_segments) reads
+    wm4-fallback-glued-*: on a command the lexer cannot parse, the fallback reader (_git_alias_spelled_segments) reads
     a grep glued after a ')' as built at run time, so the segment is walked, and commit_msg_subst denies a command
     substitution in a message there. wm4-keep-*: the adopter commands stay
     exempt. Hypothetical names throughout; no command is run."""
@@ -629,20 +630,22 @@ def _test_wrtmem4_rows(failures, tmp):
     command = "{fd}>/dev/null; $(printf X)grep git -c alias.l=log l"
     segs = aiqt_hooks._git_alias_spelled_segments(command)
     if not any(aiqt_hooks._git_local_alias(seg) for seg in segs):
-        failures.append("(wm4-fallback-glued) _git_local_alias on the fallback reading of {!r}: expected True"
+        failures.append("(wm4-fallback-glued-gla) _git_local_alias on the fallback reading of {!r}: expected True"
                         .format(command))
     if any(list(seg)[:1] == ["grep"] and aiqt_hooks._grep_only_word(seg) for seg in segs):
-        failures.append("(wm4-fallback-glued) _grep_only_word on the glued grep of {!r}: expected False"
+        failures.append("(wm4-fallback-glued-word) _grep_only_word on the glued grep of {!r}: expected False"
                         .format(command))
     command = "{fd}>/dev/null; $(printf X)grep git $SUB -m \"$(id)\""
     if bash(aiqt_hooks.commit_msg_subst, command, sess) is None:
-        failures.append("(wm4-fallback-glued) commit_msg_subst on {!r}: expected deny, got no deny".format(command))
+        failures.append("(wm4-fallback-glued-cms) commit_msg_subst on {!r}: expected deny, got no deny"
+                        .format(command))
     for label, command in (("wm4-keep-var", 'grep -n "git rev-parse" $F'),
                            ("wm4-keep-recursive", "grep -rn 'git rev-parse --show-toplevel' $SRC_FILE"),
                            ("wm4-keep-braced", 'grep -n "git rev-parse" ${F}')):
         with aiqt_hooks._WordSpellings():
             segs = aiqt_hooks._lex_command(command)
             records = [seg for reading in aiqt_hooks._lex_readings(command) for seg in reading]
+        aiqt_hooks._grep_command_mark(command, [seg.argv for seg in segs])  # as each guard marks its full lex
         if any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs):
             failures.append("({}) _git_local_alias on the lex of {!r}: expected False".format(label, command))
         if not aiqt_hooks._gate_grep_only(command, records):
@@ -651,6 +654,68 @@ def _test_wrtmem4_rows(failures, tmp):
                               ("gate_weakening", aiqt_hooks.gate_weakening)):
             if bash(handler, command, sess) is not None:
                 failures.append("({}) {} on {!r}: expected no deny, got a deny".format(label, name, command))
+
+
+def _test_wrtmem5_rows(failures, tmp):
+    """Rows for the 0.7.1 round-3 review fixes (wrtmem5). The grep exemption of _git_local_alias is decided for the
+    whole command: a guard marks its full lex only where every segment of every reading is a plain grep-only
+    segment and the raw text holds no opener (_grep_command_mark, the test _gate_grep_only applies). wm5-remap-*: an
+    earlier segment of the same command that can make grep run another program (a function named grep, defined
+    three ways, a hash -p, an alias, a PATH assignment) or any other command before it (cd ... &&) leaves the grep
+    segment walked; a git alias defined there is read, and git_discard, branch_root, protected_line and
+    gate_weakening deny. wm5-subst-*: a command substitution separated from grep by a blank (grep is then an operand
+    of the command it builds) does the same. wm5-fallback-*: on a command the lexer cannot parse, a segment of the
+    fallback reader is never exempt (a blank after the substitution, or a quoted separator before grep), and
+    commit_msg_subst denies a command substitution in a message there. wm5-keep-*: the adopter commands, and grep
+    commands joined only to each other, stay allowed by all four rules. Each wm5-remap, wm5-subst and wm5-fallback
+    row fails with the round-2 per-segment exemption restored in _git_local_alias. Hypothetical names throughout;
+    no command is run."""
+    def bash(handler, command, cwd):
+        return _wrtmem_reason(handler({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                       "tool_input": {"command": command}, "cwd": cwd}))
+
+    base = os.path.realpath(os.path.join(str(tmp), "wrtmem5"))
+    sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
+    guards = (("git_discard", aiqt_hooks.git_discard), ("branch_root", aiqt_hooks.branch_root),
+              ("protected_line", aiqt_hooks.protected_line), ("gate_weakening", aiqt_hooks.gate_weakening))
+    for label, command in (("wm5-remap-hash", "hash -p /usr/bin/env grep; grep git -c alias.l=log l"),
+                           ("wm5-remap-fn", 'grep() { "$@"; }; grep git -c alias.l=log l'),
+                           ("wm5-remap-function", 'function grep { "$@"; }\ngrep git -c alias.l=log l'),
+                           ("wm5-remap-subshell-fn", 'grep() ( "$@" ); grep git -c alias.l=log l'),
+                           ("wm5-remap-alias", "alias grep=env\ngrep git -c alias.l=log l"),
+                           ("wm5-remap-path", "PATH=/hypothetical/bin; grep git -c alias.l=log l"),
+                           ("wm5-remap-and", "cd /hypothetical && grep git -c alias.l=log l"),
+                           ("wm5-subst-spaced", "$(printf X) grep git -c alias.l=log l"),
+                           ("wm5-subst-operand", "sh -c '\"$@\"' $(true) grep git -c alias.l=log l")):
+        with aiqt_hooks._WordSpellings():
+            segs = aiqt_hooks._lex_command(command)
+        aiqt_hooks._grep_command_mark(command, [seg.argv for seg in segs])
+        if not any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs):
+            failures.append("({}) _git_local_alias on the marked lex of {!r}: expected True".format(label, command))
+        for name, handler in guards:
+            if bash(handler, command, sess) is None:
+                failures.append("({}) {} on {!r}: expected deny, got no deny".format(label, name, command))
+    for label, command in (("wm5-fallback-spaced", "{fd}>/dev/null; $(printf X) grep git -c alias.l=log l"),
+                           ("wm5-fallback-quoted-sep", "{fd}>/dev/null; sh -c '\"$@\";' grep git -c alias.l=log l")):
+        if not any(aiqt_hooks._git_local_alias(seg) for seg in aiqt_hooks._git_alias_spelled_segments(command)):
+            failures.append("({}) _git_local_alias on the fallback reading of {!r}: expected True"
+                            .format(label, command))
+    for label, command in (("wm5-fallback-cms-spaced", "{fd}>/dev/null; $(printf X) grep git $SUB -m \"$(id)\""),
+                           ("wm5-fallback-cms-quoted-sep",
+                            "{fd}>/dev/null; sh -c '\"$@\";' grep git $SUB -m \"$(id)\"")):
+        if bash(aiqt_hooks.commit_msg_subst, command, sess) is None:
+            failures.append("({}) commit_msg_subst on {!r}: expected deny, got no deny".format(label, command))
+    for label, command in (("wm5-keep-var", 'grep -n "git rev-parse" $F'),
+                           ("wm5-keep-recursive", "grep -rn 'git rev-parse --show-toplevel' $SRC_FILE"),
+                           ("wm5-keep-semicolon", 'grep -n "git rev-parse" $F; grep -n x $F'),
+                           ("wm5-keep-and", 'grep -n "git rev-parse" $F && grep -n x $F'),
+                           ("wm5-keep-newline", 'grep -n "git rev-parse" $F\ngrep -n x $F'),
+                           ("wm5-keep-pipe", 'grep -n "git rev-parse" $F | grep -c x')):
+        for name, handler in guards:
+            reason = bash(handler, command, sess)
+            if reason is not None:
+                failures.append("({}) {} on {!r}: expected no deny, got {!r}".format(label, name, command,
+                                                                                   reason[:200]))
 
 
 def _reduce_result(code, stdout_obj):
@@ -32553,6 +32618,8 @@ def _main_isolated(monitor):
             if _gkv_on:
                 with aiqt_hooks._WordSpellings():
                     _gkv_segs = aiqt_hooks._lex_command(_gkv_cmd)
+                # as each guard marks its full lex of the whole command (the grep exemption, gkv-i2)
+                aiqt_hooks._grep_command_mark(_gkv_cmd, [_gkv_seg.argv for _gkv_seg in _gkv_segs])
             else:
                 _gkv_segs = aiqt_hooks._lex_command(_gkv_cmd)
             _gkv_got = any(aiqt_hooks._git_local_alias(_gkv_seg.argv) for _gkv_seg in _gkv_segs)
@@ -46108,6 +46175,7 @@ def _main_isolated(monitor):
         _test_wrtmem2_rows(failures, tmp)
         _test_wrtmem3_rows(failures, tmp)
         _test_wrtmem4_rows(failures, tmp)
+        _test_wrtmem5_rows(failures, tmp)
 
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable

@@ -620,13 +620,16 @@ _DQ_LIST_EXPANSION_RE = re.compile(
 class _SpelledWords(list):
     """The decoded words of one segment (its argv) as a lex inside _WordSpellings returns them: the same words, in
     the same order, as any other lex of the command returns, with spelling beside them, a tuple holding the
-    _WordSpelling of each word."""
+    _WordSpelling of each word. grep_command is True only where a guard that parsed the whole command found every
+    segment of every reading a plain grep-only segment (_grep_command_mark); it starts False, and a copy, a slice
+    or a list any other reader builds does not carry it."""
 
-    __slots__ = ("spelling",)
+    __slots__ = ("spelling", "grep_command")
 
     def __init__(self, words, spelling):
         list.__init__(self, words)
         self.spelling = tuple(spelling)
+        self.grep_command = False
 
 
 class _WordSpellings:
@@ -9997,7 +10000,10 @@ def _git_local_alias(tokens):
     as one search over its words joined at blanks (a blank is neither a letter of git nor a character allowed
     between them, so a match there lies inside one word, with the same characters around it), defines none, and
     its words are not walked one by one.
-    A segment whose first word is its command word, exactly grep, egrep or fgrep spelled as plain literal text
+    A segment of a command every segment of every reading of which is a plain grep-only segment (tokens marked by
+    _grep_command_mark, the test _gate_grep_only applies, made by the guard that parsed the whole command; a
+    segment of any other command, of a command the lexer could not parse, or of a fallback or re-lexed reading is
+    never marked), whose first word is its command word, exactly grep, egrep or fgrep spelled as plain literal text
     (_grep_only_word: no assignment or wrapper before it, no word built at run time, and only where tokens carries
     the spelling record), and none of whose words holds a substitution opener (_grep_only_opener: a backquote, '$(',
     '<(', '>(', '<<', a '${' that is not exactly '${NAME}' (a bash 5.3 '${ ...; }' or '${| ...; }', the lone '${'
@@ -10006,15 +10012,19 @@ def _git_local_alias(tokens):
     none: grep reads its words as options, patterns and file names and executes none of them, so a word there that
     names git ('grep -n "git rev-parse" $F') is grep's operand, not a git word. Every other grep segment is walked as
     before: a backquoted git command left in its words ('grep x `git ...`', the lexer keeping the substitution's
-    body among the segment's words) runs git, and is read as a git region. RESIDUAL: a shell function or alias
-    named grep that runs git, defined in an earlier turn or a startup file, is not seen (the persistent-shell-state
-    residual the git guards already disclose); one the same command defines is its own segment and is read as
-    before. A 'hash -p PATH grep' in an earlier segment of the same command, which makes grep run another program,
-    is not seen either (pre-existing, not fixed here). A here-document body is not among the words and is read here no more than before the exemption."""
+    body among the segment's words) runs git, and is read as a git region. The exemption is decided for the whole
+    command, not the segment: a segment that is not grep (a function named grep, egrep or fgrep, a hash, alias or
+    enable word, a PATH assignment, a cd, any other command) or a command substitution anywhere in the raw text
+    ('$(...) grep git ...', where grep is an operand of the command the substitution builds) leaves every grep
+    segment of that command walked as before, so no earlier or neighbouring segment can change what grep runs.
+    RESIDUAL: a shell function, alias, hash entry or PATH that makes grep run another program, set in an earlier
+    turn or a startup file, is not seen (the persistent-shell-state residual the git guards already disclose). A
+    here-document body is not among the words and is read here no more than before the exemption."""
     if not _GIT_WORD_RE.search(" ".join(tokens)):
         return False
     start = _command_word_index(tokens)
-    if _grep_only_word(tokens) and not any(_grep_only_opener(word) for word in tokens):
+    if (getattr(tokens, "grep_command", False) and _grep_only_word(tokens)
+            and not any(_grep_only_opener(word) for word in tokens)):
         return False
     assigned = any(_git_alias_defined_at(tokens, j) for j in range(start))
     spelling = getattr(tokens, "spelling", None)
@@ -15847,6 +15857,7 @@ def git_discard(data):
         # Each word's spelling is recorded for the git alias reading below (_WordSpellings).
         with _WordSpellings():
             segments = _segments(command, skip_empty=True)
+        _grep_command_mark(command, [tokens for tokens, _sep in segments])  # the grep exemption (_git_local_alias)
     except _UncertainHashError:
         # The same raw scan, also run on the text with its backslash-newlines and then its quote characters
         # and backslashes removed: the lexer saw nothing past a '#' whose comment reading it could not judge
@@ -17129,6 +17140,8 @@ def _commit_command_syntax(command):
         return _CommitSyntax("unverifiable", (), (), (), "command size budget exhausted")
     try:
         records = tuple(_lex_command(command))
+        # The grep exemption (_git_local_alias): only this full lex is marked, never the partial records below.
+        _grep_command_mark(command, [seg.argv for seg in records])
     except ValueError as exc:
         # Partial records improve detection only. They can NEVER establish a proof. Behind a '#' whose
         # comment reading the lexer could not judge under both readings, the raw commit probe also reads the
@@ -18915,6 +18928,7 @@ def branch_root(data):
         # reserved words, its spelling records kept, and the commands of each backquote substitution.
         with _WordSpellings():
             segments = _segments_read(command, skip_empty=True)
+        _grep_command_mark(command, [tokens for tokens, _sep in segments])  # the grep exemption (_git_local_alias)
     except _ReadingLimitError:
         return _deny(*_BRNROT_READ_LIMIT)
     except ValueError as exc:
@@ -19969,18 +19983,32 @@ def _gate_grep_only(command, records):
     arithmetic place cmtidn catalogues, '$[...]' among them (_grep_only_opener). grep reads its words as options, patterns and file names and executes none of
     them, so a 'git' naming there is data, and gate_weakening's raw closed-grammar scan is not run on such a command
     ('grep -n "git rev-parse" $F'). Any doubt keeps the scan.
-    RESIDUAL: a shell function or alias named grep defined in an earlier turn or a startup file is not seen (the
-    persistent-shell-state residual the git guards already disclose), nor is a 'hash -p PATH grep' in an earlier
-    segment of the same command, which makes grep run another program (pre-existing, not fixed here); a command the
-    lexer cannot parse never reaches this test and keeps the scan's denial."""
-    if _grep_only_opener(command):
+    A segment that is not grep (a hash, alias or function definition, a PATH assignment) makes this False, so a
+    remap of grep in the same command keeps the scan. RESIDUAL: a shell function, alias, hash entry or PATH that
+    makes grep run another program, set in an earlier turn or a startup file, is not seen (the persistent-shell-state
+    residual the git guards already disclose); a command the lexer cannot parse never reaches this test and keeps
+    the scan's denial."""
+    return bool(records) and _grep_only_command(command, [seg.argv for seg in records])
+
+
+def _grep_only_command(command, argvs):
+    """The test _gate_grep_only applies, over argvs, the argv of every segment of every reading of command as a
+    lex inside _WordSpellings returned them: the raw text holds no opener (_grep_only_opener), there is a segment,
+    and every segment is a plain grep-only segment (_grep_only_word)."""
+    if _grep_only_opener(command) or not argvs:
         return False
-    if not records:
-        return False
-    for seg in records:
-        if not _grep_only_word(seg.argv):
-            return False
-    return True
+    return all(_grep_only_word(argv) for argv in argvs)
+
+
+def _grep_command_mark(command, argvs):
+    """Mark the argv of every segment of a command a guard has PARSED whole (argvs, every reading, lexed inside
+    _WordSpellings) as a grep-only command's (_SpelledWords.grep_command) where _grep_only_command holds, the only
+    place _git_local_alias reads its grep exemption from. Each guard calls this on its own full lex of the whole
+    command, never on a partial, re-lexed or fallback reading, or on a body nested in another command."""
+    argvs = list(argvs)
+    if _grep_only_command(command, argvs):
+        for argv in argvs:
+            argv.grep_command = True
 
 
 def _name_parts_hit(name):
@@ -22605,6 +22633,7 @@ def gate_weakening(data):
         return _allow()
     floor = _SubstHeredocs.reads != reads  # main's reading of a body the lex read fails: its decision is a floor
     records = [seg for reading in readings for seg in reading]
+    _grep_command_mark(command, [seg.argv for seg in records])  # the grep exemption (_git_local_alias)
     pending_note = None  # the first heuristic gate-weakening allow-note; a certain --no-verify deny wins first
     # A git alias the command defines runs a subcommand, and options in its value, that this guard cannot read, so
     # a hook bypass cannot be ruled out: it denies like one. Every git command of a command whose text names a git
