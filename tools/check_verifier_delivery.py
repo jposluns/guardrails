@@ -2341,9 +2341,11 @@ def _mixed(pin, replace=None, **options):
 
 def _fixture_root(make=tempfile.mkdtemp):
     """The self-test's fixture directory, drawn through `make` (tempfile.mkdtemp) by
-    _input_declarations.verbatim_tempdir: a fixture brief names a path under it on an INPUT line, so it
-    must render exactly as written; a root or draw the reading would render differently is CannotEvaluate.
-    self_test draws the directory here through _marked_first_draw, and a check reads FIXTURE_DRAWS."""
+    _input_declarations.verbatim_tempdir so the parser read of c1/declared-input-fixture-verbatim, the only
+    INPUT line that names the name drawn for it (under the fixed parent /abs; no fixture brief names a path
+    under the directory itself), renders it exactly as written; a root or draw the reading would render
+    differently is CannotEvaluate. self_test draws the directory here through _marked_first_draw, and a check
+    reads FIXTURE_DRAWS."""
     return Path(_input_declarations.verbatim_tempdir("verifier-delivery-selftest-", CannotEvaluate, make=make))
 
 
@@ -3131,13 +3133,17 @@ def _self_test_cases(fx):
     check("c2/absolute-repository-path-normalised-passes", verdict(aliased(lambda: fx.run(repository_path))), "PASS")
     check("flip/c2-absolute-repository-path", verdict(aliased(lambda: _patched(
         "_repository_path", lambda token, tree: None, lambda: fx.run(repository_path)))), "FAIL")
-    # the alias stands in for the roots PinnedTree takes from --repo: an unpatched tree holds the fixture
-    # repository as given and as resolved, and reads a path under it as its repository path (a prefix test, not
-    # an answer's token reading, so the real root's characters decide nothing)
-    real_tree = tree_of(str(fx.repo), sha)
+    # the alias stands in for the roots PinnedTree takes from --repo: an unpatched tree, given the fixture
+    # repository through a symlink beside it (so the path as given and the path resolved always differ, whether
+    # or not the real root holds a symlink), holds both and reads a path under either as its repository path (a
+    # prefix test, not an answer's token reading, so the real root's characters decide nothing)
+    linked = fx.base / "repo-link"
+    linked.symlink_to("repo")
+    real_tree, resolved = tree_of(str(linked), sha), os.path.realpath(linked)
     check("c2/repository-roots-from-repo",
-          ({str(fx.repo), os.path.realpath(fx.repo)} <= set(real_tree.roots),
-           _repository_path(str(fx.repo) + "/docs/alpha.md", real_tree)), (True, "docs/alpha.md"))
+          ({str(linked), resolved} <= set(real_tree.roots), str(linked) != resolved,
+           [_repository_path(root + "/docs/alpha.md", real_tree) for root in (str(linked), resolved)]),
+          (True, True, ["docs/alpha.md"] * 2))
     # C1 end to end over a declared input under --repo, named through the alias: an UNVERIFIABLE answer that
     # names the pinned blob the brief declares is no vote
     check("c1/declared-repository-input-no-vote", verdict(aliased(lambda: fx.run(

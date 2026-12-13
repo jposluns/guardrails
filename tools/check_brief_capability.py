@@ -10125,6 +10125,17 @@ def _p6_input_root(make=None):
                                                      make=make or tempfile.mkdtemp))
 
 
+def _p6_drawn_root(make):
+    """self_test's draw of {T} (_p6_input_root through `make`): the directory, or None once verbatim_tempdir
+    refuses (a marked temporary root, or `attempts` marked draws in a row) and the one CANNOT_EVALUATE line
+    self_test ends with (exit 2, never a traceback) is printed; preflight/p6-draw-refusal-line holds it."""
+    try:
+        return _p6_input_root(make=make)
+    except CannotEvaluate as exc:
+        print("CANNOT_EVALUATE: {}".format(exc))
+        return None
+
+
 # the characters refused in the temporary root by _unfit_temp_root besides whitespace and control characters:
 # every path-shape character (_input_declarations.INPUT_SHAPE_CHARACTERS, which input_shape refuses in a declared
 # path, were {T} named unquoted on an INPUT line); and each quote of
@@ -10150,16 +10161,20 @@ def _unfit_temp_root(root):
     whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) or P10's path reading (MAX_WORD_PATHS). What
     still takes {T} as written is the P6 block's draw of {T} (preflight/p6-fixture-verbatim reads only the
     name drawn for {T}, under the fixed parent /w). Three classes are refused. One is whitespace
-    or a control character (category Cc), which splits {T} named unquoted or makes the declaration
-    CannotEvaluate. Another is UNFIT_TEMP_ROOT_DELIMITERS: a path-shape character < > $ ~ * ? [ ] { }
-    (_input_declarations.INPUT_SHAPE_CHARACTERS), which input_shape refuses in a declared path (R3-d3); and
-    a quote " ' ` (P10_QUOTES) or a comma, which no reading of {T} takes now (no INPUT line or P10 path
-    names it) but which end {T} in the forms a fixture once named it in (a double
+    or a control character (category Cc), which no reading of {T} takes now (no INPUT line names it) but
+    which is kept as a guard: it would split {T} named unquoted on an INPUT line or make that declaration
+    CannotEvaluate, so an edit that names {T} there again is refused here, never misread. Another is
+    UNFIT_TEMP_ROOT_DELIMITERS, which no reading of {T} takes now (no INPUT line or P10 path names it) but
+    which is kept as a guard: a path-shape character < > $ ~ * ? [ ] { }
+    (_input_declarations.INPUT_SHAPE_CHARACTERS), which input_shape refuses in a declared path (R3-d3), so
+    it would refuse {T} named unquoted on an INPUT line; and a quote " ' ` (P10_QUOTES) or a comma, which end
+    {T} in the forms a fixture once named it in (a double
     quote closes a double-quoted INPUT declaration, a backtick a code span, and each quote and a comma end a
-    P10 path object, _p10_path), kept as a guard so an edit that puts {T} back into such a form is refused
-    here, never misread. The third is every root
+    P10 path object, _p10_path); so an edit that names {T} on an INPUT line again, or puts it back into such a
+    form, is refused here, never misread. The third is every root
     _input_declarations.verbatim_tempdir refuses (a character outside ASCII or a rendering mark), whose draw
-    of {T} at the P6 block would otherwise raise outside that block's try. It is
+    of {T} at the P6 block (_p6_drawn_root) would otherwise refuse it only there, after the checks before that
+    block have run. It is
     asked of verbatim_tempdir itself, through _verbatim_refusal with `root` and one draw allowed: under a
     root the stand-in refuses every draw ("ceiling"), so "refused" comes only from the helper's own test of
     the root, before any draw (preflight/p6-fixture-marked-root-refused holds it there), and a change to that
@@ -13342,11 +13357,9 @@ def self_test(report_path=None):
         return directory
 
     # verbatim_tempdir's refusal after `attempts` marked draws in a row ends the run as the root guard does: one
-    # CANNOT_EVALUATE line and exit 2, never a traceback
-    try:
-        inputs = _p6_input_root(make=marked_first)
-    except CannotEvaluate as exc:
-        print("CANNOT_EVALUATE: {}".format(exc))
+    # CANNOT_EVALUATE line (printed by _p6_drawn_root) and exit 2, never a traceback
+    inputs = _p6_drawn_root(marked_first)
+    if inputs is None:
         return EXIT_CANNOT_EVALUATE
     locked = inputs / "locked"
     try:
@@ -13412,6 +13425,30 @@ def self_test(report_path=None):
         check("preflight/p6-fixture-marked-root-refused", [_verbatim_refusal(3, root=os.path.join(
             tempfile.gettempdir(), name)) for name in ("root-_k9b51z_", "root*k9", "root\\k9", "rooték9")],
               [("refused", 0, True)] * 4)
+        # the draw of {T} above ends the run with one CANNOT_EVALUATE line when verbatim_tempdir refuses, through
+        # _p6_drawn_root: under a literal temporary root holding a mark (refused before any draw; a draw stops as
+        # "ceiling") it prints that one line, naming the root, and returns None, on which self_test returns exit
+        # 2; a helper that lets the refusal through ends as "raised" here, and one printing no line or another fails
+        def drawn_under(root):
+            printed, saved = io.StringIO(), tempfile.tempdir
+
+            def ceiling(prefix):
+                raise _DrawCeiling()
+
+            tempfile.tempdir = root
+            try:
+                with contextlib.redirect_stdout(printed):
+                    got = _p6_drawn_root(ceiling)
+            except CannotEvaluate:
+                got = "raised"
+            except _DrawCeiling:
+                got = "ceiling"
+            finally:
+                tempfile.tempdir = saved
+            return got, [(line.startswith("CANNOT_EVALUATE: self-test: the temporary root "), root in line)
+                         for line in printed.getvalue().splitlines()]
+
+        check("preflight/p6-draw-refusal-line", drawn_under("/w/root-_k9b51z_"), (None, [(True, True)]))
         # the up-front refusal self_test applies to its temporary root, on literal roots and never the real
         # one: a plain root and one keeping permitted punctuation (- and .) pass; a space (whitespace, not
         # Cc), a tab (both) and a BEL (Cc, not whitespace) are refused, and so are an underscore (a rendering
@@ -13455,7 +13492,8 @@ def self_test(report_path=None):
         # real directory: the text p6 hands the lint holds the literal, a file under {T} is found through it, and
         # each brief text the P6 block hands evaluate, run or rule_p10 itself (second_text, refuse_text and
         # p10_text, used below) holds the literal and not the real {T}, so one put back to the real root fails
-        # here under any root
+        # here under any root; the bytes evaluate itself reads at the evaluate and run calls below are checked
+        # where those calls are made (preflight/p6-fixture-root-read), so a text written inline there fails too
         second_text = "INPUT: {T}/in.md\nINPUT: {T}/missing.md\n".replace("{T}", fixture_root)
         refuse_text = "INPUT: `{}/missing.md`\n".format(fixture_root)
         p10_text = "INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(fixture_root)
@@ -13544,7 +13582,15 @@ def self_test(report_path=None):
             "a `co" + chr(0x200B) + "de` span\n",
             "`x` " * 50 + "`y" + chr(0x200B) + "z`\n")], [(0, [])] * 8)
         table = parse_table(TABLE_FIXTURE.encode("utf-8"))
-        with fixture_probed():
+        # the bytes evaluate itself is handed here and at run's read of the brief file below, recorded so
+        # preflight/p6-fixture-root-read checks the texts these calls read and not only the hoisted ones
+        evaluated, real_evaluate = [], evaluate
+
+        def read_by_evaluate(data, *args):
+            evaluated.append(data)
+            return real_evaluate(data, *args)
+
+        with fixture_probed(), _patched(evaluate=read_by_evaluate):
             second = evaluate(second_text.encode("utf-8"), "alpha", table)
         check("preflight/p6-second-line-named", (second[0], [(rule, line) for rule, _, line, _, _ in second[1]]),
               (1, [("P6", 2)]))
@@ -13615,7 +13661,7 @@ def self_test(report_path=None):
             handle.write(TABLE_FIXTURE)
         # fixture_probed maps the literal back under the real {T}, where missing.md is never made, so P6 looks for
         # the input there and not at /w on the host, whose files would otherwise decide the refusal
-        with contextlib.redirect_stdout(printed), fixture_probed():
+        with contextlib.redirect_stdout(printed), fixture_probed(), _patched(evaluate=read_by_evaluate):
             refused = run(str(brief_path), "alpha", table_path)
         # both texts are looked for on the REFUSE line, any line naming the real {T} (the brief file lies under
         # it) having it replaced (_tmp_shown) before the output is split into lines
@@ -13624,6 +13670,12 @@ def self_test(report_path=None):
                          for line in _tmp_shown(printed.getvalue(), inputs).splitlines()
                          if line.startswith("REFUSE: ")]),
               (1, [(True, True)]))
+        # the bytes evaluate read at the evaluate call and at run's read of the brief file each hold the literal
+        # fixture_root and not the real {T}, so either call rewritten inline to name the real root (second_text
+        # and refuse_text left as they are), or no longer made through evaluate, fails here under any root
+        check("preflight/p6-fixture-root-read",
+              [(fixture_root.encode("utf-8") in data, str(inputs).encode("utf-8") in data) for data in evaluated],
+              [(True, False)] * 2)
         missing = lambda: p6_code("INPUT: {T}/missing.md\n")  # noqa: E731
         check("revert/p6-red", *flip([missing], [0], rule_p6=nothing))
         check("revert/p6-probe-red", *flip([missing], [0], input_state=lambda path: (None, None)))
