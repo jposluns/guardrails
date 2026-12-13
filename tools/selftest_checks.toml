@@ -2032,6 +2032,7 @@ expected-check-ids = [
   "rdp/label-screen-linear-time-calibration",
   "rdp/label-screen-linear-time-wiring",
   "rdp/label-screen-linear-time-timeout-wiring",
+  "rdp/label-screen-linear-time-gc-isolation",
   "rdp/proc-self-brief-unverifiable",
   "rdp/late-verdict-never-used",
   "rdp/filemode-false-ignores-exec-bit",
