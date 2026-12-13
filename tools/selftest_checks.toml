@@ -5877,6 +5877,7 @@ expected-check-ids = [
   "preflight/p6-not-file-or-directory-cannot-evaluate",
   "preflight/p6-permission-cannot-evaluate",
   "preflight/p6-refuse-line",
+  "preflight/p6-fixture-root-read",
   "revert/p6-red",
   "revert/p6-probe-red",
   "revert/p6-eacces-red",

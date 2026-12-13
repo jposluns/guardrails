@@ -10150,8 +10150,10 @@ def _unfit_temp_root(root):
     whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) or P10's path reading (MAX_WORD_PATHS). What
     still takes {T} as written is the P6 block's draw of {T} (preflight/p6-fixture-verbatim reads only the
     name drawn for {T}, under the fixed parent /w). Three classes are refused. One is whitespace
-    or a control character (category Cc), which splits {T} named unquoted or makes the declaration
-    CannotEvaluate. Another is UNFIT_TEMP_ROOT_DELIMITERS: a path-shape character < > $ ~ * ? [ ] { }
+    or a control character (category Cc), which no reading of {T} takes now (no INPUT line names it) but
+    which is kept as a guard: it would split {T} named unquoted on an INPUT line or make that declaration
+    CannotEvaluate, so an edit that names {T} there again is refused here, never misread. Another is
+    UNFIT_TEMP_ROOT_DELIMITERS: a path-shape character < > $ ~ * ? [ ] { }
     (_input_declarations.INPUT_SHAPE_CHARACTERS), which input_shape refuses in a declared path (R3-d3); and
     a quote " ' ` (P10_QUOTES) or a comma, which no reading of {T} takes now (no INPUT line or P10 path
     names it) but which end {T} in the forms a fixture once named it in (a double
@@ -13455,7 +13457,8 @@ def self_test(report_path=None):
         # real directory: the text p6 hands the lint holds the literal, a file under {T} is found through it, and
         # each brief text the P6 block hands evaluate, run or rule_p10 itself (second_text, refuse_text and
         # p10_text, used below) holds the literal and not the real {T}, so one put back to the real root fails
-        # here under any root
+        # here under any root; the bytes evaluate itself reads at the evaluate and run calls below are checked
+        # where those calls are made (preflight/p6-fixture-root-read), so a text written inline there fails too
         second_text = "INPUT: {T}/in.md\nINPUT: {T}/missing.md\n".replace("{T}", fixture_root)
         refuse_text = "INPUT: `{}/missing.md`\n".format(fixture_root)
         p10_text = "INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(fixture_root)
@@ -13544,7 +13547,15 @@ def self_test(report_path=None):
             "a `co" + chr(0x200B) + "de` span\n",
             "`x` " * 50 + "`y" + chr(0x200B) + "z`\n")], [(0, [])] * 8)
         table = parse_table(TABLE_FIXTURE.encode("utf-8"))
-        with fixture_probed():
+        # the bytes evaluate itself is handed here and at run's read of the brief file below, recorded so
+        # preflight/p6-fixture-root-read checks the texts these calls read and not only the hoisted ones
+        evaluated, real_evaluate = [], evaluate
+
+        def read_by_evaluate(data, *args):
+            evaluated.append(data)
+            return real_evaluate(data, *args)
+
+        with fixture_probed(), _patched(evaluate=read_by_evaluate):
             second = evaluate(second_text.encode("utf-8"), "alpha", table)
         check("preflight/p6-second-line-named", (second[0], [(rule, line) for rule, _, line, _, _ in second[1]]),
               (1, [("P6", 2)]))
@@ -13615,7 +13626,7 @@ def self_test(report_path=None):
             handle.write(TABLE_FIXTURE)
         # fixture_probed maps the literal back under the real {T}, where missing.md is never made, so P6 looks for
         # the input there and not at /w on the host, whose files would otherwise decide the refusal
-        with contextlib.redirect_stdout(printed), fixture_probed():
+        with contextlib.redirect_stdout(printed), fixture_probed(), _patched(evaluate=read_by_evaluate):
             refused = run(str(brief_path), "alpha", table_path)
         # both texts are looked for on the REFUSE line, any line naming the real {T} (the brief file lies under
         # it) having it replaced (_tmp_shown) before the output is split into lines
@@ -13624,6 +13635,12 @@ def self_test(report_path=None):
                          for line in _tmp_shown(printed.getvalue(), inputs).splitlines()
                          if line.startswith("REFUSE: ")]),
               (1, [(True, True)]))
+        # the bytes evaluate read at the evaluate call and at run's read of the brief file each hold the literal
+        # fixture_root and not the real {T}, so either call rewritten inline to name the real root (second_text
+        # and refuse_text left as they are), or no longer made through evaluate, fails here under any root
+        check("preflight/p6-fixture-root-read",
+              [(fixture_root.encode("utf-8") in data, str(inputs).encode("utf-8") in data) for data in evaluated],
+              [(True, False)] * 2)
         missing = lambda: p6_code("INPUT: {T}/missing.md\n")  # noqa: E731
         check("revert/p6-red", *flip([missing], [0], rule_p6=nothing))
         check("revert/p6-probe-red", *flip([missing], [0], input_state=lambda path: (None, None)))
