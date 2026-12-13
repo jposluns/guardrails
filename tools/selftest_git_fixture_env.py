@@ -1727,9 +1727,11 @@ def _config_poison_fixture(base):
 # bound) are not fed to the formula; the factor's headroom is meant to allow for them, but a run
 # that reached a bound has no known length, so no bound here is shown to cover it (below).
 # Roster coverage: the account of the whole-roster run gives a time or an upper bound for
-# SIZING_ACCOUNT_TIMED of the SIZING_ACCOUNT_ROSTER members. Five took over 180 s and carry the
-# five formula-sized entries below. Nine more are named here (the six shorter opf/tools self-tests,
-# check_python_floor.py, check_release_cut.py --self-test --red-on-revert and
+# SIZING_ACCOUNT_TIMED of the SIZING_ACCOUNT_ROSTER members. Five took over 180 s: four carry the
+# entries below that the formula sizes from those times, and the fifth,
+# tools/check_release_delta.py --self-test, carries an entry sized outside SIZING from a later
+# standalone run and capped (its own comment). Nine more are named here (the six shorter
+# opf/tools self-tests, check_python_floor.py, check_release_cut.py --self-test --red-on-revert and
 # check_selftest_execution.py --suite orch-behaviour-selftest), the slowest 142.55 s; and 75 are
 # REPORTED by that account as each 62.42 s or less, with no per-member time and no names given.
 # The other account members, which the account does not name, have no recorded time; nor does a
@@ -1745,8 +1747,12 @@ def _config_poison_fixture(base):
 # config/member-roster-figures prints them with one line per member outside the account.
 # A bound sized from a measurement taken after the account (an entry whose own comment says it
 # was sized outside SIZING) is allowed only when SIZING_LATER_MEASURED maps its argv to a
-# one-line citation of that measurement; _roster_figures reports any other CONFIG_MEMBER_BOUNDS
-# key with no measurement behind it. A later measurement counts as a recorded time for a member
+# one-line citation of that measurement, for a SIZING_MEASURED member as for any other:
+# _roster_figures reports a CONFIG_MEMBER_BOUNDS key in neither SIZING_MEASURED nor
+# SIZING_LATER_MEASURED, and a SIZING_MEASURED key with no such citation whose entry is not the
+# value the formula gives from that member's account lane times in SIZING_ACCOUNT_LANE_TIMES
+# (_sizing_formula_bound), or which has no lane times there. A later measurement counts as a
+# recorded time for a member
 # outside the account. It never lowers the count of malformed-lane members not measured in that
 # lane, which reflects only the account's malformed-lane run, nor the account's own count of
 # members with no recorded time, whose members the account does not name.
@@ -1804,16 +1810,17 @@ CONFIG_MEMBER_BOUNDS = {
     # ruling of 2026-12-13 to raise this bound now and park the self-test's speed-up work until
     # after the 1.1.1 release. The account's MEASURED lane times (see SIZING): 214.08 s, 243.45 s
     # and 189.62 s (whole roster); the malformed lane excludes this member. They sized the earlier
-    # entry, 243.45 * 20 / 3 = 1623.0, so 1800 s, which the member's self-test has since outgrown,
-    # so that the config lanes reached it; no entry is sized from them now. No config-lane time of
-    # this member since the account is known, so its later standalone runs are fed to the formula,
-    # as for the child-status-coverage-selftest entry.
+    # entry, ESTIMATED: 243.45 * 20 / 3 = 1623.0, so 1800 s, which the member's self-test has since
+    # outgrown, so that the config lanes reached it (REPORTED, not reproduced here: a 2026-11-16 CI
+    # run, system shard 16/19, as the backlog reports it); no entry is sized from them now. No
+    # config-lane time of this member since the account is known, so its later standalone runs
+    # are fed to the formula, as for the child-status-coverage-selftest entry.
     # MEASURED (one standalone run at each commit below, dated as recorded, nice 10, other load
     # present, no load figure recorded; CPU is user plus sys from /usr/bin/time; each exited 0):
-    # 2026-10-12 18cde3a0 377 s CPU, 2026-10-19 a6d31eff8 805 s, 2026-10-31 6671928f7 1002 s,
+    # 2026-10-12 18cde3a09 377 s CPU, 2026-10-19 a6d31eff8 805 s, 2026-10-31 6671928f7 1002 s,
     # 2026-11-12 2bc5a08c1 1151 s, 2026-11-20 7f7a7e325 1752 s, 2026-11-25 8e01d613e 1817 s, and
-    # 0b17a2fc0 1957 s CPU and 1996 s wall. Only that last run has a wall time, so it alone is fed
-    # to the formula; CPU times are not wall times and none is fed to it.
+    # 2026-12-13 0b17a2fc0 1957 s CPU and 1996 s wall. Only that last run has a wall time, so it
+    # alone is fed to the formula; CPU times are not wall times and none is fed to it.
     # REPORTED, not reproduced here (2026-11-26): standalone runs of 1866.6 s, 1895.5 s and
     # 1984.8 s wall. REPORTED times are not fed to the formula (SIZING).
     # ESTIMATED: 1996 * 20 / 3 = 13306.7, so 13500 s by the formula; that is above 5766 s, which no
@@ -2196,9 +2203,24 @@ SIZING_MALFORMED_MEASURED = frozenset({
     ("opf/tools/check_opf_homes.py", "--self-test"),
     ("opf/tools/check_opf_doctor.py", "--self-test"),
 })
+# The account's MEASURED lane times, in seconds, of each SIZING_MEASURED member that took over
+# 180 s (whole-roster runs first, then the malformed lane's where it ran the member), as each
+# member's CONFIG_MEMBER_BOUNDS comment gives them. _roster_figures holds a SIZING_MEASURED
+# member's entry to _sizing_formula_bound of these times unless SIZING_LATER_MEASURED cites a
+# later measurement for it (SIZING), so re-sizing such an entry outside SIZING without a citation
+# is reported.
+SIZING_ACCOUNT_LANE_TIMES = {
+    ("opf/tools/check_opf_record.py", "--self-test", "--red-on-revert"): (
+        650.49, 709.77, 734.81, 683.69),
+    ("opf/tools/opf.py", "--self-test"): (482.53, 529.80, 510.39, 493.53),
+    ("opf/tools/_opf_adopt_observe.py", "--self-test"): (265.55, 259.96, 257.71, 261.91),
+    ("tools/check_release_delta.py", "--self-test"): (214.08, 243.45, 189.62),
+    ("opf/tools/check_opf_init.py", "--self-test"): (207.87, 220.76, 229.02, 219.70),
+}
 # Measurements taken after the account: registered argv -> a one-line citation of where that
 # measurement, and its config-lane times when any are known, are recorded (normally the bound
-# entry's own comment). A CONFIG_MEMBER_BOUNDS key needs its argv here or in SIZING_MEASURED.
+# entry's own comment). A CONFIG_MEMBER_BOUNDS key needs its argv here, or in SIZING_MEASURED
+# with the entry _sizing_formula_bound gives from its SIZING_ACCOUNT_LANE_TIMES row.
 SIZING_LATER_MEASURED = {
     ("tools/check_opf_standalone_closure.py", "--self-test", "--ci-job", "opf-closure-a"): (
         "Standalone runs of the pre-split whole self-test only (2026-10-13 to 2026-10-15), no"
@@ -2259,6 +2281,14 @@ def _config_member_bound(member):
     return CONFIG_MEMBER_BOUNDS.get(tuple(member), CONFIG_MEMBER_BOUND_DEFAULT)
 
 
+def _sizing_formula_bound(lane_times):
+    """SIZING's formula over lane_times (seconds): the slowest * 20 / 3, rounded up to a multiple
+    of 300 s. Exact decimal arithmetic, so a value on a multiple of 300 s is not pushed past it."""
+    from fractions import Fraction
+    value = Fraction(repr(max(lane_times))) * 20 / 3
+    return -(-value // 300) * 300
+
+
 def _roster_figures(roster):
     """The live roster figures derived from the frozen sizing account, and the problems that stop
     that account applying to roster (the registered roster, _registered_selftests()). Pure:
@@ -2271,7 +2301,9 @@ def _roster_figures(roster):
     measurement outside SIZING_MEASURED; a measured member whose malformed-lane membership
     differs from what was measured; a stale or unreasoned SIZING_LATER_MEASURED entry (not
     registered, or its citation not one nonblank line); a CONFIG_MEMBER_BOUNDS key in neither
-    SIZING_MEASURED nor SIZING_LATER_MEASURED."""
+    SIZING_MEASURED nor SIZING_LATER_MEASURED; a CONFIG_MEMBER_BOUNDS key in SIZING_MEASURED and
+    not in SIZING_LATER_MEASURED whose entry is not _sizing_formula_bound of its
+    SIZING_ACCOUNT_LANE_TIMES row, or which has no row there (sized outside SIZING, uncited)."""
     members = {tuple(argv) for argv in roster}
     malformed = {argv for argv in members
                  if _command_identity(argv) not in CONFIG_EXCLUSIONS["malformed"]}
@@ -2295,6 +2327,11 @@ def _roster_figures(roster):
     problems += ["bound with no measurement behind it: {!r}".format(argv)
                  for argv in sorted(CONFIG_MEMBER_BOUNDS)
                  if argv not in SIZING_MEASURED and argv not in SIZING_LATER_MEASURED]
+    problems += ["bound sized outside SIZING with no later measurement cited: {!r}".format(argv)
+                 for argv, bound in sorted(CONFIG_MEMBER_BOUNDS.items())
+                 if argv in SIZING_MEASURED and argv not in SIZING_LATER_MEASURED
+                 and (argv not in SIZING_ACCOUNT_LANE_TIMES
+                      or bound != _sizing_formula_bound(SIZING_ACCOUNT_LANE_TIMES[argv]))]
     later = sorted(members - SIZING_ACCOUNT_ROSTER)
     figures = {"members": len(members), "malformed": len(malformed), "later": later,
                "no_recorded_time": len(SIZING_ACCOUNT_ROSTER) - SIZING_ACCOUNT_TIMED

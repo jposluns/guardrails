@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "468482a13b60a06ef1c81f170ea1c380e54d1605d4501d5b0f830f37791108ea"
+tree-sha256 = "6405f7171acfd89abb0c28d9bdd0692a16589390c216f03f9fda9d870fc14857"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4457,8 +4457,8 @@ sha256 = "00aaae7c45bc3319e772e7857605be0f4cb6a98a78f11e10167d61ce13b3a54d"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env.py"
-bytes = 512116
-sha256 = "91edd6bd920de436609171453f14e37953d55b1f292b51032a7f1588b61e78ac"
+bytes = 514756
+sha256 = "6614385e5677c4f803cc61113067fd1c84ed089e5e0e4c751718a16330f288d3"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_config_combined.py"
@@ -4477,8 +4477,8 @@ sha256 = "69db6225093b83e3409d42fcbe184be4496a3407e48f411fdf5a899ad7660dca"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_core.py"
-bytes = 240011
-sha256 = "96a73f8a2b7db77c77a61242cefc326056b1343c8e5b602ffd27b9398e8bdebf"
+bytes = 243422
+sha256 = "023dbb818bcf3e75292420e7c151b2878b2c2b97c272f431aa38dd037b6f2b2a"
 
 [[sources]]
 path = "tools/selftest_opf_render.py"
