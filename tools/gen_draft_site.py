@@ -159,8 +159,9 @@ SCHEME_BUTTON = (
 # bytes derive from: the generator and the page's data file, plus VERSION and changelog.toml for a page whose
 # data renders the document control strip (_c_control), HOOKS_SOURCE for a page whose data carries the
 # $HOOK_COUNT token, and SKILL_SOURCE for a page whose data carries the $SKILL_VERSION token (held by the
-# skill-version/ self-test rows). A kind "block" entry names a file of which this generator owns only one line;
-# page_targets() keeps it out of the page set.
+# skill-version/ self-test rows), with tools/gen_skill.py, whose parser (called by skill_version) yields the
+# version the token renders, as the mappings page declares the modules that render its bodies. A kind "block"
+# entry names a file of which this generator owns only one line; page_targets() keeps it out of the page set.
 # The STATUS_LINES files have no entry (_STATUS_LINES_UNREGISTERED), so this declaration holds no block entry;
 # the self-test holds the block rules to a fixture entry (_LINES_FIXTURE_ENTRY). The mappings
 # page also declares the modules whose functions render its bodies (_mappings_data and the _mappings_by_*
@@ -197,7 +198,7 @@ GENSRC_OUTPUTS = (
     {"target": "site/install/details/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml",
                  ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml",
-                 ".aiqt/core/skill/skill-source.md"),
+                 ".aiqt/core/skill/skill-source.md", "tools/gen_skill.py"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/license/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/license.toml"),
@@ -7476,11 +7477,16 @@ def _self_test_cases(fixture_root):
         # tree names VERSION, not the latest release.
         expect("skill-version/live-rows-follow-skill-rows-state", (armed, tree_version) == skill_rows_state(),
                (armed, tree_version))
-        # A rendered version that differs from the source turns the comparison red.
-        stale = details_page.replace("carries its own version, {},".format(source_version),
-                                     "carries its own version, 9.8.7,")
+        # A rendered version that differs from the source turns the comparison red: the pre-cut rows judge a
+        # fixture page naming 9.8.7 red on rendered-matches-source against a 1.0.6 source, and the page naming
+        # 1.0.6 green, so the row is red if that comparison stops comparing, whatever the live tree's state.
+        def _matches(page):
+            return [ok for name, ok, _detail in _skill_version_rows(
+                False, "1.1.1-dev", "1.0.6", page, token_data, token_rebuilt, details_target, details_target)
+                if name == "skill-version/rendered-matches-source"]
         expect("skill-version/differing-render-red",
-               re.findall(r"The Skill carries its own version, ([^,<]+),", stale) != [source_version])
+               _matches(token_rebuilt) == [False] and _matches(token_page) == [True],
+               (_matches(token_rebuilt), _matches(token_page)))
         with open(Path(tmp) / SKILL_SOURCE, "w", encoding="utf-8") as handle:
             handle.write(moved.replace("version: 9.8.7\n", "version: 1.0\n", 1))
         refused("skill-version/not-x-y-z-refused", skill_version, tmp)

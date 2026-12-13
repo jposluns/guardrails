@@ -67,7 +67,7 @@ label = "The Skill"
 href = "/downloads/aiqt-skill-1.0.6.zip"
 filename = "aiqt-skill-1.0.6.zip"
 size = "zip, 28 KB"
-html = '''For assistants that accept Skills, such as Claude and ChatGPT. In some situations, a paid plan may be needed to install skills via zip. Do not unzip it. The Skill carries its own version, $SKILL_VERSION, the number in its file name.'''
+html = '''For assistants that accept Skills, such as Claude, and ChatGPT on the plans its guide below names. A plan or organization setting can keep you from adding a Skill: see your assistant's guide below. Do not unzip it. The Skill carries its own version, $SKILL_VERSION, the number in its file name.'''
 
 [[body]]
 component = "download"
@@ -75,7 +75,7 @@ label = "The instruction file"
 href = "/downloads/aiqt-instructions.md"
 filename = "aiqt-instructions.md"
 size = "text, full, 16 KB"
-html = '''For assistants that cannot use Skills. It is the standard as prose, in 3 sizes: this full file, <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>. The 8k and 5k files are trimmed to fit size limits: at most 8,000 and at most 5,000 characters long. They carry less of the finer detail.'''
+html = '''For each assistant or route the table below gives it to, such as ChatGPT's Project, custom GPT and single-chat routes, and for any assistant that cannot use Skills. It is the standard as prose, in 3 sizes: this full file, <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>. The 8k and 5k files are trimmed to fit size limits: at most 8,000 and at most 5,000 characters long. They carry less of the finer detail.'''
 
 [[body]]
 component = "label"
@@ -100,7 +100,7 @@ caption = "Which file each assistant uses"
 head = ["Assistant", "Uses"]
 rows = [
     ["Claude", "the Skill (.zip); if you cannot use Skills, the full instruction file in a Project"],
-    ["ChatGPT", "the full instruction file, in a Project or a custom GPT, or attached to a single chat; or the Skill (.zip), only on the Business, Enterprise, Healthcare and Edu plans and if an admin setting allows skill uploading (see the ChatGPT guide)"],
+    ["ChatGPT", "the full instruction file, in a Project or a custom GPT, or attached to a single chat; or the Skill (.zip), on the Business, Enterprise, Healthcare and Edu plans that OpenAI's help names, if an admin setting allows skill uploading (see the ChatGPT guide)"],
     ["Gemini", "the full instruction file, pasted into a Gem"],
     ["Copilot", "the 8k instruction file, pasted into a Copilot agent, only if your Copilot lets you build one that keeps standing instructions (see the Copilot guide)"],
     ["Copilot Studio", "the full instruction file, where your agent takes standing guidance"],
@@ -120,7 +120,9 @@ heading = "Add AIQT to Claude"
 # chat, which needs no Claude feature beyond the chat itself. What the repository does support stays: the
 # skill zip (the Skill download entry above) and that a plan or organization may have Skills disabled, so the
 # intro limits where the skill is available to chats where Skills are enabled and the skill is added.
-# The Project fallback (the after text) gives only what the page already holds: the full instruction file,
+# The Project fallback (the after text) takes the Claude row's condition, "if you cannot use Skills" (the
+# maintainer's ruling of 2026-12-13 on that row), so the guide and the row state one condition. It gives only
+# what the page already holds: the full instruction file,
 # aiqt-instructions.md (the instruction-file download entry above), goes in a Project, and a chat sees it only
 # when it is opened inside that Project, so the check below is run there too (the same step the chatgpt family
 # gives; this follows from the fallback itself and is not checked against Claude's interface). How to create a
@@ -135,7 +137,7 @@ steps = [
     '''<strong>Add the skill in Claude.</strong> Open Anthropic's help centre, <a href="https://support.claude.com" target="_blank" rel="noopener noreferrer">support.claude.com<span class="vh"> (opens in a new tab)</span></a>. Search there for how to add a skill to Claude, and add the skill zip you downloaded.''',
 ]
 after = '''<p><strong>Tell Claude to always use it.</strong> In each new chat, first send <em>"Always apply the AIQT skill to every response."</em> That line asks Claude to apply AIQT on each turn of the chat.</p>
-<p><strong>If your plan or organization has Skills disabled</strong>, use a Claude Project with the full instruction file instead:</p>
+<p><strong>If you cannot use Skills</strong>, use a Claude Project with the full instruction file instead:</p>
 <ol class="num"><li><strong>Create a Project and add the file.</strong> Search Anthropic's help centre, <a href="https://support.claude.com" target="_blank" rel="noopener noreferrer">support.claude.com<span class="vh"> (opens in a new tab)</span></a>, for how to create a Project and add a file to it. Add <code>aiqt-instructions.md</code>, the full instruction file you downloaded, to that Project.</li><li><strong>Chat inside it.</strong> Open each new chat inside that Project, including the chat for <a href="#verify">the check below</a>. In each new chat, first send <em>"Always apply the AIQT instructions to every response."</em></li></ol>'''
 
 [[body]]
@@ -178,7 +180,7 @@ steps = [
 after = '''<p><strong>If your plan accepts Skills</strong>, you can add the Skill instead. OpenAI's help says that Skills in ChatGPT are available on the Business, Enterprise, Healthcare and Edu plans, and that an admin setting, "Enable skill uploading", must allow adding one: see <a href="https://help.openai.com/en/articles/20001066-skills-in-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI's help on Skills in ChatGPT<span class="vh"> (opens in a new tab)</span></a>.</p>
 <ol class="num"><li><strong>Add the skill.</strong> Open Skills, then Add, then Upload from your computer, and choose the skill zip you downloaded.</li><li><strong>Tell ChatGPT to always use it.</strong> In each new chat, including the chat for <a href="#verify">the check below</a>, first send <em>"Always apply the AIQT skill to every response."</em></li></ol>
 <p><strong>To use AIQT in a single chat</strong>, attach the full instruction file to that chat. OpenAI's help says that file uploads work on Free and paid plans, and that Free users are limited to 3 file uploads per day: see <a href="https://help.openai.com/en/articles/8555545-uploading-files-and-audio-to-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI's help on uploading files to ChatGPT<span class="vh"> (opens in a new tab)</span></a>.</p>
-<ol class="num"><li><strong>Attach the file.</strong> In ChatGPT on the web, select the plus icon (+) in the message box, then Add photos &amp; files, and choose <code>aiqt-instructions.md</code>, the full instruction file you downloaded.</li><li><strong>Tell ChatGPT to always use it.</strong> In that chat, first send <em>"Always apply the AIQT instructions to every response."</em> Do both steps again in each new chat where you want AIQT, including the chat for <a href="#verify">the check below</a>.</li></ol>'''
+<ol class="num"><li><strong>Attach the file.</strong> In ChatGPT on the web, select the plus icon (+), then Add photos &amp; files, and choose <code>aiqt-instructions.md</code>, the full instruction file you downloaded.</li><li><strong>Tell ChatGPT to always use it.</strong> In that chat, first send <em>"Always apply the AIQT instructions to every response."</em> Do both steps again in each new chat where you want AIQT, including the chat for <a href="#verify">the check below</a>.</li></ol>'''
 
 [[body]]
 component = "family"
