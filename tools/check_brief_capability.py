@@ -10122,6 +10122,14 @@ def _p6_input_root(make=tempfile.mkdtemp):
     return Path(_input_declarations.verbatim_tempdir("aiqt-brief-input-", CannotEvaluate, make=make))
 
 
+def _unfit_temp_root(root):
+    """Whether the temporary root `root` holds whitespace or a control character (category Cc): the P6
+    and P10 fixtures name {T} unquoted on INPUT lines and in prose, where such a root splits the path or
+    makes the declaration CannotEvaluate, so self_test refuses it before any check runs (exit 2) rather
+    than end in a traceback or a verdict that depends on the root."""
+    return any(character.isspace() or unicodedata.category(character) == "Cc" for character in root)
+
+
 class _DrawCeiling(Exception):
     """Raised by the stand-in draw of _verbatim_refusal once the helper asks for more draws than it may
     make, so a helper that keeps drawing stops there instead of looping."""
@@ -10181,6 +10189,15 @@ def self_test(report_path=None):
     expected = _expected_check_ids()
     if expected is None:
         return 2
+    # a temporary root (as tempfile draws see it) holding whitespace or a control character is refused here,
+    # before any check runs, so no block of the suite runs under it; the run ends with exit 2, as for the
+    # unreadable manifest above, printing the checker's CANNOT_EVALUATE line (run) with the reason and remedy
+    temp_root = tempfile.gettempdir()
+    if _unfit_temp_root(temp_root):
+        print("CANNOT_EVALUATE: self-test: the temporary root {!a} holds whitespace or a control character, so "
+              "the INPUT fixtures cannot name it unquoted; set TMPDIR to a path without whitespace or control "
+              "characters".format(temp_root))
+        return EXIT_CANNOT_EVALUATE
     # ---------- the capability table ----------
     try:
         shipped = dict((name, row["execute"]) for name, row in load_table(ROOT / TABLE_REL).items())
@@ -13287,6 +13304,12 @@ def self_test(report_path=None):
         check("preflight/p6-fixture-marked-root-refused", [_verbatim_refusal(3, root=os.path.join(
             tempfile.gettempdir(), name)) for name in ("root-_k9b51z_", "root*k9", "root\\k9", "rooték9")],
               [("refused", 0, True)] * 4)
+        # the up-front refusal self_test applies to its temporary root, on literal roots and never the real
+        # one: a plain root passes; a space (whitespace, not Cc), a tab (both) and a BEL (Cc, not whitespace)
+        # are refused, so a predicate that tests only whitespace, only Cc, or nothing fails here
+        check("preflight/p6-fixture-space-or-control-root-refused",
+              [_unfit_temp_root(root) for root in ("/w/tmp", "/w/my tmp", "/w/my\ttmp", "/w/my\x07tmp")],
+              [False, True, True, True])
         p6_missing = (1, [("P6", "HARD")])
         check("preflight/p6-present-quiet", [p6(text) for text in (
             "INPUT: {T}/in.md\n", "INPUT: \"{T}/dir with space/in.md\"\n", "INPUT: `{T}/dir with space/in.md`\n",
