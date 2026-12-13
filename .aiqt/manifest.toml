@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "23d6fc6f0e49836b91b3b5287754226f62f2426b8d330472886b3ab996dc1191"
+tree-sha256 = "de6ed813493aae45a94f31ef9e2eee0d066d0b7fc192aca9829eda9c53758ef7"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -852,8 +852,8 @@ sha256 = "0bef727083ae24ef1aea29a2e2b1a3593deaaf0238ec5785e01112f50112e104"
 
 [[sources]]
 path = ".aiqt/gensrc.json"
-bytes = 15429
-sha256 = "f4da45c07def6e4fb80ab7ee1d3d849fb3a2d2b9e2547a89a229de2b92b7ab5e"
+bytes = 15459
+sha256 = "c0c3f82a3643249d1f7ec403aa7877d022183d71c9a614791c772a4ee5db1206"
 
 [[sources]]
 path = ".aiqt/record-sections.toml.example"
@@ -3342,13 +3342,13 @@ sha256 = "906b590ba617ac93417a4cdf61541fa40a8297b9dc4b59a73570615690b8de5b"
 
 [[sources]]
 path = "site/draft-src/install-details.toml"
-bytes = 40560
-sha256 = "7639ed793540f8399bd5759fbe9cced5590d505dbce40a8c37bd5dae81661f5c"
+bytes = 40889
+sha256 = "4258c5d254bd5e242d204d14fe87907acaac84319647957ac43c998ffb72e245"
 
 [[sources]]
 path = "site/draft-src/install.toml"
-bytes = 6672
-sha256 = "0e26008f86da734ec3056f2382dce7ba28997d2dc6e8b931fe4eb602ad62abe9"
+bytes = 6790
+sha256 = "113cad3e738bb7e1638646e61152f0797c2749f4feccddac801157ea5fc534e7"
 
 [[sources]]
 path = "site/draft-src/license.toml"
@@ -3687,13 +3687,13 @@ sha256 = "7c0116983b064ec78452f2bedee8cecd43260a519117b62655380b7548f5f47d"
 
 [[sources]]
 path = "site/install/details/index.html"
-bytes = 30194
-sha256 = "c7be01e8a365a49696a4ef508c8d423d65b5fb5e90f88612d78ad8257c057e2f"
+bytes = 30356
+sha256 = "34acd7d30d3ad0bb7370bbe9c6b56fb7d970519fae480c338530708fb116cd4d"
 
 [[sources]]
 path = "site/install/index.html"
-bytes = 11612
-sha256 = "2f6781b6a9ed743ba446b9de0ef2e8ad0bdd552e828699790d162c4ffebaf310"
+bytes = 11730
+sha256 = "df9de1f17fa8090bbc96e59453506957e67a20e95bc147873ab588dc3e9dac17"
 
 [[sources]]
 path = "site/license/index.html"
@@ -4257,8 +4257,8 @@ sha256 = "9ecab9f242140a26abec71711efc13848d920712c4d020a25902b15f7f7d599f"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 525983
-sha256 = "f87ef1ff584db81712a385fc934b328eb10265313267b32680a38e2aa3bce656"
+bytes = 526578
+sha256 = "c13bafb32d5a35895678609aafbe9f3fda924ac4a39a7199bc69849ffebeff18"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
