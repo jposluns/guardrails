@@ -3210,8 +3210,9 @@ def _rdp_timing_rows(shapes, timer, budget=_RDP_TIMING_BUDGET, runaway=_RDP_TIMI
     judged once (_rdp_timing_group) on each (kind, size)'s least time over every round timed for the shape,
     its groups' rounds and the confirm rounds together (12 or 15 rounds with the default confirm of 6), a
     least kept for that shape alone (decision case least-kept-per-shape). Any fault there confirms it ("not
-    linear", naming the failing groups, then "confirmed over" the confirm rounds, the count of rounds the
-    least was taken over, and the faults found on it); none passes the shape ("linear"). A super-linear
+    linear", naming the failing groups, then "; confirmed over {} rounds: " with the count of confirm rounds,
+    then the faults found on that least; decision case confirmed-verdict-text); none passes the shape
+    ("linear"). A super-linear
     screen's growth holds in its quiet times, the least over many rounds, so a fault well over the growth
     bound reproduces; load that lifted one size's reference or screen timing (each leg repeated a count
     calibrated to reach _RDP_TIMING_FLOOR at the smallest size, as the comment above _RDP_TIMING_FLOOR
@@ -3304,8 +3305,8 @@ def _rdp_timing_rows(shapes, timer, budget=_RDP_TIMING_BUDGET, runaway=_RDP_TIMI
                 faults = _rdp_timing_group(_pool(pooled, least), lengths, bound)
                 if not faults:
                     return "linear"
-                return ("not linear: {}; confirmed over {} rounds, each time the least over all {} rounds:"
-                        " {}".format("; ".join(failed), confirm, 3 * group + 3 + confirm, ", ".join(faults)))
+                return "not linear: {}; confirmed over {} rounds: {}".format(
+                    "; ".join(failed), confirm, ", ".join(faults))
         raise AssertionError("three groups of rounds always decide, yet {} passed and {} failed".format(
             passed, len(failed)))
 
@@ -3373,7 +3374,8 @@ def _rdp_label_screen_timing(ls):
     over simulated counts and times (_rdp_timing_decision_cases), and the repeat-count scaling of the
     ratio bound (_rdp_timing_count_scaling_cases). The calibration and its wiring into this row, budget
     and bounds included, a counted screen or a timing the backstop ended, and the garbage-collection
-    isolation of every timed block, are pinned over a stubbed clock and screen (_rdp_calibration_cases)."""
+    isolation of the timed blocks of calibration, of the row's timer and of the mutant row's timer, are
+    pinned over a stubbed clock and screen (_rdp_calibration_cases)."""
     got, want, mutant_row, one_screen_call = _rdp_label_screen_timed(ls)
     check("rdp/label-screen-linear-time", got, want)
     _rdp_label_screen_mutant_timing(mutant_row, one_screen_call)
@@ -3399,9 +3401,11 @@ def _rdp_label_screen_timed(ls):
     def _block(shape, kind, size, count):
         """(CPU seconds, whether it returned) of count runs of kind over the shape's brief at size. Before
         the timed window a full collection runs (gc.collect) and every object tracked then is frozen
-        (gc.freeze), and gc.unfreeze runs in a finally after it, as _CITECHK_COST_LAUNCH isolates its timed
-        call, so the block's time holds no traversal of objects older than the block; a collection of the
-        objects the block itself allocates can still run inside it."""
+        (gc.freeze, the first statement inside the try, so an exception raised as the freeze returns still
+        reaches the finally), and gc.unfreeze runs in that finally, so the block's time holds no traversal of
+        objects older than the block; a collection of the objects the block itself allocates can still run
+        inside it. _CITECHK_COST_LAUNCH's timed() makes the same three calls around its timed call, but in
+        its child process and with gc.unfreeze as a plain statement after it, not in a finally."""
         text = texts[(shape, size)]
 
         def _run():
@@ -3411,12 +3415,15 @@ def _rdp_label_screen_timed(ls):
                 else:
                     _rdp_reference_scan(text)
         gc.collect()
-        gc.freeze()
         try:
+            gc.freeze()
             started = time.process_time()
             done = _hang_backstopped(_run)
             took = time.process_time() - started
         finally:
+            # gc.unfreeze releases every object in the permanent generation, not only those this block's
+            # freeze put there. No other gc.freeze runs in this process (the one in _CITECHK_COST_LAUNCH's
+            # timed() runs in the child process it launches), so this releases only this block's.
             gc.unfreeze()
         return (took, done)
 
@@ -3590,6 +3597,7 @@ def _rdp_timing_decision_cases():
     every confirm round, or every one but the last, still fails on its groups' quiet times, as it does with
     no confirm rounds; a screen whose multiple grows too fast in its two groups and grows just over the
     growth bound in the confirm rounds fails, and just inside it passes; the least is kept per shape; a
+    shape the confirm rounds fail reads "; confirmed over 6 rounds: " and then its faults; a
     ratio fault fails with no confirm round, and so do
     a cannot-evaluate fault whose later rounds are all measured and a group that holds a growth fault
     beside a ratio or cannot-evaluate fault; a runaway ends its shape untimed while the next shape is
@@ -3765,10 +3773,10 @@ def _rdp_timing_decision_cases():
     # in 72, so the last confirm round's times enter the least. A screen whose multiple grows about 2.8
     # times per doubling through its two groups (under the ratio bound) and 1.42 times in the confirm
     # rounds fails, and one that grows 1.41 times there passes, each decided by the confirm rounds' times,
-    # under the groups' at every size; so the growth bound on the least over every round lies between 1.41
-    # and 1.42 per doubling, where the groups' is the square root of 2. That pin catches a bound 1 percent
-    # looser (about 1.428, which passes the 1.42 leg) and, through the timing counts, a confirm count of 5
-    # or 7, but a bound loosened only to between 1.414 and 1.42 per doubling would pass both legs unseen.
+    # at or under the groups' at every size; so the growth bound on the least over every round lies between
+    # 1.41 and 1.42 per doubling, where the groups' is the square root of 2. That pin catches a bound 1
+    # percent looser (about 1.428, which passes the 1.42 leg) and, through the timing counts, a confirm count
+    # of 5 or 7, but a bound loosened only to between 1.414 and 1.42 per doubling would pass both legs unseen.
     # The least is kept per shape: of two shapes timed in one row, a linear one and one whose 512 KiB
     # screen is lifted 1.64 times through every round, the second still fails, where a least shared across
     # shapes would take the first one's quiet 512 KiB screen time and pass it.
@@ -3797,6 +3805,12 @@ def _rdp_timing_decision_cases():
     cases.append(("least-kept-per-shape", [verdict.split(":")[0] for _shape, verdict in rows]))
     verdicts, _spent, calls = _simulate(_quadratic, lambda size, rnd: 0.04 * size / 262144)
     cases.append(("growth-fault-confirm-timings", verdicts, len(calls)))
+    # The same quadratic's whole verdict: after its failing groups it reads "; confirmed over 6 rounds: "
+    # and then the growth faults found on the least over every round, the wording the mutant row reads.
+    rows, _spent = _rdp_timing_rows([("a", sizes, bound)], lambda _shape, kind, size, rnd: (
+        _quadratic(size, rnd) if kind == "screen" else 0.04 * size / 262144, True))
+    cases.append(("confirmed-verdict-text", "; confirmed over {} rounds: screen over reference grew ".format(
+        _RDP_CONFIRM_ROUNDS) in rows[0][1]))
     verdicts, _spent, calls = _simulate(lambda size, rnd: 5 * _linear(size, rnd),
                                         lambda size, rnd: _linear(size, rnd) / 13.5)
     cases.append(("ratio-fault-no-confirm-timings", verdicts, len(calls)))
@@ -3863,6 +3877,7 @@ def _rdp_timing_decision_cases():
          ("linear-screen-lifted-two-groups-confirm-growth", ["not linear"], ["linear"]),
          ("least-kept-per-shape", ["linear", "not linear"]),
          ("growth-fault-confirm-timings", ["not linear"], 72),
+         ("confirmed-verdict-text", True),
          ("ratio-fault-no-confirm-timings", ["not linear"], 36),
          ("cannot-evaluate-no-confirm", ["not linear"], 36),
          ("mixed-faults-no-confirm/growth-and-ratio", ["not linear"], 36, ["growth", "ratio"]),
@@ -4070,21 +4085,43 @@ def _rdp_gc_isolation(ls):
     (_rdp_label_screen_timed), over the stubbed clock and screen of _rdp_calibration_wiring, nothing really
     timed: each screen call advances the clock 10 milliseconds and each reference scan 2.5 (exact
     rationals), the first screen block of the marks shape ends at the backstop after 1 millisecond, the
-    operation counts and the timing rounds are stubbed, so only calibration blocks run, and the module's gc
-    is a stub. Every gc call, every clock read and every entry into the screen or the reference is
-    recorded in one event list, and every patch is restored in a finally. Returns (whether every block's
-    events are exactly a collect, a freeze, a clock read, one run per call of the block, a clock read and
-    an unfreeze, the block the backstop ended included; whether every run falls between a freeze and the
-    next unfreeze; the marks shape's verdict up to its first colon). The stub replaces the module-level gc
-    that _rdp_label_screen_timed's blocks call, so it needs that import; with the gc calls taken out of
-    the blocks every event is a clock read or a run, and the row reads (False, False, "wall timeout")."""
+    operation counts are stubbed, and the module's gc is a stub. Blocks from each of the three callers of
+    the block run: every calibration block; one timing of the screen and one of the reference at the
+    smallest size of the first timed shape, through the row's own timer (the stubbed timing rounds call it,
+    then call every shape linear); and two blocks of the mutant row's timer (one screen call each), out of
+    which an exception the backstop does not catch passes, raised by the screen call in the first and as
+    the freeze returns in the second. Every gc call, every clock read, every entry into the screen or the
+    reference, each block's entry into the backstop with the count of runs the block was called for (read
+    from its _run's closure) and each such exception raised are recorded in one event list, and every patch
+    is restored in a finally. Returns (whether every block's events are exactly a collect, a freeze, a clock
+    read, the backstop's entry, one run per run the block was called for, a clock read and an unfreeze, the
+    block the backstop ended included, except that a block a run raised out of holds its one run, the
+    exception and then the unfreeze, and a block whose freeze raised holds the freeze, the exception and the
+    unfreeze; whether every run falls between a freeze and the next unfreeze and an unfreeze follows the
+    last freeze, so after the last run; the marks shape's verdict up to its first colon; for each of the
+    two mutant-row blocks, where the exception that passed out of it was raised, or "returned"). The stub
+    replaces the module-level gc that _rdp_label_screen_timed's blocks call, so it needs that import; with
+    the gc calls taken out of the blocks the row reads (False, False, "wall timeout", ["screen",
+    "returned"]), and with gc.unfreeze taken out of the finally into a plain statement after the timed
+    window, or gc.freeze moved before the try, the first two elements are False."""
     global _rdp_screen_ops, _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc
-    state = {"now": Fraction(0), "ended": False}
+    state = {"now": Fraction(0), "ended": False, "raise": None}
     events = []
+    passed = []
     marks = next(unit for shape, unit, _tail, _ratio in _RDP_TIMING_SHAPES if shape == "marks")
 
     class _Ended(BaseException):
         pass
+
+    class _Thrown(Exception):
+        pass
+
+    def _throw(where):
+        """Raise _Thrown, recorded as "thrown", when where is the place the next exception is due."""
+        if state["raise"] == where:
+            state["raise"] = None
+            events.append("thrown")
+            raise _Thrown(where)
 
     class _Clock:
         @staticmethod
@@ -4101,6 +4138,7 @@ def _rdp_gc_isolation(ls):
         @staticmethod
         def freeze():
             events.append("freeze")
+            _throw("freeze")
 
         @staticmethod
         def unfreeze():
@@ -4108,6 +4146,7 @@ def _rdp_gc_isolation(ls):
 
     def _screen(text, _labels):
         events.append("run")
+        _throw("screen")
         if marks in text and not state["ended"]:
             state["ended"] = True
             state["now"] += Fraction(1, 1000)
@@ -4121,13 +4160,20 @@ def _rdp_gc_isolation(ls):
         return 0
 
     def _backstop(run):
+        if getattr(run, "__name__", "") == "_run":
+            cells = dict(zip(run.__code__.co_freevars, run.__closure__ or ()))
+            asked = cells["count"].cell_contents if "count" in cells else None
+            events.append(("backstop", asked if isinstance(asked, int) else -1))
         try:
             run()
             return True
         except _Ended:
             return False
 
-    def _rows(shapes, _timer, spent=0.0, **_options):
+    def _rows(shapes, timer, spent=0.0, **_options):
+        for shape, lengths, _bound in shapes[:1]:
+            for kind in ("screen", "reference"):
+                timer(shape, kind, min(lengths), 0)
         return ([(shape, "linear") for shape, _lengths, _bound in shapes], spent)
     saved = (_rdp_screen_ops, _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc,
              aiqt_hooks._rdp_labels)
@@ -4136,7 +4182,14 @@ def _rdp_gc_isolation(ls):
         _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc = (
             _backstop, _reference, _rows, _Clock, _Collector)
         aiqt_hooks._rdp_labels = _screen
-        verdicts, _want, _mutant_row, _timer = _rdp_label_screen_timed(ls)
+        verdicts, _want, mutant_row, mutant_timer = _rdp_label_screen_timed(ls)
+        for where in ("screen", "freeze"):
+            state["raise"] = where
+            try:
+                mutant_timer(mutant_row[0], "screen", min(_RDP_TIMING_SIZES), 0)
+                passed.append("returned")
+            except _Thrown as exc:
+                passed.append(str(exc))
     finally:
         (_rdp_screen_ops, _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc,
          aiqt_hooks._rdp_labels) = saved
@@ -4145,16 +4198,24 @@ def _rdp_gc_isolation(ls):
         if event == "collect" or not blocks:
             blocks.append([])
         blocks[-1].append(event)
-    windowed = bool(blocks) and all(
-        block[:3] == ["collect", "freeze", "clock"] and block[-2:] == ["clock", "unfreeze"]
-        and set(block[3:-2]) == {"run"} for block in blocks)
+
+    def _expected(block):
+        asked = [event[1] for event in block if isinstance(event, tuple)]
+        if not asked:
+            return ["collect", "freeze", "thrown", "unfreeze"]
+        if "thrown" in block:
+            return ["collect", "freeze", "clock", ("backstop", asked[0]), "run", "thrown", "unfreeze"]
+        return (["collect", "freeze", "clock", ("backstop", asked[0])] + ["run"] * asked[0]
+                + ["clock", "unfreeze"])
+    windowed = bool(blocks) and all(block == _expected(block) for block in blocks)
     frozen, enclosed = False, "run" in events
     for event in events:
         if event in ("freeze", "unfreeze"):
             frozen = event == "freeze"
         elif event == "run" and not frozen:
             enclosed = False
-    return (windowed, enclosed, str(dict(verdicts).get("marks")).split(":")[0])
+    enclosed = enclosed and not frozen
+    return (windowed, enclosed, str(dict(verdicts).get("marks")).split(":")[0], passed)
 
 
 def _rdp_calibration_cases(ls):
@@ -4177,9 +4238,11 @@ def _rdp_calibration_cases(ls):
     names what ran over the backstop (the block's measured CPU seconds included), never a hang or a
     runaway, with no further block run on that shape, while every other shape is timed; and the CPU
     seconds the row returns are the ones its blocks measured, with nothing added for the timeout.
-    rdp/label-screen-linear-time-gc-isolation (_rdp_gc_isolation): in the row itself, every timed block
-    runs a full collection and a freeze before its clock starts and an unfreeze after its clock stops, the
-    block the backstop ended included, and no screen or reference run falls outside such a window."""
+    rdp/label-screen-linear-time-gc-isolation (_rdp_gc_isolation): in the row itself, blocks of calibration,
+    of the row's timer and of the mutant row's timer each run a full collection and a freeze before the
+    clock starts, exactly the runs the block was called for, and an unfreeze after the clock stops, the
+    block the backstop ended included; an exception raised by a run, or as the freeze returns, passes out
+    of its block after the unfreeze; and no screen or reference run falls outside such a window."""
     def _calibrated(blocks, spent):
         calls = []
 
@@ -4232,7 +4295,8 @@ def _rdp_calibration_cases(ls):
                _HANG_BACKSTOP),
            "wall timeout: screen at 262144 bytes ran over {} wall seconds after 0.5000 CPU seconds; not timed"
            " again".format(_HANG_BACKSTOP), 0, True))
-    check("rdp/label-screen-linear-time-gc-isolation", _rdp_gc_isolation(ls), (True, True, "wall timeout"))
+    check("rdp/label-screen-linear-time-gc-isolation", _rdp_gc_isolation(ls),
+          (True, True, "wall timeout", ["screen", "freeze"]))
 
 
 def _rwh_iso(hours=0):
