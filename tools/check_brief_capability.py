@@ -10114,20 +10114,22 @@ def _nesting_sample(seed, count):
     return texts
 
 
-def _p6_input_root(make=tempfile.mkdtemp):
-    """The P6 fixture directory {T}, drawn through `make` (tempfile.mkdtemp) by
-    _input_declarations.verbatim_tempdir so the parser reads of preflight/p6-fixture-verbatim, the only INPUT
-    lines that name {T} itself (the fixture briefs name the literal fixture_root), render it exactly as
-    written; a root or draw the reading would render differently is CannotEvaluate. The self-test draws {T}
-    here through a stand-in `make` whose first draw holds marks, and checks the draws that call made."""
-    return Path(_input_declarations.verbatim_tempdir("aiqt-brief-input-", CannotEvaluate, make=make))
+def _p6_input_root(make=None):
+    """The P6 fixture directory {T}, drawn through `make` (tempfile.mkdtemp, looked up when called, so a draw
+    under _self_test_under_root's patch is recorded) by _input_declarations.verbatim_tempdir so the parser
+    read of preflight/p6-fixture-verbatim, the only INPUT line that names the name drawn for {T} (under the
+    fixed parent /w; the fixture briefs name the literal fixture_root), renders it exactly as written; a root
+    or draw the reading would render differently is CannotEvaluate. The self-test draws {T} here through a
+    stand-in `make` whose first draw holds marks, and checks the draws that call made."""
+    return Path(_input_declarations.verbatim_tempdir("aiqt-brief-input-", CannotEvaluate,
+                                                     make=make or tempfile.mkdtemp))
 
 
 # the characters refused in the temporary root by _unfit_temp_root besides whitespace and control characters:
 # every path-shape character (_input_declarations.INPUT_SHAPE_CHARACTERS, which input_shape refuses in a declared
-# path, as in the unquoted INPUT lines of preflight/p6-fixture-verbatim that name {T}); and each quote of
-# P10_QUOTES and a comma, which no reading of {T} takes now (those lines name it unquoted, a path the shared
-# parser ends only at whitespace, _input_declarations._declaration_tail, and the fixture briefs name the literal
+# path, were {T} named unquoted on an INPUT line); and each quote of
+# P10_QUOTES and a comma, which no reading of {T} takes now (preflight/p6-fixture-verbatim reads only the name
+# drawn for {T}, under the fixed parent /w, and the fixture briefs name the literal
 # fixture_root) but which are kept as a guard: they end {T} in the forms a fixture once named it in (a double
 # quote closes a double-quoted INPUT declaration, a backtick a code span, and each quote and a comma end a P10
 # path object, _p10_path), so an edit that puts {T} back into such a form is refused here, never misread
@@ -10146,13 +10148,13 @@ def _unfit_temp_root(root):
     is drawn. The P6 and P10 fixture briefs do not name {T} itself: they name the literal fixture_root, which
     P6's probe maps back to {T} (fixture_path), so no word or character of the root reaches a reading of the
     whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) or P10's path reading (MAX_WORD_PATHS). What
-    still takes {T} as written is preflight/p6-fixture-verbatim, which reads INPUT lines naming {T} unquoted
-    through the shared parser, and the P6 block's draw of {T}. Three classes are refused. One is whitespace
-    or a control character (category Cc), which splits such an unquoted path or makes the declaration
+    still takes {T} as written is the P6 block's draw of {T} (preflight/p6-fixture-verbatim reads only the
+    name drawn for {T}, under the fixed parent /w). Three classes are refused. One is whitespace
+    or a control character (category Cc), which splits {T} named unquoted or makes the declaration
     CannotEvaluate. Another is UNFIT_TEMP_ROOT_DELIMITERS: a path-shape character < > $ ~ * ? [ ] { }
     (_input_declarations.INPUT_SHAPE_CHARACTERS), which input_shape refuses in a declared path (R3-d3); and
-    a quote " ' ` (P10_QUOTES) or a comma, which no reading of {T} takes now (the unquoted path of those
-    INPUT lines ends only at whitespace) but which end {T} in the forms a fixture once named it in (a double
+    a quote " ' ` (P10_QUOTES) or a comma, which no reading of {T} takes now (no INPUT line or P10 path
+    names it) but which end {T} in the forms a fixture once named it in (a double
     quote closes a double-quoted INPUT declaration, a backtick a code span, and each quote and a comma end a
     P10 path object, _p10_path), kept as a guard so an edit that puts {T} back into such a form is refused
     here, never misread. The third is every root
@@ -10162,12 +10164,12 @@ def _unfit_temp_root(root):
     root the stand-in refuses every draw ("ceiling"), so "refused" comes only from the helper's own test of
     the root, before any draw (preflight/p6-fixture-marked-root-refused holds it there), and a change to that
     test changes this one with it. A refused root makes self_test print UNFIT_TEMP_ROOT_REFUSAL and return
-    exit 2, so the self-test cannot PASS under it; set TMPDIR to a fit path. Not refused here (residuals): a
-    root holding a word such as workdir, or # ( ) ! | ; or another ASCII punctuation mark outside those
-    classes, reaches no fixture brief, but the parser reads of preflight/p6-fixture-verbatim take it
-    untraced (R3-d4); a temporary root tempfile cannot find makes tempfile.gettempdir raise before this test
-    (R3-d5); and verbatim_tempdir's refusal after `attempts` marked draws in a row still ends the P6 draw of
-    {T} in a traceback."""
+    exit 2, so the self-test cannot PASS under it; set TMPDIR to a fit path. Not refused here: a root
+    holding a word such as workdir, or # ( ) ! | ; or another ASCII punctuation mark outside those classes,
+    which reaches no fixture brief and no parser read (preflight/p6-fixture-verbatim reads the name drawn for
+    {T} under /w). A temporary root tempfile cannot find (tempfile.gettempdir raises) is refused by self_test
+    before this test, with its own CANNOT_EVALUATE line and exit 2, and so is verbatim_tempdir's refusal after
+    `attempts` marked draws in a row at the P6 draw of {T}."""
     return (any(character.isspace() or unicodedata.category(character) == "Cc"
                 or character in UNFIT_TEMP_ROOT_DELIMITERS for character in root)
             or _verbatim_refusal(1, root=root)[0] == "refused")
@@ -10220,10 +10222,12 @@ def _verbatim_refusal(attempts, root=None):
 
 
 def _self_test_under_root(root):
-    """self_test run in-process with tempfile.gettempdir patched to return the literal `root` and
-    tempfile.mkdtemp patched to a stand-in that records the draw and raises _DrawCeiling, both patches
-    restored in a finally whatever the run does; returns (exit, stdout lines, stderr lines), each stream
-    captured apart, the exit being "drew" when the run asked tempfile.mkdtemp for any directory. Under a root
+    """self_test run in-process with tempfile.gettempdir patched to return the literal `root` (or to `root`
+    itself when it is callable, which may raise as tempfile.gettempdir does when no temporary directory is
+    usable) and tempfile.mkdtemp patched to a stand-in that records the draw and raises _DrawCeiling, both
+    patches restored in a finally whatever the run does; returns (exit, stdout lines, stderr lines), each
+    stream captured apart, the exit being "drew" when the run asked tempfile.mkdtemp for any directory, and
+    None when it raised _DrawCeiling or an OSError (an unusable root self_test does not refuse). Under a root
     _unfit_temp_root refuses, self_test returns at its guard, before any check() or temporary draw, with its
     one line on stdout. A self_test that no longer calls the guard re-runs its first check, which check()
     refuses as a duplicate id on stderr with SystemExit (exit 2), caught here, so the lines name that instead
@@ -10235,14 +10239,14 @@ def _self_test_under_root(root):
         drawn.append((args, kwargs))
         raise _DrawCeiling()
 
-    tempfile.gettempdir, tempfile.mkdtemp = (lambda: root), draw
+    tempfile.gettempdir, tempfile.mkdtemp = (root if callable(root) else lambda: root), draw
     try:
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
             try:
                 code = self_test()
             except SystemExit as exc:
                 code = exc.code
-            except _DrawCeiling:
+            except (_DrawCeiling, OSError):
                 code = None
     finally:
         tempfile.gettempdir, tempfile.mkdtemp = saved, saved_draw
@@ -10265,8 +10269,15 @@ def self_test(report_path=None):
     # a temporary root (as tempfile draws see it) that _unfit_temp_root refuses is refused here, before any check
     # runs or any temporary directory is drawn: the run prints one CANNOT_EVALUATE line (as run does) with the
     # reason and remedy and ends with exit 2, as for the unreadable manifest above, so the self-test cannot
-    # PASS under such a root; the classes it refuses and the residuals it does not are in its docstring
-    temp_root = tempfile.gettempdir()
+    # PASS under such a root; the classes it refuses and the residuals it does not are in its docstring. A
+    # temporary root tempfile cannot find (tempfile.gettempdir raises) is refused the same way, with its own line
+    try:
+        temp_root = tempfile.gettempdir()
+    except OSError as exc:
+        print("CANNOT_EVALUATE: self-test: no usable temporary root ({!a}); set TMPDIR to an existing, writable "
+              "ASCII path without whitespace, control characters, rendering marks, quotes, commas or path-shape "
+              "characters".format(str(exc)))
+        return EXIT_CANNOT_EVALUATE
     if _unfit_temp_root(temp_root):
         print(UNFIT_TEMP_ROOT_REFUSAL.format(temp_root))
         return EXIT_CANNOT_EVALUATE
@@ -13330,7 +13341,13 @@ def self_test(report_path=None):
         draws.append((prefix, directory))
         return directory
 
-    inputs = _p6_input_root(make=marked_first)
+    # verbatim_tempdir's refusal after `attempts` marked draws in a row ends the run as the root guard does: one
+    # CANNOT_EVALUATE line and exit 2, never a traceback
+    try:
+        inputs = _p6_input_root(make=marked_first)
+    except CannotEvaluate as exc:
+        print("CANNOT_EVALUATE: {}".format(exc))
+        return EXIT_CANNOT_EVALUATE
     locked = inputs / "locked"
     try:
         os.makedirs(inputs / "dir with space")
@@ -13372,16 +13389,19 @@ def self_test(report_path=None):
                 return p6_code("INPUT: {T}/unreadable.md\n")
 
         # {T} renders verbatim: a mkdtemp draw the reading renders as emphasis names a path without the
-        # marks; the call site above drew {T} through the marked-first stand-in, its marked draws were
-        # removed and drawn again, never handed to the fixtures below, and {T} reads back as written
-        marked = inputs / "draw-_k9b51z_"
+        # marks (shown under the fixed parent /w, so the real root decides nothing there); the call site above
+        # drew {T} through the marked-first stand-in, its marked draws were removed and drawn again, never
+        # handed to the fixtures below, and the name drawn for {T} reads back as written, unquoted, under /w
+        # too, so no character of the real root reaches a parser read here
+        marked = "/w/draw-_k9b51z_"
+        drawn = "/w/" + inputs.name
         check("preflight/p6-fixture-verbatim", (
             _input_declarations.read("INPUT: {}/in.md\n".format(marked)) == ([(1, "{}/in.md".format(marked))], []),
             len(draws) > 1, set(prefix for prefix, _ in draws),
             [os.path.lexists(directory) for _, directory in draws[:-1]] == [False] * (len(draws) - 1),
             Path(draws[-1][1]) == inputs if draws else None,
-            _input_declarations.read("INPUT: {}/in.md\n".format(inputs))),
-            (False, True, {"aiqt-brief-input-"}, True, True, ([(1, "{}/in.md".format(inputs))], [])))
+            _input_declarations.read("INPUT: {}/in.md\n".format(drawn))),
+            (False, True, {"aiqt-brief-input-"}, True, True, ([(1, "{}/in.md".format(drawn))], [])))
         # the helper's refusal paths: when every draw holds a mark it raises the error it was passed after
         # exactly `attempts` draws, each removed; with no attempts it raises before any draw; and a
         # temporary root that itself holds a mark, or a character outside ASCII, raises before any draw.
@@ -13406,11 +13426,12 @@ def self_test(report_path=None):
                                                    "/w/my{tmp", "/w/my}tmp")],
               [False, False] + [True] * 14)
         # self_test calls that refusal before any check runs: run in-process under literal roots it refuses (a
-        # rendering mark, a comma and a double quote; tempfile.gettempdir patched, so the real root does not
-        # matter, and restored in a finally), it ends with exit 2, the one CANNOT_EVALUATE line on stdout and
+        # rendering mark, a comma, a double quote, a space (whitespace, not Cc) and a BEL (Cc, not whitespace);
+        # tempfile.gettempdir patched, so the real root does not matter, and restored in a finally), it ends
+        # with exit 2, the one CANNOT_EVALUATE line on stdout and
         # nothing on stderr; a self_test that no longer calls it, or calls it after a check, or no longer
         # refuses one of these roots, re-runs that check and stops as a duplicate id on stderr instead
-        unfit_roots = ("/w/my_tmp", "/w/my,tmp", "/w/my\"tmp")
+        unfit_roots = ("/w/my_tmp", "/w/my,tmp", "/w/my\"tmp", "/w/my tmp", "/w/my\x07tmp")
         refusals = [_self_test_under_root(root) for root in unfit_roots]
         # the line is read against literals of its own as well as the constant, so a constant that lost its
         # CANNOT_EVALUATE prefix, the root it names or its remedy fails here too
@@ -13419,6 +13440,17 @@ def self_test(report_path=None):
                         "set TMPDIR to an ASCII path" in line, line == UNFIT_TEMP_ROOT_REFUSAL.format(root))
                        for line in out], err) for root, (code, out, err) in zip(unfit_roots, refusals)],
               [(2, [(True, True, True)], []) for root in unfit_roots])
+        # before that refusal, a temporary root tempfile cannot find (tempfile.gettempdir patched to raise as it
+        # does then) is refused with its own CANNOT_EVALUATE line and exit 2 and nothing on stderr; a self_test
+        # that calls tempfile.gettempdir unguarded ends with the OSError instead (exit None here)
+        def no_temp_root():
+            raise FileNotFoundError("No usable temporary directory found in ['/w/none']")
+        unusable = _self_test_under_root(no_temp_root)
+        check("preflight/p6-self-test-refuses-unusable-root",
+              (unusable[0], [(line.startswith("CANNOT_EVALUATE: self-test: no usable temporary root "),
+                              "set TMPDIR to an existing, writable ASCII path" in line) for line in unusable[1]],
+               unusable[2]),
+              (2, [(True, True)], []))
         # the fixture briefs name {T} as the literal fixture_root, never the real root, and P6 still probes the
         # real directory: the text p6 hands the lint holds the literal, a file under {T} is found through it, and
         # each brief text the P6 block hands evaluate, run or rule_p10 itself (second_text, refuse_text and

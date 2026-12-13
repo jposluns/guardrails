@@ -2467,10 +2467,11 @@ def _self_test_cases(fx):
     # the end-to-end forms name fixed paths, never one under the fixture directory, whose real root may hold an
     # ASCII space (_fixture_root admits one), at which an answer's file-reference reading (PATH_TOKEN_RE) would
     # split it, leaving a stray relative reference (_quote_targets) that fails the delivery whatever C1 reads;
-    # spaced is declared in a code span and in double quotes. in_repo, under the fixture directory, is read only
-    # by the parser round-trip of c1/declared-input-fixture-verbatim, in a code span (verbatim_tempdir draws no
-    # backtick)
-    in_repo = "{}/docs/gamma.md".format(fx.repo)
+    # spaced is declared in a code span and in double quotes (c1/declared-repository-input-no-vote, with the c2
+    # cases below, declares a path under --repo through the fixed alias). drawn, the fixture directory's drawn
+    # name under the fixed parent /abs, is read unquoted only by the parser round-trip of
+    # c1/declared-input-fixture-verbatim, so no character of the real root reaches a parser read
+    drawn = "/abs/{}/repo/docs/gamma.md".format(fx.base.name)
     spaced = "/abs/dir with space/inputs"
     check("c1/declared-input-forms-no-vote", [verdict(fx.run(delivery, brief)) for delivery, brief in (
         (unread, BRIEF_INPUT.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\n**INPUT:** /abs/in.md\n")),
@@ -2481,10 +2482,10 @@ def _self_test_cases(fx):
         (_mixed(sha, {3: "Q3. UNVERIFIABLE: " + spaced + " could not be listed."}),
          BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: \"" + spaced + "\"\n")))],
           ["NO_VOTE"] * 5)
-    # the fixture path in_repo renders verbatim: a mkdtemp draw the reading renders as emphasis names a path
-    # without the marks (shown under a fixed parent, so the real root decides nothing there); self_test drew the
-    # fixture directory through _marked_first_draw, its marked draws were removed and drawn again, and the path
-    # reads back as written
+    # the fixture directory's drawn name renders verbatim: a mkdtemp draw the reading renders as emphasis names a
+    # path without the marks (shown under a fixed parent, so the real root decides nothing there); self_test drew
+    # the fixture directory through _marked_first_draw, its marked draws were removed and drawn again, and the
+    # path drawn, its name under the fixed parent, reads back as written unquoted
     marked = "/abs/draw-_k9b51z_"
     check("c1/declared-input-fixture-verbatim", (
         _input_declarations.read("INPUT: {}/docs/gamma.md\n".format(marked)) == (
@@ -2492,8 +2493,8 @@ def _self_test_cases(fx):
         len(FIXTURE_DRAWS) > 1, set(prefix for prefix, _ in FIXTURE_DRAWS),
         [os.path.lexists(directory) for _, directory in FIXTURE_DRAWS[:-1]] == [False] * (len(FIXTURE_DRAWS) - 1),
         Path(FIXTURE_DRAWS[-1][1]) == fx.base if FIXTURE_DRAWS else None,
-        _input_declarations.read("INPUT: `" + in_repo + "`\n")),
-        (False, True, {"verifier-delivery-selftest-"}, True, True, ([(1, in_repo)], [])))
+        _input_declarations.read("INPUT: " + drawn + "\n")),
+        (False, True, {"verifier-delivery-selftest-"}, True, True, ([(1, drawn)], [])))
     # what a reader shows as INPUT: declares, exactly as the brief lint's P6 reads it: underscore and
     # asterisk emphasis, a numbered list item, an escaped or character-referenced colon, a fullwidth or
     # confusable-spelt label, a combining character the fold removes, strikethrough, a code-span path,
@@ -3130,6 +3131,19 @@ def _self_test_cases(fx):
     check("c2/absolute-repository-path-normalised-passes", verdict(aliased(lambda: fx.run(repository_path))), "PASS")
     check("flip/c2-absolute-repository-path", verdict(aliased(lambda: _patched(
         "_repository_path", lambda token, tree: None, lambda: fx.run(repository_path)))), "FAIL")
+    # the alias stands in for the roots PinnedTree takes from --repo: an unpatched tree holds the fixture
+    # repository as given and as resolved, and reads a path under it as its repository path (a prefix test, not
+    # an answer's token reading, so the real root's characters decide nothing)
+    real_tree = tree_of(str(fx.repo), sha)
+    check("c2/repository-roots-from-repo",
+          ({str(fx.repo), os.path.realpath(fx.repo)} <= set(real_tree.roots),
+           _repository_path(str(fx.repo) + "/docs/alpha.md", real_tree)), (True, "docs/alpha.md"))
+    # C1 end to end over a declared input under --repo, named through the alias: an UNVERIFIABLE answer that
+    # names the pinned blob the brief declares is no vote
+    check("c1/declared-repository-input-no-vote", verdict(aliased(lambda: fx.run(
+        _mixed(sha, {3: "Q3. UNVERIFIABLE: cannot read /abs/fixture-repo/docs/gamma.md"}),
+        BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: /abs/fixture-repo/docs/gamma.md\n")))),
+        "NO_VOTE")
     check("c2/absolute-outside-path-fails", verdict(fx.run(_mixed(
         sha, {1: 'Q1. /elsewhere/docs/alpha.md reads "The first rule is plain."'}))), "FAIL")
     marker = _delivery(sha, 'Q1. The sentence reads "Only gamma carries this exact sentence."')
