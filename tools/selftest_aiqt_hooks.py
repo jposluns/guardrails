@@ -496,7 +496,8 @@ def _test_wrtmem3_rows(failures, tmp):
     _gate_grep_only refuses a double-quoted command substitution or backquote, a quoted-delimiter here-document, a
     '$<backslash-newline>(' substitution, a bash 5.3 '${ ...; }' or '${| ...; }' substitution, and a grep word not
     spelled as plain literal text, and gatdis denies each command (the opener rows fail with the opener test
-    removed, except the here-document row, whose empty body segment is refused too). wm3-arm-memory: the memory-folder allow does not apply in an armed session. wm3-note-memory: a memory
+    removed; the here-document row ends with a second grep line, so no empty segment follows the body and the row
+    fails with '<<' removed from _GATE_GREP_ONLY_OPENERS). wm3-arm-memory: the memory-folder allow does not apply in an armed session. wm3-note-memory: a memory
     allow whose audit row cannot be written is an allow with a note. Hypothetical names throughout."""
     def bash(handler, command, cwd):
         return _wrtmem_reason(handler({"hook_event_name": "PreToolUse", "tool_name": "Bash",
@@ -522,7 +523,8 @@ def _test_wrtmem3_rows(failures, tmp):
                         .format(command))
     for label, command in (("wm3-ggo-dq-subst", 'grep -n "git rev-parse" "$(echo $F)"'),
                            ("wm3-ggo-dq-backquote", 'grep -n "git rev-parse" "`echo $F`"'),
-                           ("wm3-ggo-quoted-heredoc", "grep -n \"git rev-parse\" <<'EOF'\ngit commit -n\nEOF"),
+                           ("wm3-ggo-quoted-heredoc",
+                            "grep -n \"git rev-parse\" <<'EOF'\ngit commit -n\nEOF\ngrep -n x /dev/null"),
                            ("wm3-ggo-continued", 'grep -n "$\\\n(git $X)" /dev/null'),
                            ("wm3-ggo-funsub", 'grep -n "${ git $X; }" /dev/null'),
                            ("wm3-ggo-valsub", 'grep -n "${| git $X; }" /dev/null')):
@@ -578,6 +580,77 @@ def _test_wrtmem3_rows(failures, tmp):
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
         else:
             os.environ["CLAUDE_CONFIG_DIR"] = saved
+
+
+def _test_wrtmem4_rows(failures, tmp):
+    """Rows for the 0.7.1 round-2 review fixes (wrtmem4). wm4-gla-*: a grep segment keeps the git-region walk of
+    _git_local_alias where a word is the lone '${' the lexer leaves of an unquoted bash 5.3 '${ cmd; }' (a blank or
+    a tab after it), or holds a '${' that is not exactly '${NAME}' (a prompt, subscript, offset, indirect or
+    assigning expansion) or a '$[...]' arithmetic expansion; a git alias defined there is read, and branch_root and
+    gate_weakening deny. wm4-ggo-*: _gate_grep_only refuses the same forms in the raw command, and gatdis denies.
+    wm4-fallback-glued: on a command the lexer cannot parse, the fallback reader (_git_alias_spelled_segments) reads
+    a grep glued after a ')' as built at run time, so the segment is walked, and commit_msg_subst denies a command
+    substitution in a message there. wm4-keep-*: the adopter commands stay
+    exempt. Hypothetical names throughout; no command is run."""
+    def bash(handler, command, cwd):
+        return _wrtmem_reason(handler({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                       "tool_input": {"command": command}, "cwd": cwd}))
+
+    base = os.path.realpath(os.path.join(str(tmp), "wrtmem4"))
+    sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
+    for label, command in (("wm4-gla-funsub-blank", "grep x ${ git -c alias.l=log l; }"),
+                           ("wm4-gla-funsub-tab", "grep x ${\tgit -c alias.l=log l; }"),
+                           ("wm4-gla-prompt", 'grep -n "${X@P}" git -c alias.l=log l'),
+                           ("wm4-gla-bracket", 'grep -n "$[X]" git -c alias.l=log l'),
+                           ("wm4-gla-subscript", 'grep -n "${a[X]}" git -c alias.l=log l'),
+                           ("wm4-gla-offset", 'grep -n "${X:0:1}" git -c alias.l=log l'),
+                           ("wm4-gla-indirect", 'grep -n "${!X}" git -c alias.l=log l'),
+                           ("wm4-gla-assign", 'grep -n "${X:=v}" git -c alias.l=log l')):
+        with aiqt_hooks._WordSpellings():
+            segs = aiqt_hooks._lex_command(command)
+        if not any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs):
+            failures.append("({}) _git_local_alias on the lex of {!r}: expected True".format(label, command))
+        for name, handler in (("branch_root", aiqt_hooks.branch_root),
+                              ("gate_weakening", aiqt_hooks.gate_weakening)):
+            if bash(handler, command, sess) is None:
+                failures.append("({}) {} on {!r}: expected deny, got no deny".format(label, name, command))
+    for label, command in (("wm4-ggo-prompt", 'grep -n "${X@P}" "git commit -n" /dev/null'),
+                           ("wm4-ggo-bracket", 'grep -n "$[X]" "git commit -n" /dev/null'),
+                           ("wm4-ggo-subscript", 'grep -n "${a[X]}" "git commit -n" /dev/null'),
+                           ("wm4-ggo-offset", 'grep -n "${X:0:1}" "git commit -n" /dev/null'),
+                           ("wm4-ggo-indirect", 'grep -n "${!X}" "git commit -n" /dev/null'),
+                           ("wm4-ggo-assign", 'grep -n "${X:=v}" "git commit -n" /dev/null')):
+        with aiqt_hooks._WordSpellings():
+            records = [seg for reading in aiqt_hooks._lex_readings(command) for seg in reading]
+        if aiqt_hooks._gate_grep_only(command, records):
+            failures.append("({}) _gate_grep_only on {!r}: expected False".format(label, command))
+        if bash(aiqt_hooks.gate_weakening, command, sess) is None:
+            failures.append("({}) gate_weakening on {!r}: expected deny, got no deny".format(label, command))
+    command = "{fd}>/dev/null; $(printf X)grep git -c alias.l=log l"
+    segs = aiqt_hooks._git_alias_spelled_segments(command)
+    if not any(aiqt_hooks._git_local_alias(seg) for seg in segs):
+        failures.append("(wm4-fallback-glued) _git_local_alias on the fallback reading of {!r}: expected True"
+                        .format(command))
+    if any(list(seg)[:1] == ["grep"] and aiqt_hooks._grep_only_word(seg) for seg in segs):
+        failures.append("(wm4-fallback-glued) _grep_only_word on the glued grep of {!r}: expected False"
+                        .format(command))
+    command = "{fd}>/dev/null; $(printf X)grep git $SUB -m \"$(id)\""
+    if bash(aiqt_hooks.commit_msg_subst, command, sess) is None:
+        failures.append("(wm4-fallback-glued) commit_msg_subst on {!r}: expected deny, got no deny".format(command))
+    for label, command in (("wm4-keep-var", 'grep -n "git rev-parse" $F'),
+                           ("wm4-keep-recursive", "grep -rn 'git rev-parse --show-toplevel' $SRC_FILE"),
+                           ("wm4-keep-braced", 'grep -n "git rev-parse" ${F}')):
+        with aiqt_hooks._WordSpellings():
+            segs = aiqt_hooks._lex_command(command)
+            records = [seg for reading in aiqt_hooks._lex_readings(command) for seg in reading]
+        if any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs):
+            failures.append("({}) _git_local_alias on the lex of {!r}: expected False".format(label, command))
+        if not aiqt_hooks._gate_grep_only(command, records):
+            failures.append("({}) _gate_grep_only on {!r}: expected True".format(label, command))
+        for name, handler in (("branch_root", aiqt_hooks.branch_root),
+                              ("gate_weakening", aiqt_hooks.gate_weakening)):
+            if bash(handler, command, sess) is not None:
+                failures.append("({}) {} on {!r}: expected no deny, got a deny".format(label, name, command))
 
 
 def _reduce_result(code, stdout_obj):
@@ -46034,6 +46107,7 @@ def _main_isolated(monitor):
         _test_wrtmem_rows(failures, tmp)
         _test_wrtmem2_rows(failures, tmp)
         _test_wrtmem3_rows(failures, tmp)
+        _test_wrtmem4_rows(failures, tmp)
 
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable

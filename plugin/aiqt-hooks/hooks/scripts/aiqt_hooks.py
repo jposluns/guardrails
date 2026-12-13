@@ -10000,14 +10000,17 @@ def _git_local_alias(tokens):
     A segment whose first word is its command word, exactly grep, egrep or fgrep spelled as plain literal text
     (_grep_only_word: no assignment or wrapper before it, no word built at run time, and only where tokens carries
     the spelling record), and none of whose words holds a substitution opener (_grep_only_opener: a backquote, '$(',
-    '<(', '>(', '<<', or a bash 5.3 '${ ...; }' or '${| ...; }', read also with backslash-newlines removed), defines
+    '<(', '>(', '<<', a '${' that is not exactly '${NAME}' (a bash 5.3 '${ ...; }' or '${| ...; }', the lone '${'
+    word the lexer leaves of an unquoted one, a prompt, offset, subscript, indirect or assigning expansion), or an
+    arithmetic place cmtidn catalogues ('$[...]' among them), read also with backslash-newlines removed), defines
     none: grep reads its words as options, patterns and file names and executes none of them, so a word there that
     names git ('grep -n "git rev-parse" $F') is grep's operand, not a git word. Every other grep segment is walked as
     before: a backquoted git command left in its words ('grep x `git ...`', the lexer keeping the substitution's
     body among the segment's words) runs git, and is read as a git region. RESIDUAL: a shell function or alias
     named grep that runs git, defined in an earlier turn or a startup file, is not seen (the persistent-shell-state
     residual the git guards already disclose); one the same command defines is its own segment and is read as
-    before. A here-document body is not among the words and is read here no more than before the exemption."""
+    before. A 'hash -p PATH grep' in an earlier segment of the same command, which makes grep run another program,
+    is not seen either (pre-existing, not fixed here). A here-document body is not among the words and is read here no more than before the exemption."""
     if not _GIT_WORD_RE.search(" ".join(tokens)):
         return False
     start = _command_word_index(tokens)
@@ -10187,6 +10190,7 @@ def _git_alias_spelled_segments(command):
     command here, so each line is read on its own and a line naming no git is not split into words at all."""
     text = _joined_text(command).replace("'", "").replace('"', "").replace(chr(92), "")
     segments = []
+    glued = set()  # (segment index, word index) of each word glued right after a ')': built at run time
     for line in _git_alias_git_lines(text):
         words = []
         target = False  # the next word is the target of a redirection, which no argv holds
@@ -10198,11 +10202,14 @@ def _git_alias_spelled_segments(command):
                     target = False
                     last_end = -1
                 else:
+                    if match.start() > 0 and line[match.start() - 1] == ")":
+                        glued.add((len(segments), len(words)))  # '$(...)grep': the word after ')' joins it
                     words.append(match.group())
                     last_end = match.end()
                 continue
             if kind == "redirect":
                 if last_end == match.start() and (words[-1].isdigit() or _FD_VAR_RE.match(words[-1])):
+                    glued.discard((len(segments), len(words) - 1))
                     words.pop()  # an IO number or a '{name}' before the operator is part of the redirection
                 target = True
             else:
@@ -10216,15 +10223,20 @@ def _git_alias_spelled_segments(command):
     # A word holding no '$', backquote or '{' is all literal, with no brace and no unquoted part: each of the three
     # searches below finds nothing in it. Where the text holds none, every word is such a word, so each gets its
     # record (the shared one the lexer gives it, _WORD_SPELLINGS) with no search.
-    marked = "$" in text or "`" in text or "{" in text
+    # A word glued right after a ')' ('$(...)grep') continues the word the substitution before it builds, so it is
+    # read as built at run time: no plain literal text, an unquoted expansion (as _lex_pass marks such a word).
+    marked = "$" in text or "`" in text or "{" in text or bool(glued)
     spelled = []
-    for seg in segments:
+    for index, seg in enumerate(segments):
         if not marked:
             spelled.append(_SpelledWords(seg, [_WORD_SPELLINGS[4 * len(word)] if len(word) < 64
                                                else _WordSpelling(len(word), False, False) for word in seg]))
             continue
         spelling = []
-        for word in seg:
+        for position, word in enumerate(seg):
+            if (index, position) in glued:
+                spelling.append(_WordSpelling(0, bool(_GIT_ALIAS_SPELLED_BRACE_RE.search(word)), True))
+                continue
             mark = _GIT_ALIAS_SPELLED_MARK_RE.search(word)
             spelling.append(_WordSpelling(len(word) if mark is None else mark.start(),
                                           bool(_GIT_ALIAS_SPELLED_BRACE_RE.search(word)),
@@ -19908,17 +19920,27 @@ def _gate_closed_grammar_scan(command, heredoc_message=False):
 # Text that can run a command inside an argument or redirection of a segment (a command or process substitution,
 # a here-document or here-string body): a grep-only command holding any of these keeps the closed-grammar scan.
 _GATE_GREP_ONLY_OPENERS = ("`", "$(", "<(", ">(", "<<")
-# bash 5.3's command substitutions that run in the current shell, '${ cmd; }' and '${| cmd; }': a '${' followed by
-# a blank, a newline or '|' (a parameter expansion '${NAME}' has a name character there).
-_GREP_ONLY_FUNSUB_RE = re.compile(r"\$\{[\s|]")
+# Every '${' that is not exactly a plain name in braces ('${NAME}', which only substitutes a value): bash 5.3's
+# current-shell command substitutions '${ cmd; }' and '${| cmd; }', a '${' that ends its text (the lexer reads an
+# unquoted '${ cmd; }' as a lone '${' word, the body's words beside it), and every other parameter expansion, which
+# can evaluate text the command does not spell: a prompt expansion '${NAME@P}' (a command substitution in the value
+# runs), an offset '${NAME:OFFSET}', a subscript '${a[X]}' or an indirect '${!NAME}' expansion (an arithmetic
+# evaluation, which expands a subscript held in a variable's value), or an assignment '${NAME:=...}' that builds
+# such a value. The arithmetic places cmtidn catalogues (_CMTIDN_ARITHMETIC_RE: '$[...]', '((', a name directly
+# followed by '[', a declare -i word, an offset or indirect expansion) count too.
+_GREP_ONLY_PARAM_RE = re.compile(r"\$\{(?![A-Za-z_][A-Za-z_0-9]*\})")
 
 
 def _grep_only_opener(text):
-    """True when text holds a construct that can run a command (_GATE_GREP_ONLY_OPENERS or a bash 5.3 '${ ...; }'
-    or '${| ...; }' substitution), read both as written and with every backslash-newline removed, as bash removes
-    them before it reads the opener (_dollar_opener: '$<backslash-newline>(' opens a command substitution)."""
+    """True when text holds a construct that can run a command or evaluate text it does not spell
+    (_GATE_GREP_ONLY_OPENERS, a '${' that is not exactly '${NAME}' (_GREP_ONLY_PARAM_RE: a bash 5.3 '${ ...; }' or
+    '${| ...; }', a lone '${', a prompt, offset, subscript, indirect or assigning expansion), or an arithmetic place
+    cmtidn catalogues (_CMTIDN_ARITHMETIC_RE: '$[...]' among them)), read both as written and with every
+    backslash-newline removed, as bash removes them before it reads the opener (_dollar_opener:
+    '$<backslash-newline>(' opens a command substitution). Any doubt counts as an opener."""
     for form in (text, text.replace("\\\n", "")):
-        if any(opener in form for opener in _GATE_GREP_ONLY_OPENERS) or _GREP_ONLY_FUNSUB_RE.search(form):
+        if (any(opener in form for opener in _GATE_GREP_ONLY_OPENERS) or _GREP_ONLY_PARAM_RE.search(form)
+                or _CMTIDN_ARITHMETIC_RE.search(form)):
             return True
     return False
 
@@ -19942,13 +19964,15 @@ def _gate_grep_only(command, records):
     nothing but grep: every segment has a word, and its first word is the command word, exactly grep, egrep or
     fgrep spelled as plain literal text (_grep_only_word: a path, a wrapper, an assignment before it or a word built
     at run time does not qualify), and the raw text holds no command or process substitution, here-document or
-    here-string, read also with backslash-newlines removed, and no bash 5.3 '${ ...; }' or '${| ...; }'
-    substitution (_grep_only_opener). grep reads its words as options, patterns and file names and executes none of
+    here-string, read also with backslash-newlines removed, no '${' that is not exactly '${NAME}' (a bash 5.3
+    '${ ...; }' or '${| ...; }' substitution, a prompt, offset, subscript, indirect or assigning expansion) and no
+    arithmetic place cmtidn catalogues, '$[...]' among them (_grep_only_opener). grep reads its words as options, patterns and file names and executes none of
     them, so a 'git' naming there is data, and gate_weakening's raw closed-grammar scan is not run on such a command
     ('grep -n "git rev-parse" $F'). Any doubt keeps the scan.
     RESIDUAL: a shell function or alias named grep defined in an earlier turn or a startup file is not seen (the
-    persistent-shell-state residual the git guards already disclose); a command the lexer cannot parse never
-    reaches this test and keeps the scan's denial."""
+    persistent-shell-state residual the git guards already disclose), nor is a 'hash -p PATH grep' in an earlier
+    segment of the same command, which makes grep run another program (pre-existing, not fixed here); a command the
+    lexer cannot parse never reaches this test and keeps the scan's denial."""
     if _grep_only_opener(command):
         return False
     if not records:
