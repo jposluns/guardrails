@@ -2464,23 +2464,28 @@ def _self_test_cases(fx):
     report = fx.run(_mixed(sha, {3: A3_UNREAD}, verdict="VERDICT: BLOCKERS FOUND"), BRIEF_INPUT_DECLARED)
     check("c1/unverifiable-declared-input-blockers-unchanged", (verdict(report), report["delivery_verdict"]),
           ("PASS", "BLOCKERS FOUND"))
-    # in_repo lies under the fixture directory, whose root may hold an ASCII space (_fixture_root admits one),
-    # so each INPUT line below names it in a code span (verbatim_tempdir draws no backtick), never unquoted
+    # the end-to-end forms name fixed paths, never one under the fixture directory, whose real root may hold an
+    # ASCII space (_fixture_root admits one), at which an answer's file-reference reading (PATH_TOKEN_RE) would
+    # split it, leaving a stray relative reference (_quote_targets) that fails the delivery whatever C1 reads;
+    # spaced is declared in a code span and in double quotes. in_repo, under the fixture directory, is read only
+    # by the parser round-trip of c1/declared-input-fixture-verbatim, in a code span (verbatim_tempdir draws no
+    # backtick)
     in_repo = "{}/docs/gamma.md".format(fx.repo)
     spaced = "/abs/dir with space/inputs"
     check("c1/declared-input-forms-no-vote", [verdict(fx.run(delivery, brief)) for delivery, brief in (
         (unread, BRIEF_INPUT.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\n**INPUT:** /abs/in.md\n")),
         (unread, BRIEF_INPUT.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\n**INPUT**: /abs/in.md\n")),
         (unread, BRIEF_INPUT.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\n- INPUT: /abs/in.md\n")),
-        (_mixed(sha, {3: "Q3. UNVERIFIABLE: cannot read " + in_repo}),
-         BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: `" + in_repo + "`\n")),
+        (_mixed(sha, {3: "Q3. UNVERIFIABLE: cannot read " + spaced}),
+         BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: `" + spaced + "`\n")),
         (_mixed(sha, {3: "Q3. UNVERIFIABLE: " + spaced + " could not be listed."}),
          BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: \"" + spaced + "\"\n")))],
           ["NO_VOTE"] * 5)
-    # the fixture path the INPUT line above names renders verbatim: a mkdtemp draw the reading renders as
-    # emphasis names a path without the marks; self_test drew the fixture directory through
-    # _marked_first_draw, its marked draws were removed and drawn again, and the path reads back as written
-    marked = fx.base / "draw-_k9b51z_"
+    # the fixture path in_repo renders verbatim: a mkdtemp draw the reading renders as emphasis names a path
+    # without the marks (shown under a fixed parent, so the real root decides nothing there); self_test drew the
+    # fixture directory through _marked_first_draw, its marked draws were removed and drawn again, and the path
+    # reads back as written
+    marked = "/abs/draw-_k9b51z_"
     check("c1/declared-input-fixture-verbatim", (
         _input_declarations.read("INPUT: {}/docs/gamma.md\n".format(marked)) == (
             [(1, "{}/docs/gamma.md".format(marked))], []),
@@ -3108,12 +3113,23 @@ def _self_test_cases(fx):
         _delivery(sha, 'Q1. **docs/gamma.md**: "The first rule is plain."'), BRIEF_OPEN)), "FAIL")
     check("c2/bare-root-name-binds-fails", verdict(fx.run(
         _delivery(sha, 'Q1. The line reads "The first rule is plain."'), BRIEF_VERSION)), "FAIL")
-    check("c2/absolute-repository-path-normalised-fails", verdict(fx.run(_mixed(
-        sha, {1: 'Q1. {}/docs/gamma.md reads "The first rule is plain."'.format(fx.repo)}))), "FAIL")
-    repository_path = _mixed(sha, {1: 'Q1. {}/docs/alpha.md reads "The first rule is plain."'.format(fx.repo)})
-    check("c2/absolute-repository-path-normalised-passes", verdict(fx.run(repository_path)), "PASS")
-    check("flip/c2-absolute-repository-path",
-          verdict(_patched("_repository_path", lambda token, tree: None, lambda: fx.run(repository_path))), "FAIL")
+    # an absolute path under --repo reads as its repository path; the fixture repository lies under the real
+    # temporary root, which may hold an ASCII space, at which an answer's token ends (PATH_TOKEN_RE), so these
+    # cases name it under a fixed alias, /abs/fixture-repo, that the tree is patched to hold as one more root
+    # (PinnedTree.roots), and the real root decides nothing here
+    tree_of = PinnedTree
+
+    def aliased_tree(repo, pin):
+        tree = tree_of(repo, pin)
+        tree.roots = sorted(set(tree.roots) | {"/abs/fixture-repo"})
+        return tree
+    aliased = lambda thunk: _patched("PinnedTree", aliased_tree, thunk)
+    check("c2/absolute-repository-path-normalised-fails", verdict(aliased(lambda: fx.run(_mixed(
+        sha, {1: 'Q1. /abs/fixture-repo/docs/gamma.md reads "The first rule is plain."'})))), "FAIL")
+    repository_path = _mixed(sha, {1: 'Q1. /abs/fixture-repo/docs/alpha.md reads "The first rule is plain."'})
+    check("c2/absolute-repository-path-normalised-passes", verdict(aliased(lambda: fx.run(repository_path))), "PASS")
+    check("flip/c2-absolute-repository-path", verdict(aliased(lambda: _patched(
+        "_repository_path", lambda token, tree: None, lambda: fx.run(repository_path)))), "FAIL")
     check("c2/absolute-outside-path-fails", verdict(fx.run(_mixed(
         sha, {1: 'Q1. /elsewhere/docs/alpha.md reads "The first rule is plain."'}))), "FAIL")
     marker = _delivery(sha, 'Q1. The sentence reads "Only gamma carries this exact sentence."')
