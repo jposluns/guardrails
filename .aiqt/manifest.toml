@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "efd3f6479b2db12f39a4a38ddc7b59d31daecc17fac3c9493204a40eaa912372"
+tree-sha256 = "483b6293963deb5c8cca5cd64d7d80c3ee869d1cb5ba27de571308675779ed4e"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3877,8 +3877,8 @@ sha256 = "9ec3224a7e8f517b357ab6738f82a4ce41a9bca6fcba66c3194b3a9157ff9ce0"
 
 [[sources]]
 path = "tools/check_brief_capability.py"
-bytes = 1032941
-sha256 = "05a9ef3595c27a32217baec9d0a72c7e9cdf214db1fe40f0e736186a8e8f305a"
+bytes = 1035268
+sha256 = "47d311ecb788b2adc25f8bd5e47d9d547751f60eed0b26e77238e7a5c5de555f"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
@@ -4177,8 +4177,8 @@ sha256 = "7422a69b4ce6513111622aa77115546fa1b82883c1dee2e3fdc7d9a52e9c9579"
 
 [[sources]]
 path = "tools/check_verifier_delivery.py"
-bytes = 268667
-sha256 = "297b5291ebca781247565d39babd25064be60cdc1b957957d7188bc7a867fb2d"
+bytes = 269937
+sha256 = "e7452804ab3bf9732b08913005a16913a37f4343106d61759b35e5e4795a7f9a"
 
 [[sources]]
 path = "tools/check_version_monotonicity.py"
@@ -4442,8 +4442,8 @@ sha256 = "85f0f6ba12f267823a42d112e84fad6e6cb59443a603cc6bf05bf0e24061561f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 375278
-sha256 = "0293fe031302cd4cf725c74c8afb75f975e342ade7adc329948bb74b09b7a28c"
+bytes = 375405
+sha256 = "a747b6c5848fb54720f09f4fabac85ac4ab203697632c63a78ecd03ec2c5e614"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
