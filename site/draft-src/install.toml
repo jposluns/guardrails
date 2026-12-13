@@ -62,7 +62,7 @@ text = """# Add the marketplace from the GitHub repository
 
 # The skill only
 /plugin install aiqt@aiqt
-# The hooks: run the command above first, then this one
+# The hooks: also run the skill command above
 /plugin install aiqt-hooks@aiqt"""
 note = "A hosted catalog on aiqt.ai, with the plugin archives (aiqt-plugin-&lt;version&gt;.zip and aiqt-hooks-plugin-&lt;version&gt;.zip) and their checksum list, is published with the first release that ships the plugins. This page gives its address once that release is out."
 
