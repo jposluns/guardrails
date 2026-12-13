@@ -10122,12 +10122,30 @@ def _p6_input_root(make=tempfile.mkdtemp):
     return Path(_input_declarations.verbatim_tempdir("aiqt-brief-input-", CannotEvaluate, make=make))
 
 
+UNFIT_TEMP_ROOT_REFUSAL = ("CANNOT_EVALUATE: self-test: the temporary root {!a} holds whitespace, a control "
+                           "character, a character outside ASCII or a rendering mark (RENDERING_MARK_RE in "
+                           "tools/_input_declarations.py), so the INPUT fixtures cannot name it verbatim; set "
+                           "TMPDIR to an ASCII path without whitespace, control characters or rendering marks")
+
+
 def _unfit_temp_root(root):
-    """Whether the temporary root `root` holds whitespace or a control character (category Cc): the P6
-    and P10 fixtures name {T} unquoted on INPUT lines and in prose, where such a root splits the path or
-    makes the declaration CannotEvaluate, so self_test refuses it before any check runs (exit 2) rather
-    than end in a traceback or a verdict that depends on the root."""
-    return any(character.isspace() or unicodedata.category(character) == "Cc" for character in root)
+    """Whether self_test refuses the temporary root `root` before any check runs or any temporary directory
+    is drawn. Two classes are refused. One is whitespace or a control character (category Cc): the P6 and
+    P10 fixtures name {T} unquoted on INPUT lines and in prose, where such a root splits the path or makes
+    the declaration CannotEvaluate. The other is every root _input_declarations.verbatim_tempdir refuses (a
+    character outside ASCII or a rendering mark), whose draw of {T} at the P6 block would otherwise raise
+    outside that block's try. It is asked of verbatim_tempdir itself, through _verbatim_refusal with `root`
+    and one draw allowed: under a root the stand-in refuses every draw ("ceiling"), so "refused" comes only
+    from the helper's own test of the root, before any draw (preflight/p6-fixture-marked-root-refused holds
+    it there), and a change to that test changes this one with it. A refused root makes self_test print
+    UNFIT_TEMP_ROOT_REFUSAL and return exit 2, so the self-test cannot PASS under it; set TMPDIR to a fit
+    path. Not refused here (residuals): a root holding > $ ? ] { } reaches the P6 block, where the direct
+    evaluate call can raise CannotEvaluate outside a handler (R3-d3, not traced here); roots holding #
+    " ' ( ) ! | ; are untraced (R3-d4); a temporary root tempfile cannot find makes tempfile.gettempdir
+    raise before this test (R3-d5); and verbatim_tempdir's refusal after `attempts` marked draws in a row
+    still ends the P6 draw of {T} in a traceback."""
+    return (any(character.isspace() or unicodedata.category(character) == "Cc" for character in root)
+            or _verbatim_refusal(1, root=root)[0] == "refused")
 
 
 class _DrawCeiling(Exception):
@@ -10176,6 +10194,25 @@ def _verbatim_refusal(attempts, root=None):
     return outcome, len(draws), gone
 
 
+def _self_test_under_root(root):
+    """self_test run in-process with tempfile.gettempdir patched to return the literal `root`, the patch
+    restored in a finally whatever the run does; returns (exit, printed lines, restored). Under a root
+    _unfit_temp_root refuses, self_test returns at its guard, before any check() or temporary draw. A
+    self_test that no longer calls the guard re-runs its first check, which check() refuses as a duplicate
+    id with SystemExit (exit 2), caught here, so the printed lines name that instead of the refusal."""
+    saved, printed = tempfile.gettempdir, io.StringIO()
+    tempfile.gettempdir = lambda: root
+    try:
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            try:
+                code = self_test()
+            except SystemExit as exc:
+                code = exc.code
+    finally:
+        tempfile.gettempdir = saved
+    return code, printed.getvalue().splitlines(), tempfile.gettempdir is saved
+
+
 def self_test(report_path=None):
     if report_path is not None:
         # The execution report is finalized at interpreter exit, after this run's cleanup
@@ -10189,14 +10226,13 @@ def self_test(report_path=None):
     expected = _expected_check_ids()
     if expected is None:
         return 2
-    # a temporary root (as tempfile draws see it) holding whitespace or a control character is refused here,
-    # before any check runs, so no block of the suite runs under it; the run ends with exit 2, as for the
-    # unreadable manifest above, printing the checker's CANNOT_EVALUATE line (run) with the reason and remedy
+    # a temporary root (as tempfile draws see it) that _unfit_temp_root refuses is refused here, before any check
+    # runs or any temporary directory is drawn: the run prints one CANNOT_EVALUATE line (as run does) with the
+    # reason and remedy and ends with exit 2, as for the unreadable manifest above, so the self-test cannot
+    # PASS under such a root; the classes it refuses and the residuals it does not are in its docstring
     temp_root = tempfile.gettempdir()
     if _unfit_temp_root(temp_root):
-        print("CANNOT_EVALUATE: self-test: the temporary root {!a} holds whitespace or a control character, so "
-              "the INPUT fixtures cannot name it unquoted; set TMPDIR to a path without whitespace or control "
-              "characters".format(temp_root))
+        print(UNFIT_TEMP_ROOT_REFUSAL.format(temp_root))
         return EXIT_CANNOT_EVALUATE
     # ---------- the capability table ----------
     try:
@@ -13305,11 +13341,20 @@ def self_test(report_path=None):
             tempfile.gettempdir(), name)) for name in ("root-_k9b51z_", "root*k9", "root\\k9", "rooték9")],
               [("refused", 0, True)] * 4)
         # the up-front refusal self_test applies to its temporary root, on literal roots and never the real
-        # one: a plain root passes; a space (whitespace, not Cc), a tab (both) and a BEL (Cc, not whitespace)
-        # are refused, so a predicate that tests only whitespace, only Cc, or nothing fails here
+        # one: a plain root and one keeping permitted punctuation (- and .) pass; a space (whitespace, not
+        # Cc), a tab (both) and a BEL (Cc, not whitespace) are refused, and so are an underscore (a rendering
+        # mark) and a character outside ASCII, which verbatim_tempdir refuses; so a predicate that tests only
+        # whitespace, only Cc, not the verbatim_tempdir class, every punctuation mark, or nothing fails here
         check("preflight/p6-fixture-space-or-control-root-refused",
-              [_unfit_temp_root(root) for root in ("/w/tmp", "/w/my tmp", "/w/my\ttmp", "/w/my\x07tmp")],
-              [False, True, True, True])
+              [_unfit_temp_root(root) for root in ("/w/tmp", "/w/my-tmp.1", "/w/my tmp", "/w/my\ttmp", "/w/my\x07tmp",
+                                                   "/w/my_tmp", "/w/my\u00e9tmp")],
+              [False, False, True, True, True, True, True])
+        # self_test calls that refusal before any check runs: run in-process under a literal root it refuses
+        # (tempfile.gettempdir patched, so the real root does not matter, and restored in a finally), it ends
+        # with exit 2 and the one CANNOT_EVALUATE line; a self_test that no longer calls it, or calls it after
+        # a check, re-runs that check and stops as a duplicate id instead
+        check("preflight/p6-self-test-refuses-unfit-root", _self_test_under_root("/w/my_tmp"),
+              (EXIT_CANNOT_EVALUATE, [UNFIT_TEMP_ROOT_REFUSAL.format("/w/my_tmp")], True))
         p6_missing = (1, [("P6", "HARD")])
         check("preflight/p6-present-quiet", [p6(text) for text in (
             "INPUT: {T}/in.md\n", "INPUT: \"{T}/dir with space/in.md\"\n", "INPUT: `{T}/dir with space/in.md`\n",
@@ -13449,8 +13494,9 @@ def self_test(report_path=None):
         printed = io.StringIO()
         brief_path, table_path = inputs / "brief.md", inputs / "table.toml"
         with open(brief_path, "w", encoding="utf-8") as handle:
-            # one code span holds {T} verbatim with any space in the temporary root (verbatim_tempdir draws no
-            # backtick), so the brief reaches the missing-input refusal, never a malformed declaration
+            # one code span holds {T} verbatim (verbatim_tempdir draws no backtick, and self_test refuses a
+            # temporary root holding whitespace before any check runs), so the brief reaches the missing-input
+            # refusal, never a malformed declaration
             handle.write("INPUT: `{}/missing.md`\n".format(inputs))
         with open(table_path, "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE)

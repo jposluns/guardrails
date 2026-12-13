@@ -5851,6 +5851,7 @@ expected-check-ids = [
   "preflight/p6-fixture-zero-attempts-refused",
   "preflight/p6-fixture-marked-root-refused",
   "preflight/p6-fixture-space-or-control-root-refused",
+  "preflight/p6-self-test-refuses-unfit-root",
   "preflight/p6-present-quiet",
   "preflight/p6-markdown-present-quiet",
   "preflight/p6-trailing-boundary",
