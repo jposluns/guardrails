@@ -3764,8 +3764,8 @@ def _rdp_timing_decision_cases():
                   _simulate(_quadratic, _flattening_reference(12), confirm=0)[0],
                   _simulate(_quadratic, _confirm_lifted(1.42))[0],
                   _simulate(_quadratic, _confirm_lifted(1.41))[0]))
-    # The least over every round. A linear screen whose 512 KiB screen timing is lifted 1.64 times from
-    # round 3 on, so its multiple grows 1.64 times to 512 KiB, passes its first group, fails the second and
+    # The least over every round. A linear screen whose 512 KiB screen timing is lifted 1.64 times from the
+    # third round on, so its multiple grows 1.64 times to 512 KiB, passes its first group, fails the second and
     # third on growth alone (its 512 KiB multiple stays under the ratio bound) and fails the confirm rounds
     # judged alone, and passes the shape on its first group's quiet 512 KiB time, in 90 timings. The same
     # lift through every round fails in 72, the limit the least over every round keeps: a lift held through
