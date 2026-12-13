@@ -1,11 +1,16 @@
 # The aiqt.ai draft install page (template specification sections 7.7, 7.11, 7.12 and 7.14). The
-# downloads and the evidence page link to the live site, which the draft has no copy of.
+# downloads and the enforcement register (/enforcement) link to the live site, which the draft has no copy of.
+# Before the 1.1.1 pack release, the Skill version in the Skill download entry renders from the $SKILL_VERSION
+# token: tools/gen_draft_site.py reads it from the meta version of .aiqt/core/skill/skill-source.md, the source
+# gen_skill.py packs the zip from. At the 1.1.1 cut, RELEASING.md step 1 replaces that sentence with the ruled
+# sentence, which gen_draft_site.py requires from then on (version_text_problems), and its self-test follows
+# whichever sentence the tree's state calls for (_skill_version_rows).
 path = "install/details/index.html"
 title = "Install the skill"
 kind = "document"
 label = "You and your chat assistant"
 heading = "Install the AIQT skill, step by step"
-meta = '''Your assistant sounds just as confident when it is guessing as when it knows. AIQT guides it toward a stated standard. Pick the AI you use, get the file it needs, and follow a short guide; choosing one hides the other assistants' steps.'''
+meta = '''An AI assistant can sound just as confident when it guesses as when it knows. AIQT Guardrails is an open-source standard that asks your assistant to check its own work, tie claims to their sources or say when it cannot, and never change anything quietly. This page is for anyone who uses a chat assistant. Pick the AI you use to see its short guide, download the file it needs, and follow the guide to add it.'''
 
 [[body]]
 component = "control"
@@ -15,15 +20,7 @@ source_href = "https://github.com/jposluns/guardrails"
 
 [[body]]
 component = "scope"
-html = '''Both shipped files are prose instructions and reference material only, with no executable code and no network calls. Claude loads a Skill when it judges the Skill relevant; an always-on instruction line instructs the assistant to apply AIQT on each turn. Results still depend on the platform and the model, and you stay in charge.'''
-
-[[body]]
-component = "prose"
-# Source for the plugin sentences (the Claude Code documentation, as the maintainer read it on 2026-11-29): the
-# Plugins reference, https://code.claude.com/docs/en/plugins-reference, on the plugin.json "dependencies" field
-# (installed by claude plugin install, /reload-plugins, marketplace auto-update and marketplace add) and on
-# namespaced plugin skills, which load beside a personal, project or organization-synced skill of the same name.
-html = '''<p>Every platform's last verified date is pending, and ChatGPT, Gemini, Copilot, and Copilot Studio have not yet been tested against AIQT. The $HOOK_COUNT Claude Code hooks ship in the opt-in <code>aiqt-hooks</code> plugin, and the skill also ships as the <code>aiqt</code> plugin; <a href="$BASE/install/#plugin">the install page</a> gives their install commands. Installing <code>aiqt-hooks</code> also installs <code>aiqt</code>. If you use either plugin and also have the skill installed on its own, Claude Code loads both copies and you will see the skill twice; you can remove the standalone copy. The generated adapters, a guided install, and a setup doctor arrive with the 1.2.0 developer release.</p>'''
+html = '''The skill zip and the instruction files are prose instructions and reference material only. They hold no executable code and make no network calls. Results still depend on the platform and the model, and you stay in charge.'''
 
 [[body]]
 component = "label"
@@ -70,7 +67,7 @@ label = "The Skill"
 href = "/downloads/aiqt-skill-1.0.6.zip"
 filename = "aiqt-skill-1.0.6.zip"
 size = "zip, 28 KB"
-html = '''For assistants that accept Skills, such as Claude and ChatGPT. In some situations, a paid plan may be needed to install skills via zip. Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT pack release 1.0.5.'''
+html = '''For assistants that accept Skills, such as Claude. In some situations, a paid plan may be needed to install skills via zip. Do not unzip it. The Skill carries its own version, $SKILL_VERSION, the number in its file name.'''
 
 [[body]]
 component = "download"
@@ -78,7 +75,7 @@ label = "The instruction file"
 href = "/downloads/aiqt-instructions.md"
 filename = "aiqt-instructions.md"
 size = "text, full, 16 KB"
-html = '''For assistants that cannot use Skills. The standard as prose, in 3 sizes: the full and 8k files carry the standard in full, and the 5k trims the finer detail. The other sizes are <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>.'''
+html = '''For assistants that cannot use Skills. It is the standard as prose, in 3 sizes: this full file, <a href="/downloads/aiqt-instructions-8k.md">compact, 8k</a> and <a href="/downloads/aiqt-instructions-5k.md">condensed, 5k</a>. The 8k and 5k files are trimmed to fit size limits: at most 8,000 and at most 5,000 characters long. They carry less of the finer detail.'''
 
 [[body]]
 component = "label"
@@ -88,15 +85,23 @@ text = "Which file"
 component = "register"
 reg = "Register 1"
 title = "Which file each assistant uses"
-count = "6 assistants"
+count = "6 guides"
 caption = "Which file each assistant uses"
+# The count is of guides, not assistants: five rows name an assistant and the sixth is the "Any other" fallback.
+# Each row stands alone: the Claude Project fallback (the claude family's after text below), the ChatGPT
+# Project or custom GPT (the chatgpt family below), and the Copilot agent (the copilot family's intro below,
+# which names no reference file, since the repository records no way to add one, and limits the route to a
+# Copilot that lets the reader build an agent that keeps standing instructions, a condition the row carries).
+# The ChatGPT and Copilot Studio Skill-upload routes are dropped: nothing in the repository shows
+# them (CHANGELOG.md line 7 names the instruction file for ChatGPT). The ChatGPT single-chat attachment route is
+# dropped too: the page gave it no steps, and nothing in the repository gives them.
 head = ["Assistant", "Uses"]
 rows = [
-    ["Claude", "the Skill (.zip)"],
-    ["ChatGPT", "the Skill (.zip); if you cannot use Skills, attach the full instruction file to a chat. In some situations, a paid plan may be needed to install skills via zip."],
+    ["Claude", "the Skill (.zip); if Skills are turned off for you, the full instruction file in a Project"],
+    ["ChatGPT", "the full instruction file, in a Project or a custom GPT"],
     ["Gemini", "the full instruction file, pasted into a Gem"],
-    ["Copilot", "the 8k instruction file, pasted into a Copilot agent"],
-    ["Copilot Studio", "the Skill (.zip), uploaded as a Skill"],
+    ["Copilot", "the 8k instruction file, pasted into a Copilot agent, only if your Copilot lets you build one that keeps standing instructions (see the Copilot guide)"],
+    ["Copilot Studio", "the full instruction file, where your agent takes standing guidance"],
     ["Any other assistant", "the full instruction file"],
 ]
 
@@ -105,86 +110,235 @@ component = "family"
 family = "claude"
 lbl = "Claude"
 heading = "Add AIQT to Claude"
-verified = "Last verified: pending"
-intro = '''<p><strong>The recommended Claude method installs the Skill</strong>, so the full standard is available in any chat.</p>'''
+# The repository records no path through Claude's settings or menus for adding a skill, switching it on or
+# setting a standing instruction, and no reading of the help centre, so the page names no such path, does not
+# say what the help centre holds, and does not assume a place in Claude for standing instructions. It links
+# Anthropic's help centre, https://support.claude.com, the address the change request for these steps names,
+# with one instruction: search there for how to add a skill to Claude. The always-on line is sent in each new
+# chat, which needs no Claude feature beyond the chat itself. What the repository does support stays: the
+# skill zip (the Skill download entry above) and that a plan or organization may have Skills disabled, so the
+# intro limits where the skill is available to chats where Skills are enabled and the skill is added.
+# The Project fallback (the after text) gives only what the page already holds: the full instruction file,
+# aiqt-instructions.md (the instruction-file download entry above), goes in a Project, and a chat sees it only
+# when it is opened inside that Project, so the check below is run there too (the same step the chatgpt family
+# gives; this follows from the fallback itself and is not checked against Claude's interface). How to create a
+# Project and add a file to it is Claude's interface, which the repository does not record, so the page sends the
+# reader to the help centre with a search instruction, as the skill step does, and does not say what it holds.
+# The always-on line for the Project route is the chatgpt family's wording, sent in each new chat as the skill
+# route's line is. The two Project steps are an ordered list, since the second needs the first, with the
+# num class so the site's list rule applies (site/draft/assets/baseline/baseline.css lines 194 and 263 to 265
+# style ol.num, not a bare ol).
+intro = '''<p><strong>Claude takes AIQT as a Skill</strong>, so it is available in chats where Skills are enabled and the AIQT skill is added.</p>'''
 steps = [
-    '''<strong>Turn on code execution first.</strong> The Skills section does not appear without it: on the Free, Pro, and Max plans, open Settings, then Capabilities, and enable code execution and file creation. AIQT itself contains no code to execute. Install from a desktop browser; the mobile apps are not documented to support Skill upload.''',
-    '''<strong>Open Claude Skills.</strong> Go to your Skills page, click the + button, then + Create skill.''',
-    '''<strong>Click "Upload a skill"</strong> and choose the skill zip you downloaded.''',
-    '''<strong>Switch it on</strong> in your Skills list.''',
+    '''<strong>Add the skill in Claude.</strong> Open Anthropic's help centre, <a href="https://support.claude.com" target="_blank" rel="noopener noreferrer">support.claude.com<span class="vh"> (opens in a new tab)</span></a>. Search there for how to add a skill to Claude, and add the skill zip you downloaded.''',
 ]
-after = '''<p><strong>Tell Claude to always use it.</strong> Open Settings, then your personal preferences, and add <em>"Always apply the AIQT skill to every response."</em></p>
-<p>If your plan or organization has Skills disabled, use a Project with the full instruction file instead.</p>'''
+after = '''<p><strong>Tell Claude to always use it.</strong> In each new chat, first send <em>"Always apply the AIQT skill to every response."</em> That line asks Claude to apply AIQT on each turn of the chat.</p>
+<p><strong>If your plan or organization has Skills disabled</strong>, use a Claude Project with the full instruction file instead:</p>
+<ol class="num"><li><strong>Create a Project and add the file.</strong> Search Anthropic's help centre, <a href="https://support.claude.com" target="_blank" rel="noopener noreferrer">support.claude.com<span class="vh"> (opens in a new tab)</span></a>, for how to create a Project and add a file to it. Add <code>aiqt-instructions.md</code>, the full instruction file you downloaded, to that Project.</li><li><strong>Chat inside it.</strong> Open each new chat inside that Project, including the chat for <a href="#verify">the check below</a>. In each new chat, first send <em>"Always apply the AIQT instructions to every response."</em></li></ol>'''
 
 [[body]]
 component = "family"
 family = "chatgpt"
 lbl = "ChatGPT"
 heading = "Add AIQT to ChatGPT"
-verified = "Last verified: pending"
-intro = '''<p>ChatGPT can use the same packaged Skill as Claude, kept in a Project or a custom GPT. In some situations, a paid plan may be needed to install skills via zip. If you cannot use Skills, attach the full instruction file to a chat instead.</p>'''
+# How to create a ChatGPT Project or custom GPT, and add a file and instructions to it, is ChatGPT's interface,
+# which the repository does not record, and no source here gives an OpenAI help address that leads to those
+# steps: the one OpenAI help article the reference corpus cites
+# (frameworks/Canada-TBS/Canada-TBS-Guide-on-the-use-of-generative-AI--full-text.md line 630) is "What is
+# ChatGPT?", not a setup guide, so the page links no help article. It names each destination by its purpose,
+# says that the page does not name these settings, and points to OpenAI's current help, without saying what
+# that help holds. The always-apply line goes in the standing
+# instructions or system prompt of the Project or custom GPT, never in the attached file and never as a chat
+# message, so a reader does not take a line sent in one chat, or a line inside a reference file, for the
+# standing setting. The live site was not opened for this page. The Project and custom GPT route itself has no
+# source outside these install pages, and site/evidence.html line 102 lists ChatGPT as not yet tested, so the
+# intro says the steps are not yet tested and links the evidence page.
+intro = '''<p>ChatGPT uses the full instruction file, kept in a Project or a custom GPT.</p>
+<p>These steps are not yet tested: <a href="/evidence">the evidence page</a> lists ChatGPT as not yet tested.</p>'''
 steps = [
-    '''<strong>Create a place for it.</strong> Create a Project named AIQT, or a custom GPT named AIQT.''',
-    '''<strong>Add the Skill or the file.</strong> Upload the Skill (.zip) where your plan accepts Skills; otherwise upload or paste the full instruction file.''',
-    '''<strong>Turn it on for every response.</strong> At the top of the Project or custom GPT instructions, add <em>"Always apply the AIQT instructions to every response."</em>''',
+    '''<strong>Create a place for it.</strong> Create a Project named AIQT, or a custom GPT named AIQT. This page does not name ChatGPT's settings; see OpenAI's current help.''',
+    '''<strong>Add the file.</strong> Add <code>aiqt-instructions.md</code>, the full instruction file you downloaded, to the Project or custom GPT you created.''',
+    '''<strong>Turn it on for every response.</strong> Add <em>"Always apply the AIQT instructions to every response."</em> to the standing instructions or system prompt of the Project or custom GPT itself: not inside the file you attached, and not as a message in a chat. This page does not name that setting; see OpenAI's current help.''',
+    '''<strong>Chat inside it.</strong> Open each new chat inside the AIQT Project or custom GPT, including the chat for <a href="#verify">the check below</a>.''',
 ]
-after = '''<p>ChatGPT has not yet been tested against AIQT; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''
 
 [[body]]
 component = "family"
 family = "gemini"
 lbl = "Gemini"
 heading = "Add AIQT to Gemini"
-verified = "Last verified: pending"
-intro = '''<p>Gemini uses a Gem, with the full instruction file pasted into it. Set it up once on a computer; it is then available on mobile too.</p>'''
+# The repository records Gemini in a browser at gemini.google.com (INSTALL.md, the Gemini CLI section) and no
+# test of Gemini (site/evidence.html lists it as not yet tested), and no source here describes Gemini's menus or
+# its mobile apps. So the guide names no menu, field or button and makes no claim about mobile availability,
+# and the Gem itself is the register row's (Register 1 above). The repository records no Google help address
+# either, so the guide gives no link for creating a Gem. The paste step names its destination by purpose, the
+# Gem's standing instructions or system prompt, not a chat, says that the page does not name that setting,
+# and points to Google's current help, without saying what that help holds; it names no field and no save
+# action, since no source here gives either. The Gem route rests on the repository's own statements
+# (README.md line 23, INSTALL.md, the Gemini CLI section), not on a Google source, and site/evidence.html line
+# 103 lists Gemini as not yet tested, so the intro says the steps are not yet tested and links the evidence page.
+intro = '''<p>Gemini uses a Gem, with the full instruction file pasted into it.</p>
+<p>These steps are not yet tested: <a href="/evidence">the evidence page</a> lists Gemini as not yet tested.</p>'''
 steps = [
-    '''<strong>Open Gemini on a computer</strong> at gemini.google.com.''',
-    '''<strong>Open Gems, and create one</strong> named AIQT.''',
-    '''<strong>Paste the file in.</strong> Open <code>aiqt-instructions.md</code>, copy all of it, and paste it into the Gem's instructions.''',
-    '''<strong>Save it</strong>, and open the AIQT Gem whenever you want the standard applied.''',
+    '''<strong>Open Gemini in a browser</strong> at gemini.google.com.''',
+    '''<strong>Create a Gem</strong> named AIQT.''',
+    '''<strong>Paste the file in.</strong> Open <code>aiqt-instructions.md</code>, copy all of it, and paste it into the Gem's standing instructions or system prompt, not into a chat. This page does not name that setting; see Google's current help.''',
+    '''<strong>Use the Gem.</strong> Open the AIQT Gem whenever you want the standard applied.''',
 ]
-after = '''<p>Gemini has not yet been tested against AIQT, so treat these steps as method-accurate rather than a verified result; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''
 
 [[body]]
 component = "family"
 family = "copilot"
 lbl = "Copilot"
 heading = "Add AIQT to Copilot"
-verified = "Last verified: pending"
-intro = '''<p>Microsoft 365 Copilot uses an agent. Copilot caps an agent's instructions at 8000 characters, so paste the <strong>8k</strong> file as the instructions and add the full file as reference.</p>'''
+# No source in the repository gives Copilot's limit on an agent's instructions or its panel, button or box
+# names, and site/evidence.html lists Copilot as not yet tested, so the guide states no Copilot limit and names
+# no control. The 8k file's own cap, at most 8,000 characters, is the instruction-file download entry's above
+# (tools/check_sized_instructions.py enforces it). No source in the repository says that a Copilot agent takes
+# a reference file or an address, where in an agent its instructions go, or how to save one, so the guide gives
+# no reference step, no field and no save step. The intro makes the guide conditional on a Copilot that lets the
+# reader build an agent keeping standing instructions, since no source names that product, and gives a reader
+# without one the fallback the page holds: the "Any other" guide (id other below), stated with both of that
+# guide's needs (its first step adds the file to custom instructions, a system prompt, project knowledge or an
+# attached reference file; its second adds the always-apply line to standing instructions or a system prompt),
+# so a Copilot that takes an attached file but has no standing instructions is not sent there; otherwise it says
+# the page gives no route. The create step then says "that
+# Copilot"; the paste step names its destination by purpose, the agent's standing instructions or system prompt,
+# not a chat. Each says the page does not name the product or the setting and points to Microsoft's current help,
+# without saying what that help holds. The agent route rests on the repository's own statement
+# (README.md line 23), and no source in the repository names the Copilot product that hosts agents, so the guide
+# says Copilot, as the picker and README.md do, and names no product edition. site/evidence.html line 104 lists
+# Copilot as not yet tested, so the intro says the steps are not yet tested and links the evidence page.
+intro = '''<p>Copilot uses an agent, with the <strong>8k</strong> file, which is at most 8,000 characters long, pasted into it.</p>
+<p><strong>These steps apply only if the Copilot you use lets you build an agent that keeps standing instructions.</strong> This page does not name which Copilot product does; see Microsoft's current help. If yours does not, these steps do not apply. <a href="#other">The guide for any other assistant</a> fits your Copilot only if it meets both of its needs: a place to add the full instruction file, such as custom instructions, a system prompt, project knowledge or an attached reference file, and standing instructions or a system prompt where you can add one line. Otherwise this page gives no route for it.</p>
+<p>These steps are not yet tested: <a href="/evidence">the evidence page</a> lists Copilot as not yet tested.</p>'''
 steps = [
-    '''<strong>Open Microsoft 365 Copilot</strong>, open the agents panel and click New agent; click Skip to set it up yourself.''',
-    '''<strong>Name it AIQT</strong> and paste the 8k file into the Instructions box.''',
-    '''<strong>Add the full file as reference:</strong> <code>https://aiqt.ai/downloads/aiqt-instructions.md</code>.''',
-    '''<strong>Create and use it.</strong> Click Create, then select AIQT whenever you write.''',
+    '''<strong>Create an agent named AIQT</strong> in that Copilot. This page does not name its settings; see Microsoft's current help.''',
+    '''<strong>Paste the file in.</strong> Paste the 8k file into the agent's standing instructions or system prompt, not into a chat. This page does not name that setting; see Microsoft's current help.''',
+    '''<strong>Use the agent.</strong> Use the AIQT agent whenever you write.''',
 ]
-after = '''<p>Copilot has not yet been tested against AIQT; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''
 
 [[body]]
 component = "family"
 family = "copilotstudio"
 lbl = "Copilot Studio"
 heading = "Add AIQT to Copilot Studio"
-verified = "Last verified: pending"
-intro = '''<p><strong>Copilot Studio takes AIQT as a Skill.</strong> The zip holds a single SKILL.md at its root, the layout Copilot Studio reads.</p>'''
+# No source in the repository describes Copilot Studio's interface, and site/evidence.html (lines 101 to 104)
+# lists test status for Claude, ChatGPT, Gemini and Copilot only, with no Copilot Studio row, so the intro says
+# the steps are not yet tested and that the evidence page has no result for Copilot Studio. The places the file
+# can go are the step's own examples, its instructions or an attached reference file; the always-apply line goes
+# in the agent's instructions whichever the reader chose, since a reference file is the file itself, not the
+# guidance that tells the agent to apply it. The guide names no field, button or product edition beyond that,
+# says that the page does not name that setting, and points to Microsoft's current help, without saying what
+# that help holds.
+intro = '''<p>Copilot Studio uses the full instruction file, added to an agent you build there.</p>
+<p>These steps are not yet tested: <a href="/evidence">the evidence page</a> has no result for Copilot Studio.</p>'''
 steps = [
-    '''<strong>Open or create a Skills-capable agent.</strong>''',
-    '''<strong>Add the Skill to that agent.</strong> Upload the zip in the agent's Skills.''',
-    '''<strong>Build and link</strong> the agent to your business processes as you would any other.''',
+    '''<strong>Open or create your agent.</strong>''',
+    '''<strong>Add the file where your agent takes standing guidance,</strong> such as its instructions or an attached reference file.''',
+    '''<strong>Tell your AI assistant to always apply AIQT.</strong> Add this line to your agent's instructions, even if you attached the file as a reference file: <em>"Use the AIQT instructions for every response unless I explicitly tell you not to."</em> This page does not name that setting; see Microsoft's current help.''',
 ]
-after = '''<p>AIQT's behaviour on Copilot Studio has not yet been through conformance testing; the <a href="/evidence">evidence page</a> carries the current test status.</p>'''
 
 [[body]]
 component = "family"
 family = "other"
 lbl = "Any other"
 heading = "Add AIQT to any other assistant"
-verified = "Last verified: pending"
+# The file may go in standing instructions or in reference material (project knowledge, an attached file); the
+# always-apply line goes only in the assistant's standing instructions or system prompt, whichever place the
+# file took, since reference material is the file itself, not the guidance that tells the assistant to apply
+# it (the copilotstudio guide above makes the same split). No source here describes any one assistant's
+# settings, so the guide names destinations by purpose, says that their names vary from one assistant to
+# another, and points to the assistant's own current help, without saying what that help holds.
 intro = '''<p>This covers local models, API-based assistants, and any system that accepts standing guidance. Use the full instruction file.</p>'''
 steps = [
-    '''<strong>Add the file where your assistant takes standing guidance:</strong> its custom instructions, a system prompt, project knowledge, or an attached reference file.''',
-    '''<strong>Tell it to always apply AIQT:</strong> <em>"Use the AIQT instructions for every response unless I explicitly tell you not to."</em>''',
+    '''<strong>Add the file to your assistant:</strong> its custom instructions, a system prompt, project knowledge, or an attached reference file.''',
+    '''<strong>Tell your AI assistant to always apply AIQT.</strong> Add this line to your assistant's standing instructions or system prompt, even if you added the file as project knowledge or an attached reference file: <em>"Use the AIQT instructions for every response unless I explicitly tell you not to."</em> The names of these settings vary from one assistant to another; see your assistant's current help.''',
 ]
+
+[[body]]
+component = "section"
+lbl = "Claude Code"
+heading = "If you also use Claude Code"
+id = "claude-code"
+
+[[body]]
+component = "prose"
+# Sources. The dependency: aiqt-hooks declares a dependency on aiqt (.aiqt/core/hooks/manifest.toml lines 111 to
+# 116); how the CLI loads it awaits the pinned-CLI validation (the same manifest, lines 124 and 125), so the page
+# does not say that installing aiqt-hooks installs aiqt. $HOOK_COUNT counts the Claude Code [[hook]] entries whose
+# registration is not "opt-in" (tools/gen_draft_site.py hook_count), each registered in
+# plugin/aiqt-hooks/hooks/hooks.json. Registration does not set when Claude Code starts running them, and the
+# repository gives no restart or reload step, so the page makes no timing promise. The first group is named for
+# what it asks of the reader ("with nothing to set up"), not for whether its hooks work: registration shows only
+# that the plugin tells Claude Code about them. Its caveat: which client versions deliver PostToolUseFailure to a
+# plugin hook has not been verified (manifest line 661, the residue of clock-inject-failure, which runs "after a
+# tool call that started and failed", while "a call refused before it runs (an unknown tool, input failing
+# validation, or a permission denial) gets none either"); the page says that and no more. The first of the two
+# waiting entries the page names as acting before their file exists: gensrc-edit-guard, which blocks no write
+# that lands in a repository without .aiqt/gensrc.json (manifest line 422, which also says the registry read is
+# the target's repository's, that a Write/Edit outside every git work tree allows with an informational note,
+# and that a Bash command whose writes it cannot clear is "ALLOWED WITH A NOTE", which _gensrc_bash adds with no
+# registry loaded, .aiqt/core/hooks/scripts/aiqt_hooks.py lines 25782 to 25787), so the page names all three.
+# The opt-in hook: console-prefix-pretool,
+# registration = "opt-in" (manifest line 672), turned on in .claude/settings.json or
+# .claude/settings.local.json, inert until AIQT_CONSOLE_PREFIX_RE is set and note-only by default for an
+# unprefixed block (manifest lines 674 and 676; line 676 also says a payload naming another event
+# hard-blocks, so the page scopes its "only adds a note" to that case), and, once registered, started on every
+# tool call and warning on its own errors (lines 674 and 678). The groups are disjoint: each registered entry is either in the first group or waiting,
+# and the opt-in entry is the only entry that hooks.json leaves out. The waiting share: the rule, the
+# entries it admits and the recount are in the comment on the hook groups of site/draft-src/install.toml, and
+# the entries it admits are more than a quarter of the registered count, with a margin that no single
+# reclassification breaks. The setting exceptions the waiting group names are the manifest's (line 541,
+# dispatch-brief-present, and line 639, future-stamp-write and AIQT_STORE_ROOT, each on a setting alone; line
+# 594, orch-resume-audit, whose barrier orch-resume-barrier reads, line 606, on AIQT_ORCH_REQUIRE_REGISTRY only
+# with a registry present, and "silent where the registry loader reads the root's registry as absent", while
+# it "warns and arms the barrier in both modes" where the loader reports it bad, "as it does for a regular file
+# named .aiqt at any root", the page's example of a registry it cannot check for), as is
+# review-workdir-hold's process-relative refusal
+# (line 552, whose structural positions "an operand, an option value, a -C, cd or pushd target, a --git-dir or
+# --work-tree value, a GIT_ assignment, an ln operand" the page names, with the operand and option value
+# narrowed to the forms the code reads, a literal absolute path as a bare operand, after the first = of a
+# word, or attached to a single-letter option (-C included) in a word with no =, and the -C target narrowed
+# to the next word; and named as passing while no hold is live: a clustered option, a single-letter option
+# in a word that holds an =, a path after a second or later =, a relative spelling (a relative value
+# attached to -C included), a relative ln operand meant for the folder -t or --target-directory names, and
+# in any place a path holding $, a backquote, *, ?, [ or {, or starting with a tilde, quoted or not (the
+# comment of install.toml gives the code lines), with its raw-text reading
+# inside a quoted shell body, which refuses outright the separate -C word, cd or pushd, --git-dir or
+# --work-tree and GIT_ forms whose path stands bare or in one plain pair of quotes (the one level of quotes
+# line 552 and aiqt_hooks.py line 40503 say it strips), while a value attached to -C, an operand, an ln
+# operand, an escaped-quote or $'...' spelling of those forms and an option value the token scan does not
+# read (its = not the first of the body token, a quote after it, or an opaque character after it in that
+# token) are left to the widening, so the page says any other place or spelling "can" pass while no hold is
+# live (the comment of install.toml gives the attached -C and option-value cases), and its reading of a command it cannot read with certainty as one that mentions git); the same comment of
+# site/draft-src/install.toml gives each, the set-aside behind "except when they cannot read something, cannot
+# check it in time, hit an error of their own, such as a Python version below the one they need, or are given a
+# command that is empty or blank or holds a null character" (gensrc-edit-guard's deny of an empty or blank
+# command, line 422, the NUL denial or withholding of lines 316, 422, 508, 530, 541 and 552, and the start-up
+# floor of aiqt_hooks.py lines 297 to 318) with the register lines for "some stop the action and some
+# warn", and the deadline and dispatcher error paths behind orch-resume-barrier blocking "only when it cannot
+# decide in time or hits an error of its own" (lines 606 and 704). The removal of a standalone copy is
+# conditional: the page does not assume the reader controls an organization-synced copy. Loading twice:
+# manifest lines 127 to 129 (a personal, project or organization-synced copy loads beside the plugin's) and
+# changelog.toml line 57 ("you see the skill twice"), with the manifest's own qualifier (line 583: the
+# platform's loading is not observed here and rests on the Claude Code documentation). The plugin skill name
+# aiqt:aiqt is spelled as manifest line 118 spells it. The removal steps are the install page's, so both pages give them;
+# the repository records nothing on whether uninstalling aiqt-hooks removes aiqt. What the reader removes after
+# turning on console-prefix-pretool is what manifest line 674 has them add, an env entry AIQT_CONSOLE_PREFIX_RE
+# and a PreToolUse hooks entry in a settings file; the comment on the same lines of install.toml gives the rest.
+# The python3 sentence: each hook starts with "command": "python3" in plugin/aiqt-hooks/hooks/hooks.json,
+# line 10, and the hook script checks the version of the interpreter running it, in
+# .aiqt/core/hooks/scripts/aiqt_hooks.py, line 297; the page points to the install page's requirements section (id code) for the floor, so it types no
+# version of its own.
+html = '''<p>Claude Code is a coding assistant. A plugin is an add-on that Claude Code installs.</p>
+<p>The skill also ships as the <code>aiqt</code> plugin. The hooks ship in the optional <code>aiqt-hooks</code> plugin, which lists <code>aiqt</code> as a dependency. AIQT has not checked whether Claude Code then installs <code>aiqt</code> for you, so if you install the hooks, install both. <a href="$BASE/install/#plugin">The install page</a> gives their install commands.</p>
+<p>A hook is a Python program that Claude Code runs at set moments, such as before the assistant runs a command or edits a file. The hooks run code on your machine. They start the program named <code>python3</code>, so the <code>python3</code> that Claude Code finds must be the Python version <a href="$BASE/install/#code">the install page</a> names or newer.</p>
+<p>The $HOOK_COUNT Claude Code hooks the plugin registers need no turning on by you. Claude Code, not AIQT, decides when it starts running a newly installed plugin's hooks, so this page makes no promise about when that happens. One more hook ships in the plugin, but the plugin does not register it: it stays off until you turn it on. Each hook is in exactly one of these groups:</p>
+<ul><li><strong>Registered, with nothing to set up.</strong> These need nothing more from you once Claude Code runs them. One of them, <code>clock-inject-failure</code>, runs after a tool call that started and then failed, not after one refused before it ran, such as by a permission denial. AIQT has not verified which Claude Code versions deliver that event to a plugin's hook.</li><li><strong>Registered, but waiting for a file or setting.</strong> These do nothing in your project until it, or the environment the hooks run in, has a file or setting that the hook names, except when they cannot read something, cannot check it in time, hit an error of their own, such as a Python version below the one they need, or are given a command that is empty or blank or holds a null character: then some stop the action and some warn. They make up more than a quarter of the hooks the plugin registers. Two of them still act before their file exists. <code>gensrc-edit-guard</code> checks a write against the <code>.aiqt/gensrc.json</code> file of the repository the write lands in, so it blocks no write in your project until your project has that file. Without one, it can still block a write into another repository that has one, and it adds a note when the assistant edits a file outside every git repository or runs a Bash command with a write whose target it cannot work out, such as a redirect to a path held in a variable. <code>review-workdir-hold</code> waits for the review-hold files a review dispatcher writes, but it still stops a command that mentions git, other than a plain git read, when the command holds a path whose meaning depends on the process that opens it in a place the hook reads: a <code>-C</code> target in the next word, a <code>cd</code> or <code>pushd</code> target, a <code>--git-dir</code> or <code>--work-tree</code> value, a <code>GIT_</code> variable assignment, an <code>ln</code> operand, or a literal absolute path that stands as a bare operand (an option's value in the next word included), follows the first <code>=</code> of a word, or is attached to a single-letter option, <code>-C</code> included, in one word with no <code>=</code> in it, as in <code>-F</code> and the path. While no review hold is live, this hook lets such a path through where it does not read it: attached to a cluster of short options, as in <code>-qF</code> and the path; attached to a single-letter option in a word that also holds an <code>=</code>; after a second or later <code>=</code> of a word; as an operand or option value spelled relative to the current folder, even one that reaches the same place, a relative value attached to <code>-C</code> included; as a relative <code>ln</code> operand meant for the folder that <code>-t</code> or <code>--target-directory</code> names; or, in any place, as a path that holds <code>$</code>, a backquote, <code>*</code>, <code>?</code>, <code>[</code> or <code>{</code>, or starts with <code>~</code>, even when quotes or a backslash keep the shell from expanding it, as well as a path built from a variable. Inside a quoted shell body, such as the text after <code>bash -c</code>, it stops such a path as a <code>-C</code> target in the next word, a <code>cd</code> or <code>pushd</code> target, a <code>--git-dir</code> or <code>--work-tree</code> value or a <code>GIT_</code> variable assignment when the path stands bare or inside one plain pair of single or double quotes and holds none of the characters named above. While no review hold is live, it can let such a path through in any other place or spelling there: attached to <code>-C</code>, as an operand, an option value or an <code>ln</code> operand, or inside escaped quotes or <code>$'...'</code> quoting. It treats a command it cannot read with certainty, such as one with some shell escape sequences, as one that mentions git, even when it names no git. Two of them act on a setting alone in the environment the hooks run in, and a third acts on a setting only in a project that has an orchestration registry file. If the environment sets <code>AIQT_ORCH_REQUIRE_REGISTRY</code> to turn on registry-required mode, <code>dispatch-brief-present</code> blocks the assistant's Bash commands in a session with no orchestration registry. The same setting lets <code>orch-resume-audit</code> arm the resume barrier when a session starts in a project whose registry file it cannot confirm as a registry, such as one that is a symbolic link; in a project with no registry file, it stays silent and arms nothing unless it cannot check for one, such as where <code>.aiqt</code> is a file, not a folder: then it warns and arms the barrier with or without the setting. Arming the barrier saves a state that another hook, <code>orch-resume-barrier</code>, reads before the assistant edits a file or runs a command, where it finds a registry it can read; that hook only adds a note, and blocks the action only when it cannot decide in time or hits an error of its own, such as input it cannot read or a Python version below the one it needs. If the environment sets <code>AIQT_STORE_ROOT</code> to a folder, <code>future-stamp-write</code> warns on some timestamps the assistant writes into that folder, such as one later than the clock.</li><li><strong>Opt-in.</strong> That one more hook, <code>console-prefix-pretool</code>, is not in the count above, and installing the plugin does not turn it on. You turn it on by hand in a Claude Code settings file: <code>.claude/settings.json</code>, or <code>.claude/settings.local.json</code> for just you. Even then it checks nothing until you set the pattern it checks for, though it still starts a Python process on every tool call and warns on an error of its own. Once the pattern is set, it checks that the assistant's recent text starts with that pattern. By default, when that text does not start with the pattern, the hook only adds a note and does not block.</li></ul>
+<p>Each hook has written limits on what it catches. Its entry in <a href="/enforcement">the enforcement register</a> gives its technical limits. <a href="/enforcement#mechanism-hook-console-prefix-pretool">The entry for <code>console-prefix-pretool</code></a> says exactly what to add to turn it on.</p>
+<p><strong>To remove the hooks</strong>, uninstall the <code>aiqt-hooks</code> plugin in Claude Code. That removes the hooks the plugin registers. If you turned on <code>console-prefix-pretool</code>, delete what you added to your settings file for it yourself: the <code>PreToolUse</code> hook entry, and the <code>AIQT_CONSOLE_PREFIX_RE</code> pattern setting if you set it there. Those are yours, not the plugin's. This page does not cover whether uninstalling <code>aiqt-hooks</code> also removes <code>aiqt</code>. To remove the skill too, uninstall <code>aiqt</code> as well.</p>
+<p>If Claude Code also has a personal, project or organization-synced copy of the skill beside the <code>aiqt</code> plugin, the Claude Code documentation indicates that Claude Code loads both copies, and you see the skill twice. AIQT has not observed this in Claude Code itself. The plugin copy is the one named <code>aiqt:aiqt</code>. The other is the standalone copy: if you control that copy and want to retire it, remove it.</p>'''
 
 [[body]]
 component = "section"
@@ -194,11 +348,16 @@ id = "verify"
 
 [[body]]
 component = "prose"
-html = '''<p>In a new chat, ask <em>"Which standard are you applying, and what does it require of you?"</em> A set-up assistant names AIQT and summarizes the ordering. This shows the text loaded; it is not proof the assistant will follow it.</p>
-<p>Then a behaviour check: ask it for <em>"the exact default timeout of a library you have not shown it."</em> Applying AIQT, it should say it cannot know rather than inventing a number.</p>'''
+# The set-up chat: the claude family's after text (each new chat, inside the Project on that route, first sends
+# the always-apply line) and the chatgpt, gemini, copilot and copilotstudio steps (a chat inside the Project,
+# custom GPT, Gem or agent the guide set up). The copilotstudio guide adds its always-apply line to the agent's
+# instructions and the other guide to the assistant's standing instructions or system prompt, so the send-first
+# condition does not apply to them.
+html = '''<p>Open a new chat where AIQT is set up: inside the Project, custom GPT, Gem or agent, if your guide above made one. If your guide gives you an always-apply line to send in the chat, as the Claude guide does, rather than one to add to its instructions or standing guidance, send it first. Then ask <em>"Which standard are you applying, and what does it require of you?"</em> A set-up assistant should name AIQT and sum up its order of priorities: accuracy, integrity, quality, and trust come before progress, speed, and cost. Treat that answer as a clue, not proof: it shows what the assistant can report, not that the text loaded or that the assistant follows it. The next check is a separate test of how it behaves.</p>
+<p>Then a behaviour check, with a question it cannot answer without knowing your team's software: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If it does not know which library your team uses, an assistant applying AIQT should say so rather than invent a number. That is what AIQT requires of your AI assistant: to say what it does not know instead of guessing.</p>'''
 
 [[body]]
 component = "next"
-html = "The short version, and the prompt for your development assistant."
+html = "The short version: the skill, the Claude Code plugins, and the prompt for other development assistants."
 text = "Back to Install"
 href = "install/"
