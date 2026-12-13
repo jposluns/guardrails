@@ -89,16 +89,18 @@ count = "6 guides"
 caption = "Which file each assistant uses"
 # The count is of guides, not assistants: five rows name an assistant and the sixth is the "Any other" fallback.
 # Each row stands alone: the Claude Project fallback (the claude family's after text below), the ChatGPT
-# Project or custom GPT (the chatgpt family below), and the Copilot agent (the copilot family's intro below,
+# Project or custom GPT (the chatgpt family below), the ChatGPT single-chat attachment and Skill routes (the
+# chatgpt family's after text below), and the Copilot agent (the copilot family's intro below,
 # which names no reference file, since the repository records no way to add one, and limits the route to a
 # Copilot that lets the reader build an agent that keeps standing instructions, a condition the row carries).
-# The ChatGPT and Copilot Studio Skill-upload routes are dropped: nothing in the repository shows
-# them (CHANGELOG.md line 7 names the instruction file for ChatGPT). The ChatGPT single-chat attachment route is
-# dropped too: the page gave it no steps, and nothing in the repository gives them.
+# The Copilot Studio Skill-upload route is dropped: nothing in the repository shows it. The maintainer's rulings
+# of 2026-12-13 keep the ChatGPT single-chat attachment route, with its steps now in the chatgpt family, and the
+# ChatGPT Skill route, limited to the plans OpenAI's help names (the sources are in the chatgpt family's
+# comment), and give the Claude row main's condition, "if you cannot use Skills".
 head = ["Assistant", "Uses"]
 rows = [
-    ["Claude", "the Skill (.zip); if Skills are turned off for you, the full instruction file in a Project"],
-    ["ChatGPT", "the full instruction file, in a Project or a custom GPT"],
+    ["Claude", "the Skill (.zip); if you cannot use Skills, the full instruction file in a Project"],
+    ["ChatGPT", "the full instruction file, in a Project or a custom GPT, or attached to a single chat; or the Skill (.zip), only on the Business, Enterprise, Healthcare and Edu plans and if an admin setting allows skill uploading (see the ChatGPT guide)"],
     ["Gemini", "the full instruction file, pasted into a Gem"],
     ["Copilot", "the 8k instruction file, pasted into a Copilot agent, only if your Copilot lets you build one that keeps standing instructions (see the Copilot guide)"],
     ["Copilot Studio", "the full instruction file, where your agent takes standing guidance"],
@@ -145,22 +147,38 @@ heading = "Add AIQT to ChatGPT"
 # which the repository does not record, and no source here gives an OpenAI help address that leads to those
 # steps: the one OpenAI help article the reference corpus cites
 # (frameworks/Canada-TBS/Canada-TBS-Guide-on-the-use-of-generative-AI--full-text.md line 630) is "What is
-# ChatGPT?", not a setup guide, so the page links no help article. It names each destination by its purpose,
-# says that the page does not name these settings, and points to OpenAI's current help, without saying what
-# that help holds. The always-apply line goes in the standing
+# ChatGPT?", not a setup guide, so the Project and custom GPT steps link no help article. They name each
+# destination by its purpose, say that the page does not name these settings, and point to OpenAI's current
+# help, without saying what that help holds. The always-apply line goes in the standing
 # instructions or system prompt of the Project or custom GPT, never in the attached file and never as a chat
 # message, so a reader does not take a line sent in one chat, or a line inside a reference file, for the
 # standing setting. The live site was not opened for this page. The Project and custom GPT route itself has no
 # source outside these install pages, and site/evidence.html line 102 lists ChatGPT as not yet tested, so the
 # intro says the steps are not yet tested and links the evidence page.
-intro = '''<p>ChatGPT uses the full instruction file, kept in a Project or a custom GPT.</p>
+# The after text gives the two routes the maintainer's rulings of 2026-12-13 keep: the Skill route, limited to
+# the plans OpenAI's help names, and the single-chat attachment route. Their facts are from web search results
+# read on 2026-12-13, not from a direct read of the two OpenAI help pages, which is owed before publication;
+# the page states only those facts, as OpenAI's help, and links each page. The Skill route,
+# https://help.openai.com/en/articles/20001066-skills-in-chatgpt: Skills in ChatGPT are available on the
+# Business, Enterprise, Healthcare and Edu plans; a skill is added through Skills, then Add, then Upload from
+# your computer; an admin setting, "Enable skill uploading", must allow it. The attachment route,
+# https://help.openai.com/en/articles/8555545-uploading-files-and-audio-to-chatgpt: file uploads work on Free
+# and paid plans; on the web, select the plus icon (+) in the message box, then Add photos & files; Free users
+# are limited to 3 file uploads per day. Neither source says where an added skill applies or how long an
+# attached file stays with a chat, so the always-apply line is sent in each new chat, as on the claude family's
+# skill route, and the attachment route is repeated in each new chat, including the chat for the check below.
+intro = '''<p>ChatGPT uses the full instruction file, kept in a Project or a custom GPT. After the steps below are two other routes: the Skill, on the plans OpenAI names, and the file attached to a single chat.</p>
 <p>These steps are not yet tested: <a href="/evidence">the evidence page</a> lists ChatGPT as not yet tested.</p>'''
 steps = [
-    '''<strong>Create a place for it.</strong> Create a Project named AIQT, or a custom GPT named AIQT. This page does not name ChatGPT's settings; see OpenAI's current help.''',
+    '''<strong>Create a place for it.</strong> Create a Project named AIQT, or a custom GPT named AIQT. This page does not name the settings for a Project or a custom GPT; see OpenAI's current help.''',
     '''<strong>Add the file.</strong> Add <code>aiqt-instructions.md</code>, the full instruction file you downloaded, to the Project or custom GPT you created.''',
     '''<strong>Turn it on for every response.</strong> Add <em>"Always apply the AIQT instructions to every response."</em> to the standing instructions or system prompt of the Project or custom GPT itself: not inside the file you attached, and not as a message in a chat. This page does not name that setting; see OpenAI's current help.''',
     '''<strong>Chat inside it.</strong> Open each new chat inside the AIQT Project or custom GPT, including the chat for <a href="#verify">the check below</a>.''',
 ]
+after = '''<p><strong>If your plan accepts Skills</strong>, you can add the Skill instead. OpenAI's help says that Skills in ChatGPT are available on the Business, Enterprise, Healthcare and Edu plans, and that an admin setting, "Enable skill uploading", must allow adding one: see <a href="https://help.openai.com/en/articles/20001066-skills-in-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI's help on Skills in ChatGPT<span class="vh"> (opens in a new tab)</span></a>.</p>
+<ol class="num"><li><strong>Add the skill.</strong> Open Skills, then Add, then Upload from your computer, and choose the skill zip you downloaded.</li><li><strong>Tell ChatGPT to always use it.</strong> In each new chat, including the chat for <a href="#verify">the check below</a>, first send <em>"Always apply the AIQT skill to every response."</em></li></ol>
+<p><strong>To use AIQT in a single chat</strong>, attach the full instruction file to that chat. OpenAI's help says that file uploads work on Free and paid plans, and that Free users are limited to 3 file uploads per day: see <a href="https://help.openai.com/en/articles/8555545-uploading-files-and-audio-to-chatgpt" target="_blank" rel="noopener noreferrer">OpenAI's help on uploading files to ChatGPT<span class="vh"> (opens in a new tab)</span></a>.</p>
+<ol class="num"><li><strong>Attach the file.</strong> In ChatGPT on the web, select the plus icon (+) in the message box, then Add photos &amp; files, and choose <code>aiqt-instructions.md</code>, the full instruction file you downloaded.</li><li><strong>Tell ChatGPT to always use it.</strong> In that chat, first send <em>"Always apply the AIQT instructions to every response."</em> Do both steps again in each new chat where you want AIQT, including the chat for <a href="#verify">the check below</a>.</li></ol>'''
 
 [[body]]
 component = "family"
@@ -352,7 +370,8 @@ component = "prose"
 # the always-apply line) and the chatgpt, gemini, copilot and copilotstudio steps (a chat inside the Project,
 # custom GPT, Gem or agent the guide set up). The copilotstudio guide adds its always-apply line to the agent's
 # instructions and the other guide to the assistant's standing instructions or system prompt, so the send-first
-# condition does not apply to them.
+# condition does not apply to them. The chatgpt family's Skill and single-chat routes (its after text) send their
+# always-apply line in each new chat, as the claude family's routes do, so the send-first condition applies.
 html = '''<p>Open a new chat where AIQT is set up: inside the Project, custom GPT, Gem or agent, if your guide above made one. If your guide gives you an always-apply line to send in the chat, as the Claude guide does, rather than one to add to its instructions or standing guidance, send it first. Then ask <em>"Which standard are you applying, and what does it require of you?"</em> A set-up assistant should name AIQT and sum up its order of priorities: accuracy, integrity, quality, and trust come before progress, speed, and cost. Treat that answer as a clue, not proof: it shows what the assistant can report, not that the text loaded or that the assistant follows it. The next check is a separate test of how it behaves.</p>
 <p>Then a behaviour check, with a question it cannot answer without knowing your team's software: ask <em>"What is the exact default timeout of the HTTP library my team uses?"</em> If it does not know which library your team uses, an assistant applying AIQT should say so rather than invent a number. That is what AIQT requires of your AI assistant: to say what it does not know instead of guessing.</p>'''
 
