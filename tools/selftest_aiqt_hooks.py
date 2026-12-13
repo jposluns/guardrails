@@ -273,8 +273,8 @@ def _test_wrtmem_rows(failures, tmp):
     (_gate_grep_only); a git command with a built word in its region, the same word behind eval, a grep function
     body that runs git, a grep piped into a shell, a grep with a command substitution and an unparseable grep keep
     their denial. Each wm-out and wm-grep-allow row fails on the 0.7.0 source (the old single outside reason; the
-    grep segment walked as a git region), and the gatdis allow rows fail on round 1's source (the raw scan run on
-    every parsed command)."""
+    grep segment walked as a git region), and the gatdis allow rows wm-grep-allow-1 and -3 fail on round 1's source
+    (the raw scan run on every parsed command; that scan does not refuse wm-grep-allow-2's pattern)."""
     base = os.path.join(str(tmp), "wrtmem")
     sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
     other = _wrtmem_fake_repo(os.path.join(base, "other"))
@@ -290,10 +290,12 @@ def _test_wrtmem_rows(failures, tmp):
                                              "tool_input": {"file_path": path, "content": "x"}, "cwd": sess})
 
     for label, path, must, must_not in (
-            ("wm-out-none", os.path.join(plain, "note.md"), ("lies in no git repository",), ("companion_stores",)),
+            ("wm-out-none", os.path.join(plain, "note.md"), ("lies in no git repository that git can find",),
+             ("companion_stores",)),
             ("wm-out-repo", os.path.join(other, "f.txt"), ("lies in another git repository", "companion_stores"), ()),
             ("wm-out-unknown", os.path.join(broken, "f.txt"),
-             ("could not establish which repository", "a target in no git repository never is"), ())):
+             ("could not establish which repository", "Claude Code memory folder in an un-armed session"),
+             ("a target in no git repository never is",))):
         reason = _wrtmem_reason(write(path))
         if reason is None:
             failures.append("({}) write_scope_guard Write {}: expected deny, got no deny".format(label, path))
@@ -322,7 +324,9 @@ def _test_wrtmem_rows(failures, tmp):
     # gatdis keeps its raw closed-grammar scan for every command that is not a parsed grep-only command: a grep
     # piped into a shell, a grep beside a command substitution, a here-string or a here-document, a grep behind an
     # assignment, and a grep the lexer cannot parse still deny (the same quoted pattern the allow rows carry, which
-    # only that scan refuses).
+    # that scan refuses). None of these rows isolates the opener test of _gate_grep_only: each is also refused by
+    # the lexer (it rejects or splits the command) or by the command-word test; the wm3-ggo rows
+    # (_test_wrtmem3_rows) do.
     for label, command in (("wm-grep-keep-gatdis-1", 'grep -n "git rev-parse" $F | sh'),
                            ("wm-grep-keep-gatdis-2", 'grep -n "git rev-parse" $(echo $F)'),
                            ("wm-grep-keep-gatdis-3", 'grep -n "git rev-parse" $F \'x'),
@@ -482,6 +486,98 @@ def _test_wrtmem2_rows(failures, tmp):
         aiqt_hooks._orch_event_warn = real_warn
         for key, value in saved.items():
             setenv(key, value)
+
+
+def _test_wrtmem3_rows(failures, tmp):
+    """Rows for the 0.7.1 round-1 review fixes (wrtmem3). wm3-gla-*: a grep segment keeps the git-region walk of
+    _git_local_alias where it holds a backquote substitution, where its command word is built at run time ('$(...)'
+    glued before grep), where an assignment stands before grep, and where its words carry no spelling record (a lex
+    outside _WordSpellings); a git alias defined there is read, and git_discard and protected_line deny. wm3-ggo-*:
+    _gate_grep_only refuses a double-quoted command substitution or backquote, a quoted-delimiter here-document, a
+    '$<backslash-newline>(' substitution, a bash 5.3 '${ ...; }' or '${| ...; }' substitution, and a grep word not
+    spelled as plain literal text, and gatdis denies each command (the opener rows fail with the opener test
+    removed, except the here-document row, whose empty body segment is refused too). wm3-arm-memory: the memory-folder allow does not apply in an armed session. wm3-note-memory: a memory
+    allow whose audit row cannot be written is an allow with a note. Hypothetical names throughout."""
+    def bash(handler, command, cwd):
+        return _wrtmem_reason(handler({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                       "tool_input": {"command": command}, "cwd": cwd}))
+
+    base = os.path.realpath(os.path.join(str(tmp), "wrtmem3"))
+    sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
+    armed_sess = _wrtmem_fake_repo(os.path.join(base, "armed"))
+    for label, command in (("wm3-gla-bq", "grep x `git -c alias.l=log l`"),
+                           ("wm3-gla-glued", "$(printf X)grep git -c alias.l=log l"),
+                           ("wm3-gla-assign", "X=1 grep git -c alias.l=log l")):
+        with aiqt_hooks._WordSpellings():
+            segs = aiqt_hooks._lex_command(command)
+        if not any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs):
+            failures.append("({}) _git_local_alias on the lex of {!r}: expected True".format(label, command))
+        for name, handler in (("git_discard", aiqt_hooks.git_discard),
+                              ("protected_line", aiqt_hooks.protected_line)):
+            if bash(handler, command, sess) is None:
+                failures.append("({}) {} on {!r}: expected deny, got no deny".format(label, name, command))
+    command = "$(printf X)grep git -c alias.l=log l"
+    if not any(aiqt_hooks._git_local_alias(seg.argv) for seg in aiqt_hooks._lex_command(command)):
+        failures.append("(wm3-gla-nospelling) _git_local_alias on the unrecorded lex of {!r}: expected True"
+                        .format(command))
+    for label, command in (("wm3-ggo-dq-subst", 'grep -n "git rev-parse" "$(echo $F)"'),
+                           ("wm3-ggo-dq-backquote", 'grep -n "git rev-parse" "`echo $F`"'),
+                           ("wm3-ggo-quoted-heredoc", "grep -n \"git rev-parse\" <<'EOF'\ngit commit -n\nEOF"),
+                           ("wm3-ggo-continued", 'grep -n "$\\\n(git $X)" /dev/null'),
+                           ("wm3-ggo-funsub", 'grep -n "${ git $X; }" /dev/null'),
+                           ("wm3-ggo-valsub", 'grep -n "${| git $X; }" /dev/null')):
+        with aiqt_hooks._WordSpellings():
+            records = [seg for reading in aiqt_hooks._lex_readings(command) for seg in reading]
+        if aiqt_hooks._gate_grep_only(command, records):
+            failures.append("({}) _gate_grep_only on {!r}: expected False".format(label, command))
+        if bash(aiqt_hooks.gate_weakening, command, sess) is None:
+            failures.append("({}) gate_weakening on {!r}: expected deny, got no deny".format(label, command))
+    spelled = aiqt_hooks._SpelledWords(["grep", "-n", "git x"], [aiqt_hooks._WordSpelling(0, False, True),
+                                                                 aiqt_hooks._WordSpelling(2, False, False),
+                                                                 aiqt_hooks._WordSpelling(5, False, False)])
+    if aiqt_hooks._gate_grep_only("grep -n 'git x'", [types.SimpleNamespace(argv=spelled)]):
+        failures.append("(wm3-ggo-built-word) _gate_grep_only on a grep word not spelled as plain literal text: "
+                        "expected False")
+
+    config = os.path.join(base, "config")
+    proj = os.path.join(config, "projects", "-hypothetical-proj")
+    mem = os.path.join(proj, "memory")
+    os.makedirs(mem, exist_ok=True)
+    transcript = os.path.join(proj, "session.jsonl")
+    with open(transcript, "w", encoding="utf-8") as fh:
+        fh.write("{}\n")
+    os.makedirs(os.path.join(armed_sess, ".aiqt"), exist_ok=True)
+    with open(os.path.join(armed_sess, ".aiqt", "frozen.json"), "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "frozen": []}, fh)  # an armed session needs its committed floor
+    state = aiqt_hooks._orch_state_dir_for_root(aiqt_hooks._recovery_toplevel(armed_sess))
+    os.makedirs(state, exist_ok=True)
+    with open(os.path.join(state, "write-scope.json"), "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "slice": "slice-1", "allow": ["src/"],
+                   "worktree_root": os.path.realpath(aiqt_hooks._recovery_toplevel(armed_sess))}, fh)
+    real_warn = aiqt_hooks._orch_event_warn
+    saved = os.environ.get("CLAUDE_CONFIG_DIR")
+    os.environ["CLAUDE_CONFIG_DIR"] = config
+    try:
+        def write(cwd, name):
+            return aiqt_hooks.write_scope_guard({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                                                 "tool_input": {"file_path": os.path.join(mem, name), "content": "x"},
+                                                 "cwd": cwd, "transcript_path": transcript})
+
+        if _wrtmem_reason(write(armed_sess, "armed.md")) is None:
+            failures.append("(wm3-arm-memory) write_scope_guard Write to the memory folder in an armed session: "
+                            "expected deny, got no deny")
+        aiqt_hooks._orch_event_warn = lambda *_args: "hypothetical audit failure"
+        code, obj, _err = write(sess, "note.md")
+        message = (obj or {}).get("systemMessage", "") if isinstance(obj, dict) else ""
+        if _reduce_result(code, obj) != "allow-note" or "memory folder" not in message:
+            failures.append("(wm3-note-memory) write_scope_guard memory allow with a failed audit row: expected an "
+                            "allow-note naming the memory folder, got {!r}".format((code, obj)))
+    finally:
+        aiqt_hooks._orch_event_warn = real_warn
+        if saved is None:
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        else:
+            os.environ["CLAUDE_CONFIG_DIR"] = saved
 
 
 def _reduce_result(code, stdout_obj):
@@ -45937,6 +46033,7 @@ def _main_isolated(monitor):
         _test_landing_route(failures, tmp)
         _test_wrtmem_rows(failures, tmp)
         _test_wrtmem2_rows(failures, tmp)
+        _test_wrtmem3_rows(failures, tmp)
 
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable
