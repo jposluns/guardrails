@@ -243,6 +243,100 @@ sys.path.insert(0, str(repo_root() / ".aiqt" / "core" / "hooks" / "scripts"))
 import aiqt_hooks  # noqa: E402
 
 
+def _wrtmem_fake_repo(path):
+    """A minimal git work tree written by hand (HEAD, config, objects/, refs/), which git's discovery accepts."""
+    for sub in ("objects", os.path.join("refs", "heads"), os.path.join("refs", "tags")):
+        os.makedirs(os.path.join(str(path), ".git", sub), exist_ok=True)
+    with open(os.path.join(str(path), ".git", "HEAD"), "w", encoding="utf-8") as fh:
+        fh.write("ref: refs/heads/main\n")
+    with open(os.path.join(str(path), ".git", "config"), "w", encoding="utf-8") as fh:
+        fh.write("[core]\n\trepositoryformatversion = 0\n\tbare = false\n")
+    return str(path)
+
+
+def _wrtmem_reason(result):
+    """The permissionDecisionReason of a PreToolUse deny result, or None when the result is not a deny."""
+    _code, obj, _err = result
+    hso = (obj or {}).get("hookSpecificOutput") if isinstance(obj, dict) else None
+    if isinstance(hso, dict) and hso.get("permissionDecision") == "deny":
+        return hso.get("permissionDecisionReason") or ""
+    return None
+
+
+def _test_wrtmem_rows(failures, tmp):
+    """Rows for the 0.7.1 adopter report (wrtmem). wm-out-*: a wrtscp write outside the session repository still
+    denies in every branch, and its reason names the cause, with the companion_stores hint only where declaring a
+    store could apply (in no git repository: no hint; in another repository: the hint; repository unresolved, here a
+    broken .git file: the qualified hint). wm-grep-*: a grep whose pattern names git beside an unquoted variable
+    is not a git command for the four git guards that share _git_local_alias, while a git command with a built word
+    in its region, the same word behind eval, and a grep function body that runs git keep their denial. Each
+    wm-out and wm-grep-allow row fails on the 0.7.0 source (the old single outside reason; the grep segment walked
+    as a git region)."""
+    base = os.path.join(str(tmp), "wrtmem")
+    sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
+    other = _wrtmem_fake_repo(os.path.join(base, "other"))
+    plain = os.path.join(base, "plain", "memory")
+    os.makedirs(plain, exist_ok=True)
+    broken = os.path.join(base, "broken")
+    os.makedirs(broken, exist_ok=True)
+    with open(os.path.join(broken, ".git"), "w", encoding="utf-8") as fh:
+        fh.write("gitdir: {}\n".format(os.path.join(base, "no-such-gitdir")))
+
+    def write(path):
+        return aiqt_hooks.write_scope_guard({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                                             "tool_input": {"file_path": path, "content": "x"}, "cwd": sess})
+
+    for label, path, must, must_not in (
+            ("wm-out-none", os.path.join(plain, "note.md"), ("lies in no git repository",), ("companion_stores",)),
+            ("wm-out-repo", os.path.join(other, "f.txt"), ("lies in another git repository", "companion_stores"), ()),
+            ("wm-out-unknown", os.path.join(broken, "f.txt"),
+             ("could not establish which repository", "a target in no git repository never is"), ())):
+        reason = _wrtmem_reason(write(path))
+        if reason is None:
+            failures.append("({}) write_scope_guard Write {}: expected deny, got no deny".format(label, path))
+            continue
+        for text in must:
+            if text not in reason:
+                failures.append("({}) wrtscp reason lacks {!r}: {!r}".format(label, text, reason[:300]))
+        for text in must_not:
+            if text in reason:
+                failures.append("({}) wrtscp reason holds {!r}: {!r}".format(label, text, reason[:300]))
+
+    def bash(handler, command):
+        return _wrtmem_reason(handler({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                       "tool_input": {"command": command}, "cwd": sess}))
+
+    guards = (("git_discard", aiqt_hooks.git_discard), ("branch_root", aiqt_hooks.branch_root),
+              ("protected_line", aiqt_hooks.protected_line))
+    for label, command in (("wm-grep-allow-1", 'grep -n "git rev-parse" $F'),
+                           ("wm-grep-allow-2", "grep -rn 'git rev-parse --show-toplevel' $SRC_FILE"),
+                           ("wm-grep-allow-3", 'fgrep "git -c" $F')):
+        for name, handler in guards:
+            reason = bash(handler, command)
+            if reason is not None:
+                failures.append("({}) {} on {!r}: expected no deny, got {!r}".format(label, name, command,
+                                                                                   reason[:200]))
+    # gatdis keeps its own raw closed-grammar scan, which starts at a git word wherever it stands (the comment
+    # above _GATE_GRAMMAR_WORD_CHARS), so it still denies these greps; that denial is by design and unchanged.
+    if bash(aiqt_hooks.gate_weakening, 'grep -n "git rev-parse" $F') is None:
+        failures.append("(wm-grep-keep-gatdis) gate_weakening on a grep naming git: expected its closed-grammar "
+                        "deny, got no deny")
+    for label, command, want in (("wm-grep-keep-1", "git -C $D log", True),
+                                 ("wm-grep-keep-2", 'eval "git -C" $D log', True),
+                                 ("wm-grep-keep-3", "/usr/bin/grep -n 'git x' $F", True),
+                                 ("wm-grep-lex-1", 'grep -n "git rev-parse" $F', False)):
+        with aiqt_hooks._WordSpellings():
+            segs = aiqt_hooks._lex_command(command)
+        got = any(aiqt_hooks._git_local_alias(seg.argv) for seg in segs)
+        if got is not want:
+            failures.append("({}) _git_local_alias on the lex of {!r}: expected {}, got {}".format(
+                label, command, want, got))
+    reason = bash(aiqt_hooks.git_discard, "grep() { git -C $D l; }; grep x")
+    if reason is None:
+        failures.append("(wm-grep-keep-4) git_discard on a grep function whose body runs git with a built word: "
+                        "expected deny, got no deny")
+
+
 def _reduce_result(code, stdout_obj):
     """Reduce a PreToolUse handler's (code, stdout_obj) to one value, the single reducer every case uses.
     "allow" is ONLY the silent no-decision (exit 0, no stdout object, the hooks' _allow). "allow-note" is
@@ -32104,7 +32198,8 @@ def _main_isolated(monitor):
         # '${...}' in the region, an unquoted expansion in a -c value behind a literal key, a locale quote as the
         # subcommand and a '$' bash reads literally each define one, as do the disclosed over-refusals: an unquoted
         # variable after another word the readers take for a git word (gkv-i) and a git command inside a backquote
-        # substitution whose closing backquote the lexer reads into its subcommand word (gkv-s). The same expansion
+        # substitution whose closing backquote the lexer reads into its subcommand word (gkv-s). A segment whose
+        # command word is grep runs no git, so its git-naming operand defines none (gkv-i2). The same expansion
         # double-quoted, escaped or single-quoted, an unquoted expansion past the subcommand word or in an assignment
         # before the command word, a leading tilde, and words lexed outside _WordSpellings define none. The git word
         # itself is read by its decoded text alone: an opening backquote or an ANSI-C quoted sh -c body read into it
@@ -32122,7 +32217,8 @@ def _main_isolated(monitor):
                 ("gkv-f", 'git $"log"', True, True),
                 ("gkv-g", "git -C x$ log", True, True),
                 ("gkv-h", "$HOME/bin/git log", False, True),
-                ("gkv-i", "grep -r git $D", True, True),
+                ("gkv-i", "wc -l git $D", True, True),
+                ("gkv-i2", "grep -r git $D", False, True),
                 ("gkv-s", "echo `git status`", True, True),
                 ("gkv-t", "cd `git rev-parse --show-toplevel`", False, True),
                 ("gkv-u", "bash -c $'git status'", False, True),
@@ -45692,6 +45788,7 @@ def _main_isolated(monitor):
         _test_clock_inject(failures, tmp)
         _test_clock_hooks(failures, tmp)
         _test_landing_route(failures, tmp)
+        _test_wrtmem_rows(failures, tmp)
 
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable

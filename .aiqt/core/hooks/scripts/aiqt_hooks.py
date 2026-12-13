@@ -416,7 +416,7 @@ DENY_CONSTRUCTORS = (
     "_deny_unreadable_command", "_deny_with_recovery", "_discard_deny", "_expbnd_breadth_publish_deny", "_gate_alias_deny",
     "_gate_check_then_git_deny", "_gate_plumbing_deny", "_gate_push_redirect_deny", "_gate_runtime_deny", "_git_discard_alias_deny", "_git_discard_fallback", "_hash_doubt_opaque_deny",
     "_protected_line_fallback", "_raw_push_guard", "_reading_limit_deny", "_redirect_deny",
-    "_reset_ancestry_deny", "_static_reading_uncertain_deny", "_wrtscp_deny")
+    "_reset_ancestry_deny", "_static_reading_uncertain_deny", "_wrtscp_deny", "_wrtscp_outside_deny")
 
 def _allow():
     """A clean pass: no decision at all (never an explicit allow, which would bypass the user's own
@@ -9937,6 +9937,9 @@ def _git_sub_and_args(tokens):
 # stands inside double quotes and expands to one word, which keeps the plain reading by decision, so one that names
 # an option at run time ('git -"$C" alias.l=log l' with C set to c) is not read as one.
 _GIT_ALIAS_KEY_RE = re.compile(r"(?i)(?:alias|include|includeif)\.")
+# The command words whose segment runs no git command of its own (_git_local_alias): the grep family, which never
+# executes a word it is given. Exact words only: a path, a wrapper or a word built at run time keeps the full read.
+_GIT_ALIAS_GREP_WORDS = frozenset(("grep", "egrep", "fgrep"))
 _GIT_CONFIG_ENV_ASSIGN_RE = re.compile(r"GIT_CONFIG_(?:PARAMETERS|KEY_[0-9]+)\+?=")
 
 
@@ -9991,10 +9994,18 @@ def _git_local_alias(tokens):
     $'git status'"), where no word of the region carries an expansion. A segment none of whose words names git, read
     as one search over its words joined at blanks (a blank is neither a letter of git nor a character allowed
     between them, so a match there lies inside one word, with the same characters around it), defines none, and
-    its words are not walked one by one."""
+    its words are not walked one by one.
+    A segment whose command word is exactly grep, egrep or fgrep runs no git command of its own: grep reads its
+    words as options, patterns and file names and executes none of them, so a word there that names git ('grep -n
+    "git rev-parse" $F') is grep's operand, not a git word, and its neighbours are not a git region. Such a segment
+    defines none. RESIDUAL: a shell function or alias named grep that runs git, defined in an earlier turn or a
+    startup file, is not seen (the persistent-shell-state residual the git guards already disclose); one the same
+    command defines is its own segment and is read as before."""
     if not _GIT_WORD_RE.search(" ".join(tokens)):
         return False
     start = _command_word_index(tokens)
+    if start < len(tokens) and tokens[start] in _GIT_ALIAS_GREP_WORDS:
+        return False
     assigned = any(_git_alias_defined_at(tokens, j) for j in range(start))
     spelling = getattr(tokens, "spelling", None)
     n = len(tokens)
@@ -47483,6 +47494,76 @@ def _wrtscp_target_companion_store(target, stores):
     return top_c if top_c in stores else None
 
 
+# git's discovery failures for a directory in no repository it can find, read under LC_ALL=C: "fatal: not a git
+# repository (or any of the parent directories): .git", and the same search stopped at a filesystem boundary
+# ("... (or any parent up to mount point <dir>)"), where git, and so _recovery_toplevel and companion_stores,
+# resolve no repository either. The same words followed by ': <path>' (a broken .git file) are NOT these
+# messages, so that case reads as unresolved, not as no repository.
+_WRTSCP_NO_REPO_STDERR = ("fatal: not a git repository (or any of the parent directories)",
+                          "fatal: not a git repository (or any parent up to mount point ")
+
+
+def _wrtscp_target_repo(target):
+    """Which repository an out-of-tree write target lies in, for the deny reason only (never for a decision):
+    ("none", anchor) when git's discovery, run from the target's nearest existing ancestor directory through the
+    scrubbed primitive (_recovery_git, every ambient GIT_* removed, LC_ALL=C), reports that no repository holds it;
+    ("repo", toplevel) when it resolves to a work tree; ("unknown", anchor) for every other outcome (no existing
+    ancestor, a spawn or timeout fault, a broken .git file, a bare repository, ownership git refuses, any other
+    message). Every outcome still denies; only the reason differs."""
+    anchor = _wrtscp_nearest_existing_dir(target)
+    if anchor is None:
+        return ("unknown", None)
+    try:
+        result = _recovery_git(anchor, ["rev-parse", "--show-toplevel"], env_extra={"LC_ALL": "C"}, timeout=5)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return ("unknown", anchor)
+    out = result.stdout if isinstance(result.stdout, str) else ""
+    err = result.stderr if isinstance(result.stderr, str) else ""
+    if result.returncode == 0 and out.endswith("\n") and os.path.isabs(out[:-1]):
+        return ("repo", out[:-1])
+    if result.returncode == 128 and err.startswith(_WRTSCP_NO_REPO_STDERR):
+        return ("none", anchor)
+    return ("unknown", anchor)
+
+
+def _wrtscp_outside_deny(root, target, tool_name):
+    """The write-scope DENY for a covered write whose target resolves outside the session repository and into no
+    declared companion store (rows 7/16). The decision is the same in every branch; the reason names the cause
+    _wrtscp_target_repo reads, and names `companion_stores` only where declaring a store could apply (the target
+    lies in, or may lie in, a git repository), never for a target in no git repository."""
+    kind, where = _wrtscp_target_repo(target)
+    if kind == "none":
+        return _wrtscp_deny(root, "outside toplevel (no git repository)",
+                            "the write target ({}) lies in no git repository: git finds no repository at its "
+                            "nearest existing directory ({}) or any parent it searches, so it is outside this "
+                            "repository. A "
+                            "guarded-tool write landing outside the session repo is denied as a floor the scope "
+                            "declaration cannot lower, and no registry declaration admits a target that is in no "
+                            "git repository.".format(target, where),
+                            "denied a {} to a target in no git repository".format(tool_name))  # rows 7/16
+    if kind == "repo":
+        return _wrtscp_deny(root, "outside toplevel (undeclared repository)",
+                            "the write target ({}) lies in another git repository ({}), which is not a declared "
+                            "companion store; a guarded-tool write landing outside the session repo is denied as a "
+                            "floor the scope declaration cannot lower. The sanctioned path for a legitimate "
+                            "cross-repo write (such as the orchestrator's own durable store) is to declare that "
+                            "repo's root in the orchestration registry's `companion_stores`; writes into a declared "
+                            "companion store are allowed and audited. An undeclared other repo stays denied."
+                            .format(target, where),
+                            "denied a {} to another git repository that is not a declared companion store"
+                            .format(tool_name))  # rows 7/16
+    return _wrtscp_deny(root, "outside toplevel (repository unresolved)",
+                        "the write target ({}) resolves outside this repository, and git could not establish "
+                        "which repository, if any, holds it (no existing ancestor, a probe fault, a broken .git "
+                        "file, a bare repository, or ownership git refuses), so it is "
+                        "denied as a floor the scope declaration cannot lower. Only a target inside a git "
+                        "repository whose root is declared in the orchestration registry's `companion_stores` "
+                        "is admitted outside the session repo; a target in no git repository never is."
+                        .format(target),
+                        "denied a {} to a target outside this repository whose repository could not be "
+                        "resolved".format(tool_name))  # rows 7/16
+
+
 def _wrtscp_deny(root, detail, reason, banner):
     """A write-scope DENY that also appends a guard-events row (the over-fire metric) when root is
     resolvable. A failed append adds the recording-failure warning to the deny reason and the banner and
@@ -47854,15 +47935,7 @@ def write_scope_guard(data):
                 return _allow_note("AIQT guardrail: allowed a {} to the declared companion store {} "
                                    "(rule wrtscp). {}".format(tool_name, store, ev))
             return _allow()                                                                   # companion store
-        return _wrtscp_deny(root, "outside toplevel",
-                            "the write target resolves OUTSIDE this repository ({}); a guarded-tool write "
-                            "landing outside the session repo is denied as a floor the scope declaration "
-                            "cannot lower, UNLESS the target repo is declared a companion store. The "
-                            "sanctioned path for a legitimate cross-repo write (such as the orchestrator's "
-                            "own durable store) is to declare that repo's root in the orchestration "
-                            "registry's `companion_stores`; writes into a declared companion store are "
-                            "allowed and audited. An undeclared other repo stays denied.".format(target),
-                            "denied a {} to a target outside this repository".format(tool_name))  # rows 7/16
+        return _wrtscp_outside_deny(root, target, tool_name)                                 # rows 7/16
     nested = _wrtscp_nested_repo(target, root_c)
     if nested is None:
         if armed:
