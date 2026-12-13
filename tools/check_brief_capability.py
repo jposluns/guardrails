@@ -7341,6 +7341,18 @@ def _quiet(fn, *args):
         return fn(*args)
 
 
+def _tmp_shown(text, tmp):
+    """`text` a self-test case captured (printed output or an exception message) with each printed form of the
+    case's temporary directory `tmp` replaced by a fixed name, before it is split into lines or searched: the
+    path as given (a finding line's prefix, a T1 WARN) as <tmp>, then the D1 WARN's escaped form (d1_escaped),
+    where it differs, as <tmp-escaped>. So no rule marker, hint text or line separator in the temporary root
+    reaches an assertion, and a path printed in another form, or without its directory, is still seen."""
+    raw = str(tmp)
+    shown = text.replace(raw, "<tmp>")
+    escaped = d1_escaped(raw)
+    return shown if escaped == raw else shown.replace(escaped, "<tmp-escaped>")
+
+
 def _expected_check_ids():
     try:
         with open(CHECKS_MANIFEST, "rb") as handle:
@@ -7396,21 +7408,22 @@ def _injected_memory_exhaustion():
         tomllib.loads, tomllib.load = real_loads, real_load
 
 
-def _boundary(argv, refusal):
+def _boundary(argv, refusal, tmp=None):
     """(exit, refusal seen, traceback seen) of main(argv) alone. What is judged: the text main writes
     through sys.stdout and sys.stderr, captured together in process, must contain the refusal and must
     not contain the traceback marker; other text in it is not judged, and a write that bypasses
     sys.stdout and sys.stderr (sys.__stderr__, file descriptors 1 and 2, a child process) is not
-    captured. A SystemExit out of main (check() refusing a duplicate id when the suite is re-entered)
-    is returned with the captured diagnostic in place of the tuple, so it fails the compared value by
-    name instead of ending the run with no output."""
+    captured. With `tmp`, the temporary directory the vector names is replaced (_tmp_shown) before
+    either text is looked for. A SystemExit out of main (check() refusing a duplicate id when the suite
+    is re-entered) is returned with the captured diagnostic in place of the tuple, so it fails the
+    compared value by name instead of ending the run with no output."""
     printed = io.StringIO()
     try:
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             code_seen = main(argv)
     except SystemExit as exc:
         return "SystemExit({!r}) out of main: {}".format(exc.code, printed.getvalue().strip())
-    transcript = printed.getvalue()
+    transcript = printed.getvalue() if tmp is None else _tmp_shown(printed.getvalue(), tmp)
     return code_seen, refusal in transcript, TRACEBACK_MARK in transcript
 
 
@@ -7447,10 +7460,11 @@ def _manifest_refusal(path):
         with _patched(CHECKS_MANIFEST=path):
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
                 got = _expected_check_ids()
-            command = _boundary(["--self-test"], MANIFEST_PARSE_REFUSAL)
+            command = _boundary(["--self-test"], MANIFEST_PARSE_REFUSAL, Path(path).parent)
     except (ValueError, RecursionError, MemoryError) as exc:
         return "escaped " + type(exc).__name__
-    transcript = printed.getvalue()
+    # the refusal names the manifest path, so its temporary directory is replaced before either text is looked for
+    transcript = _tmp_shown(printed.getvalue(), Path(path).parent)
     return (got, MANIFEST_PARSE_REFUSAL in transcript, TRACEBACK_MARK in transcript), command
 
 
@@ -10102,10 +10116,61 @@ def _nesting_sample(seed, count):
 
 def _p6_input_root(make=tempfile.mkdtemp):
     """The P6 fixture directory {T}, drawn through `make` (tempfile.mkdtemp) by
-    _input_declarations.verbatim_tempdir so the INPUT lines that name it render it exactly as written; a
-    root or draw the reading would render differently is CannotEvaluate. The self-test draws {T} here
-    through a stand-in `make` whose first draw holds marks, and checks the draws that call made."""
+    _input_declarations.verbatim_tempdir so the parser reads of preflight/p6-fixture-verbatim, the only INPUT
+    lines that name {T} itself (the fixture briefs name the literal fixture_root), render it exactly as
+    written; a root or draw the reading would render differently is CannotEvaluate. The self-test draws {T}
+    here through a stand-in `make` whose first draw holds marks, and checks the draws that call made."""
     return Path(_input_declarations.verbatim_tempdir("aiqt-brief-input-", CannotEvaluate, make=make))
+
+
+# the characters refused in the temporary root by _unfit_temp_root besides whitespace and control characters:
+# every path-shape character (_input_declarations.INPUT_SHAPE_CHARACTERS, which input_shape refuses in a declared
+# path, as in the unquoted INPUT lines of preflight/p6-fixture-verbatim that name {T}); and each quote of
+# P10_QUOTES and a comma, which no reading of {T} takes now (those lines name it unquoted, a path the shared
+# parser ends only at whitespace, _input_declarations._declaration_tail, and the fixture briefs name the literal
+# fixture_root) but which are kept as a guard: they end {T} in the forms a fixture once named it in (a double
+# quote closes a double-quoted INPUT declaration, a backtick a code span, and each quote and a comma end a P10
+# path object, _p10_path), so an edit that puts {T} back into such a form is refused here, never misread
+UNFIT_TEMP_ROOT_DELIMITERS = frozenset(P10_QUOTES + ",") | _input_declarations.INPUT_SHAPE_CHARACTERS
+UNFIT_TEMP_ROOT_REFUSAL = ("CANNOT_EVALUATE: self-test: the temporary root {!a} holds whitespace, a control "
+                           "character, a character outside ASCII, a rendering mark (RENDERING_MARK_RE in "
+                           "tools/_input_declarations.py), a quote, a comma or a path-shape character "
+                           "(INPUT_SHAPE_CHARACTERS there), which the self-test's verbatim fixture reads cannot "
+                           "take or its fixture-delimiter guard refuses; "
+                           "set TMPDIR to an ASCII path without whitespace, control characters, rendering marks, "
+                           "quotes, commas or path-shape characters")
+
+
+def _unfit_temp_root(root):
+    """Whether self_test refuses the temporary root `root` before any check runs or any temporary directory
+    is drawn. The P6 and P10 fixture briefs do not name {T} itself: they name the literal fixture_root, which
+    P6's probe maps back to {T} (fixture_path), so no word or character of the root reaches a reading of the
+    whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) or P10's path reading (MAX_WORD_PATHS). What
+    still takes {T} as written is preflight/p6-fixture-verbatim, which reads INPUT lines naming {T} unquoted
+    through the shared parser, and the P6 block's draw of {T}. Three classes are refused. One is whitespace
+    or a control character (category Cc), which splits such an unquoted path or makes the declaration
+    CannotEvaluate. Another is UNFIT_TEMP_ROOT_DELIMITERS: a path-shape character < > $ ~ * ? [ ] { }
+    (_input_declarations.INPUT_SHAPE_CHARACTERS), which input_shape refuses in a declared path (R3-d3); and
+    a quote " ' ` (P10_QUOTES) or a comma, which no reading of {T} takes now (the unquoted path of those
+    INPUT lines ends only at whitespace) but which end {T} in the forms a fixture once named it in (a double
+    quote closes a double-quoted INPUT declaration, a backtick a code span, and each quote and a comma end a
+    P10 path object, _p10_path), kept as a guard so an edit that puts {T} back into such a form is refused
+    here, never misread. The third is every root
+    _input_declarations.verbatim_tempdir refuses (a character outside ASCII or a rendering mark), whose draw
+    of {T} at the P6 block would otherwise raise outside that block's try. It is
+    asked of verbatim_tempdir itself, through _verbatim_refusal with `root` and one draw allowed: under a
+    root the stand-in refuses every draw ("ceiling"), so "refused" comes only from the helper's own test of
+    the root, before any draw (preflight/p6-fixture-marked-root-refused holds it there), and a change to that
+    test changes this one with it. A refused root makes self_test print UNFIT_TEMP_ROOT_REFUSAL and return
+    exit 2, so the self-test cannot PASS under it; set TMPDIR to a fit path. Not refused here (residuals): a
+    root holding a word such as workdir, or # ( ) ! | ; or another ASCII punctuation mark outside those
+    classes, reaches no fixture brief, but the parser reads of preflight/p6-fixture-verbatim take it
+    untraced (R3-d4); a temporary root tempfile cannot find makes tempfile.gettempdir raise before this test
+    (R3-d5); and verbatim_tempdir's refusal after `attempts` marked draws in a row still ends the P6 draw of
+    {T} in a traceback."""
+    return (any(character.isspace() or unicodedata.category(character) == "Cc"
+                or character in UNFIT_TEMP_ROOT_DELIMITERS for character in root)
+            or _verbatim_refusal(1, root=root)[0] == "refused")
 
 
 class _DrawCeiling(Exception):
@@ -10154,6 +10219,36 @@ def _verbatim_refusal(attempts, root=None):
     return outcome, len(draws), gone
 
 
+def _self_test_under_root(root):
+    """self_test run in-process with tempfile.gettempdir patched to return the literal `root` and
+    tempfile.mkdtemp patched to a stand-in that records the draw and raises _DrawCeiling, both patches
+    restored in a finally whatever the run does; returns (exit, stdout lines, stderr lines), each stream
+    captured apart, the exit being "drew" when the run asked tempfile.mkdtemp for any directory. Under a root
+    _unfit_temp_root refuses, self_test returns at its guard, before any check() or temporary draw, with its
+    one line on stdout. A self_test that no longer calls the guard re-runs its first check, which check()
+    refuses as a duplicate id on stderr with SystemExit (exit 2), caught here, so the lines name that instead
+    of the refusal; one that draws a fixture directory through tempfile.mkdtemp before the guard exits "drew"."""
+    saved, saved_draw, printed, errors, drawn = (tempfile.gettempdir, tempfile.mkdtemp, io.StringIO(),
+                                                 io.StringIO(), [])
+
+    def draw(*args, **kwargs):
+        drawn.append((args, kwargs))
+        raise _DrawCeiling()
+
+    tempfile.gettempdir, tempfile.mkdtemp = (lambda: root), draw
+    try:
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
+            try:
+                code = self_test()
+            except SystemExit as exc:
+                code = exc.code
+            except _DrawCeiling:
+                code = None
+    finally:
+        tempfile.gettempdir, tempfile.mkdtemp = saved, saved_draw
+    return "drew" if drawn else code, printed.getvalue().splitlines(), errors.getvalue().splitlines()
+
+
 def self_test(report_path=None):
     if report_path is not None:
         # The execution report is finalized at interpreter exit, after this run's cleanup
@@ -10167,6 +10262,14 @@ def self_test(report_path=None):
     expected = _expected_check_ids()
     if expected is None:
         return 2
+    # a temporary root (as tempfile draws see it) that _unfit_temp_root refuses is refused here, before any check
+    # runs or any temporary directory is drawn: the run prints one CANNOT_EVALUATE line (as run does) with the
+    # reason and remedy and ends with exit 2, as for the unreadable manifest above, so the self-test cannot
+    # PASS under such a root; the classes it refuses and the residuals it does not are in its docstring
+    temp_root = tempfile.gettempdir()
+    if _unfit_temp_root(temp_root):
+        print(UNFIT_TEMP_ROOT_REFUSAL.format(temp_root))
+        return EXIT_CANNOT_EVALUATE
     # ---------- the capability table ----------
     try:
         shipped = dict((name, row["execute"]) for name, row in load_table(ROOT / TABLE_REL).items())
@@ -11033,7 +11136,7 @@ def self_test(report_path=None):
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
                 code_seen = main([str(tmp / name)] + tail)
-            hinted.append((code_seen, COMMAND_LINE_HINT in printed.getvalue()))
+            hinted.append((code_seen, COMMAND_LINE_HINT in _tmp_shown(printed.getvalue(), tmp)))
         # a command-line refusal (S2, S3) says how to rewrite; an executable fence alone (S1) has no command line
         check("main/command-line-hint", hinted, [(1, True), (1, True), (1, False)])
         check("main/missing-brief-2", _quiet(main, [str(tmp / "absent.md")] + tail), 2)
@@ -11042,7 +11145,7 @@ def self_test(report_path=None):
             _read_regular(str(tmp), "brief")
             refused = "read"
         except CannotEvaluate as exc:
-            refused = "not a regular file" in str(exc)
+            refused = "not a regular file" in _tmp_shown(str(exc), tmp)
         check("main/directory-refused-by-type", refused, True)
         check("main/oversized-brief-2", _quiet(main, [str(tmp / "large.md")] + tail), 2)
         check("main/missing-table-2", _quiet(main, [str(tmp / "refuse.md"), "--family", "gamma", "--table",
@@ -11225,24 +11328,27 @@ def self_test(report_path=None):
         t1_printed = io.StringIO()
         with contextlib.redirect_stdout(t1_printed):
             t1_code = run(str(t1_tmp / "brief.md"), "alpha", str(t1_tmp / "table.toml"))
-        t1_lines = t1_printed.getvalue().splitlines()
-        t1_warn_text = REMOVAL_WARN.format(
+        t1_lines = _tmp_shown(t1_printed.getvalue(), t1_tmp).splitlines()
+        t1_warn_text = _tmp_shown(REMOVAL_WARN.format(
             t1_tmp / "brief.md", 2, "task line asks to remove a test and the brief has no COVERAGE-ACCOUNTING: line "
-            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test.")
+            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test."), t1_tmp)
         # with a HARD hit from another rule (S3, family gamma), the same WARN rides on the REFUSE line
         with open(t1_tmp / "brief.md", "w", encoding="utf-8") as handle:
             handle.write("Context.\nTASK: remove the flaky test.\n\nRead only `git show HEAD:x.py`.\n")
         t1_refuse_printed = io.StringIO()
         with contextlib.redirect_stdout(t1_refuse_printed):
             t1_refuse_code = run(str(t1_tmp / "brief.md"), "gamma", str(t1_tmp / "table.toml"))
-        t1_refuse_lines = t1_refuse_printed.getvalue().splitlines()
+        t1_refuse_lines = _tmp_shown(t1_refuse_printed.getvalue(), t1_tmp).splitlines()
         # T1 is ADVISORY: exit 0, no finding line of its own, one WARN at the end of the OK summary line; and with
         # a refusal from another rule, the exit code is that rule's and the WARN ends the REFUSE line
+        # the finding lines begin with the brief path and the WARN text holds it, so the temporary directory is
+        # replaced (_tmp_shown) before the output is split into lines and before T1 is looked for or counted
         check("t1/main-refuse-line",
               (t1_code, len(t1_lines), t1_lines[-1].startswith("OK: family alpha"),
                t1_lines[-1].endswith(t1_warn_text), t1_lines[-1].count("WARN T1"),
                t1_refuse_code, t1_refuse_lines[-1].startswith("REFUSE: family gamma"),
-               t1_refuse_lines[-1].endswith(t1_warn_text), any("T1" in line for line in t1_refuse_lines[:-1])),
+               t1_refuse_lines[-1].endswith(t1_warn_text),
+               any("T1" in line for line in t1_refuse_lines[:-1])),
               (EXIT_OK, 1, True, True, 1, EXIT_REFUSE, True, True, False))
     finally:
         shutil.rmtree(t1_tmp, ignore_errors=True)
@@ -11456,11 +11562,15 @@ def self_test(report_path=None):
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 code = run(str(d1_tmp / "brief.md"), family, str(d1_tmp / "table.toml"))
-            d1_printed.append((code, printed.getvalue().splitlines()))
-        d1_warn_text = REROUTE_WARN.format(d1_tmp / "brief.md", 2, D1_MESSAGE, "If denied, run it another way.")
-        d1_t1_text = REMOVAL_WARN.format(
+            d1_printed.append((code, _tmp_shown(printed.getvalue(), d1_tmp).splitlines()))
+        # the finding lines and both WARN texts hold the brief path (the D1 WARN escaped, as reroute_warnings
+        # prints it), so the temporary directory is replaced (_tmp_shown) in the output, before it is split into
+        # lines, and in each expected text, before any D1 text is looked for or counted
+        d1_warn_text = _tmp_shown(REROUTE_WARN.format(d1_escaped(str(d1_tmp / "brief.md")), 2, D1_MESSAGE,
+                                                      "If denied, run it another way."), d1_tmp)
+        d1_t1_text = _tmp_shown(REMOVAL_WARN.format(
             d1_tmp / "brief.md", 1, "task line asks to remove a test and the brief has no COVERAGE-ACCOUNTING: line "
-            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test.")
+            "or no AUTHORIZATION: line with text after it", "TASK: remove the flaky test."), d1_tmp)
         (ok_code, ok_lines), (refuse_code, refuse_lines), (both_code, both_lines), (only_code, t1_only) = d1_printed
         # D1 is ADVISORY: exit 0, no finding line of its own, one WARN at the end of the OK summary line; with a
         # refusal from another rule the exit code is that rule's and the WARN ends the REFUSE line; after a T1 WARN
@@ -11481,15 +11591,18 @@ def self_test(report_path=None):
         with open(w1_tmp / "table.toml", "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE.replace('git-write = "undeclared"', 'git-write = "no"'))
         w1_brief = str(w1_tmp / "brief.md")
+        w1_shown = _tmp_shown(w1_brief, w1_tmp)
 
         def w1_main_seen():
             """(exit, W1 HARD lines, REFUSE lines) main prints for the brief; a W1 line keeps its line number,
-            and only the brief path before it, which is known, is removed."""
+            and only the brief path before it, which is known, is removed. The temporary directory is replaced
+            (_tmp_shown) before the output is split into lines, so no text in it is read as a marker or splits
+            a line."""
             printed = io.StringIO()
             with contextlib.redirect_stdout(printed):
                 seen_exit = main(["--family", "alpha", "--table", str(w1_tmp / "table.toml"), w1_brief])
-            seen = printed.getvalue().splitlines()
-            return (seen_exit, [line[len(w1_brief) + 1:] if line.startswith(w1_brief + ":") else line
+            seen = _tmp_shown(printed.getvalue(), w1_tmp).splitlines()
+            return (seen_exit, [line[len(w1_shown) + 1:] if line.startswith(w1_shown + ":") else line
                                 for line in seen if ": HARD W1: " in line],
                     [line.split(";", 1)[0] for line in seen if line.startswith("REFUSE: ")])
 
@@ -11557,16 +11670,19 @@ def self_test(report_path=None):
         with open(p8_tmp / "table.toml", "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE)
         p8_brief = str(p8_tmp / "brief.md")
+        p8_shown = _tmp_shown(p8_brief, p8_tmp)
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             p8_exit = main(["--family", "alpha", "--table", str(p8_tmp / "table.toml"), p8_brief])
-        p8_seen = printed.getvalue().splitlines()
+        # the temporary directory is replaced (_tmp_shown) before the output is split into lines, so the P8 marker
+        # and the hint are looked for in the printed text, never in the path
+        p8_seen = _tmp_shown(printed.getvalue(), p8_tmp).splitlines()
         # a P8 hit alone: the ADVISORY line, exit 0, and the OK line carries the hint
         check("p8/main-prints-warning-exit-0",
-              (p8_exit, [line[len(p8_brief) + 1:].split(":", 1)[0] for line in p8_seen
-                         if line.startswith(p8_brief + ":") and ": ADVISORY P8: " in line],
+              (p8_exit, [line[len(p8_shown) + 1:].split(":", 1)[0] for line in p8_seen
+                         if line.startswith(p8_shown + ":") and ": ADVISORY P8: " in line],
                [line.startswith("OK: ") and line.endswith(STATUS_HINT) for line in p8_seen
-                if not line.startswith(p8_brief + ":")]),
+                if not line.startswith(p8_shown + ":")]),
               (EXIT_OK, ["3"], [True]))
 
         def p8_refuse_line(rules, p8=None):
@@ -11577,7 +11693,8 @@ def self_test(report_path=None):
             with _patched(evaluate=lambda raw, family, table, scoped, repo: (EXIT_REFUSE, hits)):
                 with contextlib.redirect_stdout(printed):
                     code = run(p8_brief, "alpha", str(p8_tmp / "table.toml"))
-            return code, [line for line in printed.getvalue().splitlines() if line.startswith("REFUSE: ")]
+            return code, [line for line in _tmp_shown(printed.getvalue(), p8_tmp).splitlines()
+                          if line.startswith("REFUSE: ")]
 
         # the S, W1 and P5 REFUSE lines carry the P8 hint only when a P8 hit is among the findings; run returns the
         # refusal either way
@@ -12149,7 +12266,10 @@ def self_test(report_path=None):
                         read = repr(exists_at_revision(repo, head, "docs/present.md"))
                     except CannotEvaluate as exc:
                         read = str(exc)
-                out.append((code, names_ownership(printed.getvalue()), names_ownership(read)))
+                # both texts name the fixture repository under base, so base is replaced before the words are
+                # looked for
+                out.append((code, names_ownership(_tmp_shown(printed.getvalue(), base)),
+                            names_ownership(_tmp_shown(read, base))))
             return out
 
         check("preflight/p3-git-env-scrubbed", under_foreign_git_env(), ((0, []), (0, [("P3", "ADVISORY")])))
@@ -12438,7 +12558,8 @@ def self_test(report_path=None):
             with contextlib.redirect_stdout(printed):
                 p9_exit = run(str(p9_tmp / "brief.md"), "alpha", str(p9_tmp / "table.toml"), True, repo)
             check("preflight/p9-refuse-line-beside-p5",
-                  (p9_exit, [HANDBACK_BASE_HINT in line for line in printed.getvalue().splitlines()
+                  (p9_exit, [HANDBACK_BASE_HINT in line
+                             for line in _tmp_shown(printed.getvalue(), p9_tmp).splitlines()
                              if line.startswith("REFUSE: ")]), (EXIT_REFUSE, [True]))
         finally:
             shutil.rmtree(p9_tmp, ignore_errors=True)
@@ -13222,8 +13343,24 @@ def self_test(report_path=None):
         os.chmod(inputs / "unreadable.md", 0)
         os.chmod(locked, 0)
 
+        # a fixture brief names {T} as the literal fixture_root, never as the real temporary root, so no reading
+        # of the whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) and no P10 path reading
+        # (MAX_WORD_PATHS) sees a word or character of the root tempfile chose; P6's probe, input_state as it
+        # stands when the call is made (a flip's stand-in included), is asked about the real path under {T}
+        # that the literal stands for (fixture_path)
+        fixture_root = "/w/aiqt-brief-input-p6"
+
+        def fixture_path(path):
+            return str(inputs) + path[len(fixture_root):] if (
+                path == fixture_root or path.startswith(fixture_root + "/")) else path
+
+        def fixture_probed():
+            probe = input_state
+            return _patched(input_state=lambda path: probe(fixture_path(path)))
+
         def p6(text, family="alpha"):
-            return _outcome(text.replace("{T}", str(inputs)), family)
+            with fixture_probed():
+                return _outcome(text.replace("{T}", fixture_root), family)
 
         def p6_code(text):
             outcome = p6(text)
@@ -13255,6 +13392,50 @@ def self_test(report_path=None):
         check("preflight/p6-fixture-marked-root-refused", [_verbatim_refusal(3, root=os.path.join(
             tempfile.gettempdir(), name)) for name in ("root-_k9b51z_", "root*k9", "root\\k9", "rooték9")],
               [("refused", 0, True)] * 4)
+        # the up-front refusal self_test applies to its temporary root, on literal roots and never the real
+        # one: a plain root and one keeping permitted punctuation (- and .) pass; a space (whitespace, not
+        # Cc), a tab (both) and a BEL (Cc, not whitespace) are refused, and so are an underscore (a rendering
+        # mark) and a character outside ASCII, which verbatim_tempdir refuses, a double quote, a single quote
+        # and a comma (fixture delimiters), and each path-shape character no rendering mark covers (> $ ? ] { });
+        # so a predicate that tests only whitespace, only Cc, not the verbatim_tempdir class, not a quote, not
+        # the comma, not one of those path-shape characters, every punctuation mark, or nothing fails here
+        check("preflight/p6-fixture-root-fit-passes-each-unfit-class-refused",
+              [_unfit_temp_root(root) for root in ("/w/tmp", "/w/my-tmp.1", "/w/my tmp", "/w/my\ttmp", "/w/my\x07tmp",
+                                                   "/w/my_tmp", "/w/my\u00e9tmp", "/w/my\"tmp", "/w/my'tmp",
+                                                   "/w/my,tmp", "/w/my>tmp", "/w/my$tmp", "/w/my?tmp", "/w/my]tmp",
+                                                   "/w/my{tmp", "/w/my}tmp")],
+              [False, False] + [True] * 14)
+        # self_test calls that refusal before any check runs: run in-process under literal roots it refuses (a
+        # rendering mark, a comma and a double quote; tempfile.gettempdir patched, so the real root does not
+        # matter, and restored in a finally), it ends with exit 2, the one CANNOT_EVALUATE line on stdout and
+        # nothing on stderr; a self_test that no longer calls it, or calls it after a check, or no longer
+        # refuses one of these roots, re-runs that check and stops as a duplicate id on stderr instead
+        unfit_roots = ("/w/my_tmp", "/w/my,tmp", "/w/my\"tmp")
+        refusals = [_self_test_under_root(root) for root in unfit_roots]
+        # the line is read against literals of its own as well as the constant, so a constant that lost its
+        # CANNOT_EVALUATE prefix, the root it names or its remedy fails here too
+        check("preflight/p6-self-test-refuses-unfit-root",
+              [(code, [(line.startswith("CANNOT_EVALUATE: self-test: the temporary root {!a} holds ".format(root)),
+                        "set TMPDIR to an ASCII path" in line, line == UNFIT_TEMP_ROOT_REFUSAL.format(root))
+                       for line in out], err) for root, (code, out, err) in zip(unfit_roots, refusals)],
+              [(2, [(True, True, True)], []) for root in unfit_roots])
+        # the fixture briefs name {T} as the literal fixture_root, never the real root, and P6 still probes the
+        # real directory: the text p6 hands the lint holds the literal, a file under {T} is found through it, and
+        # each brief text the P6 block hands evaluate, run or rule_p10 itself (second_text, refuse_text and
+        # p10_text, used below) holds the literal and not the real {T}, so one put back to the real root fails
+        # here under any root
+        second_text = "INPUT: {T}/in.md\nINPUT: {T}/missing.md\n".replace("{T}", fixture_root)
+        refuse_text = "INPUT: `{}/missing.md`\n".format(fixture_root)
+        p10_text = "INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(fixture_root)
+        handed = []
+        with _patched(_outcome=lambda text, family: handed.append(text) or (0, [])):
+            p6("INPUT: {T}/in.md\n")
+        check("preflight/p6-fixture-root-literal",
+              (handed, fixture_path("/w/aiqt-brief-input-p6/in.md") == str(inputs / "in.md"),
+               p6("INPUT: {T}/in.md\n"), p6("INPUT: {T}/missing.md\n"),
+               [(fixture_root in text, str(inputs) in text) for text in (second_text, refuse_text, p10_text)]),
+              (["INPUT: /w/aiqt-brief-input-p6/in.md\n"], True, (0, []), (1, [("P6", "HARD")]),
+               [(True, False)] * 3))
         p6_missing = (1, [("P6", "HARD")])
         check("preflight/p6-present-quiet", [p6(text) for text in (
             "INPUT: {T}/in.md\n", "INPUT: \"{T}/dir with space/in.md\"\n", "INPUT: `{T}/dir with space/in.md`\n",
@@ -13331,8 +13512,8 @@ def self_test(report_path=None):
             "a `co" + chr(0x200B) + "de` span\n",
             "`x` " * 50 + "`y" + chr(0x200B) + "z`\n")], [(0, [])] * 8)
         table = parse_table(TABLE_FIXTURE.encode("utf-8"))
-        second = evaluate("INPUT: {T}/in.md\nINPUT: {T}/missing.md\n".replace("{T}", str(inputs)).encode("utf-8"),
-                          "alpha", table)
+        with fixture_probed():
+            second = evaluate(second_text.encode("utf-8"), "alpha", table)
         check("preflight/p6-second-line-named", (second[0], [(rule, line) for rule, _, line, _, _ in second[1]]),
               (1, [("P6", 2)]))
         check("preflight/p6-shape-cannot-evaluate", [p6(text) for text in (
@@ -13394,13 +13575,23 @@ def self_test(report_path=None):
         printed = io.StringIO()
         brief_path, table_path = inputs / "brief.md", inputs / "table.toml"
         with open(brief_path, "w", encoding="utf-8") as handle:
-            handle.write("INPUT: {}/missing.md\n".format(inputs))
+            # the brief names {T} as the literal fixture_root (refuse_text), as the p6 vectors do, so no character
+            # of the real root reaches the brief text; its code span is only the declaration form this vector
+            # reads, the literal holding no space
+            handle.write(refuse_text)
         with open(table_path, "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE)
-        with contextlib.redirect_stdout(printed):
+        # fixture_probed maps the literal back under the real {T}, where missing.md is never made, so P6 looks for
+        # the input there and not at /w on the host, whose files would otherwise decide the refusal
+        with contextlib.redirect_stdout(printed), fixture_probed():
             refused = run(str(brief_path), "alpha", table_path)
-        check("preflight/p6-refuse-line", (refused, "declares an input that does not exist" in printed.getvalue(),
-                                           INPUT_HINT in printed.getvalue()), (1, True, True))
+        # both texts are looked for on the REFUSE line, any line naming the real {T} (the brief file lies under
+        # it) having it replaced (_tmp_shown) before the output is split into lines
+        check("preflight/p6-refuse-line",
+              (refused, [("declares an input that does not exist" in line, INPUT_HINT in line)
+                         for line in _tmp_shown(printed.getvalue(), inputs).splitlines()
+                         if line.startswith("REFUSE: ")]),
+              (1, [(True, True)]))
         missing = lambda: p6_code("INPUT: {T}/missing.md\n")  # noqa: E731
         check("revert/p6-red", *flip([missing], [0], rule_p6=nothing))
         check("revert/p6-probe-red", *flip([missing], [0], input_state=lambda path: (None, None)))
@@ -13430,11 +13621,11 @@ def self_test(report_path=None):
               [p10_quiet] * len(p10_quiet_briefs))
         check("p10/every-family", [outcome() for outcome in p10_families], [p10_warned] * 3)
         # the finding stands on the prohibition's line and its message names both lines and both paths
-        p10_found = rule_p10(PreflightText("INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(inputs)), None, None)
+        p10_found = rule_p10(PreflightText(p10_text), None, None)
         check("p10/message-names-both-lines",
-              [(rule, severity, line, "line 3 forbids {},".format(inputs) in message,
-                "covers {}/in.md, the input declared on line 1;".format(inputs) in message) for rule, severity, line,
-               message, _ in p10_found], [("P10", "ADVISORY", 3, True, True)])
+              [(rule, severity, line, "line 3 forbids {},".format(fixture_root) in message,
+                "covers {}/in.md, the input declared on line 1;".format(fixture_root) in message)
+               for rule, severity, line, message, _ in p10_found], [("P10", "ADVISORY", 3, True, True)])
         # each warning row fails with the rule removed, with the containment read as exact match only (the parent rows),
         # and with the shared prohibition reading patched out
         p10_warning_rows = [p10_same, p10_parent, p10_gate, p10_gate_parent] + p10_families
