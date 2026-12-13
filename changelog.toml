@@ -3,16 +3,20 @@ note = "The user-facing changes for each public release."
 
 # Reserved optional key: a release MAY carry a [release.artifacts] sub-table recording the published
 # download digests, which arms the artifact-checksum gate (tools/check_artifact_checksums.py, GD-7). It is
-# inert to gen_changelog, check_versions, and the version-monotonicity gate. No release records it yet, so
+# inert to gen_changelog, check_versions, and the version-monotonicity gate. While no release records it,
 # the gate is dormant (NOT APPLICABLE); 1.0.5 was not released through the RELEASING.md protocol, so the
-# first digests are recorded at the first release that follows it. Shape:
+# first digests are recorded at the first release that follows it. Once armed, the gate attests the
+# recorded artifacts on release commits only (no [unreleased] table). Shape:
 #   [release.artifacts]
 #   "site/downloads/aiqt-skill-<skill version>.zip" = "sha256:<64 lowercase hex>"
 #   "site/downloads/aiqt-instructions.md" = "sha256:<64 lowercase hex>"
-# From release 1.1.1 on (the plugin packaging releases) the table records exactly these four paths, and the
-# gate refuses a missing or extra one; the hosted marketplace, SHA256SUMS and the latest aliases are
-# rendered from it by tools/build_plugin_release.py (the skill archive takes the fleet standard's name,
-# aiqt-<V>.zip, from that release on):
+# From release 1.1.1 on (the plugin packaging releases) the table records exactly the skill archive, the
+# instruction file and one archive per plugin of the roster (on a release commit the repository marketplace
+# roster; between releases the plugins the record's own archive paths name, so a plugin dropped from the
+# record together with its dependent lines is not seen while at least one plugin remains, an empty roster
+# being refused), and the gate refuses a missing or extra one; the hosted marketplace, SHA256SUMS and the latest aliases are rendered from it by
+# tools/build_plugin_release.py (the skill archive takes the fleet standard's name, aiqt-<V>.zip, from that
+# release on). With the two plugins aiqt and aiqt-hooks the table is:
 #   "site/downloads/aiqt-<V>.zip" = "sha256:<64 lowercase hex>"
 #   "site/downloads/aiqt-instructions.md" = "sha256:<64 lowercase hex>"
 #   "site/downloads/aiqt-plugin-<V>.zip" = "sha256:<64 lowercase hex>"
