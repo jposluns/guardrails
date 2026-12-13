@@ -2464,6 +2464,8 @@ def _self_test_cases(fx):
     report = fx.run(_mixed(sha, {3: A3_UNREAD}, verdict="VERDICT: BLOCKERS FOUND"), BRIEF_INPUT_DECLARED)
     check("c1/unverifiable-declared-input-blockers-unchanged", (verdict(report), report["delivery_verdict"]),
           ("PASS", "BLOCKERS FOUND"))
+    # in_repo lies under the fixture directory, whose root may hold an ASCII space (_fixture_root admits one),
+    # so each INPUT line below names it in a code span (verbatim_tempdir draws no backtick), never unquoted
     in_repo = "{}/docs/gamma.md".format(fx.repo)
     spaced = "/abs/dir with space/inputs"
     check("c1/declared-input-forms-no-vote", [verdict(fx.run(delivery, brief)) for delivery, brief in (
@@ -2471,7 +2473,7 @@ def _self_test_cases(fx):
         (unread, BRIEF_INPUT.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\n**INPUT**: /abs/in.md\n")),
         (unread, BRIEF_INPUT.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\n- INPUT: /abs/in.md\n")),
         (_mixed(sha, {3: "Q3. UNVERIFIABLE: cannot read " + in_repo}),
-         BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: " + in_repo + "\n")),
+         BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: `" + in_repo + "`\n")),
         (_mixed(sha, {3: "Q3. UNVERIFIABLE: " + spaced + " could not be listed."}),
          BRIEF_MIXED.replace("BRIEF-PIN: {pin}\n", "BRIEF-PIN: {pin}\nINPUT: \"" + spaced + "\"\n")))],
           ["NO_VOTE"] * 5)
@@ -2485,7 +2487,7 @@ def _self_test_cases(fx):
         len(FIXTURE_DRAWS) > 1, set(prefix for prefix, _ in FIXTURE_DRAWS),
         [os.path.lexists(directory) for _, directory in FIXTURE_DRAWS[:-1]] == [False] * (len(FIXTURE_DRAWS) - 1),
         Path(FIXTURE_DRAWS[-1][1]) == fx.base if FIXTURE_DRAWS else None,
-        _input_declarations.read("INPUT: " + in_repo + "\n")),
+        _input_declarations.read("INPUT: `" + in_repo + "`\n")),
         (False, True, {"verifier-delivery-selftest-"}, True, True, ([(1, in_repo)], [])))
     # what a reader shows as INPUT: declares, exactly as the brief lint's P6 reads it: underscore and
     # asterisk emphasis, a numbered list item, an escaped or character-referenced colon, a fullwidth or

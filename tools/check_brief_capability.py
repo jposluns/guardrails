@@ -10138,24 +10138,29 @@ UNFIT_TEMP_ROOT_REFUSAL = ("CANNOT_EVALUATE: self-test: the temporary root {!a} 
 
 def _unfit_temp_root(root):
     """Whether self_test refuses the temporary root `root` before any check runs or any temporary directory
-    is drawn. Three classes are refused. One is whitespace or a control character (category Cc): the P6 and
-    P10 fixtures name {T} unquoted on INPUT lines and in prose, where such a root splits the path or makes
-    the declaration CannotEvaluate. Another is UNFIT_TEMP_ROOT_DELIMITERS: a quote " ' ` (P10_QUOTES), which
-    closes early the P6 double-quoted INPUT declaration or a P10 quoted path object that names {T}; a comma,
-    at which _p10_path ends an unquoted P10 path object; and a path-shape character < > $ ~ * ? [ ] { }
-    (_input_declarations.INPUT_SHAPE_CHARACTERS), which input_shape refuses, so every declaration naming {T}
-    is malformed and the brief CannotEvaluate, the direct evaluate call of the P6 block included (R3-d3).
-    The third is every root _input_declarations.verbatim_tempdir refuses (a character outside ASCII or a
-    rendering mark), whose draw of {T} at the P6 block would otherwise raise outside that block's try. It is
+    is drawn. The P6 and P10 fixture briefs do not name {T} itself: they name the literal fixture_root, which
+    P6's probe maps back to {T} (fixture_path), so no word or character of the root reaches a reading of the
+    whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) or P10's path reading (MAX_WORD_PATHS). What
+    still takes {T} as written is preflight/p6-fixture-verbatim, which reads INPUT lines naming {T} unquoted
+    through the shared parser, and the P6 block's draw of {T}. Three classes are refused. One is whitespace
+    or a control character (category Cc), which splits such an unquoted path or makes the declaration
+    CannotEvaluate. Another is UNFIT_TEMP_ROOT_DELIMITERS: a quote " ' ` (P10_QUOTES), the double quote
+    opening a quoted span in the shared parser's INPUT declaration; a comma, refused while the P10 fixtures
+    named {T} (where _p10_path ends an unquoted P10 path object) and kept, though no fixture brief takes it
+    now; and a path-shape character < > $ ~ * ? [ ] { } (_input_declarations.INPUT_SHAPE_CHARACTERS), which
+    input_shape refuses in a declared path (R3-d3). The third is every root
+    _input_declarations.verbatim_tempdir refuses (a character outside ASCII or a rendering mark), whose draw
+    of {T} at the P6 block would otherwise raise outside that block's try. It is
     asked of verbatim_tempdir itself, through _verbatim_refusal with `root` and one draw allowed: under a
     root the stand-in refuses every draw ("ceiling"), so "refused" comes only from the helper's own test of
     the root, before any draw (preflight/p6-fixture-marked-root-refused holds it there), and a change to that
     test changes this one with it. A refused root makes self_test print UNFIT_TEMP_ROOT_REFUSAL and return
     exit 2, so the self-test cannot PASS under it; set TMPDIR to a fit path. Not refused here (residuals): a
-    root holding # ( ) ! | ; or another ASCII punctuation mark outside those classes is untraced (R3-d4); a
-    temporary root tempfile cannot find makes tempfile.gettempdir raise before this test (R3-d5); and
-    verbatim_tempdir's refusal after `attempts` marked draws in a row still ends the P6 draw of {T} in a
-    traceback."""
+    root holding a word such as workdir, or # ( ) ! | ; or another ASCII punctuation mark outside those
+    classes, reaches no fixture brief, but the parser reads of preflight/p6-fixture-verbatim take it
+    untraced (R3-d4); a temporary root tempfile cannot find makes tempfile.gettempdir raise before this test
+    (R3-d5); and verbatim_tempdir's refusal after `attempts` marked draws in a row still ends the P6 draw of
+    {T} in a traceback."""
     return (any(character.isspace() or unicodedata.category(character) == "Cc"
                 or character in UNFIT_TEMP_ROOT_DELIMITERS for character in root)
             or _verbatim_refusal(1, root=root)[0] == "refused")
@@ -13321,8 +13326,24 @@ def self_test(report_path=None):
         os.chmod(inputs / "unreadable.md", 0)
         os.chmod(locked, 0)
 
+        # a fixture brief names {T} as the literal fixture_root, never as the real temporary root, so no reading
+        # of the whole brief text (WORKDIR_WORD_RE, which P1 reads, among them) and no P10 path reading
+        # (MAX_WORD_PATHS) sees a word or character of the root tempfile chose; P6's probe, input_state as it
+        # stands when the call is made (a flip's stand-in included), is asked about the real path under {T}
+        # that the literal stands for (fixture_path)
+        fixture_root = "/w/aiqt-brief-input-p6"
+
+        def fixture_path(path):
+            return str(inputs) + path[len(fixture_root):] if (
+                path == fixture_root or path.startswith(fixture_root + "/")) else path
+
+        def fixture_probed():
+            probe = input_state
+            return _patched(input_state=lambda path: probe(fixture_path(path)))
+
         def p6(text, family="alpha"):
-            return _outcome(text.replace("{T}", str(inputs)), family)
+            with fixture_probed():
+                return _outcome(text.replace("{T}", fixture_root), family)
 
         def p6_code(text):
             outcome = p6(text)
@@ -13373,8 +13394,23 @@ def self_test(report_path=None):
         # nothing on stderr; a self_test that no longer calls it, or calls it after a check, or no longer
         # refuses one of these roots, re-runs that check and stops as a duplicate id on stderr instead
         unfit_roots = ("/w/my_tmp", "/w/my,tmp", "/w/my\"tmp")
-        check("preflight/p6-self-test-refuses-unfit-root", [_self_test_under_root(root) for root in unfit_roots],
-              [(EXIT_CANNOT_EVALUATE, [UNFIT_TEMP_ROOT_REFUSAL.format(root)], []) for root in unfit_roots])
+        refusals = [_self_test_under_root(root) for root in unfit_roots]
+        # the line is read against literals of its own as well as the constant, so a constant that lost its
+        # CANNOT_EVALUATE prefix, the root it names or its remedy fails here too
+        check("preflight/p6-self-test-refuses-unfit-root",
+              [(code, [(line.startswith("CANNOT_EVALUATE: self-test: the temporary root {!a} holds ".format(root)),
+                        "set TMPDIR to an ASCII path" in line, line == UNFIT_TEMP_ROOT_REFUSAL.format(root))
+                       for line in out], err) for root, (code, out, err) in zip(unfit_roots, refusals)],
+              [(2, [(True, True, True)], []) for root in unfit_roots])
+        # the fixture briefs name {T} as the literal fixture_root, never the real root, and P6 still probes the
+        # real directory: the text p6 hands the lint holds the literal, and a file under {T} is found through it
+        handed = []
+        with _patched(_outcome=lambda text, family: handed.append(text) or (0, [])):
+            p6("INPUT: {T}/in.md\n")
+        check("preflight/p6-fixture-root-literal",
+              (handed, fixture_path("/w/aiqt-brief-input-p6/in.md") == str(inputs / "in.md"),
+               p6("INPUT: {T}/in.md\n"), p6("INPUT: {T}/missing.md\n")),
+              (["INPUT: /w/aiqt-brief-input-p6/in.md\n"], True, (0, []), (1, [("P6", "HARD")])))
         p6_missing = (1, [("P6", "HARD")])
         check("preflight/p6-present-quiet", [p6(text) for text in (
             "INPUT: {T}/in.md\n", "INPUT: \"{T}/dir with space/in.md\"\n", "INPUT: `{T}/dir with space/in.md`\n",
@@ -13451,8 +13487,9 @@ def self_test(report_path=None):
             "a `co" + chr(0x200B) + "de` span\n",
             "`x` " * 50 + "`y" + chr(0x200B) + "z`\n")], [(0, [])] * 8)
         table = parse_table(TABLE_FIXTURE.encode("utf-8"))
-        second = evaluate("INPUT: {T}/in.md\nINPUT: {T}/missing.md\n".replace("{T}", str(inputs)).encode("utf-8"),
-                          "alpha", table)
+        with fixture_probed():
+            second = evaluate("INPUT: {T}/in.md\nINPUT: {T}/missing.md\n".replace("{T}", fixture_root).encode(
+                "utf-8"), "alpha", table)
         check("preflight/p6-second-line-named", (second[0], [(rule, line) for rule, _, line, _, _ in second[1]]),
               (1, [("P6", 2)]))
         check("preflight/p6-shape-cannot-evaluate", [p6(text) for text in (
@@ -13514,16 +13551,15 @@ def self_test(report_path=None):
         printed = io.StringIO()
         brief_path, table_path = inputs / "brief.md", inputs / "table.toml"
         with open(brief_path, "w", encoding="utf-8") as handle:
-            # one code span holds {T} verbatim (verbatim_tempdir draws no backtick, and self_test refuses a
-            # temporary root holding whitespace before any check runs), so the brief reaches the missing-input
-            # refusal, never a malformed declaration
-            handle.write("INPUT: `{}/missing.md`\n".format(inputs))
+            # one code span holds {T}, named as fixture_root as the p6 vectors name it, so the brief reaches the
+            # missing-input refusal, never a malformed declaration, whatever the real temporary root holds
+            handle.write("INPUT: `{}/missing.md`\n".format(fixture_root))
         with open(table_path, "w", encoding="utf-8") as handle:
             handle.write(TABLE_FIXTURE)
-        with contextlib.redirect_stdout(printed):
+        with contextlib.redirect_stdout(printed), fixture_probed():
             refused = run(str(brief_path), "alpha", table_path)
-        # the finding line names {T}, so both texts are looked for on the REFUSE line, the temporary directory
-        # replaced (_tmp_shown) before the output is split into lines
+        # both texts are looked for on the REFUSE line, any line naming the real {T} (the brief file lies under
+        # it) having it replaced (_tmp_shown) before the output is split into lines
         check("preflight/p6-refuse-line",
               (refused, [("declares an input that does not exist" in line, INPUT_HINT in line)
                          for line in _tmp_shown(printed.getvalue(), inputs).splitlines()
@@ -13558,11 +13594,12 @@ def self_test(report_path=None):
               [p10_quiet] * len(p10_quiet_briefs))
         check("p10/every-family", [outcome() for outcome in p10_families], [p10_warned] * 3)
         # the finding stands on the prohibition's line and its message names both lines and both paths
-        p10_found = rule_p10(PreflightText("INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(inputs)), None, None)
+        p10_text = "INPUT: {0}/in.md\n\nDo not touch {0}.\n".format(fixture_root)
+        p10_found = rule_p10(PreflightText(p10_text), None, None)
         check("p10/message-names-both-lines",
-              [(rule, severity, line, "line 3 forbids {},".format(inputs) in message,
-                "covers {}/in.md, the input declared on line 1;".format(inputs) in message) for rule, severity, line,
-               message, _ in p10_found], [("P10", "ADVISORY", 3, True, True)])
+              [(rule, severity, line, "line 3 forbids {},".format(fixture_root) in message,
+                "covers {}/in.md, the input declared on line 1;".format(fixture_root) in message)
+               for rule, severity, line, message, _ in p10_found], [("P10", "ADVISORY", 3, True, True)])
         # each warning row fails with the rule removed, with the containment read as exact match only (the parent rows),
         # and with the shared prohibition reading patched out
         p10_warning_rows = [p10_same, p10_parent, p10_gate, p10_gate_parent] + p10_families
