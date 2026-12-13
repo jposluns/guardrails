@@ -58,7 +58,8 @@ renders as the base path, so content survives promotion unchanged, and the token
 the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page types that count; the tokens
 `$RULES_GATE_LINKED`, `$RULES_HOOK_OR_PREVIEW` and `$RULES_NO_CONTROL` render the enforcement register's
 summary counts, and `$RULES_TOTAL` its row count (enforcement_counts, from tools/gen_enforcement_register.py),
-the same way. Each text
+the same way, and the token `$SKILL_VERSION` renders as the meta version of
+.aiqt/core/skill/skill-source.md, so no page types it. Each text
 of the token form ("$" and an upper case name) in an inline HTML value is checked as a whole name before
 either is expanded (a name ends only where no letter or digit of any script, or underscore, follows), and any
 other name (such as `$HOOK_COUNT_UNKNOWN` or `$HOOK_COUNTs`) is refused (exit 2), so a token this
@@ -156,8 +157,9 @@ SCHEME_BUTTON = (
 
 # The registry declaration (read statically by tools/gen_gensrc.py). Each page's sources are the inputs its
 # bytes derive from: the generator and the page's data file, plus VERSION and changelog.toml for a page whose
-# data renders the document control strip (_c_control), and HOOKS_SOURCE for a page whose data carries the
-# $HOOK_COUNT token. A kind "block" entry names a file of which this generator owns only one line;
+# data renders the document control strip (_c_control), HOOKS_SOURCE for a page whose data carries the
+# $HOOK_COUNT token, and SKILL_SOURCE for a page whose data carries the $SKILL_VERSION token (held by the
+# skill-version/ self-test rows). A kind "block" entry names a file of which this generator owns only one line;
 # page_targets() keeps it out of the page set.
 # The STATUS_LINES files have no entry (_STATUS_LINES_UNREGISTERED), so this declaration holds no block entry;
 # the self-test holds the block rules to a fixture entry (_LINES_FIXTURE_ENTRY). The mappings
@@ -194,7 +196,8 @@ GENSRC_OUTPUTS = (
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/install/details/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml",
-                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml"),
+                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml",
+                 ".aiqt/core/skill/skill-source.md"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/license/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/license.toml"),
@@ -534,6 +537,8 @@ def _inline(site, value, cell=False):
         counts = enforcement_counts(site.get("tree", ROOT))
         value = PAGE_TOKEN_RE.sub(lambda match: str(counts[match.group(0)]) if match.group(0) in counts
                                   else match.group(0), value)
+    if "$SKILL_VERSION" in value:
+        value = value.replace("$SKILL_VERSION", skill_version(site.get("tree", ROOT)))
     expanded = value.replace("$BASE/", site["base"])
     if "$BASE/" in expanded:
         raise RefusedPage("unexpanded $BASE/ token left in an inline HTML value once expanded: {!r}".format(
@@ -554,7 +559,7 @@ def _inline(site, value, cell=False):
 # this form left anywhere in a built page.
 PAGE_TOKEN_RE = re.compile(r"\$[A-Z]\w*")
 PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT", "$RULES_GATE_LINKED", "$RULES_HOOK_OR_PREVIEW",
-                              "$RULES_NO_CONTROL", "$RULES_TOTAL"))
+                              "$RULES_NO_CONTROL", "$RULES_TOTAL", "$SKILL_VERSION"))
 
 
 # The Claude Code hook count the pages state: the [[hook]] entries of the hooks manifest whose platform is
@@ -685,6 +690,49 @@ def enforcement_counts(root=ROOT):
         result[ENFORCEMENT_TOTAL] = sum(counts.values())
         _ENFORCEMENT_CACHE[key] = result
     return dict(_ENFORCEMENT_CACHE[key])
+
+
+# The Skill version the pages state: the meta `version` of the skill source, the value tools/gen_skill.py packs
+# the skill zip and its manifest from (RELEASING.md, the skill bump checklist, spot a: "the authoritative source
+# the assertion and both generators read"). It renders wherever the $SKILL_VERSION token appears, so a skill
+# version bump drifts the pages that state it instead of leaving a typed number behind. The self-test rows under
+# "skill-version/" hold the rendered page to this source.
+SKILL_SOURCE = ".aiqt/core/skill/skill-source.md"
+_SKILL_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+
+
+def skill_version(root=ROOT):
+    """The meta `version` of SKILL_SOURCE under root, parsed by gen_skill.parse_source_text (the parser
+    gen_skill.py builds the skill from), as a bare X.Y.Z string. RefusedPage when the source is not a regular
+    file (a symbolic link at its path is not followed), cannot be read, is larger than MAX_PAGE_BYTES, is not
+    UTF-8, does not parse, or names a version that is not a bare X.Y.Z. RESIDUAL: unlike hook_count, it does
+    not lstat the directories on the path, and O_NOFOLLOW applies to the last path component only, so a
+    directory on the path that is a symbolic link, whether it was one before the read or was swapped for one
+    during it, is followed."""
+    import gen_skill
+    path = Path(root) / SKILL_SOURCE
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            raise RefusedPage("{}: not a regular file (a symbolic link or other entry)".format(SKILL_SOURCE))
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RefusedPage("{}: the opened entry is not a regular file".format(SKILL_SOURCE))
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                data = handle.read(MAX_PAGE_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise RefusedPage("{}: unreadable ({})".format(SKILL_SOURCE, exc)) from exc
+    if len(data) > MAX_PAGE_BYTES:
+        raise RefusedPage("{}: larger than {} bytes".format(SKILL_SOURCE, MAX_PAGE_BYTES))
+    try:
+        version = gen_skill.parse_source_text(data.decode("utf-8"))["meta"]["version"]
+    except (ValueError, UnicodeError) as exc:
+        raise RefusedPage("{}: cannot parse ({}: {})".format(SKILL_SOURCE, type(exc).__name__, exc)) from exc
+    if not _SKILL_VERSION_RE.fullmatch(version):
+        raise RefusedPage("{}: meta version {!r} is not a bare X.Y.Z".format(SKILL_SOURCE, version))
+    return version
 
 
 # The reference CLI status note: generated from VERB_STATUS in opf/tools/opf.py, read as a literal from the
@@ -975,11 +1023,13 @@ def _version_text_values(node):
             yield from _version_text_values(value)
 
 
-def version_text_problems(root=None, src="site/draft-src"):
-    """Every way the aiqt.ai data files under root/src break the unified-version site text (check N4 above), as a
-    list of messages; empty on a development VERSION, on a release below VERSION_TEXT_FIRST, or when the text
-    holds. RefusedPage (cannot evaluate) when VERSION or a named data file cannot be read or parsed, or VERSION is
-    neither X.Y.Z nor X.Y.Z-dev."""
+def version_text_state(root=None):
+    """(armed, VERSION) for the tree at root (the repository when None): armed is True when VERSION is a release
+    at or above VERSION_TEXT_FIRST, the state in which version_text_problems judges the site text and the install
+    details page carries the ruled sentence the cut writes (RELEASING.md step 1) instead of the $SKILL_VERSION
+    token. A development tree reopened after such a cut still carries that sentence but is not judged; the
+    self-test's Skill version rows read it through skill_rows_state. RefusedPage (cannot evaluate) when VERSION
+    cannot be read or is neither X.Y.Z nor X.Y.Z-dev."""
     root = ROOT if root is None else Path(root)
     try:
         with open(root / "VERSION", encoding="utf-8") as handle:
@@ -989,8 +1039,48 @@ def version_text_problems(root=None, src="site/draft-src"):
     tree = parse_tree_version(version)
     if tree is None:
         raise RefusedPage("site version text: VERSION {!r} is neither X.Y.Z nor X.Y.Z{}".format(version, DEV_SUFFIX))
-    if tree[1] or tree[0] < _parse(VERSION_TEXT_FIRST):
+    return (not tree[1] and tree[0] >= _parse(VERSION_TEXT_FIRST)), version
+
+
+def skill_rows_state(root=None):
+    """(armed, version) for the self-test's Skill version rows (_skill_version_rows): which Skill sentence the
+    install details data carries in the tree at root (the repository when None), and for which version. On a
+    release VERSION it is version_text_state's: armed at or above VERSION_TEXT_FIRST, for VERSION. On a development
+    VERSION (X.Y.Z-dev) it follows the latest [[release]] of changelog.toml (the last entry of the array, as the
+    control strip reads it), whose cut wrote the sentence (RELEASING.md step 1) and which step 8's reopen leaves
+    in place: armed when that release is at or above VERSION_TEXT_FIRST, for that release, so a tree reopened
+    after the 1.1.1 cut expects the ruled sentence for the release it was cut at, not the $SKILL_VERSION token.
+    RefusedPage (cannot evaluate) when version_text_state refuses, or on a development VERSION when changelog.toml
+    cannot be read or parsed or its latest release has no bare X.Y.Z version."""
+    armed, version = version_text_state(root)
+    if not parse_tree_version(version)[1]:
+        return armed, version
+    root = ROOT if root is None else Path(root)
+    try:
+        with open(root / "changelog.toml", "rb") as handle:
+            log = tomllib.loads(handle.read().decode("utf-8"))
+    except (OSError, UnicodeError, RecursionError, MemoryError, ValueError) as exc:
+        raise RefusedPage("Skill version rows: cannot read changelog.toml ({}: {})".format(
+            type(exc).__name__, exc)) from exc
+    releases = log.get("release")
+    latest = releases[-1] if isinstance(releases, list) and releases else None
+    last = latest.get("version") if isinstance(latest, dict) else None
+    if not isinstance(last, str) or _parse(last) is None:
+        raise RefusedPage("Skill version rows: the latest [[release]] of changelog.toml has no bare X.Y.Z version "
+                          "beside development VERSION {}".format(version))
+    return _parse(last) >= _parse(VERSION_TEXT_FIRST), last
+
+
+def version_text_problems(root=None, src="site/draft-src"):
+    """Every way the aiqt.ai data files under root/src break the unified-version site text (check N4 above), as a
+    list of messages; empty on a development VERSION, on a release below VERSION_TEXT_FIRST, or when the text
+    holds. RefusedPage (cannot evaluate) when VERSION or a named data file cannot be read or parsed, or VERSION is
+    neither X.Y.Z nor X.Y.Z-dev."""
+    root = ROOT if root is None else Path(root)
+    armed, version = version_text_state(root)
+    if not armed:
         return []
+    tree = parse_tree_version(version)
     texts = {}
     for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
         try:
@@ -1003,6 +1093,10 @@ def version_text_problems(root=None, src="site/draft-src"):
         except (RecursionError, MemoryError, ValueError) as exc:
             raise RefusedPage("site version text: cannot parse {}/{} ({}: {})".format(
                 src, name, type(exc).__name__, exc)) from exc
+        if "$SKILL_VERSION" in raw:
+            # The token renders as the skill source's version (skill_version), so the text is judged as rendered.
+            live = skill_version(root)
+            raw, values = raw.replace("$SKILL_VERSION", live), values.replace("$SKILL_VERSION", live)
         texts[name] = (raw, values)
     problems = []
     ruled = VERSION_TEXT_SENTENCE.format(version)
@@ -1028,6 +1122,45 @@ def version_text_problems(root=None, src="site/draft-src"):
     if any(VERSION_TEXT_RETIRED_PHRASE.lower() in text.lower() for text in (details_raw, details_values)):
         problems.append("{}: still says the Skill {!r}".format(details_where, VERSION_TEXT_RETIRED_PHRASE))
     return problems
+
+
+_SKILL_VERSION_TOKEN_RE = r"The Skill carries its own version, ([^,<]+),"
+
+
+def _skill_version_rows(armed, version, source_version, page, data, rebuilt, changed, declared):
+    """The self-test's Skill version rows as (name, ok, detail), following the sentence the tree's state carries
+    (armed and version as skill_rows_state gives them). Before the 1.1.1 pack release (armed False) the install
+    details page renders the source's version through the $SKILL_VERSION token: the page names source_version,
+    the data carries the token and no typed number, a tree whose source names 9.8.7 rebuilds that page, and only
+    that page, with 9.8.7. From 1.1.1 on (armed True) the
+    cut has replaced that sentence with VERSION_TEXT_SENTENCE for VERSION (RELEASING.md step 1, required by
+    version_text_problems): the page and the data each carry it once and no longer say the retired phrase, and a
+    tree whose source names another version changes no page, while the details page still declares the source
+    (declared), which only widens what triggers its regeneration. page is the rendered details page, data its raw
+    data file, rebuilt the page built from the moved source, changed the pages that build changed."""
+    details = {"site/install/details/index.html"}
+    if not armed:
+        rendered = re.findall(_SKILL_VERSION_TOKEN_RE, page)
+        return [
+            ("skill-version/rendered-matches-source", rendered == [source_version], (rendered, source_version)),
+            ("skill-version/data-carries-token",
+             "carries its own version, $SKILL_VERSION," in data
+             and "carries its own version, {},".format(source_version) not in data, ""),
+            ("skill-version/pages-found", changed == declared == details, (sorted(changed), sorted(declared))),
+            ("skill-version/rebuilt-page-states-source", re.findall(_SKILL_VERSION_TOKEN_RE, rebuilt) == ["9.8.7"],
+             ""),
+        ]
+    ruled = VERSION_TEXT_SENTENCE.format(version)
+    retired = VERSION_TEXT_RETIRED_PHRASE.lower()
+    return [
+        ("skill-version/rendered-states-ruled-sentence", page.count(ruled) == 1 and retired not in page.lower(),
+         (page.count(ruled), ruled)),
+        ("skill-version/data-carries-ruled-sentence", data.count(ruled) == 1 and retired not in data.lower(),
+         (data.count(ruled), ruled)),
+        ("skill-version/pages-found-after-cut", changed == set() and declared == details,
+         (sorted(changed), sorted(declared))),
+        ("skill-version/rebuilt-page-keeps-ruled-sentence", rebuilt.count(ruled) == 1, ""),
+    ]
 
 
 def _c_control(site, doc, where):
@@ -1179,14 +1312,17 @@ def _c_picker(site, doc, where):
 
 
 def _c_family(site, doc, where):
-    spec = _need(doc, where, ("component", "family", "lbl", "heading", "verified"),
-                 ("intro", "steps", "after"))
+    # verified is optional: a section with no verified line renders none (the readability pass moves
+    # per-release test status off the install page; a dated result can still be shown when there is one).
+    spec = _need(doc, where, ("component", "family", "lbl", "heading"),
+                 ("verified", "intro", "steps", "after"))
     family = _text(spec, where, "family")
     if ID_RE.fullmatch(family) is None:
         raise RefusedPage("{}: {!r} is not a valid family id".format(where, family))
     parts = ['<p class="lbl sec">{}</p>'.format(_t(_text(spec, where, "lbl"))),
-             "<h2>{}</h2>".format(_inline(site, _text(spec, where, "heading"))),
-             '<p class="verified">{}</p>'.format(_inline(site, _text(spec, where, "verified")))]
+             "<h2>{}</h2>".format(_inline(site, _text(spec, where, "heading")))]
+    if "verified" in spec:
+        parts.append('<p class="verified">{}</p>'.format(_inline(site, _text(spec, where, "verified"))))
     if "intro" in spec:
         parts.append(_inline(site, _text(spec, where, "intro")))
     if "steps" in spec:
@@ -5114,6 +5250,20 @@ def _self_test_cases(fixture_root):
         '<section id="claude" data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2>H</h2>\n'
         '<p class="verified">Last verified 1 September 2026.</p>\n<p>I</p>\n'
         '<ol class="steps"><li><span>S1</span></li><li><span>S2</span></li></ol>\n</section>'), family)
+    unverified = rendered('component = "family"\nfamily = "claude"\nlbl = "Claude"\nheading = "H"\n'
+                          'intro = "<p>I</p>"\n')
+    expect("component/family-without-verified", unverified == (
+        '<section id="claude" data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2>H</h2>\n'
+        '<p>I</p>\n</section>'), unverified)
+    # Every family entry of the live install details data renders as it stands: those entries carry no verified
+    # line. Red when verified is required again ("missing key(s) verified"), or when a family entry cannot render.
+    with open(ROOT / "site/draft-src/install-details.toml", "rb") as handle:
+        details_body = tomllib.loads(handle.read().decode("utf-8")).get("body", [])
+    details_families = [accepted("component/family-live-details-render", _c_family, site, entry,
+                                 "site/draft-src/install-details.toml.body[{}]".format(index))
+                        for index, entry in enumerate(details_body, 1) if entry.get("component") == "family"]
+    expect("component/family-live-details-render", details_families != [] and all(details_families),
+           len(details_families))
     download = rendered('component = "download"\nlabel = "The skill"\nhref = "https://example.com/x.zip"\n'
                         'filename = "x.zip"\nsize = "zip, version 1"\nhtml = "D"\n')
     expect("component/download", download == (
@@ -6466,12 +6616,15 @@ def _self_test_cases(fixture_root):
     expect("stray/tree-clean", stray_outputs(ROOT) == [], stray_outputs(ROOT))
 
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-selftest-") as tmp:
-        # run() counts the hooks of the tree it is given, so the tree carries the live hooks manifest.
+        # run() counts the hooks of the tree it is given and reads its skill version, so the tree carries the
+        # live hooks manifest and the live skill source.
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
         # The register's inputs (the ledger's whole input set) are not copied; the tree's register counts
         # are seeded with the live tree's (enforcement_counts keeps one result per tree).
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         # The quote and conditions components read the tree too, so it carries the live quote inputs; run()
         # checks the links and named paths against it, so it carries the live root's other files.
         _copy_quote_inputs(tmp)
@@ -6649,6 +6802,9 @@ def _self_test_cases(fixture_root):
         # The register's inputs (the ledger's whole input set) are not copied to this tree; its register
         # counts are the live tree's, so only the hook count differs between the 2 builds.
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
+        # The live skill source, unchanged, so only the hook count differs from the live build.
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         _copy_quote_inputs(tmp)
         _copy_kept_inputs(tmp)
         recounted = build(tree=tmp)
@@ -6675,6 +6831,9 @@ def _self_test_cases(fixture_root):
         os.makedirs((where / HOOKS_SOURCE).parent)
         shutil.copyfile(ROOT / HOOKS_SOURCE, where / HOOKS_SOURCE)
         _ENFORCEMENT_CACHE[str(where.resolve())] = enforcement_counts()
+        # The install details page reads the skill source of the tree it is built for ($SKILL_VERSION).
+        os.makedirs((where / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, where / SKILL_SOURCE)
         _copy_quote_inputs(where, skip)
         _copy_kept_inputs(where)
         if extra:
@@ -7215,6 +7374,116 @@ def _self_test_cases(fixture_root):
            and all(set(ENFORCEMENT_SOURCES) <= set(entry["sources"]) for entry in GENSRC_OUTPUTS
                    if entry["target"] in token_pages),
            (token_pages, declaring))
+
+    # The Skill version (owner ruling "Generate from manifest"): before the 1.1.1 pack release the install details
+    # page states the skill version only through the $SKILL_VERSION token, and the rendered number is the meta
+    # version of SKILL_SOURCE, read here on its own (a plain read and gen_skill's parser), not through
+    # skill_version. Red when the rendered version differs from the source, when the data file types a number
+    # instead of the token, or when the page entry stops declaring SKILL_SOURCE. From the 1.1.1 pack release on
+    # (skill_rows_state armed), RELEASING.md step 1 replaces that sentence with the ruled sentence, which
+    # version_text_problems requires, so these rows follow the sentence the cut writes (_skill_version_rows):
+    # the page and the data carry the ruled sentence once, for VERSION on a release tree and for the latest
+    # release on a tree step 8 has reopened, and the page no longer follows the source.
+    import gen_skill
+    with open(ROOT / SKILL_SOURCE, encoding="utf-8") as handle:
+        source_version = gen_skill.parse_source_text(handle.read())["meta"]["version"]
+    armed, tree_version = skill_rows_state()
+    details_page = live_outputs["site/install/details/index.html"]
+    expect("skill-version/live-reader-matches-source", skill_version() == source_version,
+           (skill_version(), source_version))
+    with open(ROOT / "site/draft-src/install-details.toml", encoding="utf-8") as handle:
+        details_data = handle.read()
+    expect("skill-version/page-declares-source",
+           any(entry["target"] == "site/install/details/index.html" and SKILL_SOURCE in entry["sources"]
+               for entry in GENSRC_OUTPUTS))
+    expect("skill-version/no-unrendered-token",
+           not any("$SKILL_VERSION" in text for text in live_outputs.values()))
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-skill-version-") as tmp:
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        with open(ROOT / SKILL_SOURCE, encoding="utf-8") as handle:
+            moved = handle.read().replace("version: {}\n".format(source_version), "version: 9.8.7\n", 1)
+        with open(Path(tmp) / SKILL_SOURCE, "w", encoding="utf-8") as handle:
+            handle.write(moved)
+        expect("skill-version/token-follows-source",
+               _inline({"base": "/", "tree": tmp}, "v $SKILL_VERSION.") == "v 9.8.7.",
+               _inline({"base": "/", "tree": tmp}, "v $SKILL_VERSION."))
+        # A tree whose skill source names another version rebuilds the install details page, and only that
+        # page, with that version; so every page whose bytes follow the source is the one entry declaring it.
+        os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
+        shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
+        # The register's inputs are not copied to this tree; its register counts are seeded with the live tree's.
+        _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
+        # The quote and conditions components and the kept live paths are read from the tree too.
+        _copy_quote_inputs(tmp)
+        _copy_kept_inputs(tmp)
+        rebuilt = build(tree=tmp)
+        skill_changed = {target for target, text in live_outputs.items() if rebuilt.get(target) != text}
+        skill_declared = {entry["target"] for entry in GENSRC_OUTPUTS if SKILL_SOURCE in entry["sources"]}
+        for name, ok, detail in _skill_version_rows(
+                armed, tree_version, source_version, details_page, details_data,
+                rebuilt.get("site/install/details/index.html", ""), skill_changed, skill_declared):
+            expect(name, ok, detail)
+        # The rows follow the sentence the cut writes, in both states, and each state's rows are red on the other
+        # state's sentence: the kept pre-1.1.1 sentence at a 1.1.1 release (which the build also refuses) and the
+        # ruled sentence on a development tree. Fixtures, so both states are judged whatever the live tree's is.
+        details_target = {"site/install/details/index.html"}
+        token_data = "html = '''The Skill carries its own version, $SKILL_VERSION, the number in its file name.'''\n"
+        token_page = "<p>The Skill carries its own version, 1.0.6, the number in its file name.</p>"
+        token_rebuilt = token_page.replace("1.0.6", "9.8.7")
+        ruled = VERSION_TEXT_SENTENCE.format("1.1.1")
+        ruled_data = "html = '''Do not unzip it. {}'''\n".format(ruled)
+        ruled_page = "<p>Do not unzip it. {}</p>".format(ruled)
+
+        def _all_ok(rows):
+            return all(ok for _name, ok, _detail in rows)
+        expect("skill-version/rows-follow-the-cut-sentence",
+               _all_ok(_skill_version_rows(False, "1.1.1-dev", "1.0.6", token_page, token_data, token_rebuilt,
+                                           details_target, details_target))
+               and _all_ok(_skill_version_rows(True, "1.1.1", "1.1.1", ruled_page, ruled_data, ruled_page,
+                                               set(), details_target))
+               and not _all_ok(_skill_version_rows(True, "1.1.1", "1.1.1", token_page, token_data, token_rebuilt,
+                                                   details_target, details_target))
+               and not _all_ok(_skill_version_rows(False, "1.1.1-dev", "1.0.6", ruled_page, ruled_data,
+                                                   ruled_page, set(), details_target)))
+
+        # The state the rows follow (skill_rows_state), from a fixture VERSION and changelog.toml: a tree step 8
+        # has reopened after the 1.1.1 cut (VERSION 1.1.2-dev, latest release 1.1.1) still carries the ruled
+        # sentence that cut wrote, so its rows expect it for 1.1.1 and pass on the ruled page and data. Red if the
+        # rows follow version_text_state again, which reads every development VERSION as before the cut. A
+        # development tree before that cut (latest release 1.0.5), a 1.1.1 release tree and a 1.0.5 release tree
+        # keep their states, and a development tree whose latest release has no version cannot be evaluated.
+        def rows_state(version_text, changelog_text):
+            with tempfile.TemporaryDirectory(prefix="gen-draft-site-rows-state-") as state_tmp:
+                (Path(state_tmp) / "VERSION").write_text(version_text, encoding="utf-8")
+                (Path(state_tmp) / "changelog.toml").write_text(changelog_text, encoding="utf-8")
+                return skill_rows_state(state_tmp)
+
+        cut_111 = '[[release]]\nversion = "1.0.5"\ndate = "2026-09-18"\n\n[[release]]\nversion = "1.1.1"\n'
+        reopened = accepted("skill-version/reopened-tree-follows-last-cut", rows_state, "1.1.2-dev\n",
+                            cut_111 + '\n[unreleased]\nversion = "1.1.2"\n')
+        expect("skill-version/reopened-tree-follows-last-cut",
+               reopened == (True, "1.1.1") and _all_ok(_skill_version_rows(
+                   *reopened, "1.1.2", ruled_page, ruled_data, ruled_page, set(), details_target)), reopened)
+        states = [accepted("skill-version/row-states-kept", rows_state, version_text, changelog_text)
+                  for version_text, changelog_text in (
+                      ("1.1.1-dev\n", '[[release]]\nversion = "1.0.5"\n\n[unreleased]\nversion = "1.1.1"\n'),
+                      ("1.1.1\n", cut_111), ("1.0.5\n", '[[release]]\nversion = "1.0.5"\n'))]
+        expect("skill-version/row-states-kept",
+               states == [(False, "1.0.5"), (True, "1.1.1"), (False, "1.0.5")], states)
+        refused("skill-version/reopened-tree-without-release-version-refused", rows_state, "1.1.2-dev\n",
+                '[[release]]\ndate = "2026-12-01"\n\n[unreleased]\nversion = "1.1.2"\n')
+        # The live rows above take that state too: red if they read version_text_state's, which on a development
+        # tree names VERSION, not the latest release.
+        expect("skill-version/live-rows-follow-skill-rows-state", (armed, tree_version) == skill_rows_state(),
+               (armed, tree_version))
+        # A rendered version that differs from the source turns the comparison red.
+        stale = details_page.replace("carries its own version, {},".format(source_version),
+                                     "carries its own version, 9.8.7,")
+        expect("skill-version/differing-render-red",
+               re.findall(r"The Skill carries its own version, ([^,<]+),", stale) != [source_version])
+        with open(Path(tmp) / SKILL_SOURCE, "w", encoding="utf-8") as handle:
+            handle.write(moved.replace("version: 9.8.7\n", "version: 1.0\n", 1))
+        refused("skill-version/not-x-y-z-refused", skill_version, tmp)
     for name, text, want in (
             ("hooks/count-claude-code-only", '[[hook]]\nplatform = "claude-code"\n[[hook]]\nplatform = "claude-code"\n'
              '[[hook]]\nplatform = "other"\n', 2),
@@ -7469,6 +7738,9 @@ def _self_test_cases(fixture_root):
             handle.write('[[hook]]\nplatform = "claude-code"\n' * (live_hooks + 1))
         # The register's inputs are not copied to this tree; its register counts are seeded with the live tree's.
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
+        # The install details page also reads the skill source of the tree it is built for.
+        os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
+        shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         _copy_quote_inputs(tmp)
         _copy_link_inputs(tmp)
         with contextlib.redirect_stdout(io.StringIO()):
@@ -7735,7 +8007,12 @@ def _self_test_cases(fixture_root):
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
           "a symbolically linked parent directory there refused, each layer of the read driven on its "
-          "own, and its descriptor closed once), no page data file of either site typing a number (digits or a number word) "
+          "own, and its descriptor closed once), the Skill version on the install details page rendered "
+          "from the meta version of the skill source (a render differing from the source, a typed number, "
+          "a page entry not declaring the source or a version that is not X.Y.Z red) before the 1.1.1 pack "
+          "release and, from it on, the ruled sentence the cut writes (each state's rows red on the other "
+          "state's sentence), "
+          "no page data file of either site typing a number (digits or a number word) "
           "with at most 4 words before \"hooks\" once TOML escapes and HTML character references are "
           "decoded, --check exit codes, the register rows with their flips, each source dropped from every "
           "control-strip, hook-count and mappings page entry, the carriers read from decoded "
