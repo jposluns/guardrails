@@ -1597,9 +1597,11 @@ def _config_poison_fixture(base):
 # alone taken after the account (its own comment), fed to the SIZING formula and capped, and the
 # opf/tools/_opf_adopt_apply.py --self-test entry, whose MEASURED figures are later config-lane
 # runs of that member beside two runs of the hooks member (its own comment), fed to the SIZING
-# formula and capped, and the tools/gen_rules.py --self-test entry, whose MEASURED figures are
+# formula and capped, the tools/gen_rules.py --self-test entry, whose MEASURED figures are
 # standalone runs and one later config-lane run of that member alone (its own comment), the lane
-# run fed to the SIZING formula.
+# run fed to the SIZING formula, and the tools/check_release_delta.py --self-test entry, whose
+# later MEASURED figures are standalone runs taken after the account (its own comment), the one
+# wall time among them fed to the SIZING formula and capped.
 #
 # CONFIG_MEMBER_BOUND_DEFAULT is a DELIBERATE SHORTER DEADLINE, not a bound sized above every
 # member's own end-to-end budget. Budgets the members grant themselves, READ FROM SOURCE (not
@@ -1620,7 +1622,8 @@ def _config_poison_fixture(base):
 # opf-closure-a to opf-closure-e entries (each but the six tools/check_opf_standalone_closure.py
 # --self-test --ci-job entries, the child-status-coverage-selftest entry, the gen_rules.py
 # --self-test entry, the tools/check_release_cut.py --self-test --red-on-revert entry, the
-# tools/selftest_aiqt_hooks.py entry and the opf/tools/_opf_adopt_apply.py --self-test entry is
+# tools/check_release_delta.py --self-test entry, the tools/selftest_aiqt_hooks.py entry and the
+# opf/tools/_opf_adopt_apply.py --self-test entry is
 # sized from config-lane runs MEASURED on this host, see SIZING; those six are set above their
 # members' worst cases READ FROM SOURCE, see their shared comment, the
 # child-status-coverage-selftest entry from standalone runs and the gen_rules.py entry from a
@@ -1628,15 +1631,18 @@ def _config_poison_fixture(base):
 # entry from standalone runs with a stated margin,
 # deliberately below the worst case over named terms that its own comment gives, the
 # selftest_aiqt_hooks.py entry from later config-lane runs by the SIZING formula, capped at 5700 s
-# since the formula gives more than 5766 s, see its own comment, and the _opf_adopt_apply.py entry
+# since the formula gives more than 5766 s, see its own comment, the check_release_delta.py entry
+# from a later standalone run by the SIZING formula, capped at 5700 s for the same reason, see its
+# own comment, and the _opf_adopt_apply.py entry
 # from later config-lane runs by the SIZING formula, capped at 3900 s since the closure gate
 # refuses an entry for that command above 4026 s while no floor row (_LEG_BOUND_FLOOR_S) raises
 # its opf-adopt-apply-selftest leg, see its own comment); each other entry stays a deliberate
 # shorter deadline relative to the member's self-granted budget, yet each formula-sized entry is
 # sized above the member's measured runs (lane runs, or standalone runs for the
-# child-status-coverage-selftest entry) so that the member finishes under the
-# load the SIZING factor covers, but for the two capped entries, selftest_aiqt_hooks.py and
-# _opf_adopt_apply.py, which cover less (their own comments); reaching a bound stays
+# child-status-coverage-selftest and check_release_delta.py entries) so that the member finishes
+# under the load the SIZING factor covers, but for the three capped entries,
+# selftest_aiqt_hooks.py, check_release_delta.py and _opf_adopt_apply.py, which cover less (their
+# own comments); reaching a bound stays
 # cannot-evaluate, attributed to the bound, never a FAIL of that member and never a pass, because
 # this lane owns no member's verdict.
 # Raising those five entries does not keep a config lane inside its CI job's 21600 s limit (their
@@ -1794,9 +1800,28 @@ CONFIG_MEMBER_BOUNDS = {
     # MEASURED lane times (see SIZING): 265.55 s, 259.96 s, 257.71 s (whole roster) and 261.91 s
     # (malformed). ESTIMATED: 265.55 * 20 / 3 = 1770.3, so 1800 s.
     ("opf/tools/_opf_adopt_observe.py", "--self-test"): 1800,
-    # MEASURED lane times (see SIZING): 214.08 s, 243.45 s and 189.62 s (whole roster); the
-    # malformed lane excludes this member. ESTIMATED: 243.45 * 20 / 3 = 1623.0, so 1800 s.
-    ("tools/check_release_delta.py", "--self-test"): 1800,
+    # Sized outside SIZING, by its formula capped below 5766 s (see CHOICE), on the maintainer's
+    # ruling of 2026-12-13 to raise this bound now and park the self-test's speed-up work until
+    # after the 1.1.1 release. The account's MEASURED lane times (see SIZING): 214.08 s, 243.45 s
+    # and 189.62 s (whole roster); the malformed lane excludes this member. They sized the earlier
+    # entry, 243.45 * 20 / 3 = 1623.0, so 1800 s, which the member's self-test has since outgrown,
+    # so that the config lanes reached it; no entry is sized from them now. No config-lane time of
+    # this member since the account is known, so its later standalone runs are fed to the formula,
+    # as for the child-status-coverage-selftest entry.
+    # MEASURED (one standalone run at each commit below, dated as recorded, nice 10, other load
+    # present, no load figure recorded; CPU is user plus sys from /usr/bin/time; each exited 0):
+    # 2026-10-12 18cde3a0 377 s CPU, 2026-10-19 a6d31eff8 805 s, 2026-10-31 6671928f7 1002 s,
+    # 2026-11-12 2bc5a08c1 1151 s, 2026-11-20 7f7a7e325 1752 s, 2026-11-25 8e01d613e 1817 s, and
+    # 0b17a2fc0 1957 s CPU and 1996 s wall. Only that last run has a wall time, so it alone is fed
+    # to the formula; CPU times are not wall times and none is fed to it.
+    # REPORTED, not reproduced here (2026-11-26): standalone runs of 1866.6 s, 1895.5 s and
+    # 1984.8 s wall. REPORTED times are not fed to the formula (SIZING).
+    # ESTIMATED: 1996 * 20 / 3 = 13306.7, so 13500 s by the formula; that is above 5766 s, which no
+    # entry but opf-closure-a to opf-closure-e may pass (CHOICE), so the entry is 5700 s, the
+    # largest multiple of 300 s below 5766 s. That is about 2.86 times the slowest run known
+    # (5700 / 1996 = 2.856), not the formula's 20 / 3, so this entry covers less load growth than
+    # the formula-sized entries do; reaching it stays cannot-evaluate.
+    ("tools/check_release_delta.py", "--self-test"): 5700,
     # MEASURED lane times (see SIZING): 207.87 s, 220.76 s, 229.02 s (whole roster) and 219.70 s
     # (malformed). ESTIMATED: 229.02 * 20 / 3 = 1526.8, so 1800 s.
     ("opf/tools/check_opf_init.py", "--self-test"): 1800,
@@ -2209,6 +2234,9 @@ SIZING_LATER_MEASURED = {
     ("tools/gen_rules.py", "--self-test"): (
         "Combined config-lane run (2026-11-17, 163.69 s) and standalone runs (slowest 159.09 s):"
         " see this member's CONFIG_MEMBER_BOUNDS comment."),
+    ("tools/check_release_delta.py", "--self-test"): (
+        "Standalone runs at seven commits, one wall time (1996 s at 0b17a2fc0), no config-lane time"
+        " since the account known: see this member's CONFIG_MEMBER_BOUNDS comment."),
 }
 # After the process-group kill: the bounded drain of output still held by a descendant that left
 # the group (setsid or setpgid), the bounded reap of the leader, and the bounded wait for the group

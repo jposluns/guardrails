@@ -2566,7 +2566,7 @@ def _member_bound_checks(roster):
           [["measured member outside the sizing account: {!r}".format(later_probe)],
            ["malformed-lane measurement outside SIZING_MEASURED: {!r}".format(secrets)]])
 
-    overrides = {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 1800,
+    overrides = {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 5700,
                  opf_init: 1800, closure_a: 13500, closure_b: 10800, closure_c: 8100,
                  closure_d: 9900, closure_e: 9600, closure_f: 3600, coverage_suite: 5400,
                  release_cut: 2700, aiqt_hooks: 5700, adopt_apply: 3900, gen_rules: 1200}
@@ -2595,7 +2595,7 @@ def _member_bound_checks(roster):
             _run_config_member(member, {})
     check("config/member-bound-reaches-run", handed,
           [(" ".join(record), 5100), (" ".join(opf_selftest), 3600),
-           (" ".join(adopt_observe), 1800), (" ".join(release_delta), 1800),
+           (" ".join(adopt_observe), 1800), (" ".join(release_delta), 5700),
            (" ".join(opf_init), 1800), (" ".join(closure_a), 13500), (" ".join(closure_b), 10800),
            (" ".join(closure_c), 8100), (" ".join(closure_d), 9900), (" ".join(closure_e), 9600),
            (" ".join(closure_f), 3600), (" ".join(coverage_suite), 5400),
