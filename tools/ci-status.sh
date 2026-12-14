@@ -77,7 +77,14 @@
 #                                                   # on a further commit is not compared, and no
 #                                                   # successful run listed after the first such run
 #                                                   # is accepted (THE TREE MATCH)
-#   tools/ci-status.sh --main-health                # main's own health: exit 0 only when the newest
+#   tools/ci-status.sh --match-tree --train-base BRANCH [...]
+#                                                   # the same, but a successful run counts only when
+#                                                   # it is a first attempt and
+#                                                   # a push run on BRANCH or a pull_request run
+#                                                   # from a merge-train-* branch of this repository
+#                                                   # whose recorded pull request targets BRANCH (THE
+#                                                   # TRAIN BASE, under THE TREE MATCH)
+#   tools/ci-status.sh --main-health             # main's own health: exit 0 only when the newest
 #                                                   # completed push run of .github/workflows/quality.yml
 #                                                   # on main concluded success, 1 when it did not, 2
 #                                                   # when none is listed in the window or a read fails
@@ -148,8 +155,9 @@ set -uo pipefail
 # the caller believes is in force. --require-workflow without --require-base is refused too, so
 # the workflow file a plain read requires is always quality.yml. --head and --require-job-success
 # take a value the same way, validated as it is consumed; --head and --match-tree are refused when
-# repeated, and so is a --require-job-success naming a job already named. --head and
-# --require-job-success are accepted only with --match-tree, and --match-tree refuses a positional rev
+# repeated, and so is a --require-job-success naming a job already named. --train-base takes a value
+# the same way and is refused when repeated. --head, --require-job-success and --train-base are
+# accepted only with --match-tree, and --match-tree refuses a positional rev
 # (its rev is taken through --head only), --wait, --require-base and --require-workflow, so no option
 # is ever silently ignored. --pr and --require-status take a value the same way, are refused when
 # repeated, are accepted only together, and are refused with --match-tree; a --pr value must be a
@@ -164,6 +172,7 @@ REQUIRE_BASE_SET=0
 MATCH_TREE=0
 HEAD_SET=0
 REQUIRE_JOBS=()
+TRAIN_BASE=""
 MAIN_HEALTH=0
 MERGE_COMMIT=""
 # THE API HOST. Without --api-host, gh picks the host of every gh api call (see the RESIDUAL at THE
@@ -175,7 +184,9 @@ MERGE_COMMIT=""
 # diagnostic (exit 2, before any read) lists --api-host github.com among the supported options whether
 # or not --api-host was given, so its text differs from the text before --api-host existed; its exit
 # code and the absence of any read are unchanged. It is the one printed message whose text changed for a
-# call that does not give --api-host.
+# call that does not give --api-host. The same holds for --train-base BRANCH, which that diagnostic
+# also lists, and for the refusal of --head, --require-job-success or --train-base without
+# --match-tree, whose text now names --train-base too.
 API_HOST=""
 GH_API_HOST_ARGS=()
 # The workflow FILE whose completed successful run every read of a commit's own runs demands (a
@@ -271,6 +282,12 @@ for arg in "$@"; do
       fi
       API_HOST="$arg"
       GH_API_HOST_ARGS=(--hostname "$API_HOST")
+    elif [ "$option" = "--train-base" ]; then
+      if [ -n "$TRAIN_BASE" ]; then
+        printf 'ERROR: --train-base is given more than once; a repeated option is refused rather than read last-wins.\n' >&2
+        exit 2
+      fi
+      TRAIN_BASE="$arg"
     else
       for job in "${REQUIRE_JOBS[@]}"; do
         if [ "$job" = "$arg" ]; then
@@ -306,7 +323,8 @@ for arg in "$@"; do
       ;;
     --merge-commit) EXPECT_VALUE="--merge-commit" ;;
     --api-host) EXPECT_VALUE="--api-host" ;;
-    -*) printf 'ERROR: unknown option %s (only --wait, --require-base BRANCH, --require-workflow PATH, --match-tree, --head REV, --require-job-success NAME, --pr N, --require-status CONTEXT, --main-health, --merge-commit SHA and --api-host github.com are supported).\n' "$arg" >&2; exit 2 ;;
+    --train-base) EXPECT_VALUE="--train-base" ;;
+    -*) printf 'ERROR: unknown option %s (only --wait, --require-base BRANCH, --require-workflow PATH, --match-tree, --head REV, --require-job-success NAME, --train-base BRANCH, --pr N, --require-status CONTEXT, --main-health, --merge-commit SHA and --api-host github.com are supported).\n' "$arg" >&2; exit 2 ;;
     *)
       if [ "$SHA_IN_SET" -eq 1 ]; then
         printf 'ERROR: more than one rev was given; a repeated rev is refused rather than read last-wins.\n' >&2
@@ -328,6 +346,7 @@ if [ -n "$EXPECT_VALUE" ]; then
     --merge-commit) label="merge commit id" ;;
     --api-host) label="API host" ;;
   esac
+  # --train-base keeps the default label, "branch name".
   printf 'ERROR: %s needs a %s and none was given.\n' "$EXPECT_VALUE" "$label" >&2
   exit 2
 fi
@@ -340,9 +359,9 @@ if [ -n "$MERGE_COMMIT" ] && [ "$MAIN_HEALTH" -ne 1 ]; then
 fi
 if [ "$MAIN_HEALTH" -eq 1 ]; then
   if [ "$SHA_IN_SET" -eq 1 ] || [ -n "$WAIT" ] || [ "$MATCH_TREE" -eq 1 ] || [ "$HEAD_SET" -eq 1 ] ||
-      [ "${#REQUIRE_JOBS[@]}" -ne 0 ] || [ "$REQUIRE_BASE_SET" -eq 1 ] ||
+      [ "${#REQUIRE_JOBS[@]}" -ne 0 ] || [ "$REQUIRE_BASE_SET" -eq 1 ] || [ -n "$TRAIN_BASE" ] ||
       [ "$REQUIRE_WORKFLOW_SET" -eq 1 ] || [ -n "$PR_NUMBER" ] || [ -n "$REQUIRE_STATUS" ]; then
-    printf 'ERROR: --main-health is a separate read of main; a positional rev, --wait, --match-tree, --head, --require-job-success, --require-base, --require-workflow, --pr and --require-status are refused with it (its post-merge wait is --merge-commit SHA).\n' >&2
+    printf 'ERROR: --main-health is a separate read of main; a positional rev, --wait, --match-tree, --head, --require-job-success, --train-base, --require-base, --require-workflow, --pr and --require-status are refused with it (its post-merge wait is --merge-commit SHA).\n' >&2
     exit 2
   fi
 fi
@@ -396,8 +415,8 @@ if [ "$MATCH_TREE" -eq 1 ]; then
     printf 'ERROR: --match-tree is a separate read; --wait, --require-base and --require-workflow are refused with it.\n' >&2
     exit 2
   fi
-elif [ "$HEAD_SET" -eq 1 ] || [ "${#REQUIRE_JOBS[@]}" -ne 0 ]; then
-  printf 'ERROR: --head and --require-job-success are accepted only with --match-tree.\n' >&2
+elif [ "$HEAD_SET" -eq 1 ] || [ "${#REQUIRE_JOBS[@]}" -ne 0 ] || [ -n "$TRAIN_BASE" ]; then
+  printf 'ERROR: --head, --require-job-success and --train-base are accepted only with --match-tree.\n' >&2
   exit 2
 fi
 if [ "$REQUIRE_WORKFLOW_SET" -eq 1 ] && [ "$REQUIRE_BASE_SET" -ne 1 ]; then
@@ -1765,8 +1784,23 @@ pr_probe() {
 # page bound, one on a head commit past the commit bound (always listed after any run that passes), or
 # one a page shift between page reads skips, does not stop a pass. A run a page shift repeats is read
 # again (its commit tree once), and a run listed once as a candidate and once as a veto is a veto.
+# THE TRAIN BASE (--train-base BRANCH, accepted only with --match-tree, refused when repeated). Under
+# it a completed successful run is a candidate only when the runs listing records it with .run_attempt
+# exactly 1 (a run that was re-run is never a candidate, since an earlier attempt that failed is not
+# listed) and as either a push run whose .head_branch is BRANCH, or a pull_request run whose
+# .head_branch begins merge-train-, whose .head_repository.full_name equals its
+# .repository.full_name, and whose recorded .pull_requests holds an entry whose base.ref is BRANCH and
+# whose head.ref is that .head_branch (the record THE BASE-BRANCH REQUIREMENT reads, with the same
+# disclosed residual that its being stored, never rewritten, is observed behaviour). Any other
+# successful run, and one whose fields are absent or of another type, is neither a candidate nor a
+# veto; a completed run that did not succeed is a veto whatever its event, branch or attempt, as
+# without the option. That the listing carries .run_attempt and the head and base repository fields
+# is GitHub's documented run record, not verified live here; a record without them is never a
+# candidate, so the read refuses (the full suite runs). Without --train-base every completed
+# successful non-advisory run of the file is a candidate, as before.
 # NOT CHECKED (disclosed): a pull_request run tested the merge of its head into its base, not its head
-# alone; the two trees are equal only when the base was an ancestor of the head when the run ran. The
+# alone; the two trees are equal only when the base was an ancestor of the head when the run ran
+# (--train-base narrows the base to BRANCH but does not test that ancestry). The
 # listing shows each run's latest attempt only, so a failed earlier attempt of a run later re-run to
 # success is not seen (the read of a commit above has the same limit).
 # PERMISSIONS: the runs and jobs reads need Actions: Read; the commit read is expected to need
@@ -1816,6 +1850,24 @@ def malformed_jobs_page:
   or ((.jobs | type) != "array")
   or ((.jobs | length) > 100)
   or any(.jobs[]; malformed_job);
+def train_evidence($branch):
+  ($branch == "")
+  or ((.run_attempt == 1)
+      and (((.event == "push") and (.head_branch == $branch))
+           or ((.event == "pull_request")
+               and ((.head_branch | type) == "string")
+               and (.head_branch | startswith("merge-train-"))
+               and ((.head_repository | type) == "object")
+               and ((.repository | type) == "object")
+               and ((.repository.full_name | type) == "string")
+               and (.head_repository.full_name == .repository.full_name)
+               and ((.pull_requests | type) == "array")
+               and (.head_branch as $head_branch
+                    | any(.pull_requests[];
+                          (type == "object")
+                          and ((.base | type) == "object") and (.base.ref == $branch)
+                          and ((.head | type) == "object")
+                          and (.head.ref == $head_branch))))));
 if $mode == "runs" then
   if (length != 1) or (.[0] | malformed_page) then
     error("malformed workflow-runs response")
@@ -1827,6 +1879,7 @@ if $mode == "runs" then
       (.workflow_runs[]
        | select((.path == $require_workflow) and (.status == "completed")
                 and (.event != "schedule") and (.event != "workflow_dispatch"))
+       | select((.conclusion != "success") or train_evidence($train_base))
        | [(if .conclusion == "success" then "pass" else "veto" end), (.id | tostring), .head_sha,
           (.conclusion // "-")]
        | @tsv)
@@ -1865,7 +1918,7 @@ end'
 # $2, the commit asked for, is read only in "commit" mode.
 tree_jq() {
   jq -s -r --arg mode "$1" --arg commit_sha "${2:-}" --arg require_workflow "$REQUIRE_WORKFLOW" \
-    "$CI_STATUS_TREE_JQ" --args "${REQUIRE_JOBS[@]}"
+    --arg train_base "$TRAIN_BASE" "$CI_STATUS_TREE_JQ" --args "${REQUIRE_JOBS[@]}"
 }
 
 match_tree_error() {
@@ -1952,6 +2005,9 @@ match_tree() {
     if [ "${#unresolved[@]}" -ne 0 ]; then
       window+=", and no successful run listed after the first of them is accepted"
     fi
+  fi
+  if [ -n "$TRAIN_BASE" ]; then
+    window+="; successful runs counted: only a first attempt of a push run on ${TRAIN_BASE} or of a merge-train-* pull_request run of this repository recorded as targeting ${TRAIN_BASE} (THE TRAIN BASE)"
   fi
   # A later pass never erases an earlier failure: a veto anywhere in the pages read whose head commit's
   # tree is known and is this tree refuses the read, and this scan ends before any success counts.

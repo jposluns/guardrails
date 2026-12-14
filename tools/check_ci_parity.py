@@ -201,10 +201,24 @@ if: HEAVY_JOB_IF_LINE, and a job-level if: on any job but the Quality gates
 job of quality.yml (whose always() the REQUIRED STATUS rule holds) is accepted
 only as that exact
 line with no continuation line, and only on a HEAVY_JOBS job of quality.yml:
-those jobs run on a push and on a pull request whose head is a merge-train-*
-branch of this repository, and are skipped on every other pull request, which
+those jobs run on a push unless the push dedupe proves its tree, on a
+workflow_dispatch or schedule run of refs/heads/main, and on a pull request
+whose head is a merge-train-* branch of this repository unless the site fast
+lane reads it as site-only, and are skipped on every other pull request, which
 Quality gates reads as not success, so such a pull request merges only by
-riding a train. The if: value is read whole: every non-blank, non-comment line
+riding a train. The push dedupe: the scope job is pinned line for line
+(SCOPE_JOB), its dedupe step included (PUSH_DEDUPE_STEP: right after the
+decision, it extracts the base tree's copy of tools/ci-status.sh and runs the
+tree read PUSH_DEDUPE_MATCH_LINE, which names --train-base main, --api-host
+github.com and every heavy job's name); the lines the generic grammar would
+refuse in that job are admitted only there (SCOPE_DECIDE_RUN_LINES, in the
+scope job of quality.yml only); each HEAVY_JOBS job present must carry exactly
+its HEAVY_JOB_NAMES name, and byte-canon-matrix exactly the
+BYTE_CANON_MATRIX_STRATEGY block (a missing block included) and
+BYTE_CANON_MATRIX_RUNS_ON, so the legs and names the read requires are the
+workflow's; each departure is a lane finding. This rule compares text; what
+the read establishes is stated at THE TREE MATCH in tools/ci-status.sh. The
+if: value is read whole: every non-blank, non-comment line
 deeper than the key before the job's next property is a continuation line,
 which YAML folds into the condition. Each HEAVY_COMMANDS member (the expensive
 suites, pinned by full identity) is bound to the conditioned jobs: found in
@@ -776,7 +790,7 @@ REQUIRED_STATUS_JOB = (
     '          if [ -n "$heavy" ]; then',
     '            echo "Quality gates: FAILED, a heavy job must conclude '
     'success, or be skipped only in a site-only merge-train pull request '
-    'of this repository or on a push whose tree a train run proved"',
+    'of this repository or on a push whose tree the push dedupe read proved"',
     "            exit 1",
     "          fi",
     '          echo "Quality gates: PASS, every needed job concluded as '
@@ -808,8 +822,10 @@ CONCURRENCY_BLOCK = (
 # (every changed path in the site allowlist), the heavy job is skipped and
 # Quality gates passes that one skip; on a push the scope job always emits
 # site_only=false. The push dedupe adds the trailing needs.scope.outputs.proven
-# condition: on a push whose tree a completed train run already proved, every
-# heavy job concluding success there (PUSH_DEDUPE_MATCH_LINE), the scope job
+# condition: on a push whose tree the push dedupe read proved (a completed
+# successful merge-train-* pull_request run targeting main, or push run of main,
+# on a commit with that tree, every heavy job concluding success there, and the
+# other conditions of PUSH_DEDUPE_MATCH_LINE and THE TREE MATCH), the scope job
 # writes proven=true and the heavy job is skipped; on any other push, and on
 # every other event, it writes proven=false and the heavy job runs. Each heavy
 # job must carry needs: scope, and the scope job must be present, or the
@@ -833,8 +849,9 @@ HEAVY_JOBS = frozenset({
 })
 
 # The push dedupe (module docstring, LANES). Each heavy job's name: as written in
-# quality.yml, held there by the lane rule, and the byte-canon-matrix job's whole
-# strategy: block, so its legs are exactly the two the dedupe read names. The read
+# quality.yml, held there by the live lane rule (_lane_findings), and the
+# byte-canon-matrix job's whole strategy: block and its runs-on: line, so its legs
+# are exactly the two the dedupe read names, each on its own platform. The read
 # requires every job of each name below to have concluded success in the accepted
 # run (tools/ci-status.sh, THE TREE MATCH: a skipped job never counts), so a
 # site-only train's run, whose heavy jobs were skipped, never proves a tree; a heavy
@@ -842,6 +859,7 @@ HEAVY_JOBS = frozenset({
 # self-test holds this table's keys to HEAVY_JOBS.
 BYTE_CANON_MATRIX_JOB = "byte-canon-matrix"
 BYTE_CANON_MATRIX_OS = ("ubuntu-latest", "macos-latest")
+BYTE_CANON_MATRIX_RUNS_ON = "    runs-on: ${{ matrix.os }}"
 BYTE_CANON_MATRIX_STRATEGY = (
     "    strategy:",
     "      fail-fast: false",
@@ -873,22 +891,38 @@ PUSH_DEDUPE_JOB_NAMES = tuple(
     for name in ((template,) if job != BYTE_CANON_MATRIX_JOB else tuple(
         template.replace("${{ matrix.os }}", os_name)
         for os_name in BYTE_CANON_MATRIX_OS)))
+# The base-copy extraction of the push dedupe step: like the decision, the read runs
+# the base tree's copy of tools/ci-status.sh (git --no-replace-objects show
+# HEAD^1:... into the runner's temporary directory), never the pushed tree's own copy,
+# so a change to the read governs only pushes made after it is on main. No readable
+# base copy leaves proven=false, the full suite.
+PUSH_DEDUPE_SHOW_LINE = (
+    'if git --no-replace-objects show "HEAD^1:tools/ci-status.sh" > '
+    '"${RUNNER_TEMP}/ci-status-base.sh"; then')
 # The tree read of the push dedupe step, admitted exactly as written (no parity
-# member: no local leg runs it). Exit 0 alone proves the tree; exit 1 (no matching
+# member: no local leg runs it). --train-base main admits as evidence only a push run
+# of main or a pull_request run from a merge-train-* branch of this repository whose
+# recorded pull request targets main (tools/ci-status.sh, THE TREE MATCH);
+# --api-host github.com binds every gh call to that host, so GH_HOST and gh's own
+# configuration select nothing. Exit 0 alone proves the tree; exit 1 (no matching
 # run listed yet, a run on that tree that did not succeed, a required job skipped or
-# absent) and exit 2 (a read that cannot evaluate, gh or its token missing
-# included) leave proven=false, so the full suite runs.
+# absent) and exit 2 (a read that cannot evaluate, gh or its token missing, or a base
+# copy that does not know an option, included) leave proven=false, so the full
+# suite runs.
 PUSH_DEDUPE_MATCH_LINE = (
-    "if tools/ci-status.sh --match-tree --head HEAD"
+    'if bash "${RUNNER_TEMP}/ci-status-base.sh" --match-tree --head HEAD'
+    " --train-base main --api-host github.com"
     + "".join(' --require-job-success "{}"'.format(name)
               for name in PUSH_DEDUPE_JOB_NAMES)
     + "; then")
 PUSH_DEDUPE_OUTPUT_LINE = 'echo "proven=${proven}" >> "${GITHUB_OUTPUT}"'
-# The push dedupe step, the scope job's last step (after the decision, the probe and
-# the scope self-test, so the decision still runs first). It writes proven=true only
-# when the event is push AND the tree read exits 0; the step itself never fails on
-# the read, so a read that cannot evaluate runs the full suite instead of turning the
-# scope job red. Only this step sees the job token (GH_TOKEN, for gh), and the scope
+# The push dedupe step, the scope job's step right after the checkout (before
+# setup-python, the decision, the child-status probe and the scope self-test, so no
+# step that runs the checkout's own code precedes it; it names no Python, so the
+# child-status coverage rule's probe placement does not apply to it). It writes proven=true only when the event is push, the
+# base copy is readable AND the tree read exits 0; the step itself never fails on the
+# read, so a read that cannot evaluate runs the full suite instead of turning the
+# scope job red. GH_TOKEN (for gh) is set in this step's env: only, and the scope
 # job's own permissions: grant only what the read and the checkout need.
 PUSH_DEDUPE_STEP = (
     "      - name: Push dedupe tree match",
@@ -901,8 +935,10 @@ PUSH_DEDUPE_STEP = (
     "          set -euo pipefail",
     '          proven="false"',
     '          if [ "${EVENT_NAME:-}" = "push" ]; then',
-    "            " + PUSH_DEDUPE_MATCH_LINE,
-    '              proven="true"',
+    "            " + PUSH_DEDUPE_SHOW_LINE,
+    "              " + PUSH_DEDUPE_MATCH_LINE,
+    '                proven="true"',
+    "              fi",
     "            fi",
     "          fi",
     "          " + PUSH_DEDUPE_OUTPUT_LINE,
@@ -910,8 +946,9 @@ PUSH_DEDUPE_STEP = (
 )
 
 # The scope job, pinned line for line after its job-id line as REQUIRED_STATUS_JOB pins
-# the Quality gates job (module docstring, LANES). Its decision step runs FIRST, before
-# any step that runs the checkout's own code, and extracts the base tree's copy of
+# the Quality gates job (module docstring, LANES). Its decision step runs before any
+# step that runs the checkout's own code (only the push dedupe step, which runs no
+# checkout code, precedes it, right after the checkout), and extracts the base tree's copy of
 # tools/ci_site_scope.py (git --no-replace-objects show HEAD^1:... into the runner's
 # temporary directory), so an ordinary train cannot repoint the decision from inside
 # this job (a train that edits the workflow itself is outside what any pull_request
@@ -939,6 +976,7 @@ SCOPE_JOB = (
     "          fetch-depth: 0",
     "          fetch-tags: true",
     "          persist-credentials: false",
+) + PUSH_DEDUPE_STEP + (
     "      - uses: actions/setup-python@v5",
     "        with:",
     "          python-version: '3.14'",
@@ -969,15 +1007,16 @@ SCOPE_JOB = (
     "      - name: Site scope self-test",
     "        " + STEP_SHELL_LINE,
     "        run: python3 -I -B tools/ci_site_scope.py --self-test",
-) + PUSH_DEDUPE_STEP
-# The decide step's run lines that the generic grammar would refuse, admitted exactly
-# as written because the SCOPE_JOB pin holds them in place: the base-copy extraction
-# (a git show with a redirect, replace refs disabled), the base-copy launch (a
-# runtime-derived target path)
-# and the fail-closed fallback write. The git show line names tools/ci_site_scope.py,
-# so that path is recorded as this line's extraction origin for the shadow scan; the
-# step contributes no parity member (the tool's self-test member comes from its own
-# step, and no local leg runs --ci-decide).
+)
+# The scope job's run lines that the generic grammar would refuse, admitted exactly
+# as written because the SCOPE_JOB pin holds them in place: the decision's base-copy
+# extraction (a git show with a redirect, replace refs disabled), the base-copy launch
+# (a runtime-derived target path) and the fail-closed fallback write, and the push
+# dedupe's base-copy extraction, tree read and output write. Each git show line names
+# its tool, so that path is recorded as this line's extraction origin for the shadow
+# scan; no line contributes a parity member (the scope tool's self-test member comes
+# from its own step, and no local leg runs --ci-decide or a tree read). They are
+# admitted only in the scope job of quality.yml.
 SCOPE_DECIDE_SHOW_LINE = (
     'if git --no-replace-objects show "HEAD^1:tools/ci_site_scope.py" > '
     '"${RUNNER_TEMP}/ci_site_scope_base.py"; then')
@@ -985,6 +1024,7 @@ SCOPE_DECIDE_RUN_LINES = frozenset({
     SCOPE_DECIDE_SHOW_LINE,
     'python3 -I -B "${RUNNER_TEMP}/ci_site_scope_base.py" --ci-decide',
     'echo "site_only=false" >> "${GITHUB_OUTPUT}"',
+    PUSH_DEDUPE_SHOW_LINE,
     PUSH_DEDUPE_MATCH_LINE,
     PUSH_DEDUPE_OUTPUT_LINE,
 })
@@ -2970,7 +3010,8 @@ def _classify_ci_command(
         members,
         origins,
         diagnostics,
-        job_members=None):
+        job_members=None,
+        job=None):
     stripped = command.strip()
     if not stripped or stripped.startswith("#"):
         return
@@ -2994,20 +3035,20 @@ def _classify_ci_command(
         ))
         return
 
-    if block and stripped in SCOPE_DECIDE_RUN_LINES:
-        # The pinned scope-decision lines (SCOPE_JOB): the base-copy extraction, the
-        # base-copy launch and the fail-closed fallback write, each admitted only as
-        # the exact reviewed spelling the scope-job pin holds in place. The git show
-        # line names tools/ci_site_scope.py, so that path is recorded as this line's
+    if (block and stripped in SCOPE_DECIDE_RUN_LINES and source == CI_SOURCE
+            and job == SCOPE_JOB_ID):
+        # The pinned scope-job lines (SCOPE_JOB): the base-copy extractions, the
+        # base-copy launches and the output writes, each admitted only as the exact
+        # reviewed spelling the scope-job pin holds in place, and only inside the
+        # scope job of quality.yml (anywhere else the generic grammar judges them).
+        # Each git show line names its tool, so that path is recorded as this line's
         # extraction origin for the shadow scan; no parity member is added (no local
-        # leg runs --ci-decide, and the self-test member comes from its own step).
+        # leg runs --ci-decide or a tree read, and the self-test member comes from
+        # its own step).
         if stripped == SCOPE_DECIDE_SHOW_LINE:
             origins.setdefault(line_number, set()).add(
                 "tools/ci_site_scope.py")
-        # The push dedupe tree read (PUSH_DEDUPE_MATCH_LINE) names
-        # tools/ci-status.sh, recorded as this line's origin for the same scan; it
-        # adds no member (no local leg runs a tree read).
-        if stripped == PUSH_DEDUPE_MATCH_LINE:
+        if stripped == PUSH_DEDUPE_SHOW_LINE:
             origins.setdefault(line_number, set()).add("tools/ci-status.sh")
         return
 
@@ -3413,14 +3454,27 @@ def _lane_findings(job_ids, job_fields, lines, source, job_members):
         if SCOPE_JOB_ID in job_fields:
             findings.extend(_scope_job_shape_findings(
                 lines, job_fields[SCOPE_JOB_ID]["start"], source))
-        # The push dedupe reads each heavy job by its name (PUSH_DEDUPE_JOB_NAMES).
-        # A renamed heavy job only stops the read from matching (the full suite
-        # runs; the self-test holds the names to quality.yml), but a matrix leg the
-        # read does not name would be skipped on a proven push without proof, so a
-        # strategy: on the matrix job must be exactly the pinned block.
+        # The push dedupe reads each heavy job by its name (PUSH_DEDUPE_JOB_NAMES),
+        # so each heavy job present must carry exactly its HEAVY_JOB_NAMES name: a
+        # renamed heavy job would only stop the read from matching (the full suite
+        # runs), and this live rule keeps the names the read requires and the
+        # workflow's names one table. A matrix leg the read does not name would be
+        # skipped on a proven push without proof, so the matrix job must carry
+        # exactly the pinned strategy: block (a missing block is a finding too) and
+        # runs-on: ${{ matrix.os }}, so each named leg runs on its own platform.
+        for job in sorted(HEAVY_JOBS & set(job_fields)):
+            name = _unquote(job_fields[job].get("name", (0, ""))[1])
+            if name != HEAVY_JOB_NAMES[job]:
+                findings.append(Finding(
+                    "lane",
+                    job,
+                    "heavy job {!r} of {} is named {!r}, not the pinned "
+                    "HEAVY_JOB_NAMES name {!r} the push dedupe tree read "
+                    "requires".format(job, source, name, HEAVY_JOB_NAMES[job])))
         if BYTE_CANON_MATRIX_JOB in job_fields:
             start = job_fields[BYTE_CANON_MATRIX_JOB]["start"]
             strategy = []
+            runs_on = []
             inside = False
             for raw in lines[start + 1:]:
                 stripped = raw.strip()
@@ -3431,9 +3485,20 @@ def _lane_findings(job_ids, job_fields, lines, source, job_members):
                     break
                 if indent == 4:
                     inside = stripped.startswith("strategy:")
+                    if stripped.startswith("runs-on:"):
+                        runs_on.append(raw)
                 if inside:
                     strategy.append(raw)
-            if strategy and tuple(strategy) != BYTE_CANON_MATRIX_STRATEGY:
+            if runs_on != [BYTE_CANON_MATRIX_RUNS_ON]:
+                findings.append(Finding(
+                    "lane",
+                    BYTE_CANON_MATRIX_JOB,
+                    "the runs-on: of {!r} in {} is {!r}, not the pinned {!r}; "
+                    "each leg the push dedupe tree read names must run on its "
+                    "own platform".format(
+                        BYTE_CANON_MATRIX_JOB, source, runs_on,
+                        BYTE_CANON_MATRIX_RUNS_ON)))
+            if tuple(strategy) != BYTE_CANON_MATRIX_STRATEGY:
                 findings.append(Finding(
                     "lane",
                     BYTE_CANON_MATRIX_JOB,
@@ -4255,6 +4320,7 @@ def extract_ci(text, source=CI_SOURCE):
                             diagnostics,
                             job_members.setdefault(
                                 current_job[:-1], set()),
+                            current_job[:-1],
                         )
                         index += 1
                     continue
@@ -6591,23 +6657,26 @@ def self_test():
         lines.extend(tail)
         return "\n".join(lines) + "\n"
 
-    # Every HEAVY_JOBS job, each carrying the pinned if:, which the LANES
-    # presence rule requires of every quality.yml fixture; the scope job is the
+    # Every HEAVY_JOBS job, each carrying the pinned if: and its HEAVY_JOB_NAMES
+    # name (the matrix job also its pinned runs-on: and strategy:), which the
+    # LANES rules require of every quality.yml fixture; the scope job is the
     # pinned SCOPE_JOB body, which the scope-pin rule requires wherever heavy
     # jobs read its output.
+    def heavy_fixture_job(job):
+        return (
+            ("  " + job + ":", "    name: " + HEAVY_JOB_NAMES[job],
+             HEAVY_JOB_IF_LINE, HEAVY_JOB_NEEDS_LINE)
+            + ((BYTE_CANON_MATRIX_RUNS_ON,) + BYTE_CANON_MATRIX_STRATEGY
+               if job == BYTE_CANON_MATRIX_JOB
+               else ("    runs-on: ubuntu-latest",))
+            + ("    steps:", "      - uses: actions/checkout@v4"))
+
     heavy_job_lines = (
         ("  scope:",) + SCOPE_JOB
     ) + tuple(
         line
         for job in sorted(HEAVY_JOBS)
-        for line in (
-            "  " + job + ":",
-            HEAVY_JOB_IF_LINE,
-            HEAVY_JOB_NEEDS_LINE,
-            "    runs-on: ubuntu-latest",
-            "    steps:",
-            "      - uses: actions/checkout@v4",
-        ))
+        for line in heavy_fixture_job(job))
 
     # A quality.yml fixture carries the labeled pull_request trigger the
     # TRIGGER rule requires there and the pinned concurrency: block, which the
@@ -8784,8 +8853,8 @@ def self_test():
              "must conclude success\"\n            exit 1\n",
              "must conclude success\"\n"),
             ("33a2 a deleted heavy exit 1",
-             "a train run proved\"\n            exit 1\n",
-             "a train run proved\"\n"),
+             "the push dedupe read proved\"\n            exit 1\n",
+             "the push dedupe read proved\"\n"),
             ("33a3 a deleted forged-proven exit 1",
              "that carries it is refused\"\n              exit 1\n",
              "that carries it is refused\"\n"),
@@ -8986,10 +9055,11 @@ def self_test():
              dict(proven="true"), "success success", 1),
             ("a forged proven output on a site-only train pull request",
              dict(proven="true"), all_skipped, 1),
-            ("a proven output on a workflow_dispatch run",
-             dict(event="workflow_dispatch", proven="true"), all_skipped, 1),
-            ("a proven output with no event",
-             dict(event=None, proven="true"), all_skipped, 1))
+            ("a proven output on a workflow_dispatch run, heavy jobs green",
+             dict(event="workflow_dispatch", proven="true"), "success success",
+             1),
+            ("a proven output with no event, heavy jobs green",
+             dict(event=None, proven="true"), "success success", 1))
         for label, overrides, heavy, want in dedupe_vectors:
             count += 1
             site_only = "true" if "site-only" in label else None
@@ -9001,7 +9071,9 @@ def self_test():
                         label, got, want))
         # Each 33j behaviour discriminates: without the push-only acceptance the
         # proven push fails, and without the forged-output refusal the green
-        # pull request carrying proven=true passes.
+        # pull request carrying proven=true passes. Below the table, each vector
+        # is also run against the one mutant body that must flip it, so every
+        # row fails without the exact condition it guards.
         proven_accept = ('if [ "${PROVEN:-false}" = "true" ]; then\n'
                          '  if [ "${EVENT_NAME:-}" = "push" ]; then\n'
                          '    heavy="${heavy//skipped/}"\n'
@@ -9046,13 +9118,66 @@ def self_test():
                             "did not pass a green pull request carrying "
                             "proven=true, so the refusal vector does not "
                             "discriminate")
+        # Per-row flips. Each mutant changes one condition; each row must give
+        # the other exit under its mutant (want 0 becomes 1, want 1 becomes 0):
+        #   refuse_on_push: the forged-output refusal also fires on a push, so a
+        #     proven push fails (rows 1 and 2, the push exemption);
+        #   any_proven: the acceptance ignores PROVEN's value, so an unproven
+        #     push passes (rows 3 to 6, the exact "true" test);
+        #   strip_all: the acceptance clears every heavy result, so a failed,
+        #     cancelled or missing one passes (rows 7 to 9);
+        #   widened: the acceptance on any event and the refusal removed, so a
+        #     forged pull request with skipped heavy jobs passes (rows 10, 12);
+        #   no_refuse: the refusal removed, so a green non-push run carrying
+        #     proven=true passes (rows 11, 13, 14).
+        if accept_at is not None:
+            refuse_if = 'if [ "${EVENT_NAME:-}" != "push" ]; then'
+            mutants = dict(
+                refuse_on_push=tuple(
+                    line.replace(refuse_if, "if true; then")
+                    if index == proven_refuse_at + 1 else line
+                    for index, line in enumerate(pinned_body)),
+                any_proven=tuple(
+                    line.replace('"${PROVEN:-false}" = "true"', "true = true")
+                    if index == accept_at else line
+                    for index, line in enumerate(pinned_body)),
+                strip_all=tuple(
+                    line.replace('heavy="${heavy//skipped/}"', 'heavy=""')
+                    if index == accept_at + 2 else line
+                    for index, line in enumerate(pinned_body)),
+                widened=widened,
+                no_refuse=no_refuse)
+            row_mutant = ("refuse_on_push", "refuse_on_push", "any_proven",
+                          "any_proven", "any_proven", "any_proven", "strip_all",
+                          "strip_all", "strip_all", "widened", "no_refuse",
+                          "widened", "no_refuse", "no_refuse")
+            if len(row_mutant) != len(dedupe_vectors):
+                failures.append("33j every dedupe vector needs its own mutant")
+            for (label, overrides, heavy, want), mutant in zip(dedupe_vectors,
+                                                                row_mutant):
+                count += 1
+                if mutants[mutant] == pinned_body:
+                    failures.append("33j mutant {} did not apply".format(mutant))
+                site_only = "true" if "site-only" in label else None
+                if aggregate(mutants[mutant], "success", heavy, site_only,
+                             **overrides) != 1 - want:
+                    failures.append(
+                        "33j the {} body did not flip the vector {}, so it does "
+                        "not discriminate".format(mutant, label))
 
         # 33k PUSH DEDUPE STEP: the pinned step body (PUSH_DEDUPE_STEP) run under
-        # bash with a stand-in tools/ci-status.sh. The stand-in exits FAKE_EXIT
-        # when set; otherwise it exits 0 only when every --require-job-success
-        # NAME it is given is in FAKE_SUCCESS (one name per line), so a run whose
-        # heavy jobs were skipped proves nothing. proven=true is written only on a
-        # push whose read exits 0; the step itself always exits 0.
+        # bash with a stand-in git on PATH, whose only accepted call is the
+        # pinned base-copy extraction (git --no-replace-objects show
+        # HEAD^1:tools/ci-status.sh): it prints a stand-in base copy of
+        # tools/ci-status.sh, or exits FAKE_SHOW_EXIT when set (no readable base
+        # copy). The base stand-in exits FAKE_EXIT when set; otherwise it exits 0
+        # only when it is given --train-base main and --api-host github.com and
+        # every --require-job-success NAME it is given is in FAKE_SUCCESS (one name
+        # per line), so a run whose heavy jobs were skipped proves nothing. The
+        # checkout's own tools/ci-status.sh is a stand-in that always exits 0, so
+        # a body that ran the pushed tree's copy instead of the base copy would
+        # prove. proven=true is written only on a push whose base copy is
+        # readable and whose read exits 0; the step itself always exits 0.
         import tempfile
         step_at = PUSH_DEDUPE_STEP.index("        run: |") + 1
         step_body = tuple(line[10:] for line in PUSH_DEDUPE_STEP[step_at:])
@@ -9060,7 +9185,17 @@ def self_test():
             "#!/usr/bin/env bash\n"
             'if [ -n "${FAKE_EXIT:-}" ]; then exit "$FAKE_EXIT"; fi\n'
             'want=""\n'
+            'train=""\n'
+            'host=""\n'
+            'prev=""\n'
             'for arg in "$@"; do\n'
+            '  if [ "$prev" = "--train-base" ] && [ "$arg" = "main" ]; then\n'
+            '    train="yes"\n'
+            "  fi\n"
+            '  if [ "$prev" = "--api-host" ] && [ "$arg" = "github.com" ]; then\n'
+            '    host="yes"\n'
+            "  fi\n"
+            '  prev="$arg"\n'
             '  if [ -n "$want" ]; then\n'
             '    want=""\n'
             "    case $'\\n'\"${FAKE_SUCCESS:-}\"$'\\n' in\n"
@@ -9071,24 +9206,46 @@ def self_test():
             '    want="yes"\n'
             "  fi\n"
             "done\n"
+            '[ "$train" = "yes" ] && [ "$host" = "yes" ] || exit 1\n'
             "exit 0\n")
+        head_copy = "#!/usr/bin/env bash\nexit 0\n"
+        fake_git = (
+            "#!/usr/bin/env bash\n"
+            'if [ -n "${FAKE_SHOW_EXIT:-}" ]; then exit "$FAKE_SHOW_EXIT"; fi\n'
+            'if [ "$#" -eq 3 ] && [ "$1" = "--no-replace-objects" ] &&\n'
+            '    [ "$2" = "show" ] && [ "$3" = "HEAD^1:tools/ci-status.sh" ]; then\n'
+            '  exec cat "$BASE_STAND_IN"\n'
+            "fi\n"
+            "exit 97\n")
 
-        def dedupe(body, event, fake_exit=None, succeeded=PUSH_DEDUPE_JOB_NAMES):
+        def dedupe(body, event, fake_exit=None, succeeded=PUSH_DEDUPE_JOB_NAMES,
+                   show_exit=None):
             with tempfile.TemporaryDirectory() as work:
                 os.mkdir(os.path.join(work, "tools"))
-                stub = os.path.join(work, "tools", "ci-status.sh")
-                with open(stub, "wb") as handle:
-                    handle.write(stand_in.encode("ascii"))
-                os.chmod(stub, 0o755)
+                os.mkdir(os.path.join(work, "bin"))
+                os.mkdir(os.path.join(work, "runner_temp"))
+                for rel, content in (
+                        (("tools", "ci-status.sh"), head_copy),
+                        (("bin", "git"), fake_git),
+                        (("base-ci-status.sh",), stand_in)):
+                    stub = os.path.join(work, *rel)
+                    with open(stub, "wb") as handle:
+                        handle.write(content.encode("ascii"))
+                    os.chmod(stub, 0o755)
                 output = os.path.join(work, "github_output")
                 with open(output, "wb"):
                     pass
-                env = dict(PATH=os.defpath, LC_ALL="C", GITHUB_OUTPUT=output,
+                env = dict(PATH=os.path.join(work, "bin") + os.pathsep + os.defpath,
+                           LC_ALL="C", GITHUB_OUTPUT=output,
+                           RUNNER_TEMP=os.path.join(work, "runner_temp"),
+                           BASE_STAND_IN=os.path.join(work, "base-ci-status.sh"),
                            FAKE_SUCCESS="\n".join(succeeded))
                 if event is not None:
                     env["EVENT_NAME"] = event
                 if fake_exit is not None:
                     env["FAKE_EXIT"] = str(fake_exit)
+                if show_exit is not None:
+                    env["FAKE_SHOW_EXIT"] = str(show_exit)
                 rc = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail",
                      "-c", "\n".join(body) + "\n"],
@@ -9131,27 +9288,54 @@ def self_test():
             if got != want:
                 failures.append("33k pinned dedupe step with {}: got {!r}, "
                                 "expected {!r}".format(label, got, want))
+        # No readable base copy of tools/ci-status.sh (the git show fails, as on
+        # a base that predates the tool): proven=false, the full suite.
+        count += 1
+        got = dedupe(step_body, "push", None, PUSH_DEDUPE_JOB_NAMES, 128)
+        if got != unproven_out:
+            failures.append("33k pinned dedupe step with no readable base copy: "
+                            "got {!r}, expected {!r}".format(got, unproven_out))
         # Each 33k behaviour discriminates: a body with the job requirements
         # dropped proves a site-only train's run, a body with the read's exit
-        # ignored proves on a failed or unreadable read, and a body with the
-        # event condition dropped proves on a pull request.
-        match_line = "  " + PUSH_DEDUPE_MATCH_LINE
+        # ignored proves on a failed or unreadable read, a body that runs the
+        # pushed tree's own copy proves where the base copy refuses, a body that
+        # falls back to that copy proves with no readable base copy, and a body
+        # with the event condition dropped proves on a pull request.
+        match_line = "    " + PUSH_DEDUPE_MATCH_LINE
+        show_line = "  " + PUSH_DEDUPE_SHOW_LINE
+        base_launch = 'bash "${RUNNER_TEMP}/ci-status-base.sh"'
         count += 1
-        if match_line not in step_body:
+        if match_line not in step_body or show_line not in step_body:
             failures.append("33k the pinned dedupe body does not carry the "
-                            "tree read line")
+                            "base-copy extraction and tree read lines")
         else:
-            for label, new_line, event, fake_exit, succeeded in (
-                    ("the job requirements dropped",
-                     "  if tools/ci-status.sh --match-tree --head HEAD; then",
-                     "push", None, ()),
-                    ("the read's exit ignored",
-                     "  if true; then", "push", 1, PUSH_DEDUPE_JOB_NAMES),
-                    ("the read's exit ignored (exit 2)",
-                     "  if true; then", "push", 2, PUSH_DEDUPE_JOB_NAMES)):
-                mutant = tuple(new_line if line == match_line else line
+            for label, old_line, new_line, event, fake_exit, succeeded, show in (
+                    ("the job requirements dropped", match_line,
+                     "    if " + base_launch + " --match-tree --head HEAD"
+                     " --train-base main --api-host github.com; then",
+                     "push", None, (), None),
+                    ("the read's exit ignored", match_line,
+                     "    if true; then", "push", 1, PUSH_DEDUPE_JOB_NAMES,
+                     None),
+                    ("the read's exit ignored (exit 2)", match_line,
+                     "    if true; then", "push", 2, PUSH_DEDUPE_JOB_NAMES,
+                     None),
+                    ("the pushed tree's own copy run", match_line,
+                     match_line.replace(base_launch, "tools/ci-status.sh", 1),
+                     "push", None, (), None),
+                    ("a fallback to the pushed tree's own copy", show_line,
+                     show_line.replace(
+                         "; then",
+                         ' || cp tools/ci-status.sh '
+                         '"${RUNNER_TEMP}/ci-status-base.sh"; then', 1),
+                     "push", None, PUSH_DEDUPE_JOB_NAMES, 128)):
+                count += 1
+                mutant = tuple(new_line if line == old_line else line
                                for line in step_body)
-                if dedupe(mutant, event, fake_exit, succeeded) != proven_out:
+                if mutant == step_body:
+                    failures.append("33k mutation did not apply: " + label)
+                if dedupe(mutant, event, fake_exit, succeeded,
+                          show) != proven_out:
                     failures.append("33k the dedupe body with {} did not prove, "
                                     "so the vector does not discriminate".format(
                                         label))
@@ -10200,7 +10384,8 @@ def self_test():
                  if light_commands is None else light_commands,
                  light_if, None),
                 (opf_id, opf_commands, heavy_if, heavy_needs)):
-            lines.extend(("  " + job + ":", "    name: Job " + job))
+            lines.extend(("  " + job + ":",
+                          "    name: " + HEAVY_JOB_NAMES.get(job, "Job " + job)))
             if condition is not None:
                 lines.append(condition)
             if needs_line is not None:
@@ -10215,14 +10400,7 @@ def self_test():
                     "        run: " + command,
                 ))
         for job in other_heavy:
-            lines.extend((
-                "  " + job + ":",
-                HEAVY_JOB_IF_LINE,
-                HEAVY_JOB_NEEDS_LINE,
-                "    runs-on: ubuntu-latest",
-                "    steps:",
-                "      - uses: actions/checkout@v4",
-            ))
+            lines.extend(heavy_fixture_job(job))
         lines.extend(aggregator_head + always
                      + ("    needs:",)
                      + (("      - scope",) if scope_job else ())
@@ -10419,8 +10597,8 @@ def self_test():
               evaluate(multi_local, lane_ci(), ()), 0)
 
     # 39m SCOPE JOB PIN: the scope job is pinned line for line (SCOPE_JOB), so a
-    # departure in its outputs:, env: or steps — the lines that choose which copy of
-    # the scope tool decides the fast lane and which inputs it reads — is a lane
+    # departure in its outputs:, env: or steps (the lines that choose which copy of
+    # the scope tool decides the fast lane and which inputs it reads) is a lane
     # finding. Each red fixture passes without the pin, so each vector fails on
     # revert; the 39k control above is the green control.
     for label, old, new in (
@@ -10468,16 +10646,19 @@ def self_test():
                   evaluate(multi_local, mutated_ci, ()), 1,
                   "departs from the pinned scope job")
 
-    # 39m STEP ORDER: the decision step is pinned FIRST after checkout and setup-python, before
+    # 39m STEP ORDER: the decision step is pinned right after setup-python, before
     # the probe and the scope self-test, the steps that run the checkout's own code. A pure
     # reorder keeps every pinned line present, so only the line-for-line order pin catches it;
     # the vector fails on revert to any set-based or per-step comparison.
     scope_block = "\n".join(("  scope:",) + SCOPE_JOB) + "\n"
     decide_at = SCOPE_JOB.index("      - name: Site fast-lane scope decision")
-    dedupe_at = len(SCOPE_JOB) - len(PUSH_DEDUPE_STEP)
+    dedupe_at = SCOPE_JOB.index(PUSH_DEDUPE_STEP[0])
+    tail_at = dedupe_at + len(PUSH_DEDUPE_STEP)
+    probe_at = SCOPE_JOB.index(
+        "      - name: Child exit status observable (after the scope decision)")
     reordered_block = "\n".join(
-        ("  scope:",) + SCOPE_JOB[:decide_at] + SCOPE_JOB[dedupe_at - 6:dedupe_at]
-        + SCOPE_JOB[decide_at:dedupe_at - 6] + SCOPE_JOB[dedupe_at:]) + "\n"
+        ("  scope:",) + SCOPE_JOB[:decide_at] + SCOPE_JOB[probe_at:]
+        + SCOPE_JOB[decide_at:probe_at]) + "\n"
     reordered_ci = lane_ci().replace(scope_block, reordered_block, 1)
     count += 1
     if reordered_ci == lane_ci():
@@ -10487,18 +10668,28 @@ def self_test():
               "the probe and self-test reordered ahead of the decision",
               evaluate(multi_local, reordered_ci, ()), 1,
               "departs from the pinned scope job")
-    # 39m DEDUPE READ: the tree read line is admitted only as PUSH_DEDUPE_MATCH_LINE
-    # spells it, so a read with one heavy job name, or every job requirement,
-    # dropped is outside the parity grammar (cannot evaluate, exit 2), never a
-    # pass; without the exact admission the line would be admitted or the run
-    # parity-clean, so each vector fails on revert.
-    for label, old in (
+    # 39m DEDUPE READ: the base-copy extraction and the tree read lines are
+    # admitted only as PUSH_DEDUPE_SHOW_LINE and PUSH_DEDUPE_MATCH_LINE spell them,
+    # so a departing line is outside the parity grammar (cannot evaluate, exit 2),
+    # never a pass. What each row discriminates, observed by running this
+    # self-test against a changed checker: a whole revert of the admission (the
+    # exact lines removed from SCOPE_DECIDE_RUN_LINES) fails the green control
+    # 39a, since the pinned lines themselves become cannot-evaluate; a looser
+    # admission (any line that starts as the pinned read does, the prefix up to
+    # its first --train-base) fails each row below, since the departing line
+    # would be admitted and the run parity-clean but for the pin.
+    read_prefix = PUSH_DEDUPE_MATCH_LINE.split(" --train-base", 1)[0]
+    for label, old, new in (
             ("one heavy job name dropped from the tree read",
-             ' --require-job-success "{}"'.format(PUSH_DEDUPE_JOB_NAMES[-1])),
+             ' --require-job-success "{}"'.format(PUSH_DEDUPE_JOB_NAMES[-1]), ""),
             ("the tree read's job requirements all dropped",
              "".join(' --require-job-success "{}"'.format(name)
-                     for name in PUSH_DEDUPE_JOB_NAMES))):
-        mutated_ci = lane_ci().replace(old, "", 1)
+                     for name in PUSH_DEDUPE_JOB_NAMES), ""),
+            ("the tree read's --train-base main dropped",
+             read_prefix + " --train-base main", read_prefix),
+            ("the tree read's --api-host github.com dropped",
+             " --train-base main --api-host github.com", " --train-base main")):
+        mutated_ci = lane_ci().replace(old, new, 1)
         count += 1
         if mutated_ci == lane_ci():
             failures.append("39m mutation did not apply: " + label)
@@ -10506,46 +10697,79 @@ def self_test():
                         + label,
                         evaluate(multi_local, mutated_ci, ()),
                         "unclassified-command")
-
-    # 39m DEDUPE ORDER: the push dedupe step, which runs the checkout's own
-    # tools/ci-status.sh, moved ahead of the decision keeps every pinned line.
-    dedupe_first = "\n".join(
-        ("  scope:",) + SCOPE_JOB[:decide_at] + SCOPE_JOB[dedupe_at:]
-        + SCOPE_JOB[decide_at:dedupe_at]) + "\n"
-    dedupe_first_ci = lane_ci().replace(scope_block, dedupe_first, 1)
+    # 39m DEDUPE LINES OUTSIDE THE SCOPE JOB: the exact pinned read placed in a
+    # job other than scope is judged by the generic grammar (cannot evaluate);
+    # with the admission not bound to the scope job of quality.yml it would be
+    # admitted silently, so the row fails on revert of that binding.
+    moved_read = lane_ci().replace(
+        "        run: python3 tools/b.py\n",
+        "        run: |\n          python3 tools/b.py\n          "
+        + PUSH_DEDUPE_MATCH_LINE + "\n", 1)
     count += 1
-    if dedupe_first_ci == lane_ci():
-        failures.append("39m mutation did not apply: the dedupe step moved ahead "
-                        "of the decision")
-    lane_case("39m a scope job departing from the pinned SCOPE_JOB is a lane finding: "
-              "the dedupe step moved ahead of the decision",
-              evaluate(multi_local, dedupe_first_ci, ()), 1,
-              "departs from the pinned scope job")
+    if moved_read == lane_ci():
+        failures.append("39m mutation did not apply: the tree read in a heavy job")
+    diagnostic_case("39m the exact push dedupe tree read outside the scope job is "
+                    "cannot-evaluate",
+                    evaluate(multi_local, moved_read, ()),
+                    "unclassified-command")
 
-    # 39q MATRIX LEGS: the push dedupe names exactly the byte-canon-matrix legs of
-    # BYTE_CANON_MATRIX_OS, so a strategy: there is held to the pinned block; an added
-    # leg would otherwise be skipped on a proven push without proof. Without the rule
-    # the added-leg fixture passes, so the red vector fails on revert.
-    matrix_head = "\n".join(("  " + BYTE_CANON_MATRIX_JOB + ":", HEAVY_JOB_IF_LINE,
-                             HEAVY_JOB_NEEDS_LINE,
-                             "    runs-on: ubuntu-latest")) + "\n"
-    for label, strategy, want, needle in (
-            ("39q control: the pinned strategy passes",
-             BYTE_CANON_MATRIX_STRATEGY, 0, None),
+    # 39m DEDUPE ORDER: the dedupe step is pinned right after the checkout, before
+    # setup-python, the decision, the probe and the scope self-test (the last two
+    # run the checkout's own code). Moving it after the decision, or back after
+    # those steps (its round-0 place), keeps every pinned line, so only the
+    # line-for-line order pin catches either.
+    for label, block in (
+            ("the dedupe step moved after the decision",
+             ("  scope:",) + SCOPE_JOB[:dedupe_at] + SCOPE_JOB[tail_at:probe_at]
+             + SCOPE_JOB[dedupe_at:tail_at] + SCOPE_JOB[probe_at:]),
+            ("the dedupe step moved after the steps that run the checkout's code",
+             ("  scope:",) + SCOPE_JOB[:dedupe_at] + SCOPE_JOB[tail_at:]
+             + SCOPE_JOB[dedupe_at:tail_at])):
+        moved_ci = lane_ci().replace(scope_block, "\n".join(block) + "\n", 1)
+        count += 1
+        if moved_ci == lane_ci():
+            failures.append("39m mutation did not apply: " + label)
+        lane_case("39m a scope job departing from the pinned SCOPE_JOB is a lane "
+                  "finding: " + label,
+                  evaluate(multi_local, moved_ci, ()), 1,
+                  "departs from the pinned scope job")
+
+    # 39q MATRIX LEGS AND HEAVY NAMES: the push dedupe names exactly the
+    # byte-canon-matrix legs of BYTE_CANON_MATRIX_OS, so that job must carry the
+    # pinned strategy: block (a missing block included) and runs-on: ${{ matrix.os }};
+    # an added leg would otherwise be skipped on a proven push without proof, and a
+    # fixed runs-on would run both named legs on one platform. Each heavy job must
+    # carry its HEAVY_JOB_NAMES name, the names the read requires. lane_ci() itself,
+    # which carries the pinned block, line and names, is the green control (39a).
+    # Each red fixture passes without its rule (the round-0 rule read a strategy:
+    # only when one was present, and read neither runs-on: nor the names), so each
+    # red vector fails on revert.
+    strategy_text = "\n".join(BYTE_CANON_MATRIX_STRATEGY) + "\n"
+    for label, old, new, needle in (
             ("39q an added matrix leg is a lane finding",
-             BYTE_CANON_MATRIX_STRATEGY[:3]
-             + ("        os: [ubuntu-latest, macos-latest, windows-latest]",),
-             1, "BYTE_CANON_MATRIX_STRATEGY"),
+             BYTE_CANON_MATRIX_STRATEGY[3],
+             "        os: [ubuntu-latest, macos-latest, windows-latest]",
+             "BYTE_CANON_MATRIX_STRATEGY"),
             ("39q an included matrix leg is a lane finding",
-             BYTE_CANON_MATRIX_STRATEGY
-             + ("        include:", "          - os: windows-latest"),
-             1, "BYTE_CANON_MATRIX_STRATEGY")):
-        matrix_ci = lane_ci().replace(
-            matrix_head, matrix_head + "\n".join(strategy) + "\n", 1)
+             strategy_text,
+             strategy_text + "        include:\n          - os: windows-latest\n",
+             "BYTE_CANON_MATRIX_STRATEGY"),
+            ("39q a removed strategy: block is a lane finding",
+             strategy_text, "", "BYTE_CANON_MATRIX_STRATEGY"),
+            ("39q a fixed runs-on: on the matrix job is a lane finding",
+             BYTE_CANON_MATRIX_RUNS_ON + "\n", "    runs-on: ubuntu-latest\n",
+             "runs-on:"),
+            ("39q a renamed heavy job is a lane finding",
+             "    name: " + HEAVY_JOB_NAMES["git-fixture-env-core"] + "\n",
+             "    name: Renamed core suite\n", "HEAVY_JOB_NAMES"),
+            ("39q a renamed matrix job is a lane finding",
+             "    name: " + HEAVY_JOB_NAMES[BYTE_CANON_MATRIX_JOB] + "\n",
+             "    name: Byte canon (${{ matrix.os }})\n", "HEAVY_JOB_NAMES")):
+        matrix_ci = lane_ci().replace(old, new, 1)
         count += 1
         if matrix_ci == lane_ci():
             failures.append("39q mutation did not apply: " + label)
-        lane_case(label, evaluate(multi_local, matrix_ci, ()), want, needle)
+        lane_case(label, evaluate(multi_local, matrix_ci, ()), 1, needle)
 
     # 39j HEAVY PRESENCE and HEAVY COMMANDS: every HEAVY_JOBS job must be
     # present in quality.yml, and a HEAVY_COMMANDS member may run only in a

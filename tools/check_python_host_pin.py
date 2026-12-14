@@ -515,7 +515,7 @@ CONCURRENCY_BLOCK = (
 # site fast lane: every changed path of the pull request is in the site allowlist, so the heavy suites
 # are skipped under the maintainer's recorded authorization; the Quality gates job passes a skipped
 # heavy job only then), and except when the scope job's proven output is true (the push dedupe: on a
-# push whose tree a completed train run already proved, every heavy job concluding success there, the
+# push whose tree the scope job's tree read proved, PUSH_DEDUPE_MATCH_LINE in tools/check_ci_parity.py, the
 # heavy suites are skipped; the Quality gates job passes that skip on a push only and fails a run of any
 # other event that carries proven=true). The job must also carry the one needs: line HEAVY_JOB_NEEDS_LINE
 # exactly as written, which makes the scope job's outputs readable from the if: line (without needs: scope

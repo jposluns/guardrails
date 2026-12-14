@@ -169,21 +169,33 @@ jobs:
   # pull request from a merge-train-* head of this repository, or when the push dedupe below wrote
   # proven=true AND the run is a push; any other skip,
   # failure, cancellation or missing result still fails the run.
-  # Push dedupe. On a push to main the scope job's last step reads, with
-  # tools/ci-status.sh --match-tree --head HEAD and one --require-job-success for every heavy job
-  # name (each byte-canon-matrix leg included), whether a completed successful run of this
-  # workflow on a commit with the pushed tree concluded success in every heavy job; a skipped job
-  # never counts, so a site-only train's run never proves a tree, and any run of this workflow on
-  # that tree that did not succeed refuses it. Only when that read exits 0 on a push does the step
-  # write proven=true; every other exit (no such run listed yet, a failed run on the tree, a
-  # skipped or missing heavy job, a read that cannot evaluate) and every other event writes
-  # proven=false, and the heavy jobs run. The step never fails on the read, so doubt runs the full
-  # suite. On proven=true the heavy jobs skip (their pinned if: reads the output) and Quality gates
-  # accepts those skips on a push only; a run of any other event that carries proven=true fails
-  # Quality gates. The job's permissions: grant only what the checkout (contents: read) and the
-  # read (actions: read for the runs and jobs listings, contents: read for git/commits) need, and
-  # only this step sees the job token. tools/check_ci_parity.py pins the step with the rest of this
-  # job (SCOPE_JOB) and the heavy jobs' names the read requires.
+  # Push dedupe. On a push to main the scope job's step right after the checkout (before
+  # setup-python, the decision and any step that runs the checkout's own code) extracts the base
+  # tree's copy of tools/ci-status.sh
+  # (git --no-replace-objects show HEAD^1:...; no readable copy writes proven=false) and reads, with
+  # --match-tree --head HEAD --train-base main --api-host github.com and one --require-job-success
+  # for every heavy job name (each byte-canon-matrix leg included), whether, within the read's
+  # window, a completed successful first-attempt run of this workflow on a commit with the pushed
+  # tree, either a push run on main or a pull_request run from a merge-train-* branch of this
+  # repository recorded as targeting main, concluded success in every heavy job; a skipped job
+  # never counts, so a site-only train's run never proves a tree, and a completed non-advisory run
+  # of this workflow on that tree that did not succeed refuses it when the read compares that run
+  # (a failed run past the window, a schedule or workflow_dispatch run, and a failed earlier attempt
+  # of a run are not compared). The read compares head trees: a pull_request run tested its head
+  # merged into its base, the same tree only when the base was an ancestor of the head, which a
+  # tools/merge_pr.py landing ensures and a merge made outside it does not (CLAUDE.md lists these
+  # disclosed reductions). Only when that read exits 0 on a push does the step write proven=true;
+  # every other exit (no such run listed yet, a failed run on the tree, a skipped or missing heavy
+  # job, a read that cannot evaluate, a base copy that does not know an option) and every other
+  # event writes proven=false, and the heavy jobs run. The step never fails on the read, so doubt
+  # runs the full suite. On proven=true the heavy jobs skip (their pinned if: reads the output) and
+  # Quality gates accepts those skips on a push only; a run of any other event that carries
+  # proven=true fails Quality gates. The job's permissions: grant only what the checkout
+  # (contents: read) and the read (actions: read for the runs and jobs listings, contents: read for
+  # git/commits) need, on every event; of this job's steps only the dedupe step's env: sets
+  # GH_TOKEN. tools/check_ci_parity.py pins the step with the rest of this job (SCOPE_JOB, the step
+  # order included), and its live run holds each heavy job's name: to the names the read requires
+  # and byte-canon-matrix to the pinned strategy: block and runs-on: line.
   scope:
     name: Site fast-lane scope
     runs-on: ubuntu-latest
@@ -200,13 +212,39 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
+      # The push dedupe read (see the block above this job). It runs right after the checkout,
+      # before setup-python, the decision and every step that runs the checkout's own code (it
+      # names no Python, and tools/check_child_status_coverage.py accepts a step that names no
+      # Python before setup-python), and it runs the base tree's copy of tools/ci-status.sh (extracted from HEAD^1
+      # with replace refs disabled, as the decision extracts its tool), so the pushed tree's own
+      # copy never decides its own skip.
+      - name: Push dedupe tree match
+        id: dedupe
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          proven="false"
+          if [ "${EVENT_NAME:-}" = "push" ]; then
+            if git --no-replace-objects show "HEAD^1:tools/ci-status.sh" > "${RUNNER_TEMP}/ci-status-base.sh"; then
+              if bash "${RUNNER_TEMP}/ci-status-base.sh" --match-tree --head HEAD --train-base main --api-host github.com --require-job-success "OPF tooling gates A (3.14)" --require-job-success "OPF tooling gates B (3.14)" --require-job-success "OPF tooling gates C (3.14)" --require-job-success "Execution-reconciled self-tests A" --require-job-success "Execution-reconciled self-tests B" --require-job-success "Execution-reconciled self-tests C" --require-job-success "Git-fixture-env core self-test" --require-job-success "OPF tooling (host patch)" --require-job-success "Git-fixture-env core self-test (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 1 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 2 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 3 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 4 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 5 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 6 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 7 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 8 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 9 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 10 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 11 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 12 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 1 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 2 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 3 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 4 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 5 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 6 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 7 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 8 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 9 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 10 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 11 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 12 of 12 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 1 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 2 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 3 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 4 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 5 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 6 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 7 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 8 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 9 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 10 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 11 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 12 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 13 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 14 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 15 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 16 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 17 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 18 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 19 of 19 (host patch)" --require-job-success "Byte canon vectors (ubuntu-latest)" --require-job-success "Byte canon vectors (macos-latest)"; then
+                proven="true"
+              fi
+            fi
+          fi
+          echo "proven=${proven}" >> "${GITHUB_OUTPUT}"
+          echo "proven=${proven}"
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
 
-      # The decision runs FIRST, before any step that runs the pull request's own code (the
+      # The decision runs before any step that runs the pull request's own code (the
       # child-status probe and the scope self-test run files from the checkout, so they follow
-      # it), and extracts the base tree's copy of the tool with git --no-replace-objects show
+      # it; the push dedupe step before it runs no checkout code), and extracts the base tree's
+      # copy of the tool with git --no-replace-objects show
       # from HEAD^1, so an ordinary train cannot repoint the decision from inside this job; when
       # HEAD^1 has no readable copy, the decision is false, the full suite. That extraction
       # disables replace refs only: git resolves HEAD^1 through an info/grafts file, while the
@@ -251,24 +289,6 @@ jobs:
       - name: Site scope self-test
         shell: bash
         run: python3 -I -B tools/ci_site_scope.py --self-test
-
-      # The push dedupe read (see the block above this job). It runs last, after the decision.
-      - name: Push dedupe tree match
-        id: dedupe
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          proven="false"
-          if [ "${EVENT_NAME:-}" = "push" ]; then
-            if tools/ci-status.sh --match-tree --head HEAD --require-job-success "OPF tooling gates A (3.14)" --require-job-success "OPF tooling gates B (3.14)" --require-job-success "OPF tooling gates C (3.14)" --require-job-success "Execution-reconciled self-tests A" --require-job-success "Execution-reconciled self-tests B" --require-job-success "Execution-reconciled self-tests C" --require-job-success "Git-fixture-env core self-test" --require-job-success "OPF tooling (host patch)" --require-job-success "Git-fixture-env core self-test (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 1 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 2 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 3 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 4 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 5 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 6 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 7 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 8 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 9 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 10 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 11 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 12 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 1 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 2 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 3 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 4 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 5 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 6 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 7 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 8 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 9 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 10 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 11 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 12 of 12 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 1 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 2 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 3 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 4 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 5 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 6 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 7 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 8 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 9 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 10 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 11 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 12 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 13 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 14 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 15 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 16 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 17 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 18 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 19 of 19 (host patch)" --require-job-success "Byte canon vectors (ubuntu-latest)" --require-job-success "Byte canon vectors (macos-latest)"; then
-              proven="true"
-            fi
-          fi
-          echo "proven=${proven}" >> "${GITHUB_OUTPUT}"
-          echo "proven=${proven}"
 
   secrets:
     name: Secrets and leaks
@@ -3480,7 +3500,7 @@ jobs:
           fi
           heavy="${heavy// /}"
           if [ -n "$heavy" ]; then
-            echo "Quality gates: FAILED, a heavy job must conclude success, or be skipped only in a site-only merge-train pull request of this repository or on a push whose tree a train run proved"
+            echo "Quality gates: FAILED, a heavy job must conclude success, or be skipped only in a site-only merge-train pull request of this repository or on a push whose tree the push dedupe read proved"
             exit 1
           fi
           echo "Quality gates: PASS, every needed job concluded as required"
