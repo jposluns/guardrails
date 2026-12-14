@@ -3296,6 +3296,10 @@ def _rdp_timing_rows(shapes, timer, budget=_RDP_TIMING_BUDGET, runaway=_RDP_TIMI
 # _rdp_label_screen_count) judge operation counts, deterministic for a given brief, never a time: a loaded
 # or small runner cannot move them. The wall-time measurement (_rdp_label_screen_timing) is printed only.
 # The count's sys.monitoring tool id; another tool holding it makes every count row cannot-evaluate.
+# The count runs only in a child interpreter (_rdp_count_run): the suite process installs no sys.monitoring
+# callback, since the selftest-execution harness records installing one (the audit event
+# sys.monitoring.register_callback) as a fault of the whole run (tools/_selftest_exit_report.py,
+# _TRACE_EVENTS).
 _RDP_COUNT_TOOL = 4
 # The screen's functions whose code the count monitors (and whose source the structure row reads), taken
 # at import, before any mutant is patched over aiqt_hooks.
@@ -3436,7 +3440,9 @@ def _rdp_screen_cost(text, labels, extra=(), stop=_RDP_COUNT_STOP):
       of each function in extra (a control's mutant).
     Once the units pass stop per character of text (M5), the charge raises _RdpCountStop, which ends the
     screen; stopped then names the site that passed it. The patched aiqt_hooks attributes, the callbacks
-    and the tool id are restored in a finally. _RdpCountUnavailable when another tool holds the tool id."""
+    and the tool id are restored in a finally. _RdpCountUnavailable when another tool holds the tool id.
+    It registers sys.monitoring callbacks, so it runs only in the count child (_rdp_count_run), never in the
+    suite process."""
     sites = {}
     total = [0]
     limit = None if stop is None else stop * max(len(text), 1)
@@ -3623,28 +3629,159 @@ def _rdp_label_screen_count(ls):
     - rdp/label-screen-linear-structure and -structure-controls (_rdp_structure_cases): costs no hook sees.
     - rdp/label-screen-linear-regex and -regex-controls (_rdp_regex_cases): no pattern the screen uses has
       a backtracking shape.
-    Another tool holding the count's sys.monitoring tool id makes each count row cannot-evaluate (exit 2),
-    never a pass. Each count row's id is a for-loop literal at one check() site (the static id resolver of
-    tools/check_selftest_execution.py accepts no other form)."""
+    - rdp/label-screen-linear-count-child (_rdp_count_child_cases): how the count child's end is read.
+    The count, controls and faithful rows are measured in one child interpreter (_rdp_count_run, which runs
+    _rdp_count_outcomes there), so the suite process installs no sys.monitoring callback; the child's
+    report is read by _rdp_count_read. Another tool holding the count's sys.monitoring tool id, a child that
+    timed out, exited other than 0 or wrote to its error stream, and a report that is missing or malformed
+    each make each of those three rows cannot-evaluate (exit 2), never a pass. Each count row's id is a
+    for-loop literal at one check() site (the static id resolver of tools/check_selftest_execution.py
+    accepts no other form)."""
     started = time.perf_counter()
-    try:
-        got = [(shape, _rdp_count_verdict(ls, shape, unit, tail, _RDP_TIMING_SIZES))
-               for shape, unit, tail, _ratio in _RDP_TIMING_SHAPES]
-        outcomes = {"count": (got, [(shape, "linear") for shape, _u, _t, _r in _RDP_TIMING_SHAPES]),
-                    "controls": _rdp_count_controls(ls), "faithful": _rdp_count_faithful_cases(ls)}
-        unavailable = None
-    except _RdpCountUnavailable as exc:
-        outcomes, unavailable = None, str(exc)
+    outcomes, unavailable = _rdp_count_read(*_rdp_count_run(ls))
     for name, key in (("rdp/label-screen-linear-count", "count"),
                       ("rdp/label-screen-linear-count-controls", "controls"),
                       ("rdp/label-screen-linear-count-faithful", "faithful")):
         check(name, *((None, None) if unavailable else outcomes[key]))
         if unavailable:
             cannot_evaluate(name, [unavailable])
+    _rdp_count_child_cases(ls)
     _rdp_count_decision_cases()
     _rdp_structure_cases()
     _rdp_regex_cases()
     print("rdp/label-screen-linear-count rows: {:.2f} wall seconds".format(time.perf_counter() - started))
+
+
+# The count child: [python, -I, -B, -c, _RDP_COUNT_CHILD, <this file's directory>], its working directory the
+# repository root, reading on stdin one JSON object {"pin", "labels", "hold"} (the label screen fixture's pin
+# and labels, and a sys.monitoring tool id the child holds before it counts, or null) and printing one line,
+# _RDP_COUNT_MARK and a JSON object: {"outcomes": {row key: [got, want]}} (_rdp_count_outcomes) or
+# {"unavailable": reason} (_RdpCountUnavailable). Only the child installs a sys.monitoring callback.
+_RDP_COUNT_MARK = "RDP-COUNT-REPORT "
+_RDP_COUNT_CHILD = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import selftest_orch_hooks as suite\n"
+    "report = suite._rdp_count_child(json.loads(sys.stdin.read()))\n"
+    "sys.stdout.write(suite._RDP_COUNT_MARK + json.dumps(report) + '\\n')\n")
+# The count child's wall limit: over it the count rows are cannot-evaluate (the whole suite runs under the
+# gate's own limit; a count that does not finish is no verdict).
+_RDP_COUNT_CHILD_TIMEOUT = 480
+# The rows the count child measures, by their key in its report.
+_RDP_COUNT_KEYS = ("count", "controls", "faithful")
+
+
+class _RdpCountFixture:
+    """The parts of the label screen fixture (RdpFixture) the count reads, rebuilt in the count child."""
+
+    def __init__(self, pin, labels):
+        self.pin, self.binding = pin, {"labels": labels}
+
+
+def _rdp_count_outcomes(ls):
+    """{row key: (got, want)} of the count rows rdp/label-screen-linear-count, -controls and -faithful,
+    measured in THIS process with sys.monitoring, so called only in the count child (_rdp_count_child);
+    _RdpCountUnavailable when another tool holds the tool id."""
+    got = [(shape, _rdp_count_verdict(ls, shape, unit, tail, _RDP_TIMING_SIZES))
+           for shape, unit, tail, _ratio in _RDP_TIMING_SHAPES]
+    return {"count": (got, [(shape, "linear") for shape, _u, _t, _r in _RDP_TIMING_SHAPES]),
+            "controls": _rdp_count_controls(ls), "faithful": _rdp_count_faithful_cases(ls)}
+
+
+def _rdp_count_child(spec):
+    """The count child's report for spec (see _RDP_COUNT_CHILD): {"outcomes": ...} or {"unavailable": reason}.
+    A spec hold that is not null is a tool id the child holds first (rdp/label-screen-linear-count-child)."""
+    if spec["hold"] is not None:
+        sys.monitoring.use_tool_id(spec["hold"], "rdp-count-test-holder")
+    try:
+        return {"outcomes": _rdp_count_outcomes(_RdpCountFixture(spec["pin"], spec["labels"]))}
+    except _RdpCountUnavailable as exc:
+        return {"unavailable": str(exc)}
+
+
+def _rdp_count_run(ls, code=None, hold=None):
+    """(exit status, stdout, stderr) of one count child for the fixture ls: code is the child's program
+    (_RDP_COUNT_CHILD by default) and hold the tool id it holds first; the exit status is None when the child
+    ran over _RDP_COUNT_CHILD_TIMEOUT wall seconds (subprocess.run kills it)."""
+    spec = json.dumps({"pin": ls.pin, "labels": ls.binding["labels"], "hold": hold})
+    try:
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", _RDP_COUNT_CHILD if code is None else code,
+                               str(Path(__file__).resolve().parent)], input=spec, capture_output=True,
+                              text=True, timeout=_RDP_COUNT_CHILD_TIMEOUT, cwd=str(repo_root()))
+    except subprocess.TimeoutExpired:
+        return (None, "", "")
+    return (done.returncode, done.stdout, done.stderr)
+
+
+def _rdp_count_read(rc, out, err):
+    """(outcomes, None) from a count child's end, outcomes {row key: (got, want)} for each of _RDP_COUNT_KEYS,
+    or (None, reason) when the count rows cannot be evaluated: the child timed out (rc None), exited other
+    than 0, or wrote to its error stream; its output holds no report line or more than one; the report is
+    not JSON, or not exactly {"outcomes": ...} with each row key a [got, want] pair of nonempty lists of one
+    length; or the child reports the tool id held ({"unavailable": reason}, the reason returned as it is)."""
+    if rc is None:
+        return (None, "the count child ran over {} wall seconds".format(_RDP_COUNT_CHILD_TIMEOUT))
+    if rc != 0 or err:
+        return (None, "the count child exited {} with error output {!r}".format(rc, err[-400:]))
+    lines = [line for line in out.split("\n") if line.startswith(_RDP_COUNT_MARK)]
+    if len(lines) != 1:
+        return (None, "the count child printed {} report lines, not one".format(len(lines)))
+    try:
+        report = json.loads(lines[0][len(_RDP_COUNT_MARK):])
+        if type(report) is dict and list(report) == ["unavailable"] and type(report["unavailable"]) is str:
+            return (None, report["unavailable"])
+        rows = report["outcomes"]
+        if list(report) != ["outcomes"] or type(rows) is not dict or sorted(rows) != sorted(_RDP_COUNT_KEYS):
+            raise ValueError("not exactly the rows {}".format(list(_RDP_COUNT_KEYS)))
+        for key in _RDP_COUNT_KEYS:
+            pair = rows[key]
+            if not (type(pair) is list and len(pair) == 2 and all(type(side) is list and side for side in pair)
+                    and len(pair[0]) == len(pair[1])):
+                raise ValueError("row {} is not a [got, want] pair of nonempty lists of one length".format(key))
+    except (ValueError, TypeError, KeyError, IndexError) as exc:
+        return (None, "the count child's report is malformed ({})".format(exc))
+    return ({key: (rows[key][0], rows[key][1]) for key in _RDP_COUNT_KEYS}, None)
+
+
+def _rdp_count_child_cases(ls):
+    """rdp/label-screen-linear-count-child: _rdp_count_read reads outcomes from a well-formed report of a child
+    that exited 0 with no error output, and reads cannot-evaluate (outcomes None, a reason) for: a timeout, a
+    nonzero exit (its report ignored), error output after exit 0, no report line, two report lines, a report
+    that is not JSON, one missing a row, one whose row is empty, one with a key besides "outcomes", and a
+    reported unavailable tool id; and, through real children (_rdp_count_run): a child that exits 3, one
+    that prints a malformed report, and the real count child holding the tool id first, which must read
+    cannot-evaluate with the held reason, never outcomes."""
+    row = [[["s", "linear"]], [["s", "linear"]]]
+    well = {"outcomes": {key: row for key in _RDP_COUNT_KEYS}}
+
+    def line(report):
+        return _RDP_COUNT_MARK + json.dumps(report) + "\n"
+    held = "sys.monitoring tool id {} is held by 'rdp-count-test-holder'".format(_RDP_COUNT_TOOL)
+    ends = [
+        ("well-formed", (0, "noise\n" + line(well), "")),
+        ("timeout", (None, "", "")),
+        ("exit-1", (1, line(well), "Traceback")),
+        ("exit-0-error-output", (0, line(well), "warning\n")),
+        ("no-report", (0, "noise\n", "")),
+        ("two-reports", (0, line(well) + line(well), "")),
+        ("not-json", (0, _RDP_COUNT_MARK + "{\n", "")),
+        ("missing-row", (0, line({"outcomes": {"count": row, "controls": row}}), "")),
+        ("empty-row", (0, line({"outcomes": dict(well["outcomes"], faithful=[[], []])}), "")),
+        ("extra-key", (0, line(dict(well, unavailable="x")), "")),
+        ("unavailable", (0, line({"unavailable": held}), "")),
+        ("child-exit-3", _rdp_count_run(ls, code="import sys\nsys.exit(3)\n")),
+        ("child-malformed", _rdp_count_run(ls, code="print({!r})\n".format(_RDP_COUNT_MARK + "[1]"))),
+        ("child-tool-id-held", _rdp_count_run(ls, hold=_RDP_COUNT_TOOL))]
+    got, want = [], []
+    for name, end in ends:
+        outcomes, reason = _rdp_count_read(*end)
+        got.append((name, outcomes is None, reason if name in ("unavailable", "child-tool-id-held")
+                    else type(reason) is str and reason != ""))
+        if name == "well-formed":
+            want.append((name, False, False))
+        else:
+            want.append((name, True, held if name in ("unavailable", "child-tool-id-held") else True))
+    check("rdp/label-screen-linear-count-child", got, want)
 
 
 def _rdp_count_controls(ls):

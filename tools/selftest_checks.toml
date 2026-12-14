@@ -2027,6 +2027,7 @@ expected-check-ids = [
   "rdp/label-screen-linear-count",
   "rdp/label-screen-linear-count-controls",
   "rdp/label-screen-linear-count-faithful",
+  "rdp/label-screen-linear-count-child",
   "rdp/label-screen-linear-count-decision",
   "rdp/label-screen-linear-structure",
   "rdp/label-screen-linear-structure-controls",
