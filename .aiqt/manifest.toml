@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "a9ea3724868c65f845bc5f41162b64e981cd148e4291d172224063cebc0d3aa6"
+tree-sha256 = "fd698d7fefff9b34d82bf213eb020cb4f52bb2607362b860f59cf8f311e302c6"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3892,8 +3892,8 @@ sha256 = "6e3bc85d77e47f2dea7d24f78e0d3dc356e3244ae64a39dfd4ddd286bb96922c"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 603340
-sha256 = "1a04870584cbbef75e6802db8235a72765e72a99441a3be626bc245ed6c612ad"
+bytes = 603342
+sha256 = "6cfce5396ee96d2f5f8947b321f5aecfa966f50b82b504d76f99246ba76136cd"
 
 [[sources]]
 path = "tools/check_cited_standards.py"

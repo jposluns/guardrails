@@ -10793,7 +10793,7 @@ def self_test():
     # 39m DEDUPE ORDER: the dedupe step is pinned right after the checkout, before
     # setup-python, the decision, the probe and the scope self-test (the last two
     # run the checkout's own code). Moving it after the decision, or back after
-    # those steps (its round-0 place), keeps every pinned line, so only the
+    # those steps (its original place), keeps every pinned line, so only the
     # line-for-line order pin catches either.
     for label, block in (
             ("the dedupe step moved after the decision",
@@ -10818,7 +10818,7 @@ def self_test():
     # fixed runs-on would run both named legs on one platform. Each heavy job must
     # carry its HEAVY_JOB_NAMES name, the names the read requires. lane_ci() itself,
     # which carries the pinned block, line and names, is the green control (39a).
-    # Each red fixture passes without its rule (the round-0 rule read a strategy:
+    # Each red fixture passes without its rule (the original rule read a strategy:
     # only when one was present, and read neither runs-on: nor the names), so each
     # red vector fails on revert.
     strategy_text = "\n".join(BYTE_CANON_MATRIX_STRATEGY) + "\n"
