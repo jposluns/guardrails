@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.32** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.37** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -93,13 +93,27 @@ live), with optional per-job success requirements: every job of each name given 
 run, so a skipped job never counts, and it refuses the tree when any completed run of that file on a commit
 with the same tree, within its read window, concluded anything but success, since a later pass never
 erases an earlier failure. A scheduled or manual run of that file (event `schedule` or `workflow_dispatch`)
-is advisory and is left out of this read: its success is never the accepted run and its failure never
-refuses the tree. That window is up to 5 listing pages, all read in full, with trees read for the
-newest 20 distinct head commits of completed runs of that file other than advisory runs (when no successful run of that file is
-listed, no tree is read and the read refuses): a non-success run on one of those commits with the same
+is advisory and is left out of this read (except under `--train-base`, below): its success is never the
+accepted run and its failure never refuses the tree. That window is up to 5 listing pages, all read in full, with trees read for the
+newest 20 distinct head commits of the runs the read lists (without `--train-base`, the completed runs of that file other than
+advisory runs; under it, the runs named below) (when the read lists no successful run, no tree is read and the read refuses): a non-success run on one of those commits with the same
 tree refuses wherever it is listed, a run on any further commit is not compared, and no successful run
 listed after the first such run is accepted, so no accepted run is older than one not compared (the
-success and no-match result lines state the window). The gate roster grows
+success and no-match result lines state the window). With `--train-base <branch>` a successful run
+counts only when the listing records it as a first attempt (`run_attempt` 1) and either a push run on
+that branch or a `pull_request` run from a `merge-train-*` branch of this repository whose recorded pull
+request targets that branch and whose head commit contains the queried commit's first parent (the
+compare read `<parent>...<head>`: that parent its base commit and merge base, `behind_by` 0; a queried
+commit with no first parent admits no such run); any other successful run is passed over. Under the
+option, among the runs the read compares, a completed run on the same tree that did not succeed refuses
+whatever its event (a scheduled or manual run included), branch or attempt, and so does a run of that
+file on the same tree whose `run_attempt` is not exactly 1 (absent included), whatever its status or
+conclusion, since the listing does not show an earlier attempt. So under the option the runs whose head
+commits fill that 20-commit window are the completed runs of that file that did not succeed, whatever
+their event (advisory runs included), the successful first-attempt runs of the two kinds above (a
+`pull_request` run whether or not its head then contains that parent), and the runs whose `run_attempt`
+is not exactly 1, whatever their status (one still in progress included); any other successful run is
+not listed and fills none of it. The gate roster grows
 toward the full pack roster (portability, dogfood and adapter parity, version monotonicity).
 
 Quality runs on a pull request only when a label is added to it: `quality.yml` triggers on the `labeled`
@@ -117,20 +131,78 @@ version than the `Secrets (gitleaks)` step of `quality.yml` pins (`tools/check_g
 leg is local-only, and CI runs its self-test). Behind the trigger, as a second layer, the 53 heavy jobs
 (`opf-tooling-a`, `opf-tooling-b`, `opf-tooling-c`, `selftest-execution-a`, `selftest-execution-b`,
 `selftest-execution-c`, the `git-fixture-env-core` canary,
-the 45 host jobs and `byte-canon-matrix`) carry one pinned job-level `if:` and run only on a push and on a pull
-request whose head is a `merge-train-*` branch of this repository; every other job runs in every run. A
+the 45 host jobs and `byte-canon-matrix`) carry one pinned job-level `if:`: they run on a push unless the
+push dedupe below proves its tree, on a `workflow_dispatch` or `schedule` run of `refs/heads/main`, and
+on a pull request whose head is a `merge-train-*` branch of this repository unless the site fast lane
+below reads it as site-only; every other job runs in every run. A
 label added to any other pull request into main starts a run whose heavy jobs are skipped, so its
 `Quality gates` fails by design, and a change merges only by riding a train: a squash merge, through
 `tools/merge_pr.py` (squash only; RELEASING.md, Steps), of an
 up-to-date, labelled `merge-train-*` pull request, whose run is the full suite (or the site fast
-lane below for a site-only train, the one skip `Quality gates` accepts), and the push to `main`
-runs the full suite again. A newer run of the same pull request cancels its superseded run; a push run has a
+lane below for a site-only train, one of the two skips `Quality gates` accepts), and the push to `main`
+runs the full suite again unless the push dedupe below proves its tree (the other accepted skip). A
+newer run of the same pull request cancels its superseded run; a push run has a
 concurrency group of its own and is never cancelled. `tools/check_ci_parity.py` and
 `tools/check_python_host_pin.py` accept exactly the pinned `concurrency` block and `if:` line.
 
+The push dedupe (PR-A0 of the CI spend plan, under the maintainer's ruling of 2026-12-13 for its option
+(A), relayed as "option 1 for now, and we will revisit after 1.2.0 releases"). On a push only, the
+`scope` job's step right after the checkout, before Python setup, the decision and any step that runs
+the checkout's own code, first requires the pushed `HEAD`'s first parent (`git --no-replace-objects
+rev-parse`) to be exactly the push event's before commit (`github.event.before`), so a push whose
+`HEAD`'s first parent is another commit (several commits pushed one on another, for example), an empty
+or all-zero before commit, or a `HEAD` with no first parent writes `proven=false` without any read. A
+two-parent merge commit whose first parent is the before commit passes this check although it brings
+the commits of its second parent, and is read like any other push. Only then does it extract the base tree's copy of `tools/ci-status.sh`
+(`git --no-replace-objects show HEAD^1:...`, as the decision extracts its tool; no readable copy writes
+`proven=false`), which is then the copy on the `main` the push moved from, and run it as
+`--match-tree --head HEAD --train-base main --api-host github.com` with one `--require-job-success`
+for the name of every heavy job (each `byte-canon-matrix` leg included). It writes `proven=true` only
+when that read exits 0; every other exit and every other event write `proven=false`, and the step never
+fails on the read, so doubt runs the full suite. The read exits 0 only when, within its window (above),
+a completed successful first-attempt run of `quality.yml` on a commit with the pushed tree is a push run
+on `main` or a `pull_request` run from a `merge-train-*` branch of this repository whose recorded pull
+request targets `main` and whose head commit contains the pushed `HEAD`'s first parent (the compare
+read), every job of each required name concluded success in that run (a skipped job never counts, so a
+site-only train's run proves nothing), and no run of that file on a commit with that tree, among the
+runs it compares, either completed without success, whatever its event (a superseded run cancelled on
+the same head is such a run, so that merge's push runs the full suite), or is recorded with a
+`run_attempt` other than 1. Against the unconditional push run it replaces, that code covers: a merge
+from a head that was behind its base when its run ran (the head must contain the pushed `HEAD`'s first
+parent), except after a force-push of `main` or for a run that tested a base newer than that parent,
+reductions (3) and (4) below; a failed earlier attempt of a re-run
+run, and a failed scheduled or manual run, on the tree, among the runs it compares (each refuses); and a
+push whose `HEAD`'s first parent is not the before commit (no read; a merge commit whose first parent is
+the before commit is read, with the base copy on the `main` the push moved from). What the read does
+NOT establish, each a reduction against that push run that the maintainer authorized: (1) to (3) by the
+maintainer's ruling of 2026-12-14 on these reductions, except the page-shift case in (1), which that
+ruling did not name, and the page-shift case and (4), each by name, by the maintainer's later ruling that day:
+(1) a failed run on the same tree that the read does not compare: one past its window (5 listing pages;
+the newest 20 head commits), or one a page shift between page reads skips (a residual of the
+`--match-tree` read that predates the push dedupe); (2) the second sample: the heavy jobs no longer run
+again at push time on the same tree, so a flaky pass, or a change of runner image or of the newest
+`3.14` between the train run and the push, is not re-tested; (3) a force-push of `main`: every earlier
+base a `pull_request` run could have tested is an ancestor of the pushed `HEAD`'s first parent only
+while `main` is never force-pushed, which the read does not check, so after a force-push a run whose head contains that parent may have
+tested a merge with another tree and still prove it; (4) a `pull_request` run that started after the
+push: the read checks neither when a run started nor which base its merge used, so a run whose head
+contains that parent but that tested a merge with a base newer than that parent may have tested a
+merge with another tree and still prove it. The first push after
+this change lands runs a base copy that refuses `--train-base` (exit 2), so that push runs the full
+suite; the compare read and the re-run and advisory refusals govern from the push after that, since the
+read always runs the copy on the `main` the push moved from. The heavy jobs' pinned `if:` skips them on
+`proven=true`; `Quality gates` accepts those skips only on a push and fails any run of another event that
+carries `proven=true`. The `scope` job grants itself only `actions: read` and `contents: read`, on every
+event; of its steps only the dedupe step's `env:` sets `GH_TOKEN` (whether the checkout and setup actions
+use the job token through their own inputs is not established here). `tools/check_ci_parity.py` pins
+the step with the rest of the job (`SCOPE_JOB`, the step order included), and its live run also holds
+each heavy job's `name:` to the names the read requires and the `byte-canon-matrix` job to the pinned
+`strategy:` block (a missing block included) and `runs-on: ${{ matrix.os }}`.
+
 The site fast lane (maintainer's recorded decision, 2026-11-03). Eligibility: the heavy jobs wait
-for a `scope` job (every other job runs in parallel with it), whose first step after checkout and
-Python setup, before any step that runs the pull request's own code, extracts and runs the base
+for a `scope` job (every other job runs in parallel with it), whose step right after Python setup
+(only the push dedupe step, which runs no checkout code, and the checkout and setup precede it),
+before any step that runs the pull request's own code, extracts and runs the base
 tree's copy of `tools/ci_site_scope.py` (`git --no-replace-objects show HEAD^1:...` into the
 runner's temporary directory; a base with no readable copy decides false). The decision is true
 only when the run is a pull request whose head is a `merge-train-*` branch of this repository,
@@ -172,7 +244,8 @@ platforms.
 
 Failure behaviour: `Quality gates` accepts a skipped heavy job only with an eligible true
 decision: the scope job wrote `site_only=true` and the run is such a merge-train pull request
-(the gates step re-checks the event, head ref and head repository before accepting a skip). On a
+(the gates step re-checks the event, head ref and head repository before accepting a skip), or
+the scope job wrote `proven=true` and the run is a push (the push dedupe above). On a
 true decision the heavy jobs skip (their pinned `if:` reads the scope output). The decision
 classifies the train's aggregate change, every path changed over the base, not the pull requests
 it carries; nothing routes pull requests to trains, so a train that mixes a site-only pull
@@ -182,7 +255,7 @@ trees, a HEAD that is not the two-parent test merge, or any error reading the di
 On a non-train or fork head the decision is also false, and there the heavy jobs are skipped by
 their own `if:` and `Quality gates` FAILS: such a run is red, never a fast pass, and it does not
 run the full suite. A heavy job that is skipped, fails, is cancelled, or reports no result
-outside a true decision still fails `Quality gates`. Adding a NEW site file regenerates
+outside a true decision or a proven push still fails `Quality gates`. Adding a NEW site file regenerates
 `.gitattributes`, which is outside the allowlist, so such a change takes the full suite. Likewise an
 edit to a link-preview card input (`site/draft/assets/baseline/palettes.css`, `fonts.css`, the fonts it
 loads, `logos/aiqt-card.svg`) fails `tools/render_og_cards.py --check` in the always-run `site` job
@@ -190,7 +263,9 @@ until someone re-renders locally with Chrome (`python3 tools/render_og_cards.py`
 and commits the card and `tools/og-cards/cards.sha256`; that record is outside the allowlist, so such a
 change takes the full suite too. A push
 to `main` NEVER takes the fast lane: on a push the scope job writes `site_only=false` without
-reading any diff, so a push runs everything, also after a site-only train merges; that holds only
+reading any diff, so a push runs every heavy job unless the push dedupe proves its tree, and a
+push after a site-only train merges runs everything unless another run the push dedupe accepts
+already proved that same tree (the train's own run skipped its heavy jobs, so it proves nothing); that holds only
 while the scope job itself succeeds, and a failed scope job turns the run red through `Quality
 gates` (never into a pass). `tools/check_ci_parity.py` pins the scope job's whole body
 (`SCOPE_JOB`, the step order included), the heavy jobs' `if:` line and the gates step, so none of

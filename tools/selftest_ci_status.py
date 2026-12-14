@@ -155,7 +155,8 @@ import sys
 # the pull requests associated with a commit serves "associated" (its records, on one page; none when
 # absent), or "associated_raw" as text, or fails with "associated_error".
 # A --match-tree case serves "tree" instead: "runs" (the unfiltered listing's pages, read one page per
-# request), "commits" (each Git Data API commit read by SHA) and "jobs" (each run's jobs listing by run
+# request), "commits" (each Git Data API commit read by SHA), "compare" (each compare read by its
+# BASE...HEAD, absent when the case serves none) and "jobs" (each run's jobs listing by run
 # id, read with --paginate --slurp). Each served entry is {"body": JSON} or {"raw": text} or
 # {"error": diagnostic}; an absent page, commit or run is Not Found.
 args = sys.argv[1:]
@@ -176,12 +177,14 @@ if tree_served is not None:
             entry = pages[int(number) - 1]
     elif tail.startswith("git/commits/") and not paged:
         entry = tree_served["commits"].get(tail[len("git/commits/"):])
+    elif tail.startswith("compare/") and not paged:
+        entry = tree_served.get("compare", {}).get(tail[len("compare/"):])
     elif (tail.startswith("actions/runs/") and tail.endswith("/jobs?filter=latest&per_page=100")
             and paged):
         entry = tree_served["jobs"].get(tail[len("actions/runs/"):-len("/jobs?filter=latest&per_page=100")])
     else:
-        print("gh fixture: a tree-match read must be one unfiltered runs page, one commit, or one run's "
-              "latest jobs with --paginate --slurp", file=sys.stderr)
+        print("gh fixture: a tree-match read must be one unfiltered runs page, one commit, one compare, "
+              "or one run's latest jobs with --paginate --slurp", file=sys.stderr)
         sys.exit(1)
     if entry is None:
         print("gh: Not Found (HTTP 404)", file=sys.stderr)
@@ -2968,8 +2971,86 @@ def _run_checks():
             identical.append((rc, calls, fixture.gh_reads("git/commits/" + same_sha),
                               fixture.gh_reads("actions/runs/{}/jobs".format(run_id)),
                               "{}{} ".format(matched, run_id) in output))
+
+        # THE TRAIN BASE (--train-base main), the candidate filter; these rows join this check's id
+        # (the suite's id roster is tools/selftest_checks.toml). The read queries same_sha, whose first
+        # parent is HEAD (head_sha), so a pull_request candidate also needs the compare read
+        # head_sha...HEAD_SHA. train_sha and behind_sha are further commits with HEAD's tree. The
+        # controls pass: a first-attempt merge-train-* pull_request run of this repository recorded as
+        # targeting main whose head contains head_sha (one compare read), and a first-attempt push run
+        # on main (no compare read). Each exclusion serves one run green in every respect but the one
+        # the filter reads, so it is no candidate and the read refuses (exit 1): a fork, a head that
+        # is not merge-train-*, a pull request recorded as targeting another branch, a push to
+        # another branch. A pull_request candidate whose head does not contain head_sha (compare
+        # behind_by 2, another merge base) is passed over (exit 1, naming why), and so is one when
+        # the queried commit (HEAD, a root commit here) has no first parent. A compare record with no
+        # base commit, an inconsistent one, and a failed compare read are cannot-evaluate (exit 2).
+        # Without --train-base the fork's run passes, so each refusal is the option's.
+        train_sha, _train_tree = fixture.side_commit("train head with HEAD's tree")
+        behind_sha, _behind_tree = fixture.side_commit("train head behind the base, HEAD's tree")
+        train_commits = dict(commits)
+        train_commits.update((sha, commit_record(sha, head_tree)) for sha in (train_sha, behind_sha))
+
+        def train_run(run_id, sha, event="pull_request", branch="merge-train-7", attempt=1,
+                      head_repo=FIXTURE_REPO, base="main", conclusion="success",
+                      status="completed"):
+            run = workflow_run(run_id, status, conclusion, "Quality", sha, event=event,
+                               pull_requests=([{"base": {"ref": base}, "head": {"ref": branch}}]
+                                              if event == "pull_request" else None))
+            run["head_branch"] = branch
+            run["repository"] = {"full_name": FIXTURE_REPO}
+            run["head_repository"] = {"full_name": head_repo}
+            if attempt is not None:
+                run["run_attempt"] = attempt
+            return run
+
+        def compare_record(base, behind, merge_base):
+            return {"body": {"base_commit": {"sha": base}, "behind_by": behind, "ahead_by": 1,
+                             "merge_base_commit": {"sha": merge_base}}}
+
+        contains = {head_sha + "..." + train_sha: compare_record(head_sha, 0, head_sha),
+                    head_sha + "..." + behind_sha: compare_record(head_sha, 2, "f" * 40)}
+
+        def train_served(runs, compare=None):
+            served = tree_listing(runs, train_commits)
+            served["compare"] = contains if compare is None else compare
+            return served
+
+        train = ("--head", same_sha, "--train-base", "main")
+        train_pr = train_run(801, train_sha)
+        train_push = train_run(802, train_sha, event="push", branch="main")
+        fork_pr = train_run(803, train_sha, head_repo="fork/repository")
+        pr_compare = head_sha + "..." + train_sha
+        behind_note = "its head does not contain " + head_sha
+        no_parent = "has no first parent to require in its head"
+        for runs, extra, compare, want_run, note in (
+                ([train_pr], train, None, 801, None),
+                ([train_push], train, None, 802, None),
+                ([fork_pr], train, None, None, unmatched),
+                ([train_run(804, train_sha, branch="feature-7")], train, None, None, unmatched),
+                ([train_run(805, train_sha, base="release")], train, None, None, unmatched),
+                ([train_run(806, train_sha, event="push", branch="release")], train, None, None,
+                 unmatched),
+                ([train_run(807, behind_sha)], train, None, None, behind_note),
+                ([train_run(808, train_sha)], ("--train-base", "main"), None, None, no_parent),
+                ([train_pr], train, {pr_compare: {"body": {"behind_by": 0, "merge_base_commit": {
+                    "sha": head_sha}}}}, None, cannot),
+                ([train_pr], train, {pr_compare: compare_record(head_sha, 0, "f" * 40)}, None,
+                 cannot),
+                ([train_pr], train, {}, None, cannot),
+                ([fork_pr], ("--head", same_sha), None, 803, None)):
+            rc, output, calls = fixture.invoke([], rev=None, extra_args=match + extra,
+                                               tree=train_served(runs, compare))
+            identical.append((rc, calls, fixture.gh_reads("compare/"),
+                              want_run is not None and "{}{} ".format(matched, want_run) in output,
+                              note is None or note in output))
         check("ci/match-tree-identical-green", identical,
-              [(0, 0, 1, 0, True), (0, 0, 1, 1, True), (0, 0, 1, 0, True)])
+              [(0, 0, 1, 0, True), (0, 0, 1, 1, True), (0, 0, 1, 0, True),
+               (0, 0, 1, True, True), (0, 0, 0, True, True),
+               (1, 0, 0, False, True), (1, 0, 0, False, True), (1, 0, 0, False, True),
+               (1, 0, 0, False, True), (1, 0, 1, False, True), (1, 0, 0, False, True),
+               (2, 0, 1, False, True), (2, 0, 1, False, True), (2, 0, 1, False, True),
+               (0, 0, 0, True, True)])
 
         # The deliberate break the later skip relies on: the only successful run's head commit has a
         # tree that differs by one blob, so the read refuses (exit 1) after reading that commit, and
@@ -2981,7 +3062,30 @@ def _run_checks():
                                                                  {"702": all_green}))
             mismatch.append((rc, calls, fixture.gh_reads("git/commits/" + other_sha),
                              fixture.gh_reads("actions/runs/702/jobs"), unmatched in output))
-        check("ci/match-tree-mismatch-exit1", mismatch, [(1, 0, 1, 0, True)] * 2)
+
+        # The queried commit's tree is its own, read with replace refs disabled: with a replace ref
+        # in the fixture checkout that substitutes one commit for the other, the read still compares
+        # the queried commit's own tree. Querying other_sha while other_sha is replaced by same_sha
+        # refuses (exit 1): read through the replace ref, its tree would be HEAD's and run 701 on
+        # same_sha would pass. Querying same_sha while same_sha is replaced by other_sha passes on
+        # run 701 (exit 0): read through the replace ref, its tree would differ. Each replace ref is
+        # removed after its case.
+        for queried, replacement, want_note in ((other_sha, same_sha, unmatched),
+                                                (same_sha, other_sha, matched + "701 ")):
+            replace_git = [GIT, "-C", str(fixture.repo)] + NO_AUTO_MAINTENANCE + ["replace"]
+            subprocess.run(replace_git + [queried, replacement], check=True, capture_output=True,
+                           timeout=30, env=fixture.base_env)
+            try:
+                rc, output, calls = fixture.invoke([], rev=None,
+                                                   extra_args=match + ("--head", queried),
+                                                   tree=tree_listing([quality_same], commits))
+            finally:
+                subprocess.run(replace_git + ["-d", queried], check=True, capture_output=True,
+                               timeout=30, env=fixture.base_env)
+            mismatch.append((rc, calls, fixture.gh_reads("git/commits/" + same_sha),
+                             fixture.gh_reads("actions/runs/701/jobs"), want_note in output))
+        check("ci/match-tree-mismatch-exit1", mismatch,
+              [(1, 0, 1, 0, True)] * 3 + [(0, 0, 1, 0, True)])
 
         # No run at all (an empty listing) refuses (exit 1), with and without a job requirement,
         # reading no commit and no jobs.
@@ -3040,8 +3144,42 @@ def _run_checks():
         rc, output, _calls = fixture.invoke([], rev=None, extra_args=match,
                                             tree=tree_listing([failed_push, quality_same], commits))
         tree_advisory.append((rc, fixture.gh_reads("git/commits/"), unmatched in output))
+        # Under THE TRAIN BASE (these rows join this check's id) an advisory run is no candidate, but
+        # one that completed without success refuses the tree as any veto does: a failed scheduled or
+        # manual run on the tree beside the green first-attempt push run on main refuses (exit 1,
+        # naming it), while without --train-base the same pair passes (the rows above). A run of the
+        # file recorded with a run_attempt other than 1 refuses the tree whatever its status,
+        # conclusion or event (exit 1, naming the re-run): a successful re-run push run on main, one
+        # still in progress, a failed re-run, a scheduled one, and one with no run_attempt at all,
+        # each beside that green run; and without --train-base the successful re-run passes. A green
+        # scheduled first-attempt run alone is neither (exit 1, no candidate, no commit read).
+        rerun_note = "is recorded with a run_attempt other than 1"
+        vetoes_note = "did not conclude success, and a success on that tree never erases it"
+        green_main = train_run(839, same_sha, event="push", branch="main")
+        for runs, extra, note in (
+                ([train_run(830, same_sha, event="schedule", branch="main", conclusion="failure"),
+                  green_main], train, vetoes_note),
+                ([train_run(831, same_sha, event="workflow_dispatch", branch="main",
+                            conclusion="failure"), green_main], train, vetoes_note),
+                ([train_run(832, same_sha, event="push", branch="main", attempt=2), green_main],
+                 train, rerun_note),
+                ([train_run(833, same_sha, event="push", branch="main", attempt=2,
+                            status="in_progress", conclusion=None), green_main], train, rerun_note),
+                ([train_run(834, same_sha, event="push", branch="main", attempt=2,
+                            conclusion="failure"), green_main], train, rerun_note),
+                ([train_run(835, same_sha, event="schedule", branch="main", attempt=3), green_main],
+                 train, rerun_note),
+                ([train_run(836, same_sha, event="push", branch="main", attempt=None), green_main],
+                 train, rerun_note),
+                ([train_run(837, same_sha, event="push", branch="main", attempt=2), green_main],
+                 ("--head", same_sha), matched + "837 "),
+                ([train_run(838, same_sha, event="schedule", branch="main")], train, unmatched)):
+            rc, output, _calls = fixture.invoke([], rev=None, extra_args=match + extra,
+                                                tree=train_served(runs))
+            tree_advisory.append((rc, fixture.gh_reads("git/commits/"), note in output))
         check("ci/match-tree-advisory-run-ignored", tree_advisory,
-              [(0, 1, False), (1, 0, True)] * 2 + [(1, 1, False)])
+              [(0, 1, False), (1, 0, True)] * 2 + [(1, 1, False)]
+              + [(1, 1, True)] * 7 + [(0, 1, True), (1, 0, True)])
 
         # A successful same-tree run whose named job concluded skipped, ran none of that name, has one
         # of two same-named jobs skipped, or has it still running, never stands as that job's evidence
@@ -3259,8 +3397,8 @@ def _run_checks():
 
         # Every result line but a veto's states the window it read: the listing pages read, each in
         # full, and whether the listing ended or the page bound did; how many head commits' trees were
-        # read, of the bound; and how many completed quality.yml runs sit on a further head commit and
-        # so were not compared, adding, when any is, that no successful run listed after the first of
+        # read, of the bound; and how many quality.yml runs the read lists sit on a further head commit
+        # and so were not compared, adding, when any is, that no successful run listed after the first of
         # them is accepted. So no run that passes is older than an uncompared one. A successful run on
         # a resolved commit listed just before the first uncompared run stands where a newer one lacks
         # a required job; one listed after it never does, whether the uncompared runs before it are a
@@ -3270,8 +3408,8 @@ def _run_checks():
         pages_end = "listing pages read, each in full: {} of at most 5, to the listing's end; "
         pages_cut = "listing pages read, each in full: 5 of at most 5, any later page unread; "
         trees_read = "head commits whose tree was read: {} of at most 20, newest first; "
-        uncompared = "completed runs of that file on a further head commit, not compared: {})"
-        stopped = ("completed runs of that file on a further head commit, not compared: {}, and no "
+        uncompared = "runs of that file the read lists on a further head commit, not compared: {})"
+        stopped = ("runs of that file the read lists on a further head commit, not compared: {}, and no "
                    "successful run listed after the first of them is accepted)")
         no_tree = ("head commits whose tree was read: none, as no completed successful run of that file "
                    "is listed)")
