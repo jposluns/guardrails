@@ -1813,8 +1813,8 @@ pr_probe() {
 # NOT CHECKED (disclosed): a pull_request run tested the merge of its head into its base, not its head
 # alone; the two trees are equal only when the base was an ancestor of the head when the run ran.
 # Under --train-base the compare read above establishes that PARENT is an ancestor of the head; that
-# the base the run tested was then an ancestor of PARENT too holds only while BRANCH only moves
-# forward (a force-pushed BRANCH is not detected). Without the option that ancestry is not tested.
+# every earlier base a pull_request run could have tested is an ancestor of PARENT too holds only
+# while BRANCH is never force-pushed (a force-pushed BRANCH is not detected). Without the option that ancestry is not tested.
 # The listing shows each run's latest attempt only, so without --train-base a failed earlier attempt
 # of a run later re-run to success is not seen (the read of a commit above has the same limit).
 # PERMISSIONS: the runs and jobs reads need Actions: Read; the commit read is expected to need
@@ -2055,7 +2055,7 @@ match_tree() {
     window+="; head commits whose tree was read: none, as no completed successful run of that file is listed"
   else
     window+="; head commits whose tree was read: ${#tree_of[@]} of at most ${MATCH_TREE_MAX_COMMITS}, newest first"
-    window+="; completed runs of that file on a further head commit, not compared: ${#unresolved[@]}"
+    window+="; runs of that file the read lists on a further head commit, not compared: ${#unresolved[@]}"
     if [ "${#unresolved[@]}" -ne 0 ]; then
       window+=", and no successful run listed after the first of them is accepted"
     fi

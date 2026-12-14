@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.35** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.36** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -173,13 +173,14 @@ parent), except after a force-push of `main`, reduction (3) below; a failed earl
 run, and a failed scheduled or manual run, on the tree, among the runs it compares (each refuses); and a
 push whose `HEAD`'s first parent is not the before commit (no read; a merge commit whose first parent is
 the before commit is read, with the base copy on the `main` the push moved from). What the read does
-NOT establish, each a reduction against that push run, disclosed here for the maintainer to authorize:
+NOT establish, each a reduction against that push run, authorized by the maintainer's ruling of 2026-12-14:
 (1) a failed run on the same tree that the read does not compare: one past its window (5 listing pages;
-the newest 20 head commits); (2) the second sample: the heavy jobs no longer run again at push time on
-the same tree, so a flaky pass, or a change of runner image or of the newest `3.14` between the train
-run and the push, is not re-tested; (3) a force-push of `main`: every base a `pull_request` run could
-have tested is an ancestor of the pushed `HEAD`'s first parent only while `main` is never force-pushed,
-which the read does not check, so after a force-push a run whose head contains that parent may have
+the newest 20 head commits), or one a page shift between page reads skips (a residual of the
+`--match-tree` read that predates the push dedupe); (2) the second sample: the heavy jobs no longer run
+again at push time on the same tree, so a flaky pass, or a change of runner image or of the newest
+`3.14` between the train run and the push, is not re-tested; (3) a force-push of `main`: every earlier
+base a `pull_request` run could have tested is an ancestor of the pushed `HEAD`'s first parent only
+while `main` is never force-pushed, which the read does not check, so after a force-push a run whose head contains that parent may have
 tested a merge with another tree and still prove it. The first push after
 this change lands runs a base copy that refuses `--train-base` (exit 2), so that push runs the full
 suite; the compare read and the re-run and advisory refusals govern from the push after that, since the

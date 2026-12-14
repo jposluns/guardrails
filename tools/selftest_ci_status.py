@@ -3397,8 +3397,8 @@ def _run_checks():
 
         # Every result line but a veto's states the window it read: the listing pages read, each in
         # full, and whether the listing ended or the page bound did; how many head commits' trees were
-        # read, of the bound; and how many completed quality.yml runs sit on a further head commit and
-        # so were not compared, adding, when any is, that no successful run listed after the first of
+        # read, of the bound; and how many quality.yml runs the read lists sit on a further head commit
+        # and so were not compared, adding, when any is, that no successful run listed after the first of
         # them is accepted. So no run that passes is older than an uncompared one. A successful run on
         # a resolved commit listed just before the first uncompared run stands where a newer one lacks
         # a required job; one listed after it never does, whether the uncompared runs before it are a
@@ -3408,8 +3408,8 @@ def _run_checks():
         pages_end = "listing pages read, each in full: {} of at most 5, to the listing's end; "
         pages_cut = "listing pages read, each in full: 5 of at most 5, any later page unread; "
         trees_read = "head commits whose tree was read: {} of at most 20, newest first; "
-        uncompared = "completed runs of that file on a further head commit, not compared: {})"
-        stopped = ("completed runs of that file on a further head commit, not compared: {}, and no "
+        uncompared = "runs of that file the read lists on a further head commit, not compared: {})"
+        stopped = ("runs of that file the read lists on a further head commit, not compared: {}, and no "
                    "successful run listed after the first of them is accepted)")
         no_tree = ("head commits whose tree was read: none, as no completed successful run of that file "
                    "is listed)")

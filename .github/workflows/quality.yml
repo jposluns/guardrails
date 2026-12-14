@@ -186,10 +186,11 @@ jobs:
   # success in every heavy job; a skipped job never counts, so a site-only train's run never
   # proves a tree. Among the runs the read compares, a run of this workflow on that tree that
   # completed without success (a schedule or workflow_dispatch run included) or is recorded with
-  # a run_attempt other than 1 refuses it; a failed run past the window is not compared, and
+  # a run_attempt other than 1 refuses it; a failed run past the window, or one a page shift
+  # between page reads skips, is not compared, and
   # every earlier base a pull_request run could have tested is an ancestor of HEAD^1 only while
   # main is never force-pushed, which the read does not check (CLAUDE.md lists these among the
-  # disclosed reductions for the maintainer to authorize). Only when that read
+  # reductions the maintainer's ruling of 2026-12-14 authorized). Only when that read
   # exits 0 on a push does the step write proven=true;
   # every other exit (no such run listed yet, a failed or re-run run on the tree, a skipped or
   # missing heavy job, a read that cannot evaluate, a base copy that does not know an option) and
