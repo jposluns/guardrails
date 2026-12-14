@@ -57,6 +57,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
 import base64
 import builtins
 import errno
+import gc
 import json
 import os
 import re
@@ -2739,8 +2740,9 @@ _RDP_TIMING_RUNAWAY = 10.0
 # it; it ends its shape, and the row's total then exceeds the budget by at most that block's own CPU
 # seconds, and the budget still holds for the rest.
 _RDP_TIMING_BUDGET = 180.0
-# The rounds a growth fault must reproduce in before it fails its shape (_rdp_timing_rows): two groups'
-# worth, judged together on each (kind, size)'s least time over them.
+# The rounds timed after two groups that failed on growth alone before the fault fails its shape
+# (_rdp_timing_rows): two groups' worth. The fault fails the shape only when it reproduces on each (kind,
+# size)'s least time over every round the shape timed, these rounds and its groups' rounds together.
 _RDP_CONFIRM_ROUNDS = 6
 # The cubic work the mutant row adds to the real screen (_rdp_label_screen_mutant_timing): this many full
 # reference scans of the brief times the square of its length in units of 256 KiB (2, 8 and 32 scans).
@@ -3027,8 +3029,9 @@ def _rdp_screen_ops(text, labels):
     bounds' job (_rdp_timing_group, _rdp_timing_rows), and how much of such work they catch depends on its
     size. The normalized growth bound fails a super-linear term only when it lifts the screen's multiple
     of the reference by the square root of the length factor (about 1.414 per doubling) in two of three
-    groups and in the confirm rounds (_rdp_timing_rows); a smaller term passes, and whether one near that
-    size fails depends on the host. On one host, before the confirm rounds, a prefix-count mutant
+    groups and on the least over every round the shape timed, confirm rounds included (_rdp_timing_rows);
+    a smaller term passes, and whether one near that size fails depends on the host. On one host, before
+    the confirm rounds, a prefix-count mutant
     (text.count("\\n", 0, i) every 2400 characters inside _rdp_hidden) failed only in the
     backtick-fence-line shape, and only by 0.8 to 5.8 percent over the bound in five runs. When the
     reference's own growth per doubling exceeds the length factor, raw screen growth up to the raw bound
@@ -3204,26 +3207,39 @@ def _rdp_timing_rows(shapes, timer, budget=_RDP_TIMING_BUDGET, runaway=_RDP_TIMI
     ratio-fault-no-confirm-timings, cannot-evaluate-no-confirm and mixed-faults-no-confirm). A shape whose
     two failing groups hold growth faults only (_rdp_growth_only) fails only when the fault reproduces:
     confirm more rounds are timed, interleaved the same way and numbered on from the last round timed, and
-    judged once (_rdp_timing_group) on each (kind, size)'s least time over those confirm rounds alone. Any
-    fault there confirms it ("not linear", naming the failing groups and the confirm faults); none passes
-    the shape ("linear"). A super-linear screen's growth holds in its quiet times, the least over many
-    rounds, so a fault well over the growth bound reproduces; load that lifted one size's reference timing
-    (each leg repeated a count calibrated to reach _RDP_TIMING_FLOOR at the smallest size, as the comment
-    above _RDP_TIMING_FLOOR states, so most such timings reach it)
-    through two groups, moving that size's multiple, has to lift that one (kind, size) through every
-    confirm round as well to fail the shape. The confirm
-    rounds narrow what the growth bound catches, a reduction accepted so that load on a linear screen's
-    short reference timing does not fail it. Before them a growth fault in two groups failed the shape; now
-    two more ways pass it. A term near the bound, a few percent over it in two groups, can come out under it
-    in the confirm rounds and pass (on one host a prefix-count mutant, text.count("\\n", 0, i) every 2200
-    characters inside _rdp_hidden, failed the confirm rounds with its larger step about 3 percent over the
-    bound). And load confined to the confirm rounds that lifts the smaller sizes' screen or the larger
-    sizes' reference more than the other leg in every one of them flattens their multiples and passes a
-    growth fault two groups found, where before the confirm rounds it failed (decision case
-    quadratic-reference-lifted-confirm-rounds-only: not linear with confirm 0, linear with the default; a
-    lift that leaves the confirm multiple growing just over the bound still fails). Load that flattens two
-    groups' multiples passes a growth fault, as it did before the confirm rounds. A growth fault well over
-    the bound in a real screen still fails in the confirm rounds (rdp/label-screen-linear-time-mutant). With
+    judged once (_rdp_timing_group) on each (kind, size)'s least time over every round timed for the shape,
+    its groups' rounds and the confirm rounds together (12 or 15 rounds with the default confirm of 6), a
+    least kept for that shape alone (decision case least-kept-per-shape). Any fault there confirms it ("not
+    linear", naming the failing groups, then "; confirmed over {} rounds: " with the count of confirm rounds,
+    then the faults found on that least; decision case confirmed-verdict-text); none passes the shape
+    ("linear"). A super-linear
+    screen's growth holds in its quiet times, the least over many rounds, so a fault well over the growth
+    bound reproduces; load that lifted one size's reference or screen timing (each leg repeated a count
+    calibrated to reach _RDP_TIMING_FLOOR at the smallest size, as the comment above _RDP_TIMING_FLOOR
+    states, so most such timings reach it) through two groups, moving that size's multiple, has to lift
+    that one (kind, size) through every round the shape timed to fail it: one quiet round of it, in a group
+    or in the confirm rounds, passes the shape (decision cases linear-screen-lifted-after-first-group and
+    linear-screen-lifted-all-but-last-confirm-round), and a lift held through every round still fails it
+    (linear-screen-lifted-every-round and linear-reference-lifted-every-round). The confirm rounds narrow
+    what the growth bound catches, a reduction accepted so that load on a linear screen's short timing does
+    not fail it. Before them a growth fault in two groups failed the shape; now a term near the bound, a few
+    percent over it in two groups, can come out under it on the least over every round and pass (on one
+    host a prefix-count mutant, text.count("\\n", 0, i) every 2200 characters inside _rdp_hidden, failed the
+    confirm rounds, then judged on their own times alone, with its larger step about 3 percent over the
+    bound). Load confined to the confirm rounds cannot pass a growth fault two groups found, since the
+    groups' times stay in the least (decision case quadratic-reference-lifted-confirm-rounds-only: not
+    linear with confirm 0 and with the default, also where the confirm rounds' own multiple grows just
+    inside the bound). On quiet times, where every round reads alike, the least over every round equals the
+    least over the confirm rounds, so this judgment gives the verdict the confirm rounds judged alone gave.
+    Under load the two can differ either way, since each (kind, size)'s least can come from a different
+    round: a lift held through every round on the smaller size's screen or the larger size's reference can
+    pass a growth fault that the confirm rounds judged alone failed only because a lift confined to them on
+    the other leg offset it, and a lift held through every round on the larger size's screen or the smaller
+    size's reference can fail a linear screen that the confirm rounds judged alone passed only because a
+    lift confined to them on the other leg offset it. Each needs one leg lifted through every round of the
+    shape, not one burst. Load that flattens two groups' multiples passes a growth fault, as it did before
+    the confirm rounds. A growth fault well over the bound in a real screen still fails in the confirm
+    rounds (rdp/label-screen-linear-time-mutant). With
     confirm 0 a growth fault fails the shape at once, the behaviour before the confirm rounds. A timing over
     runaway CPU seconds fails the shape at once ("runaway") and the shape is not timed again. A timing the
     hang backstop ended fails the shape at once as a wall timeout ("wall timeout", naming the CPU seconds it
@@ -3258,12 +3274,20 @@ def _rdp_timing_rows(shapes, timer, budget=_RDP_TIMING_BUDGET, runaway=_RDP_TIMI
                     least[(kind, size)] = min(least.get((kind, size), took), took)
         return least
 
+    def _pool(pooled, least):
+        """pooled, each (kind, size)'s least time over every round timed so far for one shape, after taking
+        in least, one _rounds result of that shape."""
+        for key, took in least.items():
+            pooled[key] = min(pooled.get(key, took), took)
+        return pooled
+
     def _shape(shape, lengths, bound):
-        passed, failed, growth_only = 0, [], True
+        passed, failed, growth_only, pooled = 0, [], True, {}
         for group in range(3):
             least = _rounds(shape, lengths, 3 * group, 3)
             if isinstance(least, str):
                 return least
+            _pool(pooled, least)
             faults = _rdp_timing_group(least, lengths, bound)
             if faults:
                 failed.append("group {}: {}".format(group, ", ".join(faults)))
@@ -3278,7 +3302,7 @@ def _rdp_timing_rows(shapes, timer, budget=_RDP_TIMING_BUDGET, runaway=_RDP_TIMI
                 least = _rounds(shape, lengths, 3 * group + 3, confirm)
                 if isinstance(least, str):
                     return least
-                faults = _rdp_timing_group(least, lengths, bound)
+                faults = _rdp_timing_group(_pool(pooled, least), lengths, bound)
                 if not faults:
                     return "linear"
                 return "not linear: {}; confirmed over {} rounds: {}".format(
@@ -3309,22 +3333,30 @@ def _rdp_label_screen_timing(ls):
     row's budget, and its first failing block, a wall timeout, a runaway or the budget spent, ends it and is
     kept as the shape's verdict, _rdp_calibrate; each timed block runs under the hang backstop,
     _hang_backstopped, and one it ends fails its shape as a wall timeout, charged and reported as the CPU
-    seconds it measured, _rdp_timing_rows): the shape's time must stay under its ratio
+    seconds it measured, _rdp_timing_rows; and before each block, outside its timed window, a full cyclic
+    garbage collection runs and gc.freeze moves every tracked object to the permanent generation, undone by
+    gc.unfreeze in a finally after the block, so a collection inside the block traverses only objects the
+    block itself allocated, rdp/label-screen-linear-time-gc-isolation): the shape's time must stay under
+    its ratio
     bound (scaled by the two repeat counts) to the reference at every size, and its multiple of the reference
     must grow
     under the length factor to the power 0.5 from each size to the next (_rdp_timing_group,
     _RDP_TIMING_SHAPES), in two groups of rounds (_rdp_timing_rows); a shape failing on growth alone
-    fails only when the fault reproduces in confirm rounds (_RDP_CONFIRM_ROUNDS), since a short
-    reference timing lifted by load through two groups can fail a linear screen's growth. That narrows
-    the growth bound, a reduction accepted for that reason: a term near the bound that fails two groups
-    can pass in the confirm rounds where it failed before them, and load confined to the confirm rounds
-    that lifts one leg more than the other can pass a growth fault two groups found (_rdp_timing_rows
-    states both, and decision case quadratic-reference-lifted-confirm-rounds-only pins the second).
+    fails only when the fault reproduces once confirm rounds (_RDP_CONFIRM_ROUNDS) are timed, judged on
+    each (kind, size)'s least time over every round the shape timed, since a short timing lifted by load
+    through two groups can fail a linear screen's growth. That narrows the growth bound, a reduction
+    accepted for that reason: a term near the bound that fails two groups can pass on that least where it
+    failed before the confirm rounds, and load held through every round of the shape on one leg, offset in
+    the confirm rounds alone by load on the other, can pass a growth fault or fail a linear screen that the
+    confirm rounds judged alone would have decided the other way (_rdp_timing_rows states these). Load
+    confined to the confirm rounds no longer passes a growth fault two groups found, since the groups'
+    times stay in the least (decision case quadratic-reference-lifted-confirm-rounds-only pins this).
     Every timing bound is a ratio of times taken back to back in the same run, so it holds on a fast,
     slow or loaded host, load that lifts one leg more than the other aside. The growth bound fails
     super-linear work the counts cannot see only when that work lifts the screen's multiple of the
     reference by the square root of the length factor (about 1.414 per doubling) in two of three groups
-    and in the confirm rounds; a smaller term passes, and whether one near that size fails depends on
+    and on the least over every round the shape timed, confirm rounds included; a smaller term passes,
+    and whether one near that size fails depends on
     the host (on one host, before the confirm rounds, a prefix-count mutant, text.count("\\n", 0, i)
     every 2400 characters inside _rdp_hidden, failed only in the backtick-fence-line shape and only by
     0.8 to 5.8 percent over the bound in five runs). When the reference's own growth per doubling
@@ -3341,8 +3373,9 @@ def _rdp_label_screen_timing(ls):
     alone through the confirm rounds (_rdp_label_screen_mutant_timing), and then the decision itself,
     over simulated counts and times (_rdp_timing_decision_cases), and the repeat-count scaling of the
     ratio bound (_rdp_timing_count_scaling_cases). The calibration and its wiring into this row, budget
-    and bounds included, and a counted screen or a timing the backstop ended, are pinned over a stubbed
-    clock and screen (_rdp_calibration_cases)."""
+    and bounds included, a counted screen or a timing the backstop ended, and the garbage-collection
+    isolation of the timed blocks of calibration, of the row's timer and of the mutant row's timer, are
+    pinned over a stubbed clock and screen (_rdp_calibration_cases)."""
     got, want, mutant_row, one_screen_call = _rdp_label_screen_timed(ls)
     check("rdp/label-screen-linear-time", got, want)
     _rdp_label_screen_mutant_timing(mutant_row, one_screen_call)
@@ -3366,7 +3399,13 @@ def _rdp_label_screen_timed(ls):
     repeats = {}
 
     def _block(shape, kind, size, count):
-        """(CPU seconds, whether it returned) of count runs of kind over the shape's brief at size."""
+        """(CPU seconds, whether it returned) of count runs of kind over the shape's brief at size. Before
+        the timed window a full collection runs (gc.collect) and every object tracked then is frozen
+        (gc.freeze, the first statement inside the try, so an exception raised as the freeze returns still
+        reaches the finally), and gc.unfreeze runs in that finally, so the block's time holds no traversal of
+        objects older than the block; a collection of the objects the block itself allocates can still run
+        inside it. _CITECHK_COST_LAUNCH's timed() makes the same three calls around its timed call, but in
+        its child process and with gc.unfreeze as a plain statement after it, not in a finally."""
         text = texts[(shape, size)]
 
         def _run():
@@ -3375,9 +3414,18 @@ def _rdp_label_screen_timed(ls):
                     aiqt_hooks._rdp_labels(text, labels)
                 else:
                     _rdp_reference_scan(text)
-        started = time.process_time()
-        done = _hang_backstopped(_run)
-        return (time.process_time() - started, done)
+        gc.collect()
+        try:
+            gc.freeze()
+            started = time.process_time()
+            done = _hang_backstopped(_run)
+            took = time.process_time() - started
+        finally:
+            # gc.unfreeze releases every object in the permanent generation, not only those this block's
+            # freeze put there. No other gc.freeze runs in this process (the one in _CITECHK_COST_LAUNCH's
+            # timed() runs in the child process it launches), so this releases only this block's.
+            gc.unfreeze()
+        return (took, done)
 
     def _timer(shape, kind, size, _round_number):
         return _block(shape, kind, size, repeats[(shape, kind)])
@@ -3463,9 +3511,10 @@ def _rdp_label_screen_mutant_timing(row, timer):
     kernel lacks paravirtual steal accounting (CONFIG_PARAVIRT_TIME_ACCOUNTING), time its virtual CPU waits
     for a physical core while running the process is not subtracted from the process's CPU time, so load
     elsewhere on the physical host can lift a timing too. First, a false "linear": a timing reads linear
-    only when a group or the confirm rounds hold each doubling's growth of the multiple under the bound's
-    square root of 2, so load would have to cut the two doublings' growth about 1.76 and 2.40 times in
-    every round of two groups, or of the confirm rounds, by lifting one leg against the other: for example
+    only when a group, or the least over every round the shape timed once the confirm rounds are timed,
+    holds each doubling's growth of the multiple under the bound's square root of 2, so load would have to
+    cut the two doublings' growth about 1.76 and 2.40 times in every round of two groups, or of every round
+    the shape timed, by lifting one leg against the other: for example
     the 256 KiB screen 1.76 times and the 1 MiB reference 2.40 times, or the 512 KiB reference 1.76 times
     and the 1 MiB reference about 4.2 times. In that second example the 1 MiB reference's lift of about 4.2
     is the product of the two doublings' cuts (1.76 times 2.40), since the 512 KiB reference's lift also
@@ -3495,8 +3544,9 @@ def _rdp_label_screen_mutant_timing(row, timer):
     one call against one scan, so the reference's count cancels) through
     every round of one of the groups that decide the shape, and more at the smaller sizes; at the 1 MiB
     call times above, that lift takes the call past the runaway bound first. A term only a few percent over
-    the bound can pass the confirm rounds (_rdp_timing_rows), so this row pins that a clear super-linear
-    term still fails, not that every one does."""
+    the bound can pass the confirm judgment on the least over every round the shape timed
+    (_rdp_timing_rows), so this row pins that a clear super-linear term still fails, not that every one
+    does."""
     shape, lengths, bound = row
     real = aiqt_hooks._rdp_hidden
     calls = [0]
@@ -3538,12 +3588,17 @@ def _rdp_timing_decision_cases():
     quadratic screen's times fail, also when a burst of load lifts its small sizes' times through a whole
     group of rounds, and also when the quadratic stays under the ratio bound and only the normalized
     growth sees it; a linear screen passes through a burst that lifts its largest size through one group;
-    a growth fault alone fails only when it reproduces in the confirm rounds, so a linear screen whose
-    reference is lifted through two groups passes, and fails with no confirm rounds, while a lift held
-    through the confirm rounds still fails, and a quadratic whose reference is lifted through every confirm
-    round except one quiet round still fails, while a quadratic whose reference is lifted through the
-    confirm rounds alone passes and fails with no confirm rounds (the coverage they give up, judged by the
-    same growth bound just over and just inside it); a ratio fault fails with no confirm round, and so do
+    a growth fault alone fails only when it reproduces once the confirm rounds are timed, judged on each
+    (kind, size)'s least time over every round the shape timed, so a linear screen whose reference is
+    lifted through two groups passes, and fails with no confirm rounds, while a lift held through every
+    round still fails; a linear screen whose 512 KiB screen is lifted from its second group on passes on
+    its first group's quiet times, and one lifted through every round but the last confirm round passes on
+    that round's, while one lifted through every round fails; a quadratic whose reference is lifted through
+    every confirm round, or every one but the last, still fails on its groups' quiet times, as it does with
+    no confirm rounds; a screen whose multiple grows too fast in its two groups and grows just over the
+    growth bound in the confirm rounds fails, and just inside it passes; the least is kept per shape; a
+    shape the confirm rounds fail reads "; confirmed over 6 rounds: " and then its faults; a
+    ratio fault fails with no confirm round, and so do
     a cannot-evaluate fault whose later rounds are all measured and a group that holds a growth fault
     beside a ratio or cannot-evaluate fault; a runaway ends its shape untimed while the next shape is
     still timed; and timings that each take just under the runaway bound end the row over budget, every
@@ -3664,17 +3719,18 @@ def _rdp_timing_decision_cases():
                                         lambda size, rnd: _linear(size, rnd) / 13.5)[0])]
     # The confirm rounds. A linear screen whose 512 KiB reference timing is lifted 1.9 times through the
     # first and third groups of rounds, so its multiple grows 1.9 times to 1 MiB in each, fails those two
-    # groups on growth alone and passes on the confirm rounds. It follows the failure on a busy runner in
+    # groups on growth alone and passes once the confirm rounds are timed, on the least over every round.
+    # It follows the failure on a busy runner in
     # its first group, where the 512 KiB reference read about as long as the 1 MiB one and the multiple
     # grew 1.52 times to 1 MiB; there the third group's multiple grew 1.84 times, mainly through the 1 MiB
     # screen timing (0.4570 s against 0.2664 s in the first group). With no confirm rounds it fails, the
     # outcome before them. The same lift through every round, confirm rounds included, still fails. A
     # quadratic whose reference is lifted 2 times at 512 KiB and 4 times at 1 MiB, which flattens its
-    # multiple, through every confirm round but the last still fails, since the least over the confirm
-    # rounds takes the quiet one; held through all six it passes, the reduction the docstring of
-    # _rdp_timing_rows states. A shape failing on growth alone takes 72 timings, its two groups and then
-    # the confirm rounds, and one failing on its ratio bound takes 36, its two groups alone, with no
-    # confirm round.
+    # multiple, through every confirm round but the last, or through all six, still fails, since the least
+    # over every round takes its two groups' quiet reference times (with the confirm rounds judged on their
+    # own times alone, held through all six it passed). A shape failing on growth alone takes 72 timings,
+    # its two groups and then the confirm rounds, and one failing on its ratio bound takes 36, its two
+    # groups alone, with no confirm round.
     noisy = {0, 1, 2, 6, 7, 8}
 
     def _noisy_reference(size, rnd):
@@ -3691,15 +3747,12 @@ def _rdp_timing_decision_cases():
     cases.append(("quadratic-reference-lifted-confirm-but-one",
                   _simulate(_quadratic, _flattening_reference(11))[0],
                   _simulate(_quadratic, _flattening_reference(12))[0]))
-    # The coverage the confirm rounds give up: the same quadratic with its reference lifted through the
-    # confirm rounds alone, every one of them, fails its two groups on growth and passes the shape, where
-    # with no confirm rounds it fails. The lift that leaves the confirm multiple growing 1.42 times per
-    # doubling, just over the bound's square root of 2, still fails, and one that leaves it growing 1.41
-    # times, just inside, passes, so the confirm rounds' growth bound lies between 1.41 and 1.42 per
-    # doubling, where the groups' is the square root of 2. That pin catches a confirm bound 1 percent
-    # looser (about 1.428, which passes the 1.42 leg) and, through the timing counts below, a confirm
-    # count of 5 or 7, but a confirm bound loosened only to between 1.414 and 1.42 per doubling would pass
-    # both legs unseen.
+    # The coverage the confirm rounds gave up while they were judged on their own times alone, regained by
+    # judging them on the least over every round: the same quadratic with its reference lifted through the
+    # confirm rounds alone, every one of them, fails its two groups on growth and fails the shape, as it
+    # does with no confirm rounds, since the least keeps its groups' quiet reference times; so do the lifts
+    # that leave the confirm rounds' own multiple growing 1.42 and 1.41 times per doubling, which the
+    # confirm rounds judged alone failed and passed.
     steps = {262144: 0, 524288: 1, 1048576: 2}
 
     def _confirm_lifted(growth):
@@ -3711,18 +3764,65 @@ def _rdp_timing_decision_cases():
                   _simulate(_quadratic, _flattening_reference(12), confirm=0)[0],
                   _simulate(_quadratic, _confirm_lifted(1.42))[0],
                   _simulate(_quadratic, _confirm_lifted(1.41))[0]))
+    # The least over every round. A linear screen whose 512 KiB screen timing is lifted 1.64 times from the
+    # fourth timed round on, so its multiple grows 1.64 times to 512 KiB, passes its first group, fails the second and
+    # third on growth alone (its 512 KiB multiple stays under the ratio bound) and fails the confirm rounds
+    # judged alone, and passes the shape on its first group's quiet 512 KiB time, in 90 timings. The same
+    # lift through every round fails in 72, the limit the least over every round keeps: a lift held through
+    # every round of a shape still fails it. Held through every round but the last confirm round it passes
+    # in 72, so the last confirm round's times enter the least. A screen whose multiple grows about 2.8
+    # times per doubling through its two groups (under the ratio bound) and 1.42 times in the confirm
+    # rounds fails, and one that grows 1.41 times there passes, each decided by the confirm rounds' times,
+    # at or under the groups' at every size; so the growth bound on the least over every round lies between
+    # 1.41 and 1.42 per doubling, where the groups' is the square root of 2. That pin catches a bound 1
+    # percent looser (about 1.428, which passes the 1.42 leg) and, through the timing counts, a confirm count
+    # of 5 or 7, but a bound loosened only to between 1.414 and 1.42 per doubling would pass both legs unseen.
+    # The least is kept per shape: of two shapes timed in one row, a linear one and one whose 512 KiB
+    # screen is lifted 1.64 times through every round, the second still fails, where a least shared across
+    # shapes would take the first one's quiet 512 KiB screen time and pass it.
+    verdicts, _spent, calls = _simulate(
+        lambda size, rnd: _linear(size, rnd) * (1.64 if size == 524288 and rnd >= 3 else 1.0), _reference)
+    cases.append(("linear-screen-lifted-after-first-group", verdicts, len(calls)))
+    verdicts, _spent, calls = _simulate(
+        lambda size, rnd: _linear(size, rnd) * (1.64 if size == 524288 else 1.0), _reference)
+    cases.append(("linear-screen-lifted-every-round", verdicts, len(calls)))
+    verdicts, _spent, calls = _simulate(
+        lambda size, rnd: _linear(size, rnd) * (1.64 if size == 524288 and rnd < 11 else 1.0), _reference)
+    cases.append(("linear-screen-lifted-all-but-last-confirm-round", verdicts, len(calls)))
+
+    def _two_groups_lifted(growth):
+        def _timed(size, rnd):
+            return 0.04 * size / 262144 * growth ** steps[size] * (2.0 ** steps[size] if rnd < 6 else 1.0)
+        return _timed
+    cases.append(("linear-screen-lifted-two-groups-confirm-growth",
+                  _simulate(_two_groups_lifted(1.42), lambda size, rnd: 0.04 * size / 262144)[0],
+                  _simulate(_two_groups_lifted(1.41), lambda size, rnd: 0.04 * size / 262144)[0]))
+
+    def _shape_lifted(shape, kind, size, rnd):
+        timed = (_linear if kind == "screen" else _reference)(size, rnd)
+        return (timed * (1.64 if shape == "b" and kind == "screen" and size == 524288 else 1.0), True)
+    rows, _spent = _rdp_timing_rows([(shape, sizes, bound) for shape in ("a", "b")], _shape_lifted)
+    cases.append(("least-kept-per-shape", [verdict.split(":")[0] for _shape, verdict in rows]))
     verdicts, _spent, calls = _simulate(_quadratic, lambda size, rnd: 0.04 * size / 262144)
     cases.append(("growth-fault-confirm-timings", verdicts, len(calls)))
+    # The same quadratic's whole verdict: after its failing groups it reads "; confirmed over 6 rounds: "
+    # and then the growth faults found on the least over every round, the wording the mutant row reads.
+    rows, _spent = _rdp_timing_rows([("a", sizes, bound)], lambda _shape, kind, size, rnd: (
+        _quadratic(size, rnd) if kind == "screen" else 0.04 * size / 262144, True))
+    cases.append(("confirmed-verdict-text", "; confirmed over {} rounds: screen over reference grew ".format(
+        _RDP_CONFIRM_ROUNDS) in rows[0][1]))
     verdicts, _spent, calls = _simulate(lambda size, rnd: 5 * _linear(size, rnd),
                                         lambda size, rnd: _linear(size, rnd) / 13.5)
     cases.append(("ratio-fault-no-confirm-timings", verdicts, len(calls)))
     # A cannot-evaluate fault fails at once, with no confirm round: a linear screen whose 512 KiB reference
     # reads zero through the first two groups, and is measured in every round after them, fails in 36
-    # timings; sent to the confirm rounds, it would pass on their quiet times in 72. A group that holds a
-    # growth fault beside a ratio fault (the 1 MiB screen lifted 3 times) or beside a cannot-evaluate
-    # fault (a zero 256 KiB reference, the 1 MiB screen lifted 2 times) through the first two groups also
-    # fails at once, so a growth fault only routes a group to the confirm rounds when every fault in it is
-    # one; each leg also names the kinds of fault in its first group, so it stays a mixed group.
+    # timings; sent to the confirm rounds, it would fail there too, only later, in 72, since the least over
+    # every round keeps the zero (judged on the confirm rounds' times alone it would have passed). A group
+    # that holds a growth fault beside a ratio fault (the 1 MiB screen lifted 3 times) or beside a
+    # cannot-evaluate fault (a zero 256 KiB reference, the 1 MiB screen lifted 2 times) through the first
+    # two groups also fails at once, so a growth fault only routes a group to the confirm rounds when every
+    # fault in it is one; each leg also names the kinds of fault in its first group, so it stays a mixed
+    # group.
 
     def _kinds(faults):
         return sorted({"growth" if fault.startswith("screen over reference grew ") else
@@ -3768,10 +3868,16 @@ def _rdp_timing_decision_cases():
          ("five-times-slower", ["not linear"]),
          ("linear-reference-lifted-two-groups", ["linear"], ["not linear"]),
          ("linear-reference-lifted-every-round", ["not linear"]),
-         ("quadratic-reference-lifted-confirm-but-one", ["not linear"], ["linear"]),
-         ("quadratic-reference-lifted-confirm-rounds-only", ["linear"], ["not linear"], ["not linear"],
-          ["linear"]),
+         ("quadratic-reference-lifted-confirm-but-one", ["not linear"], ["not linear"]),
+         ("quadratic-reference-lifted-confirm-rounds-only", ["not linear"], ["not linear"], ["not linear"],
+          ["not linear"]),
+         ("linear-screen-lifted-after-first-group", ["linear"], 90),
+         ("linear-screen-lifted-every-round", ["not linear"], 72),
+         ("linear-screen-lifted-all-but-last-confirm-round", ["linear"], 72),
+         ("linear-screen-lifted-two-groups-confirm-growth", ["not linear"], ["linear"]),
+         ("least-kept-per-shape", ["linear", "not linear"]),
          ("growth-fault-confirm-timings", ["not linear"], 72),
+         ("confirmed-verdict-text", True),
          ("ratio-fault-no-confirm-timings", ["not linear"], 36),
          ("cannot-evaluate-no-confirm", ["not linear"], 36),
          ("mixed-faults-no-confirm/growth-and-ratio", ["not linear"], 36, ["growth", "ratio"]),
@@ -3974,6 +4080,144 @@ def _rdp_timeout_wiring(ls):
             found.get("marks"), state["after"], captured.get("spent") == state["charged"])
 
 
+def _rdp_gc_isolation(ls):
+    """Where the garbage-collector calls of rdp/label-screen-linear-time fall around its timed blocks
+    (_rdp_label_screen_timed), over the stubbed clock and screen of _rdp_calibration_wiring, nothing really
+    timed: each screen call advances the clock 10 milliseconds and each reference scan 2.5 (exact
+    rationals), the first screen block of the marks shape ends at the backstop after 1 millisecond, the
+    operation counts are stubbed, and the module's gc is a stub. Blocks from each of the three callers of
+    the block run: every calibration block; one timing of the screen and one of the reference at the
+    smallest size of the first timed shape, through the row's own timer (the stubbed timing rounds call it,
+    then call every shape linear); and two blocks of the mutant row's timer (one screen call each), out of
+    which an exception the backstop does not catch passes, raised by the screen call in the first and as
+    the freeze returns in the second. Every gc call, every clock read, every entry into the screen or the
+    reference, each block's entry into the backstop with the count of runs the block was called for (read
+    from its _run's closure) and each such exception raised are recorded in one event list, and every patch
+    is restored in a finally. Returns (whether every block's events are exactly a collect, a freeze, a clock
+    read, the backstop's entry, one run per run the block was called for, a clock read and an unfreeze, the
+    block the backstop ended included, except that a block a run raised out of holds its one run, the
+    exception and then the unfreeze, and a block whose freeze raised holds the freeze, the exception and the
+    unfreeze; whether every run falls between a freeze and the next unfreeze and an unfreeze follows the
+    last freeze, so after the last run; the marks shape's verdict up to its first colon; for each of the
+    two mutant-row blocks, where the exception that passed out of it was raised, or "returned"). The stub
+    replaces the module-level gc that _rdp_label_screen_timed's blocks call, so it needs that import; with
+    the gc calls taken out of the blocks the row reads (False, False, "wall timeout", ["screen",
+    "returned"]), and with gc.unfreeze taken out of the finally into a plain statement after the timed
+    window, or gc.freeze moved before the try, the first two elements are False."""
+    global _rdp_screen_ops, _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc
+    state = {"now": Fraction(0), "ended": False, "raise": None}
+    events = []
+    passed = []
+    marks = next(unit for shape, unit, _tail, _ratio in _RDP_TIMING_SHAPES if shape == "marks")
+
+    class _Ended(BaseException):
+        pass
+
+    class _Thrown(Exception):
+        pass
+
+    def _throw(where):
+        """Raise _Thrown, recorded as "thrown", when where is the place the next exception is due."""
+        if state["raise"] == where:
+            state["raise"] = None
+            events.append("thrown")
+            raise _Thrown(where)
+
+    class _Clock:
+        @staticmethod
+        def process_time():
+            events.append("clock")
+            return state["now"]
+
+    class _Collector:
+        @staticmethod
+        def collect():
+            events.append("collect")
+            return 0
+
+        @staticmethod
+        def freeze():
+            events.append("freeze")
+            _throw("freeze")
+
+        @staticmethod
+        def unfreeze():
+            events.append("unfreeze")
+
+    def _screen(text, _labels):
+        events.append("run")
+        _throw("screen")
+        if marks in text and not state["ended"]:
+            state["ended"] = True
+            state["now"] += Fraction(1, 1000)
+            raise _Ended()
+        state["now"] += Fraction(1, 100)
+        return (None, None)
+
+    def _reference(_text):
+        events.append("run")
+        state["now"] += Fraction(1, 400)
+        return 0
+
+    def _backstop(run):
+        if getattr(run, "__name__", "") == "_run":
+            cells = dict(zip(run.__code__.co_freevars, run.__closure__ or ()))
+            asked = cells["count"].cell_contents if "count" in cells else None
+            events.append(("backstop", asked if isinstance(asked, int) else -1))
+        try:
+            run()
+            return True
+        except _Ended:
+            return False
+
+    def _rows(shapes, timer, spent=0.0, **_options):
+        for shape, lengths, _bound in shapes[:1]:
+            for kind in ("screen", "reference"):
+                timer(shape, kind, min(lengths), 0)
+        return ([(shape, "linear") for shape, _lengths, _bound in shapes], spent)
+    saved = (_rdp_screen_ops, _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc,
+             aiqt_hooks._rdp_labels)
+    try:
+        _rdp_screen_ops = lambda text, _labels: len(text)  # noqa: E731
+        _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc = (
+            _backstop, _reference, _rows, _Clock, _Collector)
+        aiqt_hooks._rdp_labels = _screen
+        verdicts, _want, mutant_row, mutant_timer = _rdp_label_screen_timed(ls)
+        for where in ("screen", "freeze"):
+            state["raise"] = where
+            try:
+                mutant_timer(mutant_row[0], "screen", min(_RDP_TIMING_SIZES), 0)
+                passed.append("returned")
+            except _Thrown as exc:
+                passed.append(str(exc))
+    finally:
+        (_rdp_screen_ops, _hang_backstopped, _rdp_reference_scan, _rdp_timing_rows, time, gc,
+         aiqt_hooks._rdp_labels) = saved
+    blocks = []
+    for event in events:
+        if event == "collect" or not blocks:
+            blocks.append([])
+        blocks[-1].append(event)
+
+    def _expected(block):
+        asked = [event[1] for event in block if isinstance(event, tuple)]
+        if not asked:
+            return ["collect", "freeze", "thrown", "unfreeze"]
+        if "thrown" in block:
+            return ["collect", "freeze", "clock", ("backstop", asked[0]), "run", "thrown", "unfreeze"]
+        return (["collect", "freeze", "clock", ("backstop", asked[0])] + ["run"] * asked[0]
+                + ["clock", "unfreeze"])
+    windowed = bool(blocks) and all(block == _expected(block) for block in blocks)
+    frozen, enclosed = False, "run" in events
+    for event in events:
+        if event in ("freeze", "unfreeze"):
+            frozen = event == "freeze"
+        elif event == "run" and not frozen:
+            enclosed = False
+    enclosed = enclosed and not frozen
+    return (windowed, enclosed, str(dict(verdicts).get("marks")).split(":")[0], passed)
+
+
 def _rdp_calibration_cases(ls):
     """The calibration of rdp/label-screen-linear-time keeps its failures and is charged to the row's budget,
     over stubbed blocks, clock and screen, nothing really timed.
@@ -3993,7 +4237,12 @@ def _rdp_calibration_cases(ls):
     the backstop ended and a timed block it ended each make their shape's verdict a wall timeout that
     names what ran over the backstop (the block's measured CPU seconds included), never a hang or a
     runaway, with no further block run on that shape, while every other shape is timed; and the CPU
-    seconds the row returns are the ones its blocks measured, with nothing added for the timeout."""
+    seconds the row returns are the ones its blocks measured, with nothing added for the timeout.
+    rdp/label-screen-linear-time-gc-isolation (_rdp_gc_isolation): in the row itself, blocks of calibration,
+    of the row's timer and of the mutant row's timer each run a full collection and a freeze before the
+    clock starts, exactly the runs the block was called for, and an unfreeze after the clock stops, the
+    block the backstop ended included; an exception raised by a run, or as the freeze returns, passes out
+    of its block after the unfreeze; and no screen or reference run falls outside such a window."""
     def _calibrated(blocks, spent):
         calls = []
 
@@ -4046,6 +4295,8 @@ def _rdp_calibration_cases(ls):
                _HANG_BACKSTOP),
            "wall timeout: screen at 262144 bytes ran over {} wall seconds after 0.5000 CPU seconds; not timed"
            " again".format(_HANG_BACKSTOP), 0, True))
+    check("rdp/label-screen-linear-time-gc-isolation", _rdp_gc_isolation(ls),
+          (True, True, "wall timeout", ["screen", "freeze"]))
 
 
 def _rwh_iso(hours=0):
