@@ -2030,6 +2030,8 @@ expected-check-ids = [
   "rdp/label-screen-linear-count-decision",
   "rdp/label-screen-linear-structure",
   "rdp/label-screen-linear-structure-controls",
+  "rdp/label-screen-linear-regex",
+  "rdp/label-screen-linear-regex-controls",
   "rdp/label-screen-linear-time-advisory-ran",
   "rdp/label-screen-linear-time-decision",
   "rdp/label-screen-linear-time-zero-flip",

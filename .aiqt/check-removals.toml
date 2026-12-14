@@ -11,16 +11,30 @@ capability-removed = "the move rule of tools/check_selftest_removal.py, introduc
 observed = "pass/moved-between-suites runs the same fixture (check id c moved from suite s to suite t, one runner) and asserts exit 0; refuse/move-target-held-at-base, refuse/move-absorbs-one-removal, refuse/move-other-body, refuse/move-other-runner, refuse/move-other-args, refuse/move-body-generic and refuse/move-live-generic-twin assert the refusals that remain"
 
 # rdp/label-screen-linear-time: the wall-time row is now printed advisory output that never fails. The gate
-# takes one entry per removed pair, so the cases a new row covers are named here, and the entry is disclosed
-# for the cases no blocking row covers. Covered: shapes and count growth per site (rdp/label-screen-linear-count),
-# the counted screen ended by the stop or backstop and a second count equal and the screen unchanged
-# (rdp/label-screen-linear-count-faithful), the ratio case by the per-byte ceiling
-# (rdp/label-screen-linear-count, control slower-screened in rdp/label-screen-linear-count-controls),
-# super-linear work the old counts could not see (rdp/label-screen-linear-count-controls: loop, c-method, re,
-# unicodedata; rdp/label-screen-linear-structure). Disclosed: super-linear work inside the re engine and inside
-# unicodedata (only the pattern pins of rdp/label-screen-linear-structure and the printed timing remain), and
-# the timing logic itself (groups, confirm rounds, calibration, zero times), now printed only and still pinned
-# on stubbed clocks by the kept -decision, -zero-flip, -count-scaling, -calibration and -wiring rows.
+# takes one entry per removed pair, so the cases a surviving or new row covers are named here, and the entry is
+# disclosed for the cases no blocking row covers.
+# Covered, case by case:
+# - the seven shapes read linear, by count growth per site: rdp/label-screen-linear-count (growth rule pinned on
+#   synthetic counts by rdp/label-screen-linear-count-decision);
+# - the counted screen ended by the stop, a second count equal, the screen unchanged by counting:
+#   rdp/label-screen-linear-count-faithful (the coarse count's backstop: rdp/label-screen-linear-time-timeout-wiring);
+# - the ratio case ("a screen five times slower"): the per-byte ceiling of rdp/label-screen-linear-count, control
+#   slower-screened in rdp/label-screen-linear-count-controls;
+# - super-linear Python-level work the old counts could not see: rdp/label-screen-linear-count-controls (loop,
+#   c-method) and rdp/label-screen-linear-structure (control rdp/label-screen-linear-structure-controls);
+# - super-linear work inside the re engine by backtracking (a repeat nested in a repeat, a repeated group whose
+#   alternatives can match the same text, a backreference): rdp/label-screen-linear-regex (one control per shape
+#   in rdp/label-screen-linear-regex-controls); the volume the re calls read stays within a constant times the
+#   input (M2 kind bound): rdp/label-screen-linear-count (re control in rdp/label-screen-linear-count-controls);
+# - the volume unicodedata reads and writes stays within a constant times the input (M3 kind bound):
+#   rdp/label-screen-linear-count (unicodedata control in rdp/label-screen-linear-count-controls);
+# - the timing logic (groups, confirm rounds, calibration, zero times, count scaling), on stubbed clocks:
+#   rdp/label-screen-linear-time-decision, -zero-flip, -count-scaling, -calibration and -wiring.
+# Uncovered, so disclosed: (1) super-linear work inside the re engine that is not backtracking of those three
+# shapes, such as a single repeat that a failing match re-scans from each start position (r"[: ]*[0-9a-z]" over a
+# run of colons); no row refuses that shape, and the M2 charge counts the input a call reads, not the engine's
+# steps; (2) super-linear work inside one unicodedata call on input of linear size: the M3 charge counts the
+# input and output lengths, not normalize's internal steps.
 # D-PENDING-RDPCOUNT is a placeholder: the maintainer supplies the real reference before merge.
 [[removal]]
 suite = "orch-behaviour-selftest"
@@ -29,9 +43,11 @@ state = "disclosed"
 authorization = "D-PENDING-RDPCOUNT"
 
 # rdp/label-screen-linear-time-mutant: now printed advisory output. Covered: cubic work the old counts could not
-# see is failed deterministically by the loop control of rdp/label-screen-linear-count-controls. Disclosed: that
-# the mutant fails at the ratio check, that the confirm rounds reproduce its growth fault, and that each timing
-# made exactly one screen call (printed only).
+# see is failed deterministically by the loop control of rdp/label-screen-linear-count-controls. Uncovered, so
+# disclosed (each a property of the mutant's real timings, now printed only; the ratio and confirm-round logic
+# stays pinned on stubbed clocks by rdp/label-screen-linear-time-decision): (1) that the mutant fails at the
+# ratio check, (2) that the confirm rounds reproduce its growth fault, and (3) that each of its screen timings
+# made exactly one screen call.
 [[removal]]
 suite = "orch-behaviour-selftest"
 id = "rdp/label-screen-linear-time-mutant"

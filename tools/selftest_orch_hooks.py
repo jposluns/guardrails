@@ -3549,6 +3549,28 @@ def _rdp_cost_ceiling(costs, lengths, ceiling):
     return faults
 
 
+# The kinds whose total charged input is bounded on its own (_rdp_kind_ceiling): the re engine's (M2) and
+# unicodedata's (M3) work, which no bytecode hook sees.
+_RDP_COUNT_BOUNDED_KINDS = ("re", "unicodedata")
+
+
+def _rdp_kind_ceiling(costs, lengths, ceiling):
+    """The per-kind faults of one shape's per-site counts: at each size, the total units charged to each kind
+    of _RDP_COUNT_BOUNDED_KINDS (the input the re calls read, M2; the input and output of normalize and one per
+    category or name call, M3) must be under ceiling times the brief's bytes, compared exactly, so the work the
+    re engine and unicodedata do stays within a constant times the input length. The constant is the shape's
+    per-byte ceiling (_RDP_COUNT_CEILINGS), not a separate measurement: each kind's units are part of the
+    pinned sum _rdp_cost_ceiling bounds, so a passing screen passes this too, and a fault here names the kind
+    that broke the bound."""
+    faults = []
+    for size in sorted(lengths):
+        for kind in _RDP_COUNT_BOUNDED_KINDS:
+            units = sum(value for site, value in costs[size].items() if site.split(" ", 1)[0] == kind)
+            if not units < Fraction(ceiling) * lengths[size]:
+                faults.append("{} {} units at {} bytes, not under {} per byte".format(units, kind, size, ceiling))
+    return faults
+
+
 def _rdp_count_brief(lead, unit, tail, size):
     """A shape's brief at size, built as _rdp_label_screen_timed builds it."""
     return lead + unit * ((size - len(lead) - len(tail.encode())) // len(unit.encode())) + tail + "\n"
@@ -3576,16 +3598,15 @@ def _rdp_count_costs(ls, unit, tail, sizes, extra=()):
 
 def _rdp_count_verdict(ls, shape, unit, tail, sizes, extra=()):
     """"linear" or "not linear: <faults>" (or a stop or wall timeout) for one shape's counts at sizes, by
-    growth (_rdp_cost_growth) and the shape's per-byte ceiling (_rdp_cost_ceiling)."""
+    growth (_rdp_cost_growth), the shape's per-byte ceiling (_rdp_cost_ceiling) and the same ceiling on the
+    re and unicodedata units alone (_rdp_kind_ceiling)."""
     costs, lengths, verdict = _rdp_count_costs(ls, unit, tail, sizes, extra)
     if verdict:
         return verdict
-    faults = _rdp_cost_growth(costs, lengths) + _rdp_cost_ceiling(costs, lengths, _RDP_COUNT_CEILINGS[shape])
+    ceiling = _RDP_COUNT_CEILINGS[shape]
+    faults = (_rdp_cost_growth(costs, lengths) + _rdp_cost_ceiling(costs, lengths, ceiling)
+              + _rdp_kind_ceiling(costs, lengths, ceiling))
     return "not linear: " + ", ".join(faults) if faults else "linear"
-
-
-_RDP_COUNT_IDS = ("rdp/label-screen-linear-count", "rdp/label-screen-linear-count-controls",
-                  "rdp/label-screen-linear-count-faithful")
 
 
 def _rdp_label_screen_count(ls):
@@ -3600,24 +3621,29 @@ def _rdp_label_screen_count(ls):
     - rdp/label-screen-linear-count-decision (_rdp_count_decision_cases), on synthetic counts.
     - rdp/label-screen-linear-count-faithful (_rdp_count_faithful_cases).
     - rdp/label-screen-linear-structure and -structure-controls (_rdp_structure_cases): costs no hook sees.
+    - rdp/label-screen-linear-regex and -regex-controls (_rdp_regex_cases): no pattern the screen uses has
+      a backtracking shape.
     Another tool holding the count's sys.monitoring tool id makes each count row cannot-evaluate (exit 2),
-    never a pass."""
+    never a pass. Each count row's id is a for-loop literal at one check() site (the static id resolver of
+    tools/check_selftest_execution.py accepts no other form)."""
     started = time.perf_counter()
     try:
         got = [(shape, _rdp_count_verdict(ls, shape, unit, tail, _RDP_TIMING_SIZES))
                for shape, unit, tail, _ratio in _RDP_TIMING_SHAPES]
-        controls = _rdp_count_controls(ls)
-        faithful = _rdp_count_faithful_cases(ls)
+        outcomes = {"count": (got, [(shape, "linear") for shape, _u, _t, _r in _RDP_TIMING_SHAPES]),
+                    "controls": _rdp_count_controls(ls), "faithful": _rdp_count_faithful_cases(ls)}
+        unavailable = None
     except _RdpCountUnavailable as exc:
-        for name in _RDP_COUNT_IDS:
-            check(name, None, None)
-            cannot_evaluate(name, [str(exc)])
-    else:
-        check("rdp/label-screen-linear-count", got, [(shape, "linear") for shape, _u, _t, _r in _RDP_TIMING_SHAPES])
-        check("rdp/label-screen-linear-count-controls", *controls)
-        check("rdp/label-screen-linear-count-faithful", *faithful)
+        outcomes, unavailable = None, str(exc)
+    for name, key in (("rdp/label-screen-linear-count", "count"),
+                      ("rdp/label-screen-linear-count-controls", "controls"),
+                      ("rdp/label-screen-linear-count-faithful", "faithful")):
+        check(name, *((None, None) if unavailable else outcomes[key]))
+        if unavailable:
+            cannot_evaluate(name, [unavailable])
     _rdp_count_decision_cases()
     _rdp_structure_cases()
+    _rdp_regex_cases()
     print("rdp/label-screen-linear-count rows: {:.2f} wall seconds".format(time.perf_counter() - started))
 
 
@@ -3631,7 +3657,9 @@ def _rdp_count_controls(ls):
       the timing row caught only sometimes (M4 call);
     - re: _RDP_NOT_ASCII.search over the brief every _RDP_CONTROL_STEP characters (M2);
     - unicodedata: normalize over the brief every _RDP_CONTROL_STEP characters (M3);
-    each must read "not linear" with a fault naming its own function, and
+    each must read "not linear" with a fault naming its own function; the re and unicodedata stand-ins must
+    also break their own kind's bound (_rdp_kind_ceiling, at the smallest control size), naming that kind
+    alone, so the M2 and M3 bounds each turn red on quadratic work; and
     - slower-screened: the real screened stage run five times, linear work five times as costly, must read
       "not linear" with ceiling faults only and no growth fault (the old ratio bound's case); and
     - linear: one extra _rdp_reference_scan (monitored) and one text.count("\\n") before _rdp_hidden must
@@ -3691,6 +3719,15 @@ def _rdp_count_controls(ls):
             else:
                 got.append((shape, control, verdict.split(":")[0], fn.__name__ in verdict))
                 want.append((shape, control, "not linear", True))
+            if control in _RDP_COUNT_BOUNDED_KINDS:
+                # The kind's own bound (_rdp_kind_ceiling) at the smallest control size, where the count
+                # does not reach the stop (M5), so the bound is judged and not pre-empted by the stop.
+                costs, lengths, stopped = _rdp_mutant([(target, fn)], lambda: _rdp_count_costs(
+                    ls, unit, tail, _RDP_CONTROL_SIZES[:1], (fn,) + also))
+                kinds = sorted({fault.split(" ")[1] for fault in _rdp_kind_ceiling(
+                    costs, lengths, _RDP_COUNT_CEILINGS[shape])}) if costs else stopped
+                got.append((shape, control, "kind bound", kinds))
+                want.append((shape, control, "kind bound", [control]))
     return (got, want)
 
 
@@ -3699,8 +3736,10 @@ def _rdp_count_decision_cases():
     at the bound (8 over one quadrupling) fails and just under it passes; a quadratic fails at both steps; a
     middle count that grew too fast from the smallest size decides alone; a site absent at the smaller size
     and present at the larger fails; a constant site passes; a small quadratic site beside a large linear one
-    fails by its own name while the total alone passes (the dilution case); and the per-byte ceiling fails
-    exactly at its value and passes just under it, counting only the pinned kinds."""
+    fails by its own name while the total alone passes (the dilution case); the per-byte ceiling fails
+    exactly at its value and passes just under it, counting only the pinned kinds; and the per-kind bound
+    (_rdp_kind_ceiling) fails each of re and unicodedata exactly at the ceiling, summing a kind's sites, and
+    passes just under it, counting no other kind."""
     sizes = {262144: 262144, 524288: 524288, 1048576: 1048576}
     quarter = {262144: 262144, 1048576: 1048576}
 
@@ -3721,7 +3760,11 @@ def _rdp_count_decision_cases():
         ("dilution-total-alone", _rdp_ops_growth({size: sum(dilution[size].values()) for size in sizes}, sizes)),
         ("ceiling-at", _rdp_cost_ceiling({100: {"stage x": 200, "re y": 100, "call z": 10 ** 6}}, {100: 100}, "3")),
         ("ceiling-under", _rdp_cost_ceiling({100: {"stage x": 200, "re y": 99, "call z": 10 ** 6}}, {100: 100},
-                                            "3"))]
+                                            "3")),
+        ("kind-at", _rdp_kind_ceiling({100: {"re y": 150, "re w": 150, "unicodedata u": 300, "stage x": 10 ** 6}},
+                                      {100: 100}, "3")),
+        ("kind-under", _rdp_kind_ceiling({100: {"re y": 150, "re w": 149, "unicodedata u": 299,
+                                                "stage x": 10 ** 6, "call z": 10 ** 6}}, {100: 100}, "3"))]
     want = [
         ("at-bound", ["call s grew 100 to 800 from 262144 to 1048576 bytes",
                       "total ops grew 100 to 800 from 262144 to 1048576 bytes"]),
@@ -3738,7 +3781,10 @@ def _rdp_count_decision_cases():
                       "loop small grew 4 to 16 from 524288 to 1048576 bytes"]),
         ("dilution-total-alone", []),
         ("ceiling-at", ["300 stage, re and unicodedata units at 100 bytes, not under 3 per byte"]),
-        ("ceiling-under", [])]
+        ("ceiling-under", []),
+        ("kind-at", ["300 re units at 100 bytes, not under 3 per byte",
+                     "300 unicodedata units at 100 bytes, not under 3 per byte"]),
+        ("kind-under", [])]
     check("rdp/label-screen-linear-count-decision", got, want)
 
 
@@ -3933,6 +3979,184 @@ def _rdp_structure_cases():
           [anchor in sources["_rdp_named"], _rdp_structure_faults(sliced, patterns),
            [fault.split(" is ")[0] for fault in _rdp_structure_faults(sources, nested)]],
           [True, ["unlisted _rdp_named slice: screened[:at]"], ["pattern _RDP_LOOKALIKE"]])
+
+
+# rdp/label-screen-linear-regex: the backtracking shapes refused in every pattern the label screen uses, read
+# from the pattern's parse tree (re._parser, Python 3.11 and later), so no engine run and no clock is involved.
+# A repeat is a repeat whose maximum is over one (*, +, {m,n} with n over one, possessive ones included,
+# which fails closed).
+_RDP_REGEX_NESTED = "a repeat nested inside another repeat"
+_RDP_REGEX_OVERLAP = "a repeated group whose alternatives can match the same text"
+_RDP_REGEX_BACKREF = "a backreference"
+# The control pattern of each shape (rdp/label-screen-linear-regex-controls), each of which must give exactly
+# its own fault: the nested-quantifier _RDP_LOOKALIKE of rdp/label-screen-linear-structure-controls; a repeated
+# group whose two alternatives both match "ab" (neither a common prefix nor single characters, so the parser
+# keeps the branch); and a backreference.
+_RDP_REGEX_CONTROLS = (
+    (r"[^\x00-\x7f](?=(?:[: ]*)*[0-9a-z])", [_RDP_REGEX_NESTED]),
+    (r"(?:a\w|\wb)*c", [_RDP_REGEX_OVERLAP]),
+    (r"([0-9a-z])\1", [_RDP_REGEX_BACKREF]))
+
+
+def _rdp_regex_first(items, flags):
+    """(atoms, nullable) of a parsed sequence: atoms the character tests one of which the first character of
+    any match passes, nullable whether the sequence can match the empty string. An over-approximation that
+    fails closed: an assertion or anchor is passed over (it only narrows), a backreference may be empty and
+    start with anything, and an unknown node starts with anything."""
+    import re._constants as sc
+    atoms = []
+    for op, av in items:
+        if op in (sc.LITERAL, sc.NOT_LITERAL, sc.IN, sc.ANY):
+            atoms.append((op, av))
+            return atoms, False
+        if op in (sc.AT, sc.ASSERT, sc.ASSERT_NOT):
+            continue
+        if op in (sc.MAX_REPEAT, sc.MIN_REPEAT, sc.POSSESSIVE_REPEAT):
+            sub, nullable = _rdp_regex_first(av[2], flags)
+            nullable = nullable or av[0] == 0
+        elif op is sc.SUBPATTERN:
+            sub, nullable = _rdp_regex_first(av[3], flags)
+        elif op is sc.ATOMIC_GROUP:
+            sub, nullable = _rdp_regex_first(av, flags)
+        elif op is sc.BRANCH:
+            firsts = [_rdp_regex_first(alt, flags) for alt in av[1]]
+            sub = [atom for alt_atoms, _n in firsts for atom in alt_atoms]
+            nullable = any(n for _a, n in firsts)
+        elif op is sc.GROUPREF_EXISTS:
+            firsts = [_rdp_regex_first(alt, flags) for alt in av[1:] if alt is not None]
+            sub = [atom for alt_atoms, _n in firsts for atom in alt_atoms]
+            nullable = len(firsts) < 2 or any(n for _a, n in firsts)
+        else:
+            sub, nullable = [(sc.ANY, None)], True
+        atoms.extend(sub)
+        if not nullable:
+            return atoms, False
+    return atoms, True
+
+
+def _rdp_regex_passes(atom, ch, flags):
+    """Whether character ch passes one first-character test of _rdp_regex_first (an unknown test passes)."""
+    import re._constants as sc
+    op, av = atom
+    chars = {ch, ch.lower(), ch.upper()} if flags & sc.SRE_FLAG_IGNORECASE else {ch}
+    if op is sc.ANY:
+        return True
+    if op is sc.LITERAL:
+        return any(ord(c) == av for c in chars if len(c) == 1)
+    if op is sc.NOT_LITERAL:
+        return not all(ord(c) == av for c in chars if len(c) == 1)
+    negate = bool(av) and av[0][0] is sc.NEGATE
+    ascii_only = bool(flags & sc.SRE_FLAG_ASCII)
+    hit = False
+    for item_op, item_av in av[1:] if negate else av:
+        if item_op is sc.LITERAL:
+            hit = any(ord(c) == item_av for c in chars if len(c) == 1)
+        elif item_op is sc.RANGE:
+            hit = any(item_av[0] <= ord(c) <= item_av[1] for c in chars if len(c) == 1)
+        elif item_op is sc.CATEGORY:
+            tests = {sc.CATEGORY_DIGIT: str.isdecimal, sc.CATEGORY_SPACE: str.isspace,
+                     sc.CATEGORY_WORD: lambda c: c.isalnum() or c == "_"}
+            nots = {sc.CATEGORY_NOT_DIGIT: sc.CATEGORY_DIGIT, sc.CATEGORY_NOT_SPACE: sc.CATEGORY_SPACE,
+                    sc.CATEGORY_NOT_WORD: sc.CATEGORY_WORD}
+            base = nots.get(item_av, item_av)
+            if base not in tests:
+                return True
+            inside = (not ascii_only or ch.isascii()) and tests[base](ch)
+            hit = inside != (item_av in nots)
+        else:
+            return True
+        if hit:
+            break
+    return hit != negate
+
+
+def _rdp_regex_overlap(alternatives, flags):
+    """Whether two of a branch's alternatives can match the same text, over-approximated (fails closed): both
+    can match the empty string, or some character passes a first-character test of each."""
+    firsts = [_rdp_regex_first(alt, flags) for alt in alternatives]
+    for i, (atoms_a, null_a) in enumerate(firsts):
+        for atoms_b, null_b in firsts[i + 1:]:
+            if null_a and null_b:
+                return True
+            for code in range(sys.maxunicode + 1):
+                ch = chr(code)
+                if (any(_rdp_regex_passes(atom, ch, flags) for atom in atoms_a)
+                        and any(_rdp_regex_passes(atom, ch, flags) for atom in atoms_b)):
+                    return True
+    return False
+
+
+def _rdp_regex_faults(pattern):
+    """The backtracking shapes in pattern's parse tree (re._parser), each named once, sorted: a repeat nested
+    inside another repeat (_RDP_REGEX_NESTED), a branch inside a repeat whose alternatives can match the same
+    text (_RDP_REGEX_OVERLAP, _rdp_regex_overlap) and a backreference (_RDP_REGEX_BACKREF)."""
+    import re._constants as sc
+    import re._parser as sp
+    tree = sp.parse(pattern)
+    flags = tree.state.flags
+    faults = set()
+
+    def walk(items, repeats):
+        for op, av in items:
+            if op in (sc.MAX_REPEAT, sc.MIN_REPEAT, sc.POSSESSIVE_REPEAT):
+                many = av[1] > 1
+                if many and repeats:
+                    faults.add(_RDP_REGEX_NESTED)
+                walk(av[2], repeats + (1 if many else 0))
+            elif op is sc.BRANCH:
+                if repeats and _rdp_regex_overlap(av[1], flags):
+                    faults.add(_RDP_REGEX_OVERLAP)
+                for alt in av[1]:
+                    walk(alt, repeats)
+            elif op is sc.SUBPATTERN:
+                walk(av[3], repeats)
+            elif op is sc.ATOMIC_GROUP:
+                walk(av, repeats)
+            elif op in (sc.ASSERT, sc.ASSERT_NOT):
+                walk(av[1], repeats)
+            elif op in (sc.GROUPREF, sc.GROUPREF_EXISTS):
+                faults.add(_RDP_REGEX_BACKREF)
+                if op is sc.GROUPREF_EXISTS:
+                    for alt in av[1:]:
+                        if alt is not None:
+                            walk(alt, repeats)
+    walk(tree, 0)
+    return sorted(faults)
+
+
+def _rdp_screen_patterns():
+    """{name: pattern source} of every regular expression the label screen uses: each module-level compiled
+    pattern of aiqt_hooks that a screen function (_RDP_COUNT_REAL, taken at import) names, and, as
+    "_rdp_hidden search", the pattern _rdp_hidden searches with for a brief holding every refused character
+    (its template, pinned as an engine call by rdp/label-screen-linear-structure, over every code point of a
+    category in _RDP_HIDDEN_CATEGORIES but _RDP_SHOWN_CONTROLS): one character class, of which the pattern for
+    any other brief holds a subset."""
+    patterns = {}
+    for fn in _RDP_COUNT_REAL.values():
+        for name in re.findall(r"\b_RDP_[A-Z_]+\b", inspect.getsource(fn)):
+            value = getattr(aiqt_hooks, name, None)
+            if isinstance(value, re.Pattern):
+                patterns[name] = value.pattern
+    hidden = [chr(code) for code in range(sys.maxunicode + 1)
+              if chr(code) not in aiqt_hooks._RDP_SHOWN_CONTROLS
+              and unicodedata.category(chr(code)) in aiqt_hooks._RDP_HIDDEN_CATEGORIES]
+    patterns["_rdp_hidden search"] = "[{}]".format("".join(map(re.escape, hidden)))
+    return patterns
+
+
+def _rdp_regex_cases():
+    """rdp/label-screen-linear-regex: no regular expression the label screen uses (_rdp_screen_patterns) has a
+    backtracking shape (_rdp_regex_faults is empty for each), and the screen uses exactly the four pinned
+    module patterns (_RDP_STRUCTURE_PATTERNS) and _rdp_hidden's search, so a new pattern turns the row red
+    until it is listed. rdp/label-screen-linear-regex-controls: each control of _RDP_REGEX_CONTROLS gives
+    exactly its own shape's fault, so each shape turns the row red."""
+    patterns = _rdp_screen_patterns()
+    check("rdp/label-screen-linear-regex",
+          [(name, _rdp_regex_faults(source)) for name, source in sorted(patterns.items())],
+          [(name, []) for name in sorted(list(_RDP_STRUCTURE_PATTERNS) + ["_rdp_hidden search"])])
+    check("rdp/label-screen-linear-regex-controls",
+          [(source, _rdp_regex_faults(source)) for source, _want in _RDP_REGEX_CONTROLS],
+          [(source, want) for source, want in _RDP_REGEX_CONTROLS])
 
 
 def _rdp_label_screen_timing(ls):
