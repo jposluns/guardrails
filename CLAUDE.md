@@ -175,8 +175,8 @@ run, and a failed scheduled or manual run, on the tree, among the runs it compar
 push whose `HEAD`'s first parent is not the before commit (no read; a merge commit whose first parent is
 the before commit is read, with the base copy on the `main` the push moved from). What the read does
 NOT establish, each a reduction against that push run that the maintainer authorized: (1) to (3) by the
-maintainer's ruling of 2026-12-14 on these reductions, and, each by name, the page-shift case in (1)
-again and (4) by the maintainer's later ruling that day:
+maintainer's ruling of 2026-12-14 on these reductions, except the page-shift case in (1), which that
+ruling did not name, and the page-shift case and (4), each by name, by the maintainer's later ruling that day:
 (1) a failed run on the same tree that the read does not compare: one past its window (5 listing pages;
 the newest 20 head commits), or one a page shift between page reads skips (a residual of the
 `--match-tree` read that predates the push dedupe); (2) the second sample: the heavy jobs no longer run
