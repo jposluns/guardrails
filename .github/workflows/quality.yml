@@ -96,8 +96,9 @@ jobs:
   # run (a label added to a pull request that is not a train) the heavy jobs are skipped
   # and Quality gates fails by design (skipped is not success): such a change merges only by riding a
   # train, except a site-only train, whose heavy jobs the scope job below skips under the maintainer's
-  # recorded fast-lane authorization. tools/check_ci_parity.py accepts that if: line exactly, and only
-  # on those jobs.
+  # recorded fast-lane authorization. On a push the same if: also skips them when the scope job's
+  # push dedupe proved the pushed tree (proven=true, below). tools/check_ci_parity.py accepts that
+  # if: line exactly, and only on those jobs.
 
   # Site fast lane. The maintainer's recorded decision (2026-11-03) authorizes skipping the heavy jobs
   # when, and only when, the run is a pull request whose head is a merge-train-* branch of this
@@ -165,13 +166,33 @@ jobs:
   # check_byte_canon run scans the same bytes in every run, and the platform leg's subject,
   # .gitattributes eol=lf pinning, is outside the allowlist, so a site-only change cannot alter it.
   # The Quality gates job passes a SKIPPED heavy job only when site_only is true AND the run is a
-  # pull request from a merge-train-* head of this repository; any other skip,
+  # pull request from a merge-train-* head of this repository, or when the push dedupe below wrote
+  # proven=true AND the run is a push; any other skip,
   # failure, cancellation or missing result still fails the run.
+  # Push dedupe. On a push to main the scope job's last step reads, with
+  # tools/ci-status.sh --match-tree --head HEAD and one --require-job-success for every heavy job
+  # name (each byte-canon-matrix leg included), whether a completed successful run of this
+  # workflow on a commit with the pushed tree concluded success in every heavy job; a skipped job
+  # never counts, so a site-only train's run never proves a tree, and any run of this workflow on
+  # that tree that did not succeed refuses it. Only when that read exits 0 on a push does the step
+  # write proven=true; every other exit (no such run listed yet, a failed run on the tree, a
+  # skipped or missing heavy job, a read that cannot evaluate) and every other event writes
+  # proven=false, and the heavy jobs run. The step never fails on the read, so doubt runs the full
+  # suite. On proven=true the heavy jobs skip (their pinned if: reads the output) and Quality gates
+  # accepts those skips on a push only; a run of any other event that carries proven=true fails
+  # Quality gates. The job's permissions: grant only what the checkout (contents: read) and the
+  # read (actions: read for the runs and jobs listings, contents: read for git/commits) need, and
+  # only this step sees the job token. tools/check_ci_parity.py pins the step with the rest of this
+  # job (SCOPE_JOB) and the heavy jobs' names the read requires.
   scope:
     name: Site fast-lane scope
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       site_only: ${{ steps.decide.outputs.site_only }}
+      proven: ${{ steps.dedupe.outputs.proven }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,6 +251,24 @@ jobs:
       - name: Site scope self-test
         shell: bash
         run: python3 -I -B tools/ci_site_scope.py --self-test
+
+      # The push dedupe read (see the block above this job). It runs last, after the decision.
+      - name: Push dedupe tree match
+        id: dedupe
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          proven="false"
+          if [ "${EVENT_NAME:-}" = "push" ]; then
+            if tools/ci-status.sh --match-tree --head HEAD --require-job-success "OPF tooling gates A (3.14)" --require-job-success "OPF tooling gates B (3.14)" --require-job-success "OPF tooling gates C (3.14)" --require-job-success "Execution-reconciled self-tests A" --require-job-success "Execution-reconciled self-tests B" --require-job-success "Execution-reconciled self-tests C" --require-job-success "Git-fixture-env core self-test" --require-job-success "OPF tooling (host patch)" --require-job-success "Git-fixture-env core self-test (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 1 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 2 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 3 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 4 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 5 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 6 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 7 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 8 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 9 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 10 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 11 of 12 (host patch)" --require-job-success "Git-fixture-env combined config lane, shard 12 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 1 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 2 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 3 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 4 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 5 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 6 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 7 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 8 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 9 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 10 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 11 of 12 (host patch)" --require-job-success "Git-fixture-env malformed config lane, shard 12 of 12 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 1 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 2 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 3 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 4 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 5 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 6 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 7 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 8 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 9 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 10 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 11 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 12 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 13 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 14 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 15 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 16 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 17 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 18 of 19 (host patch)" --require-job-success "Git-fixture-env system config lane, shard 19 of 19 (host patch)" --require-job-success "Byte canon vectors (ubuntu-latest)" --require-job-success "Byte canon vectors (macos-latest)"; then
+              proven="true"
+            fi
+          fi
+          echo "proven=${proven}" >> "${GITHUB_OUTPUT}"
+          echo "proven=${proven}"
 
   secrets:
     name: Secrets and leaks
@@ -526,7 +565,7 @@ jobs:
   # exactly one line here, in a heavy job.
   opf-tooling-a:
     name: OPF tooling gates A (3.14)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -590,7 +629,7 @@ jobs:
 
   opf-tooling-b:
     name: OPF tooling gates B (3.14)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -666,7 +705,7 @@ jobs:
 
   opf-tooling-c:
     name: OPF tooling gates C (3.14)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -1346,7 +1385,7 @@ jobs:
   # gates that follow their self-tests.
   selftest-execution-a:
     name: Execution-reconciled self-tests A
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -1374,7 +1413,7 @@ jobs:
 
   selftest-execution-b:
     name: Execution-reconciled self-tests B
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -1426,7 +1465,7 @@ jobs:
 
   selftest-execution-c:
     name: Execution-reconciled self-tests C
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -1491,7 +1530,7 @@ jobs:
 
   git-fixture-env-core:
     name: Git-fixture-env core self-test
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-latest
     steps:
@@ -1556,7 +1595,7 @@ jobs:
   # request's title or body starts no Quality run.
   opf-host-patch:
     name: OPF tooling (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1588,7 +1627,7 @@ jobs:
 
   git-fixture-env-core-host-patch:
     name: Git-fixture-env core self-test (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1616,7 +1655,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-1-host-patch:
     name: Git-fixture-env combined config lane, shard 1 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1648,7 +1687,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-2-host-patch:
     name: Git-fixture-env combined config lane, shard 2 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1680,7 +1719,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-3-host-patch:
     name: Git-fixture-env combined config lane, shard 3 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1712,7 +1751,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-4-host-patch:
     name: Git-fixture-env combined config lane, shard 4 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1744,7 +1783,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-5-host-patch:
     name: Git-fixture-env combined config lane, shard 5 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1776,7 +1815,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-6-host-patch:
     name: Git-fixture-env combined config lane, shard 6 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1808,7 +1847,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-7-host-patch:
     name: Git-fixture-env combined config lane, shard 7 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1840,7 +1879,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-8-host-patch:
     name: Git-fixture-env combined config lane, shard 8 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1872,7 +1911,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-9-host-patch:
     name: Git-fixture-env combined config lane, shard 9 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1904,7 +1943,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-10-host-patch:
     name: Git-fixture-env combined config lane, shard 10 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1936,7 +1975,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-11-host-patch:
     name: Git-fixture-env combined config lane, shard 11 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -1968,7 +2007,7 @@ jobs:
 
   git-fixture-env-config-combined-shard-12-host-patch:
     name: Git-fixture-env combined config lane, shard 12 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2000,7 +2039,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-1-host-patch:
     name: Git-fixture-env malformed config lane, shard 1 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2032,7 +2071,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-2-host-patch:
     name: Git-fixture-env malformed config lane, shard 2 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2064,7 +2103,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-3-host-patch:
     name: Git-fixture-env malformed config lane, shard 3 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2096,7 +2135,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-4-host-patch:
     name: Git-fixture-env malformed config lane, shard 4 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2128,7 +2167,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-5-host-patch:
     name: Git-fixture-env malformed config lane, shard 5 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2160,7 +2199,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-6-host-patch:
     name: Git-fixture-env malformed config lane, shard 6 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2192,7 +2231,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-7-host-patch:
     name: Git-fixture-env malformed config lane, shard 7 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2224,7 +2263,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-8-host-patch:
     name: Git-fixture-env malformed config lane, shard 8 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2256,7 +2295,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-9-host-patch:
     name: Git-fixture-env malformed config lane, shard 9 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2288,7 +2327,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-10-host-patch:
     name: Git-fixture-env malformed config lane, shard 10 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2320,7 +2359,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-11-host-patch:
     name: Git-fixture-env malformed config lane, shard 11 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2352,7 +2391,7 @@ jobs:
 
   git-fixture-env-config-malformed-shard-12-host-patch:
     name: Git-fixture-env malformed config lane, shard 12 of 12 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2384,7 +2423,7 @@ jobs:
 
   git-fixture-env-config-system-shard-1-host-patch:
     name: Git-fixture-env system config lane, shard 1 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2416,7 +2455,7 @@ jobs:
 
   git-fixture-env-config-system-shard-2-host-patch:
     name: Git-fixture-env system config lane, shard 2 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2448,7 +2487,7 @@ jobs:
 
   git-fixture-env-config-system-shard-3-host-patch:
     name: Git-fixture-env system config lane, shard 3 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2480,7 +2519,7 @@ jobs:
 
   git-fixture-env-config-system-shard-4-host-patch:
     name: Git-fixture-env system config lane, shard 4 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2512,7 +2551,7 @@ jobs:
 
   git-fixture-env-config-system-shard-5-host-patch:
     name: Git-fixture-env system config lane, shard 5 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2544,7 +2583,7 @@ jobs:
 
   git-fixture-env-config-system-shard-6-host-patch:
     name: Git-fixture-env system config lane, shard 6 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2576,7 +2615,7 @@ jobs:
 
   git-fixture-env-config-system-shard-7-host-patch:
     name: Git-fixture-env system config lane, shard 7 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2608,7 +2647,7 @@ jobs:
 
   git-fixture-env-config-system-shard-8-host-patch:
     name: Git-fixture-env system config lane, shard 8 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2640,7 +2679,7 @@ jobs:
 
   git-fixture-env-config-system-shard-9-host-patch:
     name: Git-fixture-env system config lane, shard 9 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2672,7 +2711,7 @@ jobs:
 
   git-fixture-env-config-system-shard-10-host-patch:
     name: Git-fixture-env system config lane, shard 10 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2704,7 +2743,7 @@ jobs:
 
   git-fixture-env-config-system-shard-11-host-patch:
     name: Git-fixture-env system config lane, shard 11 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2736,7 +2775,7 @@ jobs:
 
   git-fixture-env-config-system-shard-12-host-patch:
     name: Git-fixture-env system config lane, shard 12 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2768,7 +2807,7 @@ jobs:
 
   git-fixture-env-config-system-shard-13-host-patch:
     name: Git-fixture-env system config lane, shard 13 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2800,7 +2839,7 @@ jobs:
 
   git-fixture-env-config-system-shard-14-host-patch:
     name: Git-fixture-env system config lane, shard 14 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2832,7 +2871,7 @@ jobs:
 
   git-fixture-env-config-system-shard-15-host-patch:
     name: Git-fixture-env system config lane, shard 15 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2864,7 +2903,7 @@ jobs:
 
   git-fixture-env-config-system-shard-16-host-patch:
     name: Git-fixture-env system config lane, shard 16 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2896,7 +2935,7 @@ jobs:
 
   git-fixture-env-config-system-shard-17-host-patch:
     name: Git-fixture-env system config lane, shard 17 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2928,7 +2967,7 @@ jobs:
 
   git-fixture-env-config-system-shard-18-host-patch:
     name: Git-fixture-env system config lane, shard 18 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -2960,7 +2999,7 @@ jobs:
 
   git-fixture-env-config-system-shard-19-host-patch:
     name: Git-fixture-env system config lane, shard 19 of 19 (host patch)
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ubuntu-24.04
     steps:
@@ -3270,7 +3309,7 @@ jobs:
   # would surface as a carriage-return finding, failing the job.
   byte-canon-matrix:
     name: Byte canon vectors (${{ matrix.os }})
-    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository))
+    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main') || (startsWith(github.head_ref, 'merge-train-') && github.event.pull_request.head.repo.full_name == github.repository)) && needs.scope.outputs.proven != 'true'
     needs: scope
     runs-on: ${{ matrix.os }}
     strategy:
@@ -3303,10 +3342,12 @@ jobs:
   # a plain needs: dependency is not enough: when a needed job fails or is cancelled, a job without
   # if: always() is skipped and the required status would read green. if: always() makes this job
   # run whatever the needed jobs concluded, also when the run is cancelled, and its step passes
-  # only when every needed job concluded success, with one authorized exception: a HEAVY job that
+  # only when every needed job concluded success, with two authorized exceptions: a HEAVY job that
   # concluded skipped passes only when the scope job's site_only output is true AND the run is a
   # pull request whose head is a merge-train-* branch of this repository (the site fast
-  # lane); any other skip, failure, cancellation, or missing result fails it. needs: must list
+  # lane), or when the scope job's proven output is true AND the run is a push (the push dedupe;
+  # a run of any other event that carries proven=true fails here at once); any other skip,
+  # failure, cancellation, or missing result fails it. needs: must list
   # every other job in this workflow;
   # tools/check_ci_parity.py holds that coverage and the if: always() guard.
   quality:
@@ -3385,6 +3426,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           SITE_ONLY: ${{ needs.scope.outputs.site_only }}
+          PROVEN: ${{ needs.scope.outputs.proven }}
           EVENT_NAME: ${{ github.event_name }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -3395,6 +3437,13 @@ jobs:
           set -euo pipefail
           echo "Needed job results: ${RESULTS}"
           echo "site_only: ${SITE_ONLY:-unset}"
+          echo "proven: ${PROVEN:-unset}"
+          if [ "${PROVEN:-false}" = "true" ]; then
+            if [ "${EVENT_NAME:-}" != "push" ]; then
+              echo "Quality gates: FAILED, the push dedupe proven output is honoured only on a push, so a run of any other event that carries it is refused"
+              exit 1
+            fi
+          fi
           other="${OTHER_RESULTS:-missing}"
           other="${other//success/}"
           other="${other// /}"
@@ -3424,9 +3473,14 @@ jobs:
           if [ "${accept}" = "yes" ]; then
             heavy="${heavy//skipped/}"
           fi
+          if [ "${PROVEN:-false}" = "true" ]; then
+            if [ "${EVENT_NAME:-}" = "push" ]; then
+              heavy="${heavy//skipped/}"
+            fi
+          fi
           heavy="${heavy// /}"
           if [ -n "$heavy" ]; then
-            echo "Quality gates: FAILED, a heavy job must conclude success, or be skipped only in a site-only merge-train pull request of this repository"
+            echo "Quality gates: FAILED, a heavy job must conclude success, or be skipped only in a site-only merge-train pull request of this repository or on a push whose tree a train run proved"
             exit 1
           fi
           echo "Quality gates: PASS, every needed job concluded as required"

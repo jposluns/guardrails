@@ -36,9 +36,10 @@ Legs, in order:
                                 pull request; any other if:, a continue-on-error:, env:, defaults:,
                                 container: or strategy: can skip, mask, move or change what it runs) and
                                 the one needs: line HEAVY_JOB_NEEDS_LINE exactly as written (the pinned if:
-                                reads the scope job's site_only output, the site fast lane; without
-                                needs: scope that output reads empty and the fast lane silently dies, and
-                                another target reads another job's output);
+                                reads the scope job's site_only output, the site fast lane, and its proven
+                                output, the push dedupe; without needs: scope those outputs read empty and
+                                the fast lane silently dies, and another target reads another job's
+                                output);
                  runner         runs-on is RUNNER, ubuntu-24.04: the setup-python versions manifest lists a
                                 patch release's Linux builds by Ubuntu version, so the job names its image;
                  checkout       the first step is the checkout step as written (uses: CHECKOUT_USES and a
@@ -513,9 +514,12 @@ CONCURRENCY_BLOCK = (
 # merge-train-* branch of this repository, except when the scope job's site_only output is true (the
 # site fast lane: every changed path of the pull request is in the site allowlist, so the heavy suites
 # are skipped under the maintainer's recorded authorization; the Quality gates job passes a skipped
-# heavy job only then). The job must also carry the one needs: line HEAVY_JOB_NEEDS_LINE exactly as
-# written, which makes the scope job's output readable from the if: line (without needs: scope the
-# output reads empty and the job always runs, so the fast lane silently dies). tools/check_ci_parity.py
+# heavy job only then), and except when the scope job's proven output is true (the push dedupe: on a
+# push whose tree a completed train run already proved, every heavy job concluding success there, the
+# heavy suites are skipped; the Quality gates job passes that skip on a push only and fails a run of any
+# other event that carries proven=true). The job must also carry the one needs: line HEAVY_JOB_NEEDS_LINE
+# exactly as written, which makes the scope job's outputs readable from the if: line (without needs: scope
+# the outputs read empty and the job always runs, so the fast lane silently dies). tools/check_ci_parity.py
 # pins the same if: line (HEAVY_JOB_IF_LINE
 # there); the self-test holds the two copies equal. No job that carries the --jobs-only judge carries an
 # if: at all (outside-judge), so the jobs leg still runs outside these jobs on every event.
@@ -524,7 +528,8 @@ HEAVY_JOB_IF_LINE = ("    if: needs.scope.outputs.site_only != 'true' && (github
                      "((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && "
                      "github.ref == 'refs/heads/main') || "
                      "(startsWith(github.head_ref, 'merge-train-') && "
-                     "github.event.pull_request.head.repo.full_name == github.repository))")
+                     "github.event.pull_request.head.repo.full_name == github.repository)) && "
+                     "needs.scope.outputs.proven != 'true'")
 HEAVY_JOB_NEEDS_LINE = "    needs: scope"
 # The first step of each host-patch job, as written: another ref, repository or path can put another tree
 # under the gate and the suite, and a persist-credentials other than false leaves the job token in the
@@ -2441,7 +2446,22 @@ def _job_cases():
         ("jobs/job-if-dispatch-arm-dropped-finding",
          ((OPF, pinned_if, "    if: needs.scope.outputs.site_only != 'true' && (github.event_name == 'push' "
            "|| (startsWith(github.head_ref, 'merge-train-') && "
-           "github.event.pull_request.head.repo.full_name == github.repository))\n"),),
+           "github.event.pull_request.head.repo.full_name == github.repository)) && "
+           "needs.scope.outputs.proven != 'true'\n"),),
+         (), "opf-host-patch carries if:", "job-keys"),
+        # The push dedupe condition (needs.scope.outputs.proven != 'true') is part of the pinned line: the
+        # line without it (the previous pin, under which a proven push still ran every host job) is
+        # refused, and so are a proven test inverted (the host jobs would skip on every unproven run) and
+        # a proven condition reading another output (a hardwired or unrelated value could skip them).
+        ("jobs/job-if-proven-condition-dropped-finding",
+         ((OPF, pinned_if, pinned_if.replace(" && needs.scope.outputs.proven != 'true'", "", 1)),),
+         (), "opf-host-patch carries if:", "job-keys"),
+        ("jobs/job-if-proven-condition-inverted-finding",
+         ((GFE, pinned_if, pinned_if.replace("needs.scope.outputs.proven != 'true'",
+                                             "needs.scope.outputs.proven == 'true'", 1)),),
+         (), GFE + " carries if:", "job-keys"),
+        ("jobs/job-if-proven-other-output-finding",
+         ((OPF, pinned_if, pinned_if.replace("needs.scope.outputs.proven", "needs.scope.outputs.site_only", 1)),),
          (), "opf-host-patch carries if:", "job-keys"),
         # HEAVY_JOB_NEEDS_LINE is the one needs: a host-patch job carries: without it the pinned if:
         # line reads an empty site_only output, another target reads another job's output, and the

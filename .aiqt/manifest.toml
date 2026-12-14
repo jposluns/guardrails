@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "7a6cf6724e83062bda69a0d1ea79f05b60b3e4a1c2c96139249a4cbab55237d8"
+tree-sha256 = "7d2428db634456800d9fb59f272c55bc16e7bd8a7786402f3d26d8b1c03ba6de"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3892,8 +3892,8 @@ sha256 = "6e3bc85d77e47f2dea7d24f78e0d3dc356e3244ae64a39dfd4ddd286bb96922c"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 559350
-sha256 = "fb3a92194b0b634d5b86c5563ad7798ac1b44ff8e3229c8a23830cab405f99fc"
+bytes = 584276
+sha256 = "fac0eec61e20164e453178d93c343334b0ce9900417dbf48998a58d06e116334"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -4062,8 +4062,8 @@ sha256 = "4b0f66ac2180d9d0f55846672702a02640e77fb0a766552a17bc59f92b46ce3e"
 
 [[sources]]
 path = "tools/check_python_host_pin.py"
-bytes = 283704
-sha256 = "c0094dc2d37ff8acbd6c7d0b68bf91897122aea517b167f64f47aa3303010440"
+bytes = 285355
+sha256 = "4f8b10a1dbff39550a748d90039375568cb6b0af58276f849b3adfe96b92349a"
 
 [[sources]]
 path = "tools/check_python_launcher_isolation.py"
