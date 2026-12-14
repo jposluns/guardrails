@@ -47,7 +47,7 @@ observed = "pass/moved-between-suites runs the same fixture (check id c moved fr
 # unicodedata calls (the call charge counts its first argument's length, not the function's internal steps),
 # or in code the structure row does not read as a call of a function by a bare name (a method of an object,
 # a function reached through an attribute).
-# Authorization: D-2727 (2026-12-14), the Architect ruling that extends D-2726 to every case disclosed in both entries.
+# Authorization: D-2727 (2026-12-14), the maintainer's ruling that extends D-2726 to every case disclosed in both entries.
 [[removal]]
 suite = "orch-behaviour-selftest"
 id = "rdp/label-screen-linear-time"
