@@ -52,7 +52,7 @@ entrypoint = "tools/gen_skill.py"
 semantics-revision = 2
 targets = ["site/downloads/aiqt/", "site/downloads/aiqt-instructions.md", "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.6.zip", "plugin/aiqt/skills/"]
 closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/build_plugin_release.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
-code-digest = "a52f78236a5af84909d07387eddc25ee55c71287a740e1ed4ceb9b95c2e4c1eb"
+code-digest = "791e9a573f234b80a8c621b53921ad67ac09194de2ec812bf908130a17abc658"
 
 [[renderer]]
 renderer-id = "worker-pack"
