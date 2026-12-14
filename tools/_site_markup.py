@@ -20,7 +20,7 @@ time cannot be shown complete, so the pages are held to what both read alike ins
   "<" or ">" inside an attribute value as "&lt;" or "&gt;", never literally. This second, independent layer
   keeps attribute text from looking like markup to the lexical construct scan at all.
 - Elements. INLINE_ELEMENTS is the closed set of HTML element names inline page markup may use: exactly the
-  names the inline values of the draft-src data files use (a, b, code, em, li, p, span, strong, ul), and td as
+  names the inline values of the draft-src data files use (a, b, code, em, li, ol, p, span, strong, ul), and td as
   well only in a table component's raw cell (CELL_ELEMENTS; the template's whole-td cell form). ELEMENTS
   is the set a page body may carry: the names of every built page's body and of the generator's own template
   literals (the plan component's small among them). Neither holds a foreign element (FOREIGN_ELEMENTS) or a
@@ -38,7 +38,7 @@ reach a page, it does not prove the two tokenizers agree on every malformed tag.
 """
 import re
 
-INLINE_ELEMENTS = frozenset(("a", "b", "code", "em", "li", "p", "span", "strong", "ul"))
+INLINE_ELEMENTS = frozenset(("a", "b", "code", "em", "li", "ol", "p", "span", "strong", "ul"))
 # A table component's raw cell is a whole td element (gen_draft_site._table_html): only there may inline markup
 # also use td.
 CELL_ELEMENTS = INLINE_ELEMENTS | {"td"}
