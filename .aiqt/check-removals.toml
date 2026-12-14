@@ -9,3 +9,59 @@ id = "refuse/moved-suite-counts"
 state = "unreachable"
 capability-removed = "the move rule of tools/check_selftest_removal.py, introduced in the change series that also adds this record: a check id newly registered in another suite with the same launch (runner path and args) and the same check() body, not generic, is reported as moved, not removed, so the refusal of a move that this row asserted no longer exists"
 observed = "pass/moved-between-suites runs the same fixture (check id c moved from suite s to suite t, one runner) and asserts exit 0; refuse/move-target-held-at-base, refuse/move-absorbs-one-removal, refuse/move-other-body, refuse/move-other-runner, refuse/move-other-args, refuse/move-body-generic and refuse/move-live-generic-twin assert the refusals that remain"
+
+# rdp/label-screen-linear-time: the wall-time row is now printed advisory output that never fails. The gate
+# takes one entry per removed pair, so the cases a surviving or new row covers are named here, and the entry is
+# disclosed for the cases no blocking row covers.
+# Covered, case by case:
+# - the seven shapes read linear, by count growth per site: rdp/label-screen-linear-count (growth rule pinned on
+#   synthetic counts by rdp/label-screen-linear-count-decision);
+# - the counted screen ended by the stop, a second count equal, the screen unchanged by counting, a count the
+#   hang backstop ends read as cannot-evaluate and not as a verdict: rdp/label-screen-linear-count-faithful
+#   (cases per shape and case backstop);
+# - the ratio case ("a screen five times slower") for work in the pinned kinds (stage inputs, re and unicodedata
+#   units): the per-byte ceiling of rdp/label-screen-linear-count, control slower-screened in
+#   rdp/label-screen-linear-count-controls (which must name the pinned ceiling's own fault);
+# - super-linear Python-level work the old counts could not see: rdp/label-screen-linear-count-controls (loop,
+#   c-method) and rdp/label-screen-linear-structure (control rdp/label-screen-linear-structure-controls), which
+#   lists every call, slice, in test, binary operation, augmented assignment and f-string in a loop of the
+#   screen's functions, every call of the re module or of a module pattern anywhere, and every call of a
+#   function outside the monitored ones, so a new one is red until listed with its reason;
+# - super-linear work inside the re engine by backtracking (a repeat nested in a repeat, a repeated group whose
+#   alternatives can match the same text, a backreference): rdp/label-screen-linear-regex (one control per shape
+#   in rdp/label-screen-linear-regex-controls, scoped inline flags included); the volume the re calls read stays
+#   within a constant times the
+#   input (M2 kind bound): rdp/label-screen-linear-count (re control in rdp/label-screen-linear-count-controls);
+# - the volume unicodedata reads and writes stays within a constant times the input (M3 kind bound):
+#   rdp/label-screen-linear-count (unicodedata control in rdp/label-screen-linear-count-controls);
+# - the timing logic (groups, confirm rounds, calibration, zero times, count scaling), on stubbed clocks:
+#   rdp/label-screen-linear-time-decision, -zero-flip, -count-scaling, -calibration and -wiring.
+# Uncovered, so disclosed: (1) super-linear work inside the re engine that is not backtracking of those three
+# shapes, such as a single repeat that a failing match re-scans from each start position (r"[: ]*[0-9a-z]" over a
+# run of colons); no row refuses that shape, and the M2 charge counts the input a call reads, not the engine's
+# steps; (2) super-linear work inside one unicodedata call on input of linear size: the M3 charge counts the
+# input and output lengths, not normalize's internal steps; (3) a screen that grows linearly but is several
+# times as costly in Python bytecode or in calls (loop and call units, M4): the per-byte ceiling sums only the
+# pinned kinds, so no row bounds those units per byte, and the 200-unit stop is far above them; (4)
+# super-linear work inside one call, outside a loop, of a C function or method other than the re and
+# unicodedata calls (the call charge counts its first argument's length, not the function's internal steps),
+# or in code the structure row does not read as a call of a function by a bare name (a method of an object,
+# a function reached through an attribute).
+# Authorization: D-2727 (2026-12-14), the maintainer's ruling that extends D-2726 to every case disclosed in both entries.
+[[removal]]
+suite = "orch-behaviour-selftest"
+id = "rdp/label-screen-linear-time"
+state = "disclosed"
+authorization = "D-2727 (2026-12-14)"
+
+# rdp/label-screen-linear-time-mutant: now printed advisory output. Covered: cubic work the old counts could not
+# see is failed deterministically by the loop control of rdp/label-screen-linear-count-controls. Uncovered, so
+# disclosed (each a property of the mutant's real timings, now printed only; the ratio and confirm-round logic
+# stays pinned on stubbed clocks by rdp/label-screen-linear-time-decision): (1) that the mutant fails at the
+# ratio check, (2) that the confirm rounds reproduce its growth fault, and (3) that each of its screen timings
+# made exactly one screen call.
+[[removal]]
+suite = "orch-behaviour-selftest"
+id = "rdp/label-screen-linear-time-mutant"
+state = "disclosed"
+authorization = "D-2727 (2026-12-14)"
