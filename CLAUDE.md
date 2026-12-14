@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.36** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.37** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -169,11 +169,14 @@ runs it compares, either completed without success, whatever its event (a supers
 the same head is such a run, so that merge's push runs the full suite), or is recorded with a
 `run_attempt` other than 1. Against the unconditional push run it replaces, that code covers: a merge
 from a head that was behind its base when its run ran (the head must contain the pushed `HEAD`'s first
-parent), except after a force-push of `main`, reduction (3) below; a failed earlier attempt of a re-run
+parent), except after a force-push of `main` or for a run that tested a base newer than that parent,
+reductions (3) and (4) below; a failed earlier attempt of a re-run
 run, and a failed scheduled or manual run, on the tree, among the runs it compares (each refuses); and a
 push whose `HEAD`'s first parent is not the before commit (no read; a merge commit whose first parent is
 the before commit is read, with the base copy on the `main` the push moved from). What the read does
-NOT establish, each a reduction against that push run, authorized by the maintainer's ruling of 2026-12-14:
+NOT establish, each a reduction against that push run that the maintainer authorized: (1) to (3) by the
+maintainer's ruling of 2026-12-14 on these reductions, and, each by name, the page-shift case in (1)
+again and (4) by the maintainer's later ruling that day:
 (1) a failed run on the same tree that the read does not compare: one past its window (5 listing pages;
 the newest 20 head commits), or one a page shift between page reads skips (a residual of the
 `--match-tree` read that predates the push dedupe); (2) the second sample: the heavy jobs no longer run
@@ -181,7 +184,10 @@ again at push time on the same tree, so a flaky pass, or a change of runner imag
 `3.14` between the train run and the push, is not re-tested; (3) a force-push of `main`: every earlier
 base a `pull_request` run could have tested is an ancestor of the pushed `HEAD`'s first parent only
 while `main` is never force-pushed, which the read does not check, so after a force-push a run whose head contains that parent may have
-tested a merge with another tree and still prove it. The first push after
+tested a merge with another tree and still prove it; (4) a `pull_request` run that started after the
+push: the read checks neither when a run started nor which base its merge used, so a run whose head
+contains that parent but that tested a merge with a base newer than that parent may have tested a
+merge with another tree and still prove it. The first push after
 this change lands runs a base copy that refuses `--train-base` (exit 2), so that push runs the full
 suite; the compare read and the re-run and advisory refusals govern from the push after that, since the
 read always runs the copy on the `main` the push moved from. The heavy jobs' pinned `if:` skips them on

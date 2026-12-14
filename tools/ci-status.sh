@@ -1814,7 +1814,11 @@ pr_probe() {
 # alone; the two trees are equal only when the base was an ancestor of the head when the run ran.
 # Under --train-base the compare read above establishes that PARENT is an ancestor of the head; that
 # every earlier base a pull_request run could have tested is an ancestor of PARENT too holds only
-# while BRANCH is never force-pushed (a force-pushed BRANCH is not detected). Without the option that ancestry is not tested.
+# while BRANCH is never force-pushed (a force-pushed BRANCH is not detected). Nor is a newer base
+# detected: the read checks neither when a run started nor which base its merge used, so a
+# pull_request run that started after BRANCH moved past PARENT and tested a merge with a base newer
+# than PARENT may have tested another tree and still stand. Without the option that ancestry is not
+# tested.
 # The listing shows each run's latest attempt only, so without --train-base a failed earlier attempt
 # of a run later re-run to success is not seen (the read of a commit above has the same limit).
 # PERMISSIONS: the runs and jobs reads need Actions: Read; the commit read is expected to need
