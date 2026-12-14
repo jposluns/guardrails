@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "68309b41af4a1446d22893a3520de72a8a3b71f03f23f58449696e8efb8096f6"
+tree-sha256 = "0a81bd5a545a65bab88c194cc68bea25fb563d6fa1530f3c205e298219b37604"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4507,8 +4507,8 @@ sha256 = "9159f0c51f6269626c2c446b4db76977b6d5fe84bc9cfe4cd9df50bafc6944f0"
 
 [[sources]]
 path = "tools/tomllib_parse_sites.toml"
-bytes = 30526
-sha256 = "b2fa6ed32404421451d1664b65a6a535819709d080be26b51410a215cae95db0"
+bytes = 30661
+sha256 = "0ad106369507ab7b7fd504a54492b918aeb6bbc8224ff1b5c4013de3ac7abbbe"
 
 [[artifacts]]
 artifact-id = "claude:.claude/RULES-INDEX.md"
