@@ -2351,7 +2351,10 @@ def _member_bound_checks(roster):
     SIZING_ACCOUNT_TIMED, SIZING_MEASURED and SIZING_MALFORMED_MEASURED in the engine) still
     applies to the live roster (_roster_figures reports no problem), keeps its sizes, and keeps
     its exact content (a digest of those four frozen constants is pinned, so swapping one frozen
-    entry for another of the same size is refused). The figures _roster_figures derives are
+    entry for another of the same size is refused), and pins SIZING_ACCOUNT_LANE_TIMES and the
+    formula's value from each of its rows (_sizing_formula_bound) as literals; with the
+    release-delta entry's SIZING_LATER_MEASURED citation deleted, the problem _roster_figures
+    reports for it turns this check red. The figures _roster_figures derives are
     printed, with one line per member outside the account, and not pinned, so registering a
     member needs no edit here or in the engine's sizing comment.
     config/member-roster-oracle: the live figures equal this check's own derivation from the
@@ -2376,9 +2379,16 @@ def _member_bound_checks(roster):
     removed, so an account-only roster stays green too.
     -measured-lane-changed: a measured member moved into or out of the malformed lane is refused
     (red when either direction is dropped). -bound-unmeasured: a bound on a member with no
-    measurement behind it is refused (red when the bound rule is dropped).
+    measurement behind it is refused (red when the bound rule is dropped); so is, for each
+    SIZING_MEASURED member with a SIZING_ACCOUNT_LANE_TIMES row, its entry re-sized 300 s above
+    the formula's value with no citation and, separately, 300 s below it with no citation, the
+    release-delta entry as it stands with its citation removed, and a bound on a SIZING_MEASURED
+    member with no row (red when the sized-outside-SIZING rule is dropped, narrowed to one
+    member, or relaxed to refuse only an entry above the formula's value).
     -bound-later-measured: the same bound with a SIZING_LATER_MEASURED citation stays green and
-    counts as a recorded time (red when the bound rule ignores that table).
+    counts as a recorded time, each re-sized entry above with a citation stays green, and so does
+    the release-delta entry at the formula's value with no citation (red when the bound rule
+    ignores that table, or refuses an entry the account's lane times size).
     -account-later-measured: a citation for an account member (tools/check_secrets.py
     --self-test, which the check pins as in the malformed lane and outside
     SIZING_MALFORMED_MEASURED) stays green and changes no figure (red when such a citation
@@ -2432,11 +2442,21 @@ def _member_bound_checks(roster):
               flush=True)
     frozen = repr((sorted(SIZING_ACCOUNT_ROSTER), SIZING_ACCOUNT_TIMED, sorted(SIZING_MEASURED),
                    sorted(SIZING_MALFORMED_MEASURED)))
+    lane_times = _gfe.SIZING_ACCOUNT_LANE_TIMES
     check("config/member-roster-figures",
           (problems, len(SIZING_ACCOUNT_ROSTER), SIZING_ACCOUNT_TIMED, len(SIZING_MEASURED),
-           len(SIZING_MALFORMED_MEASURED), hashlib.sha256(frozen.encode("utf-8")).hexdigest()),
+           len(SIZING_MALFORMED_MEASURED), hashlib.sha256(frozen.encode("utf-8")).hexdigest(),
+           lane_times,
+           {argv: _gfe._sizing_formula_bound(times) for argv, times in lane_times.items()}),
           ([], 98, 88, 10, 9,
-           "aab3007c03d0392a2c99a57d440bd774b1b3f20b5842a296cb15898dfc1cb741"))
+           "aab3007c03d0392a2c99a57d440bd774b1b3f20b5842a296cb15898dfc1cb741",
+           {record: (650.49, 709.77, 734.81, 683.69),
+            opf_selftest: (482.53, 529.80, 510.39, 493.53),
+            adopt_observe: (265.55, 259.96, 257.71, 261.91),
+            release_delta: (214.08, 243.45, 189.62),
+            opf_init: (207.87, 220.76, 229.02, 219.70)},
+           {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 1800,
+            opf_init: 1800}))
     # The oracle recomputes every live figure from the roster and the frozen constants, so an
     # expectation no longer inherits a drifted figure through the baseline above. It is not an
     # independent derivation: every expression but members mirrors _roster_figures's, so an
@@ -2519,13 +2539,54 @@ def _member_bound_checks(roster):
     later_probe = ("tools/check_secrets.py", "--self-test", "--later-measurement-probe")
     with patch.dict(CONFIG_MEMBER_BOUNDS, {later_probe: 3600}):
         unmeasured = _roster_figures(roster | {later_probe})[1]
-    check("config/member-roster-bound-unmeasured", unmeasured,
-          ["bound with no measurement behind it: {!r}".format(later_probe)])
+    # The same rule at the width of SIZING_MEASURED: every member with a lane-time row, its entry
+    # re-sized 300 s above and, separately, 300 s below the formula's value with its citation (if
+    # any) removed; the release-delta entry as it stands with its citation removed; and a bound on
+    # a SIZING_MEASURED member with no lane-time row (opf/tools/_opf_adopt.py --self-test).
+    adopt = ("opf/tools/_opf_adopt.py", "--self-test")
+
+    def uncited(argv):
+        return {key: value for key, value in SIZING_LATER_MEASURED.items() if key != argv}
+
+    resized = []
+    for argv in sorted(lane_times):
+        with patch.dict(CONFIG_MEMBER_BOUNDS,
+                        {argv: _gfe._sizing_formula_bound(lane_times[argv]) + 300}), \
+                patch.dict(SIZING_LATER_MEASURED, uncited(argv), clear=True):
+            resized.append(_roster_figures(roster)[1])
+    # The same rows re-sized 300 s BELOW the formula's value, so a rule relaxed to refuse only
+    # entries above that value is red too.
+    undersized = []
+    for argv in sorted(lane_times):
+        with patch.dict(CONFIG_MEMBER_BOUNDS,
+                        {argv: _gfe._sizing_formula_bound(lane_times[argv]) - 300}), \
+                patch.dict(SIZING_LATER_MEASURED, uncited(argv), clear=True):
+            undersized.append(_roster_figures(roster)[1])
+    with patch.dict(SIZING_LATER_MEASURED, uncited(release_delta), clear=True):
+        release_uncited = _roster_figures(roster)[1]
+    with patch.dict(CONFIG_MEMBER_BOUNDS, {adopt: 1800}):
+        adopt_untimed = _roster_figures(roster)[1]
+    check("config/member-roster-bound-unmeasured",
+          [unmeasured, release_uncited, adopt_untimed] + resized + undersized,
+          [["bound with no measurement behind it: {!r}".format(later_probe)]]
+          + [["bound sized outside SIZING with no later measurement cited: {!r}".format(argv)]
+             for argv in [release_delta, adopt] + sorted(lane_times) * 2])
     with patch.dict(CONFIG_MEMBER_BOUNDS, {later_probe: 3600}), patch.dict(
             SIZING_LATER_MEASURED, {later_probe: "Synthetic later measurement."}):
         later_measured = _roster_figures(roster | {later_probe})
-    check("config/member-roster-bound-later-measured", later_measured,
-          shifted(1, later_probe, recorded=True))
+    # Each re-sized entry above with a citation, and the release-delta entry put back at the
+    # formula's value with no citation, stay green.
+    cited = []
+    for argv in sorted(lane_times):
+        with patch.dict(CONFIG_MEMBER_BOUNDS,
+                        {argv: _gfe._sizing_formula_bound(lane_times[argv]) + 300}), \
+                patch.dict(SIZING_LATER_MEASURED, {argv: "Synthetic later measurement."}):
+            cited.append(_roster_figures(roster))
+    with patch.dict(CONFIG_MEMBER_BOUNDS, {release_delta: 1800}), \
+            patch.dict(SIZING_LATER_MEASURED, uncited(release_delta), clear=True):
+        cited.append(_roster_figures(roster))
+    check("config/member-roster-bound-later-measured", [later_measured] + cited,
+          [shifted(1, later_probe, recorded=True)] + [(figures, [])] * (len(lane_times) + 1))
     # A later measurement of an account member changes no figure: the account does not name its
     # members with no recorded time, so a citation cannot take one off that count, and the count
     # of malformed-lane members not measured there reflects only the account's malformed-lane run.
@@ -2566,7 +2627,7 @@ def _member_bound_checks(roster):
           [["measured member outside the sizing account: {!r}".format(later_probe)],
            ["malformed-lane measurement outside SIZING_MEASURED: {!r}".format(secrets)]])
 
-    overrides = {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 1800,
+    overrides = {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 5700,
                  opf_init: 1800, closure_a: 13500, closure_b: 10800, closure_c: 8100,
                  closure_d: 9900, closure_e: 9600, closure_f: 3600, coverage_suite: 5400,
                  release_cut: 2700, aiqt_hooks: 5700, adopt_apply: 3900, gen_rules: 1200}
@@ -2595,7 +2656,7 @@ def _member_bound_checks(roster):
             _run_config_member(member, {})
     check("config/member-bound-reaches-run", handed,
           [(" ".join(record), 5100), (" ".join(opf_selftest), 3600),
-           (" ".join(adopt_observe), 1800), (" ".join(release_delta), 1800),
+           (" ".join(adopt_observe), 1800), (" ".join(release_delta), 5700),
            (" ".join(opf_init), 1800), (" ".join(closure_a), 13500), (" ".join(closure_b), 10800),
            (" ".join(closure_c), 8100), (" ".join(closure_d), 9900), (" ".join(closure_e), 9600),
            (" ".join(closure_f), 3600), (" ".join(coverage_suite), 5400),
