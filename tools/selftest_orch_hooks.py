@@ -3743,7 +3743,11 @@ def _rdp_count_wants():
 
 def _rdp_count_child(spec):
     """The count child's report for spec (see _RDP_COUNT_CHILD): {"outcomes": ...} or {"unavailable": reason}.
-    A spec hold that is not null is a tool id the child holds first (rdp/label-screen-linear-count-child)."""
+    A spec hold that is not null is a tool id the child holds first (rdp/label-screen-linear-count-child).
+    The child is a second entry into this module, beside main's fixture_git_lifecycle: it applies the git
+    fixture scrub first, so fixture code it reaches runs scrubbed, and the F-367 maintenance-pin scan of
+    tools/selftest_git_fixture_env.py sees a called scrub in this scope."""
+    scrub_git_environment()
     if spec["hold"] is not None:
         sys.monitoring.use_tool_id(spec["hold"], "rdp-count-test-holder")
     try:
@@ -4030,7 +4034,7 @@ def _rdp_count_faithful_cases(ls):
                  "rdp-count-holder"))
     # hidden-character: a brief holding a format character takes the screen's refusal path, so the
     # re.search and unicodedata.name stand-ins (no shape reaches them) are charged and the result unchanged.
-    hidden_text = "a​b:\n"
+    hidden_text = "a\u200bb:\n"
     sites, counted, _stopped = _rdp_screen_cost(hidden_text, labels)
     got.append(("hidden-character", counted == aiqt_hooks._rdp_labels(hidden_text, labels),
                 sorted({site.split(" ")[-1] for site in sites if site.split(" ", 1)[0] in _RDP_COUNT_BOUNDED_KINDS})))
