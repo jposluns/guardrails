@@ -921,8 +921,10 @@ PUSH_DEDUPE_OUTPUT_LINE = 'echo "proven=${proven}" >> "${GITHUB_OUTPUT}"'
 # The single-commit guard of the push dedupe step: the read runs only when the pushed
 # HEAD's first parent (read with replace refs disabled) is exactly the push event's
 # before commit (PUSH_BEFORE, from github.event.before), so HEAD^1 is the main the
-# push moved from and the base copy is that main's. A push of several commits, a
-# push with no before commit, or a HEAD with no first parent leaves proven=false.
+# push moved from and the base copy is that main's. A push whose HEAD^1 is another
+# commit (several commits pushed one on another, for example), a push with no before
+# commit, or a HEAD with no first parent leaves proven=false; a two-parent merge
+# commit whose first parent is the before commit passes the guard and is read.
 PUSH_DEDUPE_BEFORE_LINE = (
     'if [ -n "${PUSH_BEFORE:-}" ] && [ "$(git --no-replace-objects rev-parse'
     ' --verify --quiet "HEAD^1^{commit}")" = "${PUSH_BEFORE}" ]; then')

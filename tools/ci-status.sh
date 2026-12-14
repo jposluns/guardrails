@@ -1774,7 +1774,8 @@ pr_probe() {
 # WINDOW (disclosed, and stated on the success line and the no-match line): the listing is read to
 # its end or to MATCH_TREE_MAX_PAGES pages (500 runs), every page read in full; a run past the page
 # bound is not seen. The trees of at most MATCH_TREE_MAX_COMMITS distinct head commits are read, those
-# of the newest completed runs of the file (candidates and vetoes alike), and a run on a further head
+# of the newest runs the "runs" step lists (candidates and vetoes alike, and under --train-base also
+# rerun rows, completed or not; THE TRAIN BASE), and a run on a further head
 # commit is not compared (it can neither pass nor refuse); the result line counts it. Resolution is per
 # run, not a prefix of the listing: past the commit bound the veto scan goes on through every run read,
 # so a veto on a commit whose tree is already known refuses wherever it is listed. The candidate scan
@@ -1974,7 +1975,9 @@ match_tree() {
   local i listing_end=0 candidates=0 parent="" ancestry
   local -a rows=() kinds=() run_ids=() head_shas=() concls=() vetoed=() rerun=() unmet=()
   local -A tree_of=() unresolved=()
-  if ! tree="$(git rev-parse --verify --quiet "${SHA}^{tree}")"; then
+  # The queried commit's own tree, read with replace refs disabled (as its first parent below and the
+  # workflow's base-copy extraction are), so a replace ref never substitutes another commit's tree.
+  if ! tree="$(git --no-replace-objects rev-parse --verify --quiet "${SHA}^{tree}")"; then
     printf 'ERROR: cannot read the tree of %s.\n' "$SHA" >&2
     exit 2
   fi

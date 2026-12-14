@@ -3062,7 +3062,30 @@ def _run_checks():
                                                                  {"702": all_green}))
             mismatch.append((rc, calls, fixture.gh_reads("git/commits/" + other_sha),
                              fixture.gh_reads("actions/runs/702/jobs"), unmatched in output))
-        check("ci/match-tree-mismatch-exit1", mismatch, [(1, 0, 1, 0, True)] * 2)
+
+        # The queried commit's tree is its own, read with replace refs disabled: with a replace ref
+        # in the fixture checkout that substitutes one commit for the other, the read still compares
+        # the queried commit's own tree. Querying other_sha while other_sha is replaced by same_sha
+        # refuses (exit 1): read through the replace ref, its tree would be HEAD's and run 701 on
+        # same_sha would pass. Querying same_sha while same_sha is replaced by other_sha passes on
+        # run 701 (exit 0): read through the replace ref, its tree would differ. Each replace ref is
+        # removed after its case.
+        for queried, replacement, want_note in ((other_sha, same_sha, unmatched),
+                                                (same_sha, other_sha, matched + "701 ")):
+            replace_git = [GIT, "-C", str(fixture.repo)] + NO_AUTO_MAINTENANCE + ["replace"]
+            subprocess.run(replace_git + [queried, replacement], check=True, capture_output=True,
+                           timeout=30, env=fixture.base_env)
+            try:
+                rc, output, calls = fixture.invoke([], rev=None,
+                                                   extra_args=match + ("--head", queried),
+                                                   tree=tree_listing([quality_same], commits))
+            finally:
+                subprocess.run(replace_git + ["-d", queried], check=True, capture_output=True,
+                               timeout=30, env=fixture.base_env)
+            mismatch.append((rc, calls, fixture.gh_reads("git/commits/" + same_sha),
+                             fixture.gh_reads("actions/runs/701/jobs"), want_note in output))
+        check("ci/match-tree-mismatch-exit1", mismatch,
+              [(1, 0, 1, 0, True)] * 3 + [(0, 0, 1, 0, True)])
 
         # No run at all (an empty listing) refuses (exit 1), with and without a job requirement,
         # reading no commit and no jobs.
