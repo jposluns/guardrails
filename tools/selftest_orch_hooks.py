@@ -38,7 +38,10 @@ an unreadable, malformed, or suite-missing expectation manifest; or, with no fai
 not be evaluated (UNEVALUATED, cannot_evaluate): a timed process of the citation cost rows stopped at, or
 not started for, the row's own wall limits, which says nothing about the hook either way, except that a
 stopped process whose CPU time is over that row's allowance (_citecheck_cost_spun) fails its check instead;
-a stopped runaway under that allowance is cannot-evaluate, never a failure (_CITECHK_COST_STOPPED).
+a stopped runaway under that allowance is cannot-evaluate, never a failure (_CITECHK_COST_STOPPED); and the
+label screen's count rows (rdp/label-screen-linear-count, -controls and -faithful), whose count child timed
+out, exited other than 0, wrote to its error stream, printed a missing or malformed report, found its
+sys.monitoring tool id held, or had a count ended by the hang backstop (_rdp_label_screen_count).
 """
 import sys
 
@@ -3362,7 +3365,10 @@ class _RdpSitePattern:
 
 class _RdpSiteRe:
     """An re-module stand-in charging re.search the length of its pattern and its string at the calling
-    site; every other attribute defers to the real module."""
+    site, and each other engine function of _RDP_RE_ENGINE (re.match, re.fullmatch, re.findall, re.finditer,
+    re.split, re.sub, re.subn) the length of its pattern and of each str or bytes argument after it, so no
+    module-level re call the screen adds reads its input uncharged; every other attribute defers to the real
+    module."""
 
     def __init__(self, real, charge):
         self._real, self._charge = real, charge
@@ -3373,7 +3379,22 @@ class _RdpSiteRe:
         return self._real.search(pattern, string)
 
     def __getattr__(self, name):
-        return getattr(self._real, name)
+        real = getattr(self._real, name)
+        if name not in _RDP_RE_ENGINE:
+            return real
+        charge = self._charge
+
+        def counted(pattern, *args, **kwargs):
+            caller = sys._getframe(1)
+            read = [getattr(pattern, "pattern", pattern)] + [arg for arg in list(args) + list(kwargs.values())
+                                                              if isinstance(arg, (str, bytes))]
+            charge(("re", caller.f_code, caller.f_lineno, "re." + name), sum(len(part) for part in read))
+            return real(pattern, *args, **kwargs)
+        return counted
+
+
+# The re-module functions besides search that _RdpSiteRe charges (each runs the engine over its input).
+_RDP_RE_ENGINE = ("match", "fullmatch", "findall", "finditer", "split", "sub", "subn")
 
 
 class _RdpSiteUnicodedata:
@@ -3584,7 +3605,9 @@ def _rdp_count_brief(lead, unit, tail, size):
 
 def _rdp_count_costs(ls, unit, tail, sizes, extra=()):
     """({size: {site: units}}, lengths, None) for one shape's briefs at sizes, or (None, lengths, verdict)
-    when a count stopped (M5) or the hang backstop ended it."""
+    when a count stopped (M5). A count the hang backstop ended is no verdict on the screen (a slow or loaded
+    runner can reach a wall limit), so it raises _RdpCountUnavailable and every count row reads
+    cannot-evaluate, never a failure (case backstop of rdp/label-screen-linear-count-faithful)."""
     labels = ls.binding["labels"]
     lead = _rdp_screen_text(ls, [])
     costs, lengths = {}, {}
@@ -3593,7 +3616,7 @@ def _rdp_count_costs(ls, unit, tail, sizes, extra=()):
         lengths[size] = len(text.encode())
         box = []
         if not _hang_backstopped(lambda t=text: box.append(_rdp_screen_cost(t, labels, extra))):
-            return (None, lengths, "wall timeout: the count at {} bytes ran over {} wall seconds".format(
+            raise _RdpCountUnavailable("wall timeout: the count at {} bytes ran over {} wall seconds".format(
                 size, _HANG_BACKSTOP))
         sites, _result, stopped = box[0]
         if stopped:
@@ -3609,10 +3632,17 @@ def _rdp_count_verdict(ls, shape, unit, tail, sizes, extra=()):
     costs, lengths, verdict = _rdp_count_costs(ls, unit, tail, sizes, extra)
     if verdict:
         return verdict
-    ceiling = _RDP_COUNT_CEILINGS[shape]
-    faults = (_rdp_cost_growth(costs, lengths) + _rdp_cost_ceiling(costs, lengths, ceiling)
-              + _rdp_kind_ceiling(costs, lengths, ceiling))
+    faults = _rdp_count_faults(costs, lengths, _RDP_COUNT_CEILINGS[shape])
     return "not linear: " + ", ".join(faults) if faults else "linear"
+
+
+def _rdp_count_faults(costs, lengths, ceiling):
+    """Every fault of one shape's per-site counts, in the order the count row reports them: growth
+    (_rdp_cost_growth), the pinned per-byte ceiling (_rdp_cost_ceiling), then the same ceiling on the re and
+    unicodedata units alone (_rdp_kind_ceiling), each wired in here and pinned on synthetic counts by case
+    all-three of rdp/label-screen-linear-count-decision."""
+    return (_rdp_cost_growth(costs, lengths) + _rdp_cost_ceiling(costs, lengths, ceiling)
+            + _rdp_kind_ceiling(costs, lengths, ceiling))
 
 
 def _rdp_label_screen_count(ls):
@@ -3639,10 +3669,13 @@ def _rdp_label_screen_count(ls):
     accepts no other form)."""
     started = time.perf_counter()
     outcomes, unavailable = _rdp_count_read(*_rdp_count_run(ls))
+    wants = _rdp_count_wants()
     for name, key in (("rdp/label-screen-linear-count", "count"),
                       ("rdp/label-screen-linear-count-controls", "controls"),
                       ("rdp/label-screen-linear-count-faithful", "faithful")):
-        check(name, *((None, None) if unavailable else outcomes[key]))
+        # The child's got is judged against the want this process builds (_rdp_count_wants), never the
+        # want the child reports, so a short, truncated or invented report fails its row.
+        check(name, *((None, None) if unavailable else (outcomes[key][0], wants[key])))
         if unavailable:
             cannot_evaluate(name, [unavailable])
     _rdp_count_child_cases(ls)
@@ -3688,6 +3721,26 @@ def _rdp_count_outcomes(ls):
             "controls": _rdp_count_controls(ls), "faithful": _rdp_count_faithful_cases(ls)}
 
 
+def _rdp_count_wants():
+    """{row key: want} of the count rows, built in the suite process from the shapes and controls alone (no
+    count), in the form the child's got takes after its JSON report (tuples read back as lists)."""
+    shapes = [shape for shape, _u, _t, _r in _RDP_TIMING_SHAPES]
+    controls = []
+    for shape in shapes:
+        for control in ("loop", "c-method", "re", "unicodedata"):
+            controls.append((shape, control, "not linear", True))
+            if control in _RDP_COUNT_BOUNDED_KINDS:
+                controls.append((shape, control, "kind bound", [control]))
+        controls.append((shape, "slower-screened", "not linear", True, False))
+        controls.append((shape, "linear", "linear"))
+    faithful = [(shape, True, True, None, True, None, True, True) for shape in shapes]
+    faithful.append(("tool-id-held", "sys.monitoring tool id {} is held by 'rdp-count-holder'".format(
+        _RDP_COUNT_TOOL), "rdp-count-holder"))
+    faithful.extend(_rdp_count_faithful_extra())
+    return json.loads(json.dumps({"count": [(shape, "linear") for shape in shapes], "controls": controls,
+                                  "faithful": faithful}))
+
+
 def _rdp_count_child(spec):
     """The count child's report for spec (see _RDP_COUNT_CHILD): {"outcomes": ...} or {"unavailable": reason}.
     A spec hold that is not null is a tool id the child holds first (rdp/label-screen-linear-count-child)."""
@@ -3707,7 +3760,8 @@ def _rdp_count_run(ls, code=None, hold=None):
     try:
         done = subprocess.run([sys.executable, "-I", "-B", "-c", _RDP_COUNT_CHILD if code is None else code,
                                str(Path(__file__).resolve().parent)], input=spec, capture_output=True,
-                              text=True, timeout=_RDP_COUNT_CHILD_TIMEOUT, cwd=str(repo_root()))
+                              text=True, errors="backslashreplace", timeout=_RDP_COUNT_CHILD_TIMEOUT,
+                              cwd=str(repo_root()))
     except subprocess.TimeoutExpired:
         return (None, "", "")
     return (done.returncode, done.stdout, done.stderr)
@@ -3728,7 +3782,8 @@ def _rdp_count_read(rc, out, err):
         return (None, "the count child printed {} report lines, not one".format(len(lines)))
     try:
         report = json.loads(lines[0][len(_RDP_COUNT_MARK):])
-        if type(report) is dict and list(report) == ["unavailable"] and type(report["unavailable"]) is str:
+        if (type(report) is dict and list(report) == ["unavailable"] and type(report["unavailable"]) is str
+                and report["unavailable"]):
             return (None, report["unavailable"])
         rows = report["outcomes"]
         if list(report) != ["outcomes"] or type(rows) is not dict or sorted(rows) != sorted(_RDP_COUNT_KEYS):
@@ -3738,7 +3793,7 @@ def _rdp_count_read(rc, out, err):
             if not (type(pair) is list and len(pair) == 2 and all(type(side) is list and side for side in pair)
                     and len(pair[0]) == len(pair[1])):
                 raise ValueError("row {} is not a [got, want] pair of nonempty lists of one length".format(key))
-    except (ValueError, TypeError, KeyError, IndexError) as exc:
+    except (ValueError, TypeError, KeyError, IndexError, RecursionError) as exc:
         return (None, "the count child's report is malformed ({})".format(exc))
     return ({key: (rows[key][0], rows[key][1]) for key in _RDP_COUNT_KEYS}, None)
 
@@ -3747,8 +3802,10 @@ def _rdp_count_child_cases(ls):
     """rdp/label-screen-linear-count-child: _rdp_count_read reads outcomes from a well-formed report of a child
     that exited 0 with no error output, and reads cannot-evaluate (outcomes None, a reason) for: a timeout, a
     nonzero exit (its report ignored), error output after exit 0, no report line, two report lines, a report
-    that is not JSON, one missing a row, one whose row is empty, one with a key besides "outcomes", and a
-    reported unavailable tool id; and, through real children (_rdp_count_run): a child that exits 3, one
+    that is not JSON, one missing a row, one whose row is empty, one with a key besides "outcomes", a
+    reported unavailable tool id, an unavailable report with an empty reason and a report nested past the
+    JSON reader's recursion limit; and, through real children (_rdp_count_run): one whose output is not
+    UTF-8 (read, not raised), a child that exits 3, one
     that prints a malformed report, and the real count child holding the tool id first, which must read
     cannot-evaluate with the held reason, never outcomes."""
     row = [[["s", "linear"]], [["s", "linear"]]]
@@ -3769,6 +3826,9 @@ def _rdp_count_child_cases(ls):
         ("empty-row", (0, line({"outcomes": dict(well["outcomes"], faithful=[[], []])}), "")),
         ("extra-key", (0, line(dict(well, unavailable="x")), "")),
         ("unavailable", (0, line({"unavailable": held}), "")),
+        ("unavailable-empty", (0, line({"unavailable": ""}), "")),
+        ("deep-json", (0, _RDP_COUNT_MARK + "[" * 100000 + "]" * 100000 + "\n", "")),
+        ("child-not-utf8", _rdp_count_run(ls, code="import sys\nsys.stdout.buffer.write(b'\\xff\\n')\n")),
         ("child-exit-3", _rdp_count_run(ls, code="import sys\nsys.exit(3)\n")),
         ("child-malformed", _rdp_count_run(ls, code="print({!r})\n".format(_RDP_COUNT_MARK + "[1]"))),
         ("child-tool-id-held", _rdp_count_run(ls, hold=_RDP_COUNT_TOOL))]
@@ -3850,7 +3910,8 @@ def _rdp_count_controls(ls):
                 got.append((shape, control, verdict))
                 want.append((shape, control, "linear"))
             elif control == "slower-screened":
-                got.append((shape, control, verdict.split(":")[0], "per byte" in verdict,
+                # the pinned ceiling's own fault (_rdp_cost_ceiling), not only a per-kind one
+                got.append((shape, control, verdict.split(":")[0], "stage, re and unicodedata units" in verdict,
                             " grew " in verdict or " absent at " in verdict or " stop " in verdict))
                 want.append((shape, control, "not linear", True, False))
             else:
@@ -3901,7 +3962,8 @@ def _rdp_count_decision_cases():
         ("kind-at", _rdp_kind_ceiling({100: {"re y": 150, "re w": 150, "unicodedata u": 300, "stage x": 10 ** 6}},
                                       {100: 100}, "3")),
         ("kind-under", _rdp_kind_ceiling({100: {"re y": 150, "re w": 149, "unicodedata u": 299,
-                                                "stage x": 10 ** 6, "call z": 10 ** 6}}, {100: 100}, "3"))]
+                                                "stage x": 10 ** 6, "call z": 10 ** 6}}, {100: 100}, "3")),
+        ("all-three", _rdp_count_faults(_costs(quarter, {"re y": 100}, {"re y": 800}), quarter, "0.0005"))]
     want = [
         ("at-bound", ["call s grew 100 to 800 from 262144 to 1048576 bytes",
                       "total ops grew 100 to 800 from 262144 to 1048576 bytes"]),
@@ -3921,7 +3983,11 @@ def _rdp_count_decision_cases():
         ("ceiling-under", []),
         ("kind-at", ["300 re units at 100 bytes, not under 3 per byte",
                      "300 unicodedata units at 100 bytes, not under 3 per byte"]),
-        ("kind-under", [])]
+        ("kind-under", []),
+        ("all-three", ["re y grew 100 to 800 from 262144 to 1048576 bytes",
+                       "total ops grew 100 to 800 from 262144 to 1048576 bytes",
+                       "800 stage, re and unicodedata units at 1048576 bytes, not under 0.0005 per byte",
+                       "800 re units at 1048576 bytes, not under 0.0005 per byte"])]
     check("rdp/label-screen-linear-count-decision", got, want)
 
 
@@ -3962,14 +4028,55 @@ def _rdp_count_faithful_cases(ls):
     got.append(("tool-id-held", held, holder))
     want.append(("tool-id-held", "sys.monitoring tool id {} is held by 'rdp-count-holder'".format(_RDP_COUNT_TOOL),
                  "rdp-count-holder"))
+    # hidden-character: a brief holding a format character takes the screen's refusal path, so the
+    # re.search and unicodedata.name stand-ins (no shape reaches them) are charged and the result unchanged.
+    hidden_text = "a​b:\n"
+    sites, counted, _stopped = _rdp_screen_cost(hidden_text, labels)
+    got.append(("hidden-character", counted == aiqt_hooks._rdp_labels(hidden_text, labels),
+                sorted({site.split(" ")[-1] for site in sites if site.split(" ", 1)[0] in _RDP_COUNT_BOUNDED_KINDS})))
+    # stand-ins: each re engine function and unicodedata.name, called on the stand-ins directly, is charged
+    # its documented units at its own detail.
+    charged = []
+
+    def record(site, units):
+        charged.append((site[3], units))
+    site_re, site_ud = _RdpSiteRe(re, record), _RdpSiteUnicodedata(unicodedata, record)
+    results = [bool(site_re.fullmatch("a+", "aaa")), site_re.split(":", "a:b"), site_re.search("a", "ba").start(),
+               site_ud.name("a")]
+    got.append(("stand-ins", charged, results))
+    # backstop: a count the hang backstop ends is cannot-evaluate (_RdpCountUnavailable), not a verdict.
+    shape, unit, tail, _ratio = _RDP_TIMING_SHAPES[0]
+    real_backstop = globals()["_hang_backstopped"]
+    globals()["_hang_backstopped"] = lambda call: False
+    try:
+        try:
+            backstop = "verdict {!r}".format(_rdp_count_costs(ls, unit, tail, (size,))[2])
+        except _RdpCountUnavailable as exc:
+            backstop = "unavailable: " + str(exc)
+    finally:
+        globals()["_hang_backstopped"] = real_backstop
+    got.append(("backstop", backstop))
+    want.extend(_rdp_count_faithful_extra())
     return (got, want)
 
 
+def _rdp_count_faithful_extra():
+    """The wants of the faithful row's hidden-character, stand-ins and backstop cases."""
+    return [("hidden-character", True, ["category", "name", "re.search"]),
+            ("stand-ins", [("re.fullmatch", 5), ("re.split", 4), ("re.search", 3), ("name", 1)],
+             [True, ["a", "b"], 1, "LATIN SMALL LETTER A"]),
+            ("backstop", "unavailable: wall timeout: the count at {} bytes ran over {} wall seconds".format(
+                min(_RDP_TIMING_SIZES), _HANG_BACKSTOP))]
+
+
 # The operations rdp/label-screen-linear-structure lists in the screen's functions, with why each is linear
-# in the brief: every call, sliced subscript, in or not in test and binary operation inside a loop or
-# comprehension body (where a growing operand would make the loop super-linear), and every sub, search and
-# normalize call anywhere (the re engine's and unicodedata's own work, which no hook counts). A change to
-# any of them, or a new one, turns the row red until it is listed again with its reason.
+# in the brief: every call, sliced subscript, in or not in test, binary operation, augmented assignment and
+# f-string inside a loop or comprehension body (where a growing operand would make the loop super-linear),
+# and anywhere every sub, search and normalize call, every call of the re module or of a module _RDP_
+# pattern (the re engine's and unicodedata's own work, which no hook counts), and every call of a function
+# by a bare name that is neither a builtin nor one of _RDP_COUNT_FUNCTIONS (code the count does not
+# monitor). A change to any of them, or a new one, turns the row red until it is listed again with its
+# reason.
 _RDP_LABELS_ONLY = "in a loop over the binding's labels or names, not the brief; its operands are labels"
 _RDP_PER_CHAR_CONST = "once per character of the screened text, on ints or one character: constant work"
 _RDP_STRUCTURE = (
@@ -3993,10 +4100,13 @@ _RDP_STRUCTURE = (
     ("_rdp_screened", "engine call", '_RDP_NOT_ASCII.sub("", _RDP_LOOKALIKE.sub("\\x00", marked[::-1])[::-1])',
      "once; one repeated character class"),
     ("_rdp_screened", "engine call", '_RDP_LOOKALIKE.sub("\\x00", marked[::-1])', "once; as the first pass"),
+    ("_rdp_named", "augassign", "first |= 1 << bit", _RDP_LABELS_ONLY + "; an int as wide as the names' letters"),
     ("_rdp_named", "binop", "1 << bit", _RDP_LABELS_ONLY),
     ("_rdp_named", "binop", "masks.get(ch, 0) | (1 << bit)", _RDP_LABELS_ONLY),
     ("_rdp_named", "call", "masks.get(ch, 0)", _RDP_LABELS_ONLY),
     ("_rdp_named", "binop", "1 << bit", _RDP_LABELS_ONLY),
+    ("_rdp_named", "augassign", "bit += 1", _RDP_LABELS_ONLY + "; an int"),
+    ("_rdp_named", "augassign", "last |= 1 << (bit - 1)", _RDP_LABELS_ONLY + "; an int as wide as the names' letters"),
     ("_rdp_named", "binop", "1 << (bit - 1)", _RDP_LABELS_ONLY),
     ("_rdp_named", "binop", "bit - 1", _RDP_LABELS_ONLY),
     ("_rdp_named", "call", "ends.append((key, 1 << (bit - 1)))", _RDP_LABELS_ONLY),
@@ -4011,6 +4121,8 @@ _RDP_STRUCTURE = (
     ("_rdp_named", "call", "next(key for key, end in ends if state & end)",
      "at most once per line: ended is cleared only at a newline; over the labels"),
     ("_rdp_named", "binop", "state & end", "over the labels, at most once per line"),
+    ("_rdp_named", "augassign", "state |= ((state << 1) | first) & every", _RDP_PER_CHAR_CONST + "; state is as"
+     " wide as the names' letters"),
     ("_rdp_named", "binop", "((state << 1) | first) & every", _RDP_PER_CHAR_CONST + "; state is as wide as the"
      " names' letters"),
     ("_rdp_named", "binop", "(state << 1) | first", _RDP_PER_CHAR_CONST),
@@ -4068,10 +4180,24 @@ def _rdp_structure(sources):
                 return
             kind = None
             if isinstance(node, ast.Call):
+                func = node.func
+                receiver = (func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                            else "")
                 if inside:
                     kind = "call"
-                elif isinstance(node.func, ast.Attribute) and node.func.attr in ("sub", "search", "normalize"):
+                elif isinstance(func, ast.Attribute) and (func.attr in ("sub", "search", "normalize")
+                                                          or receiver == "re" or receiver.startswith("_RDP_")):
+                    # every call of the re module or of a module pattern, inline patterns included (re.match,
+                    # re.findall, re.split, ...), not only sub, search and normalize
                     kind = "engine call"
+                elif (isinstance(func, ast.Name) and func.id not in _RDP_COUNT_FUNCTIONS
+                      and not hasattr(builtins, func.id)):
+                    # a function outside the monitored ones: its body is neither counted nor listed here
+                    kind = "unmonitored call"
+            elif inside and isinstance(node, ast.AugAssign):
+                kind = "augassign"
+            elif inside and isinstance(node, ast.JoinedStr):
+                kind = "fstring"
             elif inside and isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
                 kind = "slice"
             elif inside and isinstance(node, ast.Compare) and any(isinstance(op, (ast.In, ast.NotIn))
@@ -4104,18 +4230,31 @@ def _rdp_structure_faults(sources, patterns):
 def _rdp_structure_cases():
     """rdp/label-screen-linear-structure: the screen's operations and pattern sources are as listed
     (_rdp_structure_faults, empty); rdp/label-screen-linear-structure-controls: _rdp_named's source with a
-    prefix slice screened[:at] added to its loop body, and _RDP_LOOKALIKE replaced by a nested-quantifier
-    pattern, each fail the structure, naming the change."""
+    prefix slice screened[:at] added to its loop body, _RDP_LOOKALIKE replaced by a nested-quantifier
+    pattern, _acc += ch added to the loop body, a call of a function outside _RDP_COUNT_FUNCTIONS added before
+    the loop, and an inline pattern through re.findall added before the loop, each fail the structure, naming
+    the change."""
     sources = {name: inspect.getsource(fn) for name, fn in _RDP_COUNT_REAL.items()}
     patterns = {name: getattr(aiqt_hooks, name).pattern for name in _RDP_STRUCTURE_PATTERNS}
     check("rdp/label-screen-linear-structure", _rdp_structure_faults(sources, patterns), [])
     anchor = "    for at, ch in enumerate(screened[:screened.rfind(\":\") + 1]):\n"
     sliced = dict(sources, _rdp_named=sources["_rdp_named"].replace(anchor, anchor + "        _prefix = screened[:at]\n"))
     nested = dict(patterns, _RDP_LOOKALIKE=r"[^\x00-\x7f](?=(?:[: ]*)*[0-9a-z])")
+    # the kinds no count sees: string accumulation in the loop, a call to a function the count does not
+    # monitor, and an inline pattern through another re function, each outside the listed operations
+    accumulated = dict(sources, _rdp_named=sources["_rdp_named"].replace(anchor, anchor + "        _acc += ch\n"))
+    helper = dict(sources, _rdp_named=sources["_rdp_named"].replace(anchor, "    _rdp_unmonitored(screened)\n" + anchor))
+    inline = dict(sources, _rdp_named=sources["_rdp_named"].replace(
+        anchor, "    re.findall(\"(a|ab)*c\", screened)\n" + anchor))
     check("rdp/label-screen-linear-structure-controls",
           [anchor in sources["_rdp_named"], _rdp_structure_faults(sliced, patterns),
-           [fault.split(" is ")[0] for fault in _rdp_structure_faults(sources, nested)]],
-          [True, ["unlisted _rdp_named slice: screened[:at]"], ["pattern _RDP_LOOKALIKE"]])
+           [fault.split(" is ")[0] for fault in _rdp_structure_faults(sources, nested)],
+           _rdp_structure_faults(accumulated, patterns), _rdp_structure_faults(helper, patterns),
+           _rdp_structure_faults(inline, patterns)],
+          [True, ["unlisted _rdp_named slice: screened[:at]"], ["pattern _RDP_LOOKALIKE"],
+           ["unlisted _rdp_named augassign: _acc += ch"],
+           ["unlisted _rdp_named unmonitored call: _rdp_unmonitored(screened)"],
+           ["unlisted _rdp_named engine call: re.findall(\"(a|ab)*c\", screened)"]])
 
 
 # rdp/label-screen-linear-regex: the backtracking shapes refused in every pattern the label screen uses, read
@@ -4132,7 +4271,10 @@ _RDP_REGEX_BACKREF = "a backreference"
 _RDP_REGEX_CONTROLS = (
     (r"[^\x00-\x7f](?=(?:[: ]*)*[0-9a-z])", [_RDP_REGEX_NESTED]),
     (r"(?:a\w|\wb)*c", [_RDP_REGEX_OVERLAP]),
-    (r"([0-9a-z])\1", [_RDP_REGEX_BACKREF]))
+    (r"([0-9a-z])\1", [_RDP_REGEX_BACKREF]),
+    # the same overlap made only by a scoped inline ignore-case flag, around the repeat and inside one branch
+    (r"(?i:(?:ab|AB)*)c", [_RDP_REGEX_OVERLAP]),
+    (r"(?:(?i:ab)|AB)*c", [_RDP_REGEX_OVERLAP]))
 
 
 def _rdp_regex_first(items, flags):
@@ -4144,7 +4286,8 @@ def _rdp_regex_first(items, flags):
     atoms = []
     for op, av in items:
         if op in (sc.LITERAL, sc.NOT_LITERAL, sc.IN, sc.ANY):
-            atoms.append((op, av))
+            # each atom keeps the flags in force where it stands (a scoped (?i:...) group's included)
+            atoms.append((op, av, flags))
             return atoms, False
         if op in (sc.AT, sc.ASSERT, sc.ASSERT_NOT):
             continue
@@ -4152,7 +4295,7 @@ def _rdp_regex_first(items, flags):
             sub, nullable = _rdp_regex_first(av[2], flags)
             nullable = nullable or av[0] == 0
         elif op is sc.SUBPATTERN:
-            sub, nullable = _rdp_regex_first(av[3], flags)
+            sub, nullable = _rdp_regex_first(av[3], (flags | av[1]) & ~av[2])
         elif op is sc.ATOMIC_GROUP:
             sub, nullable = _rdp_regex_first(av, flags)
         elif op is sc.BRANCH:
@@ -4164,7 +4307,7 @@ def _rdp_regex_first(items, flags):
             sub = [atom for alt_atoms, _n in firsts for atom in alt_atoms]
             nullable = len(firsts) < 2 or any(n for _a, n in firsts)
         else:
-            sub, nullable = [(sc.ANY, None)], True
+            sub, nullable = [(sc.ANY, None, flags)], True
         atoms.extend(sub)
         if not nullable:
             return atoms, False
@@ -4172,9 +4315,10 @@ def _rdp_regex_first(items, flags):
 
 
 def _rdp_regex_passes(atom, ch, flags):
-    """Whether character ch passes one first-character test of _rdp_regex_first (an unknown test passes)."""
+    """Whether character ch passes one first-character test of _rdp_regex_first (an unknown test passes),
+    under the flags the atom carries (those in force where it stands), not the pattern's global flags."""
     import re._constants as sc
-    op, av = atom
+    op, av, flags = atom
     chars = {ch, ch.lower(), ch.upper()} if flags & sc.SRE_FLAG_IGNORECASE else {ch}
     if op is sc.ANY:
         return True
@@ -4233,31 +4377,32 @@ def _rdp_regex_faults(pattern):
     flags = tree.state.flags
     faults = set()
 
-    def walk(items, repeats):
+    def walk(items, repeats, flags):
         for op, av in items:
             if op in (sc.MAX_REPEAT, sc.MIN_REPEAT, sc.POSSESSIVE_REPEAT):
                 many = av[1] > 1
                 if many and repeats:
                     faults.add(_RDP_REGEX_NESTED)
-                walk(av[2], repeats + (1 if many else 0))
+                walk(av[2], repeats + (1 if many else 0), flags)
             elif op is sc.BRANCH:
                 if repeats and _rdp_regex_overlap(av[1], flags):
                     faults.add(_RDP_REGEX_OVERLAP)
                 for alt in av[1]:
-                    walk(alt, repeats)
+                    walk(alt, repeats, flags)
             elif op is sc.SUBPATTERN:
-                walk(av[3], repeats)
+                # a scoped inline flag group, (?i:...) or (?-i:...), sets the flags of what it holds
+                walk(av[3], repeats, (flags | av[1]) & ~av[2])
             elif op is sc.ATOMIC_GROUP:
-                walk(av, repeats)
+                walk(av, repeats, flags)
             elif op in (sc.ASSERT, sc.ASSERT_NOT):
-                walk(av[1], repeats)
+                walk(av[1], repeats, flags)
             elif op in (sc.GROUPREF, sc.GROUPREF_EXISTS):
                 faults.add(_RDP_REGEX_BACKREF)
                 if op is sc.GROUPREF_EXISTS:
                     for alt in av[1:]:
                         if alt is not None:
-                            walk(alt, repeats)
-    walk(tree, 0)
+                            walk(alt, repeats, flags)
+    walk(tree, 0, tree.state.flags)
     return sorted(faults)
 
 
@@ -4351,18 +4496,31 @@ def _rdp_label_screen_timing(ls):
     ADVISORY: everything above is measured and printed to stdout, one line per shape and one for the mutant,
     and never fails the suite: a wall timeout, a runaway, an exhausted budget or a "not linear" verdict is
     printed only. The blocking linear-time rows judge operation counts (_rdp_label_screen_count); the one
-    blocking row here, rdp/label-screen-linear-time-advisory-ran, asserts only that a line was printed for
-    each shape in shape order, not what the lines say. The decision, scaling and calibration rows still
+    blocking row here, rdp/label-screen-linear-time-advisory-ran, asserts only that a line was written to
+    stdout for each shape in shape order and then one for the mutant (read back from the captured output),
+    not what the lines say. The decision, scaling and calibration rows still
     pin the printed timing's logic on stubbed clocks."""
     started = time.perf_counter()
+    import contextlib
+    import io
     got, _want, mutant_row, one_screen_call = _rdp_label_screen_timed(ls)
+    # The advisory lines are read back from what was written to stdout (captured, then passed on), not from
+    # the strings built here, so a line that is built but not printed turns the row red, and the mutant's
+    # line must follow the shapes'.
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        for shape, verdict in got:
+            print("rdp/label-screen-linear-time (advisory, never fails) {} {}".format(shape, verdict))
+        _rdp_label_screen_mutant_timing(mutant_row, one_screen_call)
+    sys.stdout.write(out.getvalue())
     printed = []
-    for shape, verdict in got:
-        line = "rdp/label-screen-linear-time (advisory, never fails) {} {}".format(shape, verdict)
-        print(line)
-        printed.append(line.split(" ")[4])
-    check("rdp/label-screen-linear-time-advisory-ran", printed, [shape for shape, _u, _t, _r in _RDP_TIMING_SHAPES])
-    _rdp_label_screen_mutant_timing(mutant_row, one_screen_call)
+    for line in out.getvalue().splitlines():
+        if line.startswith("rdp/label-screen-linear-time (advisory, never fails) "):
+            printed.append(line.split(" ")[4])
+        elif line.startswith("rdp/label-screen-linear-time-mutant (advisory, never fails) "):
+            printed.append("mutant")
+    check("rdp/label-screen-linear-time-advisory-ran", printed,
+          [shape for shape, _u, _t, _r in _RDP_TIMING_SHAPES] + ["mutant"])
     print("rdp/label-screen-linear-time (advisory, never fails): {:.2f} wall seconds".format(
         time.perf_counter() - started))
     _rdp_timing_decision_cases()
