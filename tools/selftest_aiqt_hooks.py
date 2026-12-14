@@ -273,7 +273,7 @@ def _test_wrtmem_rows(failures, tmp):
     (_gate_grep_only); a git command with a built word in its region, the same word behind eval, a grep function
     body that runs git, a grep piped into a shell, a grep with a command substitution and an unparseable grep keep
     their denial. Each wm-out and wm-grep-allow row fails on the 0.7.0 source (the old single outside reason; the
-    grep segment walked as a git region), and the gatdis allow rows wm-grep-allow-1 and -3 fail on round 1's source
+    grep segment walked as a git region), and the gatdis allow rows wm-grep-allow-1 and -3 fail on the first 0.7.1 candidate's source
     (the raw scan run on every parsed command; that scan does not refuse wm-grep-allow-2's pattern)."""
     base = os.path.join(str(tmp), "wrtmem")
     sess = _wrtmem_fake_repo(os.path.join(base, "sess"))
@@ -490,7 +490,7 @@ def _test_wrtmem2_rows(failures, tmp):
 
 
 def _test_wrtmem3_rows(failures, tmp):
-    """Rows for the 0.7.1 round-1 review fixes (wrtmem3). wm3-gla-*: a grep segment keeps the git-region walk of
+    """Rows for the first set of 0.7.1 review fixes (wrtmem3). wm3-gla-*: a grep segment keeps the git-region walk of
     _git_local_alias where it holds a backquote substitution, where its command word is built at run time ('$(...)'
     glued before grep), where an assignment stands before grep, and where its words carry no spelling record (a lex
     outside _WordSpellings); a git alias defined there is read, and git_discard and protected_line deny. wm3-ggo-*:
@@ -584,7 +584,7 @@ def _test_wrtmem3_rows(failures, tmp):
 
 
 def _test_wrtmem4_rows(failures, tmp):
-    """Rows for the 0.7.1 round-2 review fixes (wrtmem4). wm4-gla-*: a grep segment keeps the git-region walk of
+    """Rows for the second set of 0.7.1 review fixes (wrtmem4). wm4-gla-*: a grep segment keeps the git-region walk of
     _git_local_alias where a word is the lone '${' the lexer leaves of an unquoted bash 5.3 '${ cmd; }' (a blank or
     a tab after it), or holds a '${' that is not exactly '${NAME}' (a prompt, subscript, offset, indirect or
     assigning expansion) or a '$[...]' arithmetic expansion; a git alias defined there is read, and branch_root and
@@ -657,7 +657,7 @@ def _test_wrtmem4_rows(failures, tmp):
 
 
 def _test_wrtmem5_rows(failures, tmp):
-    """Rows for the 0.7.1 round-3 review fixes (wrtmem5). The grep exemption of _git_local_alias is decided for the
+    """Rows for the third set of 0.7.1 review fixes (wrtmem5). The grep exemption of _git_local_alias is decided for the
     whole command: a guard marks its full lex only where every segment of every reading is a plain grep-only
     segment and the raw text holds no opener (_grep_command_mark, the test _gate_grep_only applies). wm5-remap-*: an
     earlier segment of the same command that can make grep run another program (a function named grep, defined
@@ -668,7 +668,7 @@ def _test_wrtmem5_rows(failures, tmp):
     fallback reader is never exempt (a blank after the substitution, or a quoted separator before grep), and
     commit_msg_subst denies a command substitution in a message there. wm5-keep-*: the adopter commands, and grep
     commands joined only to each other, stay allowed by all four rules. Each wm5-remap, wm5-subst and wm5-fallback
-    row fails with the round-2 per-segment exemption restored in _git_local_alias. Hypothetical names throughout;
+    row fails with the wrtmem4 per-segment exemption restored in _git_local_alias. Hypothetical names throughout;
     no command is run."""
     def bash(handler, command, cwd):
         return _wrtmem_reason(handler({"hook_event_name": "PreToolUse", "tool_name": "Bash",
