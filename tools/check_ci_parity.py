@@ -208,9 +208,11 @@ lane reads it as site-only, and are skipped on every other pull request, which
 Quality gates reads as not success, so such a pull request merges only by
 riding a train. The push dedupe: the scope job is pinned line for line
 (SCOPE_JOB), its dedupe step included (PUSH_DEDUPE_STEP: right after the
-decision, it extracts the base tree's copy of tools/ci-status.sh and runs the
-tree read PUSH_DEDUPE_MATCH_LINE, which names --train-base main, --api-host
-github.com and every heavy job's name); the lines the generic grammar would
+checkout, before setup-python and the decision; on a push whose HEAD^1 is the
+event's before commit (PUSH_DEDUPE_BEFORE_LINE) it extracts the base tree's
+copy of tools/ci-status.sh and runs the tree read PUSH_DEDUPE_MATCH_LINE,
+which names --train-base main, --api-host github.com and every heavy job's
+name); the lines the generic grammar would
 refuse in that job are admitted only there (SCOPE_DECIDE_RUN_LINES, in the
 scope job of quality.yml only); each HEAVY_JOBS job present must carry exactly
 its HEAVY_JOB_NAMES name, and byte-canon-matrix exactly the
@@ -916,10 +918,19 @@ PUSH_DEDUPE_MATCH_LINE = (
               for name in PUSH_DEDUPE_JOB_NAMES)
     + "; then")
 PUSH_DEDUPE_OUTPUT_LINE = 'echo "proven=${proven}" >> "${GITHUB_OUTPUT}"'
+# The single-commit guard of the push dedupe step: the read runs only when the pushed
+# HEAD's first parent (read with replace refs disabled) is exactly the push event's
+# before commit (PUSH_BEFORE, from github.event.before), so HEAD^1 is the main the
+# push moved from and the base copy is that main's. A push of several commits, a
+# push with no before commit, or a HEAD with no first parent leaves proven=false.
+PUSH_DEDUPE_BEFORE_LINE = (
+    'if [ -n "${PUSH_BEFORE:-}" ] && [ "$(git --no-replace-objects rev-parse'
+    ' --verify --quiet "HEAD^1^{commit}")" = "${PUSH_BEFORE}" ]; then')
 # The push dedupe step, the scope job's step right after the checkout (before
 # setup-python, the decision, the child-status probe and the scope self-test, so no
 # step that runs the checkout's own code precedes it; it names no Python, so the
 # child-status coverage rule's probe placement does not apply to it). It writes proven=true only when the event is push, the
+# pushed HEAD's first parent is the event's before commit (PUSH_DEDUPE_BEFORE_LINE), the
 # base copy is readable AND the tree read exits 0; the step itself never fails on the
 # read, so a read that cannot evaluate runs the full suite instead of turning the
 # scope job red. GH_TOKEN (for gh) is set in this step's env: only, and the scope
@@ -930,14 +941,17 @@ PUSH_DEDUPE_STEP = (
     "        " + STEP_SHELL_LINE,
     "        env:",
     "          EVENT_NAME: ${{ github.event_name }}",
+    "          PUSH_BEFORE: ${{ github.event.before }}",
     "          GH_TOKEN: ${{ github.token }}",
     "        run: |",
     "          set -euo pipefail",
     '          proven="false"',
     '          if [ "${EVENT_NAME:-}" = "push" ]; then',
-    "            " + PUSH_DEDUPE_SHOW_LINE,
-    "              " + PUSH_DEDUPE_MATCH_LINE,
-    '                proven="true"',
+    "            " + PUSH_DEDUPE_BEFORE_LINE,
+    "              " + PUSH_DEDUPE_SHOW_LINE,
+    "                " + PUSH_DEDUPE_MATCH_LINE,
+    '                  proven="true"',
+    "                fi",
     "              fi",
     "            fi",
     "          fi",
@@ -1012,7 +1026,7 @@ SCOPE_JOB = (
 # as written because the SCOPE_JOB pin holds them in place: the decision's base-copy
 # extraction (a git show with a redirect, replace refs disabled), the base-copy launch
 # (a runtime-derived target path) and the fail-closed fallback write, and the push
-# dedupe's base-copy extraction, tree read and output write. Each git show line names
+# dedupe's single-commit guard, base-copy extraction, tree read and output write. Each git show line names
 # its tool, so that path is recorded as this line's extraction origin for the shadow
 # scan; no line contributes a parity member (the scope tool's self-test member comes
 # from its own step, and no local leg runs --ci-decide or a tree read). They are
@@ -1024,6 +1038,7 @@ SCOPE_DECIDE_RUN_LINES = frozenset({
     SCOPE_DECIDE_SHOW_LINE,
     'python3 -I -B "${RUNNER_TEMP}/ci_site_scope_base.py" --ci-decide',
     'echo "site_only=false" >> "${GITHUB_OUTPUT}"',
+    PUSH_DEDUPE_BEFORE_LINE,
     PUSH_DEDUPE_SHOW_LINE,
     PUSH_DEDUPE_MATCH_LINE,
     PUSH_DEDUPE_OUTPUT_LINE,
@@ -9176,8 +9191,9 @@ def self_test():
         # per line), so a run whose heavy jobs were skipped proves nothing. The
         # checkout's own tools/ci-status.sh is a stand-in that always exits 0, so
         # a body that ran the pushed tree's copy instead of the base copy would
-        # prove. proven=true is written only on a push whose base copy is
-        # readable and whose read exits 0; the step itself always exits 0.
+        # prove. proven=true is written only on a push whose HEAD^1 is the
+        # event's before commit (PUSH_BEFORE), whose base copy is readable and
+        # whose read exits 0; the step itself always exits 0.
         import tempfile
         step_at = PUSH_DEDUPE_STEP.index("        run: |") + 1
         step_body = tuple(line[10:] for line in PUSH_DEDUPE_STEP[step_at:])
@@ -9209,17 +9225,31 @@ def self_test():
             '[ "$train" = "yes" ] && [ "$host" = "yes" ] || exit 1\n'
             "exit 0\n")
         head_copy = "#!/usr/bin/env bash\nexit 0\n"
+        # The stand-in git also answers the single-commit guard's read (git
+        # --no-replace-objects rev-parse --verify --quiet HEAD^1^{commit}) with
+        # FAKE_PARENT, or exits 1 when it is unset (a HEAD with no first parent);
+        # FAKE_SHOW_EXIT governs the base-copy extraction only.
         fake_git = (
             "#!/usr/bin/env bash\n"
-            'if [ -n "${FAKE_SHOW_EXIT:-}" ]; then exit "$FAKE_SHOW_EXIT"; fi\n'
+            'if [ "$#" -eq 5 ] && [ "$1" = "--no-replace-objects" ] &&\n'
+            '    [ "$2" = "rev-parse" ] && [ "$3" = "--verify" ] &&\n'
+            '    [ "$4" = "--quiet" ] && [ "$5" = "HEAD^1^{commit}" ]; then\n'
+            '  if [ -z "${FAKE_PARENT:-}" ]; then exit 1; fi\n'
+            "  printf '%s\\n' \"$FAKE_PARENT\"\n"
+            "  exit 0\n"
+            "fi\n"
             'if [ "$#" -eq 3 ] && [ "$1" = "--no-replace-objects" ] &&\n'
             '    [ "$2" = "show" ] && [ "$3" = "HEAD^1:tools/ci-status.sh" ]; then\n'
+            '  if [ -n "${FAKE_SHOW_EXIT:-}" ]; then exit "$FAKE_SHOW_EXIT"; fi\n'
             '  exec cat "$BASE_STAND_IN"\n'
             "fi\n"
             "exit 97\n")
+        # The pushed HEAD's first parent and the event's before commit; by default
+        # they are equal (a single-commit push, as a tools/merge_pr.py landing is).
+        dedupe_parent = "a" * 40
 
         def dedupe(body, event, fake_exit=None, succeeded=PUSH_DEDUPE_JOB_NAMES,
-                   show_exit=None):
+                   show_exit=None, parent=dedupe_parent, before=dedupe_parent):
             with tempfile.TemporaryDirectory() as work:
                 os.mkdir(os.path.join(work, "tools"))
                 os.mkdir(os.path.join(work, "bin"))
@@ -9246,6 +9276,10 @@ def self_test():
                     env["FAKE_EXIT"] = str(fake_exit)
                 if show_exit is not None:
                     env["FAKE_SHOW_EXIT"] = str(show_exit)
+                if parent is not None:
+                    env["FAKE_PARENT"] = parent
+                if before is not None:
+                    env["PUSH_BEFORE"] = before
                 rc = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail",
                      "-c", "\n".join(body) + "\n"],
@@ -9295,30 +9329,71 @@ def self_test():
         if got != unproven_out:
             failures.append("33k pinned dedupe step with no readable base copy: "
                             "got {!r}, expected {!r}".format(got, unproven_out))
+        # The single-commit guard (PUSH_DEDUPE_BEFORE_LINE): with every heavy job
+        # green in the read, a push whose HEAD^1 is not the event's before commit (a
+        # push of several commits), whose before commit is empty or all zero, or
+        # whose HEAD has no first parent, never proves.
+        guard_vectors = (
+            ("a push of several commits (HEAD^1 is not the before commit)",
+             dedupe_parent, "b" * 40),
+            ("a push with an empty before commit", dedupe_parent, ""),
+            ("a push with an all-zero before commit", dedupe_parent, "0" * 40),
+            ("a push with no before commit at all", dedupe_parent, None),
+            ("a push whose HEAD has no first parent", None, dedupe_parent),
+            ("a push with no first parent and an empty before commit", None, ""))
+        for label, parent, before in guard_vectors:
+            count += 1
+            got = dedupe(step_body, "push", None, PUSH_DEDUPE_JOB_NAMES,
+                         parent=parent, before=before)
+            if got != unproven_out:
+                failures.append("33k pinned dedupe step with {}: got {!r}, "
+                                "expected {!r}".format(label, got, unproven_out))
         # Each 33k behaviour discriminates: a body with the job requirements
         # dropped proves a site-only train's run, a body with the read's exit
         # ignored proves on a failed or unreadable read, a body that runs the
         # pushed tree's own copy proves where the base copy refuses, a body that
         # falls back to that copy proves with no readable base copy, and a body
         # with the event condition dropped proves on a pull request.
-        match_line = "    " + PUSH_DEDUPE_MATCH_LINE
-        show_line = "  " + PUSH_DEDUPE_SHOW_LINE
+        match_line = "      " + PUSH_DEDUPE_MATCH_LINE
+        show_line = "    " + PUSH_DEDUPE_SHOW_LINE
+        before_line = "  " + PUSH_DEDUPE_BEFORE_LINE
         base_launch = 'bash "${RUNNER_TEMP}/ci-status-base.sh"'
         count += 1
-        if match_line not in step_body or show_line not in step_body:
+        if (match_line not in step_body or show_line not in step_body
+                or before_line not in step_body):
             failures.append("33k the pinned dedupe body does not carry the "
-                            "base-copy extraction and tree read lines")
+                            "single-commit guard, base-copy extraction and tree "
+                            "read lines")
         else:
+            # The guard discriminates: dropped, it proves on a push of several
+            # commits; with its empty-before test dropped, it proves where HEAD
+            # has no first parent and the before commit is empty.
+            for label, new_line, parent, before in (
+                    ("the single-commit guard dropped", "  if true; then",
+                     dedupe_parent, "b" * 40),
+                    ("the guard's empty-before test dropped",
+                     before_line.replace('[ -n "${PUSH_BEFORE:-}" ] && ', "", 1),
+                     None, "")):
+                count += 1
+                mutant = tuple(new_line if line == before_line else line
+                               for line in step_body)
+                if mutant == step_body:
+                    failures.append("33k mutation did not apply: " + label)
+                if dedupe(mutant, "push", parent=parent,
+                          before=before) != proven_out:
+                    failures.append("33k the dedupe body with {} did not prove, "
+                                    "so the vector does not discriminate".format(
+                                        label))
             for label, old_line, new_line, event, fake_exit, succeeded, show in (
                     ("the job requirements dropped", match_line,
-                     "    if " + base_launch + " --match-tree --head HEAD"
+                     "      if " + base_launch + " --match-tree --head HEAD"
                      " --train-base main --api-host github.com; then",
                      "push", None, (), None),
                     ("the read's exit ignored", match_line,
-                     "    if true; then", "push", 1, PUSH_DEDUPE_JOB_NAMES,
+                     "      if true; then", "push", 1, PUSH_DEDUPE_JOB_NAMES,
                      None),
                     ("the read's exit ignored (exit 2)", match_line,
-                     "    if true; then", "push", 2, PUSH_DEDUPE_JOB_NAMES,
+                     "      if true; then", "push", 2, PUSH_DEDUPE_JOB_NAMES,
                      None),
                     ("the pushed tree's own copy run", match_line,
                      match_line.replace(base_launch, "tools/ci-status.sh", 1),

@@ -1748,7 +1748,8 @@ pr_probe() {
 # unfiltered `actions/runs` listing the scan above reads, one page per request. A run is a candidate
 # only when its recorded .path is exactly REQUIRE_WORKFLOW (never its display name, for the reason THE
 # REQUIRED WORKFLOW states), its status is completed and its conclusion is success. An advisory run
-# (THE ADVISORY RUNS) is neither a candidate nor a veto. A completed run of
+# (THE ADVISORY RUNS) is neither a candidate nor a veto (under --train-base a completed one that did
+# not succeed is a veto, and a re-run one refuses; THE TRAIN BASE). A completed run of
 # that file whose conclusion is anything else (failure, cancelled, timed_out, skipped, none, ...) is a
 # veto: as on a commit, where any completed non-success run fails the read, a later pass never erases
 # an earlier failure, so the tree of a veto's head commit fails the read even beside a successful run.
@@ -1791,25 +1792,41 @@ pr_probe() {
 # .head_branch begins merge-train-, whose .head_repository.full_name equals its
 # .repository.full_name, and whose recorded .pull_requests holds an entry whose base.ref is BRANCH and
 # whose head.ref is that .head_branch (the record THE BASE-BRANCH REQUIREMENT reads, with the same
-# disclosed residual that its being stored, never rewritten, is observed behaviour). Any other
-# successful run, and one whose fields are absent or of another type, is neither a candidate nor a
-# veto; a completed run that did not succeed is a veto whatever its event, branch or attempt, as
-# without the option. That the listing carries .run_attempt and the head and base repository fields
-# is GitHub's documented run record, not verified live here; a record without them is never a
-# candidate, so the read refuses (the full suite runs). Without --train-base every completed
-# successful non-advisory run of the file is a candidate, as before.
+# disclosed residual that its being stored, never rewritten, is observed behaviour). Such a
+# pull_request candidate stands only when its head commit contains PARENT, the first parent of the
+# queried commit (read locally with replace refs disabled): the compare read PARENT...HEAD_SHA
+# (`compare/<parent>...<head_sha>`) must name PARENT as its base commit, with behind_by 0 and PARENT
+# as its merge base, as tools/merge_pr.py reads containment; behind_by positive with another merge
+# base passes the candidate over, no first parent passes every such candidate over, and any other
+# record (or a failed read) is cannot-evaluate (exit 2). Any other successful run, and one whose
+# fields are absent or of another type, is neither a candidate nor a veto. Under the option, a
+# completed run of the file that did not succeed is a veto whatever its event (a schedule or
+# workflow_dispatch run included), branch or attempt, and a run of the file whose .run_attempt is
+# not exactly 1 (absent included), whatever its status, conclusion or event, refuses the read as a
+# veto does, since an earlier attempt that failed is not listed. That the listing carries
+# .run_attempt and the head and base repository fields is GitHub's documented run record, not
+# verified live here; a record without .run_attempt refuses, and one without the others is never a
+# candidate, so either way the read refuses (the full suite runs). Without --train-base every
+# completed successful non-advisory run of the file is a candidate, an advisory run is neither, and
+# .run_attempt is not read, as before.
 # NOT CHECKED (disclosed): a pull_request run tested the merge of its head into its base, not its head
-# alone; the two trees are equal only when the base was an ancestor of the head when the run ran
-# (--train-base narrows the base to BRANCH but does not test that ancestry). The
-# listing shows each run's latest attempt only, so a failed earlier attempt of a run later re-run to
-# success is not seen (the read of a commit above has the same limit).
+# alone; the two trees are equal only when the base was an ancestor of the head when the run ran.
+# Under --train-base the compare read above establishes that PARENT is an ancestor of the head; that
+# the base the run tested was then an ancestor of PARENT too holds only while BRANCH only moves
+# forward (a force-pushed BRANCH is not detected). Without the option that ancestry is not tested.
+# The listing shows each run's latest attempt only, so without --train-base a failed earlier attempt
+# of a run later re-run to success is not seen (the read of a commit above has the same limit).
 # PERMISSIONS: the runs and jobs reads need Actions: Read; the commit read is expected to need
 # Contents: Read (not verified live, nor the Git Data API's response for a squashed head).
 MATCH_TREE_MAX_PAGES=5
 MATCH_TREE_MAX_COMMITS=20
 # "runs" reads ONE raw page of the listing and prints "stop" or "more", then one TSV row (kind, run id,
-# head SHA, conclusion) per run of the required file that is completed: kind "pass" for a candidate,
-# "veto" for any other conclusion (the conclusion display-only, "-" for none). "commit" reads one Git Data API commit record and prints its tree. "jobs" reads
+# head SHA, conclusion) per run of the required file that is completed: kind "pass" for a candidate
+# ("train" for a pull_request candidate under --train-base, which also needs the compare read),
+# "veto" for any other conclusion (the conclusion display-only, "-" for none), and, under
+# --train-base only, "rerun" for a run of the file, completed or not, whose .run_attempt is not
+# exactly 1. "compare" reads one compare record PARENT...HEAD_SHA and prints "ancestor" or
+# "behind". "commit" reads one Git Data API commit record and prints its tree. "jobs" reads
 # the slurped pages of one run's jobs listing and prints one TSV row: "met", or "unmet" with each
 # unmet NAME and the status/conclusion of each job so named (display-only, @tsv-escaped). The NAMES
 # arrive as positional arguments ($ARGS.positional), never spliced into the program.
@@ -1877,12 +1894,36 @@ if $mode == "runs" then
     .[0]
     | (if (.workflow_runs | length) < 100 then "stop" else "more" end),
       (.workflow_runs[]
-       | select((.path == $require_workflow) and (.status == "completed")
-                and (.event != "schedule") and (.event != "workflow_dispatch"))
-       | select((.conclusion != "success") or train_evidence($train_base))
-       | [(if .conclusion == "success" then "pass" else "veto" end), (.id | tostring), .head_sha,
-          (.conclusion // "-")]
+       | select(.path == $require_workflow)
+       | (($train_base != "") and (.run_attempt != 1)) as $rerun
+       | select($rerun
+                or ((.status == "completed")
+                    and ((($train_base != "") and (.conclusion != "success"))
+                         or ((.event != "schedule") and (.event != "workflow_dispatch")))))
+       | select($rerun or (.conclusion != "success") or train_evidence($train_base))
+       | [(if $rerun then "rerun"
+           elif .conclusion != "success" then "veto"
+           elif ($train_base != "") and (.event == "pull_request") then "train"
+           else "pass" end), (.id | tostring), .head_sha,
+          (if $rerun then "run_attempt " + (.run_attempt | tojson) + ", "
+                          + (.status // "-") + "/" + (.conclusion // "-")
+           else (.conclusion // "-") end)]
        | @tsv)
+  end
+elif $mode == "compare" then
+  if (length != 1) or ((.[0] | type) != "object")
+    or ((.[0].base_commit | type) != "object") or (.[0].base_commit.sha != $commit_sha)
+    or ((.[0].behind_by | type) != "number") or (.[0].behind_by < 0)
+    or ((.[0].behind_by | floor) != .[0].behind_by)
+    or ((.[0].merge_base_commit | type) != "object")
+    or ((.[0].merge_base_commit.sha | object_name) | not) then
+    error("malformed compare record")
+  elif (.[0].behind_by == 0) and (.[0].merge_base_commit.sha == $commit_sha) then
+    "ancestor"
+  elif (.[0].behind_by > 0) and (.[0].merge_base_commit.sha != $commit_sha) then
+    "behind"
+  else
+    error("inconsistent compare record (behind_by and merge base disagree)")
   end
 elif $mode == "commit" then
   if (length != 1) or ((.[0] | type) != "object") or (.[0].sha != $commit_sha)
@@ -1930,12 +1971,20 @@ match_tree_error() {
 # Every outcome exits here (see THE TREE MATCH above).
 match_tree() {
   local tree raw step row rest kind run_id head_sha verdict page_no=1 window seen_runs=" "
-  local i listing_end=0 candidates=0
-  local -a rows=() kinds=() run_ids=() head_shas=() concls=() vetoed=() unmet=()
+  local i listing_end=0 candidates=0 parent="" ancestry
+  local -a rows=() kinds=() run_ids=() head_shas=() concls=() vetoed=() rerun=() unmet=()
   local -A tree_of=() unresolved=()
   if ! tree="$(git rev-parse --verify --quiet "${SHA}^{tree}")"; then
     printf 'ERROR: cannot read the tree of %s.\n' "$SHA" >&2
     exit 2
+  fi
+  # Under --train-base the first parent of the queried commit, read with replace refs disabled, is
+  # the commit every pull_request candidate's head must contain (THE TRAIN BASE); none leaves it
+  # empty, and then no pull_request candidate stands.
+  if [ -n "$TRAIN_BASE" ]; then
+    parent="$(git --no-replace-objects rev-parse --verify --quiet "${SHA}^1^{commit}" 2>/dev/null)" ||
+      parent=""
+    [[ "$parent" =~ ^([0123456789abcdef]{40}|[0123456789abcdef]{64})$ ]] || parent=""
   fi
   # The whole window is read first: a veto may be older than every candidate.
   while :; do
@@ -1951,7 +2000,7 @@ match_tree() {
       rest="${rest#*$'\t'}"
       head_sha="${rest%%$'\t'*}"
       # jq printed these from validated fields; anything else is refused before it reaches a URL.
-      if ! [[ "$kind" =~ ^(pass|veto)$ ]] || ! [[ "$run_id" =~ ^[123456789][0123456789]*$ ]] ||
+      if ! [[ "$kind" =~ ^(pass|train|veto|rerun)$ ]] || ! [[ "$run_id" =~ ^[123456789][0123456789]*$ ]] ||
           ! [[ "$head_sha" =~ ^([0123456789abcdef]{40}|[0123456789abcdef]{64})$ ]] ||
           [ "$rest" = "$head_sha" ]; then
         match_tree_error "unexpected workflow-runs listing output" "$row"
@@ -1960,7 +2009,9 @@ match_tree() {
       run_ids+=("$run_id")
       head_shas+=("$head_sha")
       concls+=("${rest#*$'\t'}")
-      [ "$kind" = "pass" ] && candidates=$((candidates + 1))
+      case "$kind" in
+        pass | train) candidates=$((candidates + 1)) ;;
+      esac
     done
     case "${rows[0]}" in
       stop)
@@ -2007,13 +2058,16 @@ match_tree() {
     fi
   fi
   if [ -n "$TRAIN_BASE" ]; then
-    window+="; successful runs counted: only a first attempt of a push run on ${TRAIN_BASE} or of a merge-train-* pull_request run of this repository recorded as targeting ${TRAIN_BASE} (THE TRAIN BASE)"
+    window+="; successful runs counted: only a first attempt of a push run on ${TRAIN_BASE} or of a merge-train-* pull_request run of this repository recorded as targeting ${TRAIN_BASE} whose head contains the first parent of ${SHA}; a failed schedule or workflow_dispatch run and a run with a run_attempt other than 1 refuse (THE TRAIN BASE)"
   fi
   # A later pass never erases an earlier failure: a veto anywhere in the pages read whose head commit's
   # tree is known and is this tree refuses the read, and this scan ends before any success counts.
   for ((i = 0; i < ${#run_ids[@]}; i++)); do
-    if [ "${kinds[i]}" = "veto" ] && [ "${tree_of[${head_shas[i]}]-}" = "$tree" ]; then
-      vetoed+=("run ${run_ids[i]} on ${head_shas[i]}: ${concls[i]}")
+    if [ "${tree_of[${head_shas[i]}]-}" = "$tree" ]; then
+      case "${kinds[i]}" in
+        veto) vetoed+=("run ${run_ids[i]} on ${head_shas[i]}: ${concls[i]}") ;;
+        rerun) rerun+=("run ${run_ids[i]} on ${head_shas[i]}: ${concls[i]}") ;;
+      esac
     fi
   done
   if [ "${#vetoed[@]}" -ne 0 ]; then
@@ -2021,6 +2075,14 @@ match_tree() {
     for row in "${vetoed[@]}"; do
       printf '  %s\n' "$row"
     done
+  fi
+  if [ "${#rerun[@]}" -ne 0 ]; then
+    echo "RESULT: a run of the workflow file ${REQUIRE_WORKFLOW} on a commit with the tree ${tree} of ${SHA} is recorded with a run_attempt other than 1, so an earlier attempt the listing does not show may have failed, and under --train-base that refuses the tree:"
+    for row in "${rerun[@]}"; do
+      printf '  %s\n' "$row"
+    done
+  fi
+  if [ "${#vetoed[@]}" -ne 0 ] || [ "${#rerun[@]}" -ne 0 ]; then
     exit 1
   fi
   # The candidates, newest first, each judged by its own head commit. The scan stops at the first run
@@ -2030,12 +2092,36 @@ match_tree() {
     run_id="${run_ids[i]}"
     head_sha="${head_shas[i]}"
     [ -n "${tree_of[$head_sha]+set}" ] || break
-    [ "${kinds[i]}" = "pass" ] || continue
+    case "${kinds[i]}" in
+      pass | train) ;;
+      *) continue ;;
+    esac
     case "$seen_runs" in
       *" ${run_id} "*) continue ;;
     esac
     seen_runs+="${run_id} "
     [ "${tree_of[$head_sha]-}" = "$tree" ] || continue
+    # A pull_request candidate under --train-base (kind train) stands only when its head commit
+    # contains the queried commit's first parent: the compare read PARENT...HEAD_SHA has PARENT as
+    # its base commit, behind_by 0 and PARENT as its merge base (as tools/merge_pr.py reads it).
+    if [ "${kinds[i]}" = "train" ]; then
+      if [ -z "$parent" ]; then
+        unmet+=("run ${run_id} on ${head_sha}: ${SHA} has no first parent to require in its head")
+        continue
+      fi
+      raw="$(gh api ${GH_API_HOST_ARGS[@]+"${GH_API_HOST_ARGS[@]}"} "repos/$REPO/compare/${parent}...${head_sha}" 2>&1)" ||
+        match_tree_error "the compare read ${parent}...${head_sha} of run ${run_id} could not be read" "$raw"
+      ancestry="$(printf '%s\n' "$raw" | tree_jq compare "$parent" 2>&1)" ||
+        match_tree_error "the compare read ${parent}...${head_sha} of run ${run_id} was refused" "$ancestry"
+      case "$ancestry" in
+        ancestor) ;;
+        behind)
+          unmet+=("run ${run_id} on ${head_sha}: its head does not contain ${parent}, the first parent of ${SHA}, so the merge it tested may have another tree")
+          continue
+          ;;
+        *) match_tree_error "unexpected compare read output" "$ancestry" ;;
+      esac
+    fi
     if [ "${#REQUIRE_JOBS[@]}" -ne 0 ]; then
       raw="$(gh api ${GH_API_HOST_ARGS[@]+"${GH_API_HOST_ARGS[@]}"} "repos/$REPO/actions/runs/$run_id/jobs?filter=latest&per_page=100" \
         --paginate --slurp 2>&1)" ||
