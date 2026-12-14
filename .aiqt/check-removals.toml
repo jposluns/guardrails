@@ -47,12 +47,12 @@ observed = "pass/moved-between-suites runs the same fixture (check id c moved fr
 # unicodedata calls (the call charge counts its first argument's length, not the function's internal steps),
 # or in code the structure row does not read as a call of a function by a bare name (a method of an object,
 # a function reached through an attribute).
-# Authorization: the Architect's ruling of 2026-12-14 recorded for both disclosed entries.
+# Authorization: D-2727 (2026-12-14), the Architect ruling that extends D-2726 to every case disclosed in both entries.
 [[removal]]
 suite = "orch-behaviour-selftest"
 id = "rdp/label-screen-linear-time"
 state = "disclosed"
-authorization = "D-RDPCOUNT-DISCLOSED-CASES-20261214 (2026-12-14)"
+authorization = "D-2727 (2026-12-14)"
 
 # rdp/label-screen-linear-time-mutant: now printed advisory output. Covered: cubic work the old counts could not
 # see is failed deterministically by the loop control of rdp/label-screen-linear-count-controls. Uncovered, so
@@ -64,4 +64,4 @@ authorization = "D-RDPCOUNT-DISCLOSED-CASES-20261214 (2026-12-14)"
 suite = "orch-behaviour-selftest"
 id = "rdp/label-screen-linear-time-mutant"
 state = "disclosed"
-authorization = "D-RDPCOUNT-DISCLOSED-CASES-20261214 (2026-12-14)"
+authorization = "D-2727 (2026-12-14)"
