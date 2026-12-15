@@ -523,7 +523,9 @@
         "site/draft-src/install-details.toml",
         ".aiqt/core/hooks/manifest.toml",
         "VERSION",
-        "changelog.toml"
+        "changelog.toml",
+        ".aiqt/core/skill/skill-source.md",
+        "tools/gen_skill.py"
       ],
       "target": "site/install/details/index.html"
     },
