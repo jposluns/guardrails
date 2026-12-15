@@ -132,7 +132,8 @@ VERSION_SAMPLES = VERSIONS + ("1.1.1-dev", "01.1.1", "1.01.1", "1.1.01", "1.1.1\
                               None, 7)
 ARCHIVE_SAMPLES = ("aiqt-plugin-1.1.1.zip", "aiqt-hooks-plugin-10.0.20.zip", "a-plugin-0.0.0.zip",
                    "aiqt-plugin-01.1.1.zip", "aiqt-plugin-1.1.1.zip\n", "aiqt-plugin-1.1.1-dev.zip",
-                   "Aiqt-plugin-1.1.1.zip", "aiqt-plugin-latest.zip", "aiqt-1.1.1.zip", "-plugin-1.1.1.zip", "")
+                   "Aiqt-plugin-1.1.1.zip", "aiqt-plugin-latest.zip", "aiqt-1.1.1.zip", "aiqt-skill-1.1.1.zip",
+                   "-plugin-1.1.1.zip", "")
 PATH_PARTS = ("DOWNLOADS_PARTS", "CATALOG_PARTS", "SUMS_PARTS", "REDIRECTS_PARTS", "REPO_MARKETPLACE_PARTS",
               "CHANGELOG_PARTS", "VERSION_PARTS")
 EXPRESSIONS = ("ARCHIVE_RE", "_PLAIN_VERSION_RE", "_TREE_VERSION_RE", "_PLUGIN_NAME_RE")
@@ -1631,7 +1632,8 @@ def self_test_main():
         check("contract/names-from-a")
         failures += _flip_failures("names", name_problems, root, (
             ("archive_name", lambda p, v: "{}-plugin-v{}.zip".format(p, v)),
-            ("skill_archive_name", lambda v: "aiqt-skill-{}.zip".format(v)),
+            # The earlier spelling aiqt-<V>.zip, which the builder, the checksum gate and gen_skill no longer write.
+            ("skill_archive_name", lambda v: "aiqt-{}.zip".format(v)),
             ("SITE_ORIGIN", "https://example.invalid"),
             ("DOWNLOADS_PARTS", ("site", "dl"))), problems)
         check("contract/names-flip-fails-without-change")

@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "98dfdcf790160615f77d591b54df4c9f0b8db2a0156055f08209c8de34e30938"
+tree-sha256 = "c95b879ee1a432150016d450ead51649cfdd34c47bb1bb0caf89e2e932186000"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2512,8 +2512,8 @@ sha256 = "42db2862ae33cce674febff7be58c91263cd2932b69d641157c46f08a6eac398"
 
 [[sources]]
 path = "TODO.md"
-bytes = 15006
-sha256 = "d3d7ff016d8e815d999197dab5bfac3ed9983f44226999afa7e21eba5c281761"
+bytes = 15012
+sha256 = "e19eeb9fff21468c36c6b2a5a237f56eba000c25db971a84d781cff931ee383f"
 
 [[sources]]
 path = "VERSION"
@@ -3802,8 +3802,8 @@ sha256 = "e9b6c3ced99a505d4d1a2eebd3eb31b941c5b001d6cb786c1703d52de792a6e6"
 
 [[sources]]
 path = "tools/_plugin_release_model.py"
-bytes = 151741
-sha256 = "36c380ff1a99560064da80593c974740b17dc20387ec96bee6f2a1a1f4bb549e"
+bytes = 153739
+sha256 = "c593bb79d96e85c7435c4cb2a4cbab7f8bbc06d867474cfe4c6da0796b7edbab"
 
 [[sources]]
 path = "tools/_qa_adapter.py"
@@ -4507,8 +4507,8 @@ sha256 = "b1a208629d954eda8622f22ca08cee298d8fc705538f0779d11c7d9cdd8aad42"
 
 [[sources]]
 path = "tools/selftest_plugin_release_contract.py"
-bytes = 115256
-sha256 = "46d2d2dfccbe199fe5e06904eb1f66c6be4696d306e1a32b3801d7051880f5ec"
+bytes = 115410
+sha256 = "9187121148489505df4c79038ed3903ba29e8ad68a5fae63f250282ebf6af32f"
 
 [[sources]]
 path = "tools/sized-instructions-source.sha256"

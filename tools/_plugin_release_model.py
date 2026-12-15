@@ -131,9 +131,10 @@ _SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 _PLAIN_VERSION_RE = re.compile(_SEMVER, re.ASCII)
 _TREE_VERSION_RE = re.compile(r"(" + _SEMVER + r")(-dev)?\n", re.ASCII)
 ARCHIVE_RE = re.compile(r"([a-z0-9][a-z0-9-]*)-plugin-(" + _SEMVER + r")\.zip", re.ASCII)
-# A versioned skill zip name of any X.Y.Z (skill_archive_name gives it back); recorded_archives refuses one of
-# another version than its release.
-_SKILL_ARCHIVE_RE = re.compile(r"aiqt-(" + _SEMVER + r")\.zip", re.ASCII)
+# A versioned skill zip name of any X.Y.Z: aiqt-skill-<V>.zip (skill_archive_name gives it back) or the earlier
+# spelling aiqt-<V>.zip, as tools/gen_skill.py _VERSIONED_ZIP reads both. recorded_archives refuses one that is not
+# its release's own skill_archive_name: another version's, in either spelling, or the earlier spelling of its own.
+_SKILL_ARCHIVE_RE = re.compile(r"aiqt-(?:skill-)?(" + _SEMVER + r")\.zip", re.ASCII)
 _PLUGIN_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
 # A bridge plugin name is held to tools/gen_hooks.py's own name rules for a [plugin] name (parse_bridge): its ID_RE
 # form, which starts with a letter, and none of its RESERVED_NAME_PREFIXES (the fleet distribution standard,
@@ -167,8 +168,9 @@ def latest_name(plugin):
 
 
 def skill_archive_name(version):
-    """The versioned skill archive, the standard's <project>-<version>.zip: aiqt-<V>.zip."""
-    return "aiqt-{}.zip".format(version)
+    """The versioned skill archive, one spelling for every skill version: aiqt-skill-<V>.zip (the builder's
+    skill_archive_name, the checksum gate's skill_archive and gen_skill's versioned_zip_basename give the same)."""
+    return "aiqt-skill-{}.zip".format(version)
 
 
 # The skill's latest alias (the 1.1.1 freeze writes its 302 line; no bytes of its own, never in SHA256SUMS).
@@ -828,9 +830,9 @@ def parse_releases(data):
     null) is read as no artifacts table, as an omitted key is, and returned as None. The artifacts table is
     returned as it stands, not judged here. recorded_archives judges its keys' type in every release, and digests
     only in a release at or above the threshold, and there only for the release's own plugin archives and its own
-    versioned skill zip; there it refuses another release's plugin archive or skill zip whatever its value, and
-    does not judge the value of any other key (site/downloads/aiqt-instructions.md, or a path outside
-    site/downloads/)."""
+    versioned skill zip (aiqt-skill-<V>.zip); there it refuses another release's plugin archive or skill zip, and a
+    skill zip in the earlier spelling aiqt-<V>.zip, whatever its value, and does not judge the value of any other key
+    (site/downloads/aiqt-instructions.md, or a path outside site/downloads/)."""
     if not isinstance(data, dict):
         raise BuildError("changelog.toml is not a table")
     releases = data.get("release")
@@ -898,8 +900,10 @@ def recorded_archives(releases):
     archive of the release's own version recorded with a value other than sha256 and 64 lowercase hex is
     BuildError (exit 2), as check_artifact_checksums R2 refuses it: it is never skipped as though not recorded. A
     plugin archive key naming another version than its release is BuildError (exit 2) too, and so is the
-    release's own versioned skill zip (skill_archive_name) recorded with such a value; the skill zip is not added to
-    the map. `releases` is parse_releases' list of (version, artifacts) pairs: a releases value that is not a list or
+    release's own versioned skill zip (skill_archive_name, aiqt-skill-<V>.zip) recorded with such a value, and,
+    whatever its value, a versioned skill zip key (_SKILL_ARCHIVE_RE) that is not the release's own: another
+    version's in either spelling, or the earlier spelling aiqt-<V>.zip of its own; the skill zip is not added to the
+    map. `releases` is parse_releases' list of (version, artifacts) pairs: a releases value that is not a list or
     a tuple (a one-pass iterator would be spent by the shape check below and then read as no release), an entry of
     any other shape (such as check_artifact_checksums.extract_releases' dicts, which tuple unpacking would read as
     their two key names), a version that is not X.Y.Z, a version that two entries hold (parse_releases refuses it
@@ -953,6 +957,12 @@ def recorded_archives(releases):
                         # archive of another version is (below), whatever its value, never skipped unseen.
                         raise BuildError("release {} records {}, the skill zip of release {}; a release records only "
                                          "its own versioned skill zip".format(version, path, sm.group(1)))
+                    if sm is not None:
+                        # The earlier spelling aiqt-<V>.zip (gen_skill reads it as a stale versioned zip), of this
+                        # release or another, is refused whatever its value, never skipped as some other key.
+                        raise BuildError("release {} records {}, the earlier spelling of the skill zip of release {}; "
+                                         "a release records its own versioned skill zip as {}".format(
+                                             version, path, sm.group(1), skill_archive_name(version)))
                 continue
             if m.group(2) != version:
                 # A release records only its own plugin archives; a key of another version
@@ -2026,7 +2036,8 @@ def self_test_main():
     # check_artifact_checksums.extract_releases' dicts, and a version that is not X.Y.Z, instead of reading them as
     # unarmed and returning an empty map.
     hx_a, hx_b = "a" * 64, "b" * 64
-    arts = {"site/downloads/aiqt-plugin-1.1.1.zip": "sha256:" + hx_a, "site/downloads/aiqt-1.1.1.zip": "sha256:" + hx_b}
+    arts = {"site/downloads/aiqt-plugin-1.1.1.zip": "sha256:" + hx_a,
+            "site/downloads/aiqt-skill-1.1.1.zip": "sha256:" + hx_b}
     clean = [("1.1.0", None), ("1.1.1", arts)]
     if recorded_archives(clean) != {"aiqt-plugin-1.1.1.zip": ("1.1.1", hx_a)} \
             or recorded_plugins(clean, "1.1.1") != ("aiqt",):
@@ -2080,7 +2091,9 @@ def self_test_main():
     # recorded_archives and recorded_plugins (as a list, not only through the one-pass iterator guard above).
     # recorded_archives does not judge the values of a release below the packaging threshold, even one with an
     # artifacts table (which check_artifact_checksums counts as armed at any version, check_ratchet).
-    plugin_key, skill_key = "site/downloads/aiqt-plugin-1.1.1.zip", "site/downloads/aiqt-1.1.1.zip"
+    # The skill zip is aiqt-skill-<V>.zip; a key in the earlier spelling aiqt-<V>.zip, of this release (with a good
+    # digest) or of another, is refused whatever its value, as gen_skill names a stale zip of either spelling.
+    plugin_key, skill_key = "site/downloads/aiqt-plugin-1.1.1.zip", "site/downloads/aiqt-skill-1.1.1.zip"
     for label, record in (("an upper-case plugin digest", [("1.1.1", {plugin_key: "sha256:" + "A" * 64})]),
                           ("a plugin digest without sha256:", [("1.1.1", {plugin_key: hx_a})]),
                           ("a short plugin digest", [("1.1.1", {plugin_key: "sha256:" + hx_a[:63]})]),
@@ -2090,7 +2103,13 @@ def self_test_main():
                           ("a plugin archive of another release",
                            [("1.1.1", {"site/downloads/aiqt-plugin-1.1.0.zip": "sha256:" + hx_a})]),
                           ("a skill zip of another release",
-                           [("1.1.1", {"site/downloads/aiqt-1.1.0.zip": "sha256:" + hx_b})]),
+                           [("1.1.1", {"site/downloads/aiqt-skill-1.1.0.zip": "sha256:" + hx_b})]),
+                          ("the earlier spelling of the release's own skill zip",
+                           [("1.1.1", {plugin_key: "sha256:" + hx_a,
+                                       "site/downloads/aiqt-1.1.1.zip": "sha256:" + hx_b})]),
+                          ("the earlier spelling of another release's skill zip",
+                           [("1.1.1", {plugin_key: "sha256:" + hx_a,
+                                       "site/downloads/aiqt-1.1.0.zip": "sha256:" + hx_b})]),
                           ("a later release's malformed digest",
                            [("1.1.1", arts), ("1.2.0", {"site/downloads/aiqt-plugin-1.2.0.zip": "sha256:x"})])):
         for fn in (recorded_archives, recorded_plugins):
@@ -2209,7 +2228,7 @@ def self_test_main():
             failures.append("parse_archive(archive_name({!r}, {!r})) does not give the pair back".format(
                 plugin, version))
     for name in ("aiqt-plugin-01.1.1.zip", "aiqt-plugin-1.1.1.zip\n", "aiqt-plugin-1.1.1-dev.zip",
-                 "Aiqt-plugin-1.1.1.zip", "aiqt-plugin-latest.zip", "aiqt-1.1.1.zip", None, 7):
+                 "Aiqt-plugin-1.1.1.zip", "aiqt-plugin-latest.zip", "aiqt-1.1.1.zip", "aiqt-skill-1.1.1.zip", None, 7):
         if parse_archive(name) is not None:
             failures.append("parse_archive accepted {!r}".format(name))
     check("archive/parse-round-trip")
