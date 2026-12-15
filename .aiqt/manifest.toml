@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "b49f69f03447097e2927f0d1341fc478c5e45ed089a80e61bd8a99d43154e659"
+tree-sha256 = "d4b47d1d605c642b2f0622611191cd5b63d959e5fb21d30825240bf606d4d6a0"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3887,8 +3887,8 @@ sha256 = "e9dece12ef0961c8ce11d7f48e4339577166ee4f696798ecb5b983422bf3bf85"
 
 [[sources]]
 path = "tools/check_brief_carryover.py"
-bytes = 128364
-sha256 = "6939a1c001df9c942e5981f6ec0a3ddb245425818015bf186d84a432a2f1bb0c"
+bytes = 134002
+sha256 = "ce67ca6f7c264094cd812e1dfdd61774b12012adb8488f19fa1e5a64a0134e06"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
@@ -4452,8 +4452,8 @@ sha256 = "3887dcfebbd551e1ab48ea5f71fb6af933c8dc5fce63c1efce86640092cbae8f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 398647
-sha256 = "6f414d546214dafb92efbe3636b9f61a5d4ca3265577ba5fdd05fd5080cd0e4b"
+bytes = 398919
+sha256 = "f085ab70098ccc0db78da3dc655b076ea62dc75e37ccae15fe85152a3b907d2f"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
