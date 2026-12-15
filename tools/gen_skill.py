@@ -450,6 +450,9 @@ LICENSE_MEMBER = "LICENSE"        # the canonical Apache License 2.0, packed alo
                                   # recipient of the download alone also gets the licence terms (the
                                   # licence's redistribution terms). Read from the pack root at build time (fail-closed).
 LICENSE_PARTS = ("LICENSE",)      # LICENSE lives at the pack root, beside README/NOTICE
+# The nested skill zip's single top folder (render_zip_nested): the skill's slug, the name skill-source.md
+# declares (name: aiqt), with no -skill variant. No declared output carries a nested zip yet.
+SKILL_ZIP_TOP = "aiqt"
 
 _SECTION = re.compile(r"^=== (\S+) ===$")
 _ENTRY = re.compile(r"^\[([a-z0-9]{6,})\]$")
@@ -1228,10 +1231,27 @@ def render_zip(data, license_text):
     as the licence's redistribution terms require. Deterministic (see ZIP_EPOCH note): fixed timestamp, sorted
     members, STORED compression, fixed unix mode, no wall-clock, so two runs produce identical bytes and
     --check can byte-compare the archive."""
-    members = {
+    return _pack_zip({
         ZIP_MEMBER: render_skill(data).encode("utf-8"),
         LICENSE_MEMBER: license_text.encode("utf-8"),
-    }
+    })
+
+
+def render_zip_nested(data, license_text):
+    """The nested skill zip: the same SKILL.md and LICENSE bytes render_zip packs, each under the single top
+    folder SKILL_ZIP_TOP (SKILL_ZIP_TOP/LICENSE and SKILL_ZIP_TOP/SKILL.md), with no directory entry for that
+    folder. Packed by the same _pack_zip as render_zip, so it has the same determinism: two runs give identical
+    bytes. No declared output is written from it yet."""
+    return _pack_zip({
+        SKILL_ZIP_TOP + "/" + ZIP_MEMBER: render_skill(data).encode("utf-8"),
+        SKILL_ZIP_TOP + "/" + LICENSE_MEMBER: license_text.encode("utf-8"),
+    })
+
+
+def _pack_zip(members):
+    """Pack members ({archive name: bytes}) deterministically (see ZIP_EPOCH note): fixed timestamp, sorted
+    members, STORED compression, fixed unix mode, no wall-clock, and one entry per member (no directory
+    entries), so the same members always give the same bytes."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for name in sorted(members):
@@ -1241,6 +1261,16 @@ def render_zip(data, license_text):
             info.external_attr = 0o644 << 16  # -rw-r--r--, fixed rather than inherited from any real file
             zf.writestr(info, members[name])
     return buf.getvalue()
+
+
+def render_sha256_file(name, blob):
+    """The checksum file text for the download basename name holding bytes blob, in the sha256sum line form:
+    64 lowercase hex, two spaces, the name, one LF. A name sha256sum would escape (one holding a backslash,
+    CR or LF) or one that is not a bare basename (empty, or holding '/') is refused (ValueError). No declared
+    output is written from it yet."""
+    if not name or any(c in name for c in "/\\\r\n"):
+        raise ValueError("a .sha256 file names one download basename, got {!r}".format(name))
+    return "{}  {}\n".format(hashlib.sha256(blob).hexdigest(), name)
 
 
 def render_instructions(data):
@@ -1854,16 +1884,27 @@ def main():
 #      exactly the copy an earlier release wrote, that copy beside other entries (each named), an empty
 #      directory, a regular file, and a symlink inside the root or dangling (named, never followed) are each
 #      --check exit 1 and a normal run exit 2 writing nothing, the entry kept; once it is removed the run is clean.
+#  17. the renderers not yet wired to an output (_nested_zip_failures): render_zip_nested gives the same bytes
+#      twice, holds exactly aiqt/LICENSE and aiqt/SKILL.md (no directory entry) with the flat zip's SKILL.md and
+#      LICENSE bytes, differs from the flat zip and passes the contract with top='aiqt', the flat zip passes with
+#      top=None, and flat members, aiqt/x/SKILL.md, an aiqt-skill/ top folder and an aiqt/ directory entry each
+#      break the nested contract; render_sha256_file gives the sha256sum line form and refuses a name that is no
+#      bare basename; an unknown top is a ValueError.
 
 # The published skill download contract. Packaging work that moves the generated skill (for example into a
 # plugin directory) must keep it, so it is pinned here as literals, never read back from ZIP_MEMBER,
 # LICENSE_MEMBER, ZIP_EPOCH or render_zip: a change to any of those turns the self-test red instead of
 # moving the expectation with it. Each archive holds exactly these members, in this sorted order, at the
 # archive root with no directory prefix, each STORED, stamped 1980-01-01 00:00:00, created by zip version
-# 2.0 on unix (create_system 3) with mode 0644 and no flags, extra field or comment.
+# 2.0 on unix (create_system 3) with mode 0644 and no flags, extra field or comment. The nested archive
+# (render_zip_nested, judged with top=_CONTRACT_NESTED_TOP) holds the same members with the same metadata,
+# each directly under the single top folder _CONTRACT_NESTED_TOP, with no directory entry; these two literals
+# are likewise never read back from SKILL_ZIP_TOP or render_zip_nested.
 _CONTRACT_LATEST = "aiqt-skill.zip"
 _CONTRACT_DOWNLOADS = ("site", "downloads")
 _CONTRACT_MEMBERS = ("LICENSE", "SKILL.md")
+_CONTRACT_NESTED_TOP = "aiqt"
+_CONTRACT_NESTED_MEMBERS = ("aiqt/LICENSE", "aiqt/SKILL.md")
 _CONTRACT_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 _CONTRACT_DOS_DATE = 0x21           # 1980-01-01 in MS-DOS date form: (year - 1980) << 9 | month << 5 | day
 _CONTRACT_DOS_TIME = 0              # 00:00:00
@@ -1897,26 +1938,38 @@ def _contract_zip(members):
     return b"".join(local) + directory + end
 
 
-def _zip_contract_problems(blob, skill_md, licence):
+def _zip_contract_problems(blob, skill_md, licence, top=None):
     """Every way blob breaks the download contract for the given SKILL.md and LICENSE bytes, as a list of
     findings (empty when it holds). Each property is judged on its own, so a fixture that breaks one of
-    them is named for that property, and the whole archive is then compared with _contract_zip."""
+    them is named for that property, and the whole archive is then compared with _contract_zip. With top
+    None the members are _CONTRACT_MEMBERS at the archive root (the flat archive); with top
+    _CONTRACT_NESTED_TOP they are _CONTRACT_NESTED_MEMBERS, and a member that is not exactly that folder, '/'
+    and one of _CONTRACT_MEMBERS is named. Any other top is a caller error (ValueError), never a finding."""
+    if top is None:
+        expected = _CONTRACT_MEMBERS
+    elif top == _CONTRACT_NESTED_TOP:
+        expected = _CONTRACT_NESTED_MEMBERS
+    else:
+        raise ValueError("the download contract knows no top folder {!r}".format(top))
     problems = []
-    want = {"LICENSE": licence, "SKILL.md": skill_md}
+    want = {expected[0]: licence, expected[1]: skill_md}
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as zf:
             infos = zf.infolist()
             names = [info.filename for info in infos]
-            if sorted(names) != list(_CONTRACT_MEMBERS):
-                problems.append("member list {!r}, expected exactly {!r}".format(names, list(_CONTRACT_MEMBERS)))
+            if sorted(names) != list(expected):
+                problems.append("member list {!r}, expected exactly {!r}".format(names, list(expected)))
             elif names != sorted(names):
                 problems.append("members {!r} are not in sorted order".format(names))
             if zf.comment:
                 problems.append("archive comment {!r}, expected none".format(zf.comment))
             for info in infos:
                 name = info.filename
-                if "/" in name or "\\" in name:
-                    problems.append("member {!r} has a directory prefix, expected the archive root".format(name))
+                if top is None:
+                    if "/" in name or "\\" in name:
+                        problems.append("member {!r} has a directory prefix, expected the archive root".format(name))
+                elif "\\" in name or not name.startswith(top + "/") or name[len(top) + 1:] not in _CONTRACT_MEMBERS:
+                    problems.append("member {!r} is not directly under the single top folder {}/".format(name, top))
                 if info.date_time != _CONTRACT_DATE_TIME:
                     problems.append("member {!r} timestamp {!r}, expected {!r}".format(
                         name, info.date_time, _CONTRACT_DATE_TIME))
@@ -2687,6 +2740,123 @@ def _pin_failures(tmp, good_src, capture):
     finally:
         g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"], g["render_skill"] = (
             real_retained, real_published, real_render)
+    return failures
+
+
+def _nested_zip_failures(tree, skill_md, licence, flat):
+    """Case 17: the nested renderer (render_zip_nested), the checksum renderer (render_sha256_file) and the
+    contract's top rule (_zip_contract_problems(..., top=...)), none yet wired to an output. tree is the
+    download-contract fixture after a clean generate, skill_md and licence its SKILL.md and LICENSE bytes, flat
+    its version-numbered zip. The render data is the very data build_outputs hands render_zip for that tree
+    (recorded by a stand-in for render_zip, restored after). Each row is judged on its own, and an exception
+    in a row (a missing function or parameter among them) is that row's failure."""
+    failures = []
+    seen = []
+    real_render_zip = globals()["render_zip"]
+
+    def recording(data, license_text):
+        seen.append((data, license_text))
+        return real_render_zip(data, license_text)
+
+    globals()["render_zip"] = recording
+    try:
+        build_outputs(tree)
+    except (ValueError, OSError) as exc:
+        return ["17: build_outputs on the download-contract fixture failed ({})".format(exc)]
+    finally:
+        globals()["render_zip"] = real_render_zip
+    if len(seen) != 1:
+        return ["17: build_outputs called render_zip {} times, expected once".format(len(seen))]
+    data, license_text = seen[0]
+
+    def row(label, judge):
+        try:
+            problem = judge()
+        except Exception as exc:  # a row that raises is that row's failure, never a pass
+            problem = "raised {}: {}".format(type(exc).__name__, exc)
+        if problem:
+            failures.append("17 {}: {}".format(label, problem))
+
+    def flat_passes():
+        if real_render_zip(data, license_text) != flat:
+            return "render_zip on the recorded data does not give the fixture's zip"
+        problems = _zip_contract_problems(flat, skill_md, licence, top=None)
+        return "flat contract with top=None found {!r}".format(problems) if problems else None
+
+    def nested_passes():
+        problems = _zip_contract_problems(render_zip_nested(data, license_text), skill_md, licence,
+                                          top=_CONTRACT_NESTED_TOP)
+        return "nested contract with top={!r} found {!r}".format(_CONTRACT_NESTED_TOP, problems) if problems else None
+
+    def nested_render():
+        nested = render_zip_nested(data, license_text)
+        if render_zip_nested(data, license_text) != nested:
+            return "two renders differ (not deterministic)"
+        if nested == flat:
+            return "the nested bytes equal the flat zip's"
+        with zipfile.ZipFile(io.BytesIO(nested)) as zf, zipfile.ZipFile(io.BytesIO(flat)) as zflat:
+            names = zf.namelist()
+            if names != list(_CONTRACT_NESTED_MEMBERS):
+                return "members {!r}, expected exactly {!r} (no directory entry)".format(
+                    names, list(_CONTRACT_NESTED_MEMBERS))
+            if zf.read(_CONTRACT_NESTED_MEMBERS[1]) != zflat.read(_CONTRACT_MEMBERS[1]):
+                return "the nested SKILL.md differs from the flat SKILL.md"
+            if zf.read(_CONTRACT_NESTED_MEMBERS[0]) != zflat.read(_CONTRACT_MEMBERS[0]):
+                return "the nested LICENSE differs from the flat LICENSE"
+        shape = skill_zip_shape_problems(nested)
+        return "the nested zip breaks the upload shape: {}".format("; ".join(shape)) if shape else None
+
+    def sha256_text():
+        blob = b"hypothetical archive bytes\n"
+        got = render_sha256_file("x.zip", blob)
+        if got != hashlib.sha256(blob).hexdigest() + "  x.zip\n":
+            return "render_sha256_file('x.zip', blob) gave {!r}".format(got)
+        for bad in ("", "a/x.zip", "x\\.zip", "x\n.zip", "x\r.zip"):
+            try:
+                render_sha256_file(bad, blob)
+            except ValueError:
+                continue
+            return "render_sha256_file({!r}, blob) was accepted, expected ValueError".format(bad)
+        return None
+
+    row("flat render with top=None", flat_passes)
+    row("nested render with top", nested_passes)
+    row("nested render twice equal, same SKILL.md and LICENSE as flat, other bytes", nested_render)
+    row("render_sha256_file", sha256_text)
+
+    conforming = [(_CONTRACT_NESTED_MEMBERS[0], licence, {}), (_CONTRACT_NESTED_MEMBERS[1], skill_md, {})]
+    flat_members = [(_CONTRACT_MEMBERS[0], licence, {}), (_CONTRACT_MEMBERS[1], skill_md, {})]
+
+    def packer_matches():
+        if _contract_pack(conforming) != render_zip_nested(data, license_text):
+            return "the negative-fixture packer must reproduce the conforming nested archive exactly"
+        return None
+
+    row("nested packer baseline", packer_matches)
+    negatives = (
+        ("flat members", ("member list", "is not directly under the single top folder aiqt/"), flat_members),
+        ("a member one folder deeper (aiqt/x/SKILL.md)",
+         ("is not directly under the single top folder aiqt/",),
+         [conforming[0], ("aiqt/x/SKILL.md", skill_md, {})]),
+        ("top folder aiqt-skill/", ("member list", "is not directly under the single top folder aiqt/"),
+         [("aiqt-skill/LICENSE", licence, {}), ("aiqt-skill/SKILL.md", skill_md, {})]),
+        ("a directory entry aiqt/", ("member list",), [("aiqt/", b"", {})] + conforming),
+    )
+    for label, findings, entries in negatives:
+        def judge(findings=findings, entries=entries):
+            problems = _zip_contract_problems(_contract_pack(entries), skill_md, licence, top=_CONTRACT_NESTED_TOP)
+            missing = [f for f in findings + ("archive bytes differ",) if not any(f in p for p in problems)]
+            return "expected findings {!r} missing, got {!r}".format(missing, problems) if missing else None
+        row("nested negative, " + label, judge)
+
+    def unknown_top():
+        try:
+            _zip_contract_problems(flat, skill_md, licence, top="aiqt-skill")
+        except ValueError:
+            return None
+        return "top='aiqt-skill' was judged, expected ValueError (a caller error)"
+
+    row("unknown top", unknown_top)
     return failures
 
 
@@ -4397,6 +4567,8 @@ def _self_test_body(shipped_pins):
             if not any(finding in p for p in problems) or not any("archive bytes differ" in p for p in problems):
                 failures.append("an archive with {} must break the contract naming {!r} and the whole-archive "
                                 "comparison, got {!r}".format(label, finding, problems))
+        # 17. The nested and checksum renderers and the contract's top rule, on this fixture before it is changed.
+        failures.extend(_nested_zip_failures(dlc, dlc_skill, dlc_licence, dlc_versioned))
         dlc.joinpath(*ZIP_VERSIONED_PARTS).write_bytes(
             _contract_pack([conforming[0], (_CONTRACT_MEMBERS[1], flipped, {})]))
         if dlc.joinpath(*ZIP_PARTS).read_bytes() == dlc.joinpath(*ZIP_VERSIONED_PARTS).read_bytes():
@@ -4511,7 +4683,11 @@ def _self_test_body(shipped_pins):
           "either map, an unreadable retained archive (named with its path; not exercised where the run can read "
           "a mode-0 file) and, in an authoring tree with no corpus, a published pin are exit 2 in both modes (an "
           "adopter tree with no corpus passes); a symlink or FIFO reaching the retained reader is "
-          "refused unread; and every other fixture generates with both pin maps swapped for empty ones, never the "
+          "refused unread; the nested zip renderer (not yet wired to an output) gives the same bytes twice, holds "
+          "exactly aiqt/LICENSE and aiqt/SKILL.md with the flat zip's member bytes and passes the contract with "
+          "top 'aiqt', while flat members, aiqt/x/SKILL.md, an aiqt-skill/ top folder and an aiqt/ directory "
+          "entry each break it, and the .sha256 renderer gives the sha256sum line form and refuses a name that "
+          "is no bare basename; and every other fixture generates with both pin maps swapped for empty ones, never the "
           "shipped maps.")
     return 0
 
