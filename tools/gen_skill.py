@@ -701,9 +701,21 @@ def versioned_zip_basename(version):
     return "{}{}.zip".format(_SKILL_ZIP_PREFIX, version)
 
 
-# A versioned skill zip is exactly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip' or the earlier
-# 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' (strict, case-sensitive), so a stale zip of either name is named as one.
-_VERSIONED_ZIP = re.compile(r"^aiqt-(?:skill-)?[0-9]+\.[0-9]+\.[0-9]+\.zip$")
+def flat_zip_basename(version):
+    """The flat skill zip's download filename for a skill version: 'aiqt-skill-flat-<version>.zip' (e.g.
+    'aiqt-skill-flat-1.0.7.zip'). A shape helper like versioned_zip_basename. No output of this generator
+    carries the name: none is declared, so latest_only_problems names one found under site/downloads as a
+    stale versioned zip (is_versioned_zip reads it as one)."""
+    return "{}flat-{}.zip".format(_SKILL_ZIP_PREFIX, version)
+
+
+# A versioned skill zip is exactly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip', the flat
+# 'aiqt-skill-flat-<MAJOR>.<MINOR>.<PATCH>.zip' or the earlier 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip' (strict,
+# case-sensitive), so a stale zip of any of these names is named as one. _VERSIONED_SHA is exactly such a name
+# followed by '.sha256' (a per-zip checksum file), so a stale one is named the same way.
+_VERSIONED_ZIP_NAME = r"aiqt-(?:skill-(?:flat-)?)?[0-9]+\.[0-9]+\.[0-9]+\.zip"
+_VERSIONED_ZIP = re.compile(r"^" + _VERSIONED_ZIP_NAME + r"$")
+_VERSIONED_SHA = re.compile(r"^" + _VERSIONED_ZIP_NAME + r"\.sha256$")
 
 
 def _sibling_downloads_outputs():
@@ -765,12 +777,21 @@ def _release_builder_downloads(root_fd, root):
 
 
 def is_versioned_zip(filename):
-    """True for a version-numbered skill zip basename, strictly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip' or the
-    earlier 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip'. A plugin archive (aiqt-plugin-<V>.zip) has no version
-    right after 'aiqt-', so it does not match. The stable alias aiqt-skill.zip has no version segment, so it
-    does not match. A backup, a 'v' prefix, a case variant or a suffix (aiqt-skill-backup.zip, AIQT-skill-1.0.5.zip, aiqt-skill-1.0.5.ZIP) does not
-    match either; latest_only_problems refuses those as unrecognised skill entries."""
+    """True for a version-numbered skill zip basename, strictly 'aiqt-skill-<MAJOR>.<MINOR>.<PATCH>.zip', the flat
+    'aiqt-skill-flat-<MAJOR>.<MINOR>.<PATCH>.zip' or the earlier 'aiqt-<MAJOR>.<MINOR>.<PATCH>.zip'. A plugin
+    archive (aiqt-plugin-<V>.zip) has no version right after 'aiqt-', 'aiqt-skill-' or 'aiqt-skill-flat-', so it
+    does not match. The stable alias aiqt-skill.zip and aiqt-skill-latest.zip have no version segment, so they
+    do not match. A backup, a 'v' prefix, a case variant or a suffix (aiqt-skill-backup.zip, AIQT-skill-1.0.5.zip,
+    aiqt-skill-1.0.5.ZIP, aiqt-skill-1.0.5.zip.sha256) does not match either; latest_only_problems refuses those
+    as entries it does not admit (a checksum file name is is_versioned_sha's)."""
     return _VERSIONED_ZIP.fullmatch(filename) is not None
+
+
+def is_versioned_sha(filename):
+    """True for a version-numbered skill zip's checksum file basename: exactly a name is_versioned_zip accepts
+    followed by '.sha256' (e.g. 'aiqt-skill-1.0.5.zip.sha256', 'aiqt-skill-flat-1.0.5.zip.sha256'). The same
+    strictness applies: aiqt-skill.zip.sha256, a case variant or a further suffix does not match."""
+    return _VERSIONED_SHA.fullmatch(filename) is not None
 
 
 def _is_regular(path):
@@ -813,7 +834,8 @@ def latest_only_problems(root_fd, current_versioned, require_current, root=None)
     and the reserved aiqt/ directory, which
     must be a real directory by lstat (anything else at that name raises OSError: fail-closed exit 2 in both
     modes, since every generated read and write runs under it). Every OTHER entry, whatever its name, type or
-    case, is a problem, never skipped and never deleted: a stale versioned zip, an undeclared name (a backup,
+    case, is a problem, never skipped and never deleted: a stale versioned zip (is_versioned_zip, the flat
+    name included), a stale versioned zip checksum file (is_versioned_sha), an undeclared name (a backup,
     a leftover temporary file, a case or separator variant, an unrelated file), or a symlink, directory or
     special file. require_current adds a missing current versioned zip as a problem (--check; a normal run
     writes it). Returns a list of messages, empty when clean; an unreadable dir raises OSError (exit 2)."""
@@ -849,6 +871,10 @@ def latest_only_problems(root_fd, current_versioned, require_current, root=None)
                 elif is_versioned_zip(fn):
                     problems.append("{} is a stale versioned zip; only {} is served ({})".format(
                         fn, current_versioned, _remove_hint(rel)))
+                elif is_versioned_sha(fn):
+                    problems.append("{} is a stale versioned zip checksum file; it is not a declared output (the "
+                                    "current versioned zip is {}) ({})".format(fn, current_versioned,
+                                                                              _remove_hint(rel)))
                 else:
                     if release_names is None:
                         if root is None:
@@ -1613,7 +1639,9 @@ def main():
 #   5. an invalid-UTF-8 reserved target fails closed (exit 2), not a raw UnicodeDecodeError traceback:
 #      guards the widened (OSError, UnicodeError) reconcile arm, so an unreadable target fails closed,
 #   6. a stale versioned zip or ANY undeclared top-level entry (the allow-list) is never deleted: a normal
-#      run fails closed (exit 2, writing nothing) and --check exits 1, each naming the entry for git rm,
+#      run fails closed (exit 2, writing nothing) and --check exits 1, each naming the entry for git rm; a
+#      flat versioned zip is named as a stale versioned zip and a versioned zip's .sha256 file as a stale
+#      checksum file,
 #   7. the scan refuses by lstat a symlink, directory or dangling link at a skill zip name (including the
 #      current one) and names a missing current versioned zip (exit 1),
 #   8. no read or write goes through a symlinked output, a symlinked reserved directory, or a symlinked
@@ -3030,6 +3058,30 @@ def self_test_main():
             kind = "stale versioned zip" if i == 0 else "not an allowed entry"
             if kind not in out or is_versioned_zip(fn) != (i == 0):
                 failures.append("{} expected to be classed as {!r}, got\n{}".format(fn, kind, out))
+        # 8b. A stray flat versioned zip is named as a stale versioned zip, and a stray versioned zip's checksum
+        #     file as a stale checksum file, each kept and named for git rm (normal run exit 2 writing nothing,
+        #     --check exit 1). Narrowing _VERSIONED_ZIP to drop 'flat-', or dropping the is_versioned_sha branch
+        #     of latest_only_problems, names the entry as "not an allowed entry" instead and fails here.
+        for j, (fn, phrase) in enumerate((("aiqt-skill-flat-1.0.5.zip", "is a stale versioned zip;"),
+                                          ("aiqt-skill-1.0.5.zip.sha256", "is a stale versioned zip checksum file"))):
+            fx = tmp / "stale-name{}".format(j)
+            fx.mkdir()
+            _write_fixture(fx, good_src)
+            capture(fx, False)  # generate a clean tree first
+            entry = fx.joinpath(*ZIP_PARTS[:-1]) / fn
+            entry.write_bytes(b"USER OWNED - NOT GENERATED")
+            instr = fx.joinpath(*INSTRUCTIONS_PARTS)
+            instr.write_text("local edit\n", encoding="utf-8")
+            code, out = capture(fx, False)
+            if (code != 2 or fn + " " + phrase not in out or "git rm" not in out
+                    or entry.read_bytes() != b"USER OWNED - NOT GENERATED"
+                    or instr.read_text(encoding="utf-8") != "local edit\n"):
+                failures.append("a stray {} expected a normal run to fail closed naming it '{}' (exit 2, git rm, "
+                                "kept, nothing written), got {}\n{}".format(fn, phrase, code, out))
+            code, out = capture(fx, True)
+            if code != 1 or fn + " " + phrase not in out or not entry.exists():
+                failures.append("a stray {} expected --check exit 1 naming it '{}', got {}\n{}".format(
+                    fn, phrase, code, out))
 
         # 9. Latest-only scans by lstat and refuses (never skips) a non-regular entry
         #    at a skill zip name; it also names a missing current copy. Each case is red if the scan reverts
@@ -3848,8 +3900,16 @@ def self_test_main():
             plugin_zips = ()
         else:
             plugin_zips = tuple((build_plugin_release.archive_name(p, "1.1.1"), False) for p in ("aiqt", "aiqt-hooks"))
+        # The flat zip's name rule (flat_zip_basename), the flat name read as versioned, the earlier aiqt-<V>.zip
+        # still read as versioned (tools/_plugin_release_model.py relies on gen_skill naming a stale zip of that
+        # spelling), and no over-widening to an unversioned latest name.
+        for version, want in (("1.0.7", "aiqt-skill-flat-1.0.7.zip"), ("1.1.1", "aiqt-skill-flat-1.1.1.zip")):
+            if flat_zip_basename(version) != want:
+                failures.append("flat_zip_basename({!r}) is {!r}, expected {!r}".format(
+                    version, flat_zip_basename(version), want))
         for name, want in (("aiqt-skill-1.1.1.zip", True), ("aiqt-skill-1.0.6.zip", True)) + plugin_zips + (
-                ("aiqt-latest.zip", False), ("aiqt-instructions.md", False)):
+                ("aiqt-latest.zip", False), ("aiqt-instructions.md", False),
+                ("aiqt-skill-flat-1.0.7.zip", True), ("aiqt-1.0.5.zip", True), ("aiqt-skill-latest.zip", False)):
             if is_versioned_zip(name) != want:
                 failures.append("is_versioned_zip({!r}) expected {}".format(name, want))
         saved_parts = ZIP_VERSIONED_PARTS
@@ -4017,7 +4077,8 @@ def self_test_main():
           "a drifted SKILL.md is caught (exit 1); nothing is ever deleted: an orphan reserved entry and a "
           "stale versioned zip plus fourteen other undeclared top-level entries (the allow-list) are kept "
           "and named for removal, git rm if tracked or rm if untracked (normal run exit 2 writing nothing, "
-          "--check exit 1); the plugin release cut's files (the two plugin archives once release 1.1.1 is "
+          "--check exit 1), a stray flat versioned zip named as a stale versioned zip and a stray versioned "
+          "zip's .sha256 file as a stale checksum file; the plugin release cut's files (the two plugin archives once release 1.1.1 is "
           "recorded, SHA256SUMS too once their digests are) pass the allow-list by the release builder's rule, "
           "while a stray beside them, SHA256SUMS before the record and an archive with no packaging release or "
           "no readable record are named; the scan refuses by "
