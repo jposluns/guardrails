@@ -8410,7 +8410,8 @@ def self_test():
     # sources for ast (the git auto-maintenance pin scan included), read
     # harness and stub call logs, write the selftest report, read the
     # config-member timeout control's pid file and /proc stat, split the
-    # timeout controls' captured diagnostics, split an in-memory citation
+    # timeout controls' captured diagnostics and the run-elapsed control's
+    # captured output, split an in-memory citation
     # string from an in-module table, or split text the reader or a screen
     # has already validated. A read spelled another way (getattr, an alias)
     # is outside this tripwire, as the module docstring discloses. This
@@ -8534,6 +8535,9 @@ def self_test():
             ("_member_timeout_controls", "read_text"): 1,
             # The cleanup-failure control's captured diagnostic lines: no runner text.
             ("_member_timeout_controls", "splitlines"): 1,
+            # The run-elapsed control's captured stdout (an in-memory
+            # StringIO holding its CONFIG RUN line): no runner text.
+            ("_member_run_elapsed_control", "splitlines"): 1,
             ("_system_pin_checks", "read_text"): 1,
         },
         # The two poison-only lanes spell no read_text, splitlines or text-mode open() site;

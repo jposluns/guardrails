@@ -2171,7 +2171,8 @@ def _member_timeout_controls(base):
     wait are pinned by _timeout_cleanup_order_controls; the member thread, the registry, the
     group kill after a normal return and the suite's close under a real SIGINT by
     _member_close_controls. config/member-run-elapsed pins the member's own elapsed wall time on
-    its CONFIG RUN line (_member_run_elapsed_control).
+    its CONFIG RUN line, and config/member-run-elapsed-timeout that a positive-control timeout in
+    that control is attributed to the timeout (_member_run_elapsed_control).
     config/member-bound-table and config/member-bound-opf-selftest pin the per-member bound table
     against the registered roster, and config/member-bound-reaches-run pins that the looked-up
     bound is the one handed to _run_bounded (_member_bound_checks).
@@ -2347,14 +2348,61 @@ def _member_run_elapsed_control(base):
     decimal place, at least the stub's sleep less the rounding and at most the wall time of the
     whole _config_results call around it plus the rounding. Red when the elapsed field is dropped
     from the line, and when the timed span no longer holds the member's run (a span timed around
-    nothing reads under the sleep)."""
+    nothing reads under the sleep). A positive-control timeout in that run is recorded as
+    cannot-evaluate and the row is attributed to it, never a red.
+    config/member-run-elapsed-timeout: the same probe with the positive control's git read made
+    to raise subprocess.TimeoutExpired (subprocess.run patched for the call; any other launch
+    through it raises AssertionError, which the probe does not catch, so it is red) lets the
+    timeout escape no further, returns a TIMEOUT message, appends it to the list it was given (a
+    local list here, so the suite's own record stays clean) and leaves _MEMBERS reopened. Red
+    when the probe catches only ValueError (the timeout escapes and _MEMBERS stays closed)."""
+    import re
+
+    pause = 0.5
+    text, window, raised = _run_elapsed_probe(base / "run-elapsed", pause, CANNOT_EVALUATE)
+    lines = [line for line in text.splitlines() if line.startswith("CONFIG RUN ")]
+    shape = re.compile(r"CONFIG RUN tools/run-elapsed-probe\.py --self-test: rc=0, exposure=\[\],"
+                       r" elapsed=([0-9]+\.[0-9]) s\Z")
+    matched = [shape.match(line) for line in lines]
+    within = [match is not None and pause - 0.05 <= float(match.group(1)) <= window + 0.05
+              for match in matched]
+    check("config/member-run-elapsed", raised or (lines, within),
+          (lines, [True]) if len(lines) == 1 else ("one CONFIG RUN line", [True]),
+          (raised,) if _is_timeout(raised) else None)
+
+    def timing_out(args, *rest, **kwargs):
+        if list(args)[:3] == ["git", "config", "--get"]:
+            raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+        raise AssertionError("unexpected launch in the run-elapsed control: {!r}".format(args))
+
+    recorded = []
+    try:
+        _, _, injected = _run_elapsed_probe(base / "run-elapsed-timeout", pause, recorded,
+                                            timing_out)
+        escaped = None
+    except Exception as exc:
+        injected, escaped = None, type(exc).__name__
+    closing = _MEMBERS["closing"]
+    if escaped is not None:
+        _gfe._reopen_members()
+    check("config/member-run-elapsed-timeout",
+          (escaped, _is_timeout(injected), recorded == [injected], closing),
+          (None, True, True, False))
+
+
+def _run_elapsed_probe(folder, pause, cannot_evaluate, launch=None):
+    """One _config_results run for _member_run_elapsed_control: one synthetic member over a
+    minimal observer fixture in folder, the engine's _run_config_member patched to a stub that
+    sleeps pause seconds and returns 0. Returns (captured stdout, wall time of the call, raised):
+    raised is None; a finding text when the observer missed its positive control (ValueError);
+    or a TIMEOUT message, also appended to cannot_evaluate, when the positive control's git read
+    reached its bound (subprocess.TimeoutExpired). After either raise the members registry is
+    reopened. launch, when given, stands in for subprocess.run during the call."""
     import contextlib
     import io
-    import re
     import time
     from unittest.mock import patch
 
-    folder = base / "run-elapsed"
     poison = folder / "poison"
     poison.mkdir(parents=True)
     marker, monitor_marker = poison / "marker", poison / "monitor"
@@ -2362,7 +2410,6 @@ def _member_run_elapsed_control(base):
     monitor_marker.write_bytes(b"")
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(folder),
            "XDG_CONFIG_HOME": str(folder)}
-    pause = 0.5
 
     def sleeping_member(argv, member_env):
         time.sleep(pause)
@@ -2371,23 +2418,25 @@ def _member_run_elapsed_control(base):
     out = io.StringIO()
     started = time.monotonic()
     try:
-        with patch.object(_gfe, "_run_config_member", sleeping_member), \
-                contextlib.redirect_stdout(out):
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(_gfe, "_run_config_member", sleeping_member))
+            if launch is not None:
+                stack.enter_context(patch.object(subprocess, "run", launch))
+            stack.enter_context(contextlib.redirect_stdout(out))
             _gfe._config_results((("tools/run-elapsed-probe.py", "--self-test"),),
                                  env, marker, monitor_marker)
         raised = None
     except ValueError as exc:
         raised = "config run raised: {}".format(exc)
         _gfe._reopen_members()
-    window = time.monotonic() - started
-    lines = [line for line in out.getvalue().splitlines() if line.startswith("CONFIG RUN ")]
-    shape = re.compile(r"CONFIG RUN tools/run-elapsed-probe\.py --self-test: rc=0, exposure=\[\],"
-                       r" elapsed=([0-9]+\.[0-9]) s\Z")
-    matched = [shape.match(line) for line in lines]
-    within = [match is not None and pause - 0.05 <= float(match.group(1)) <= window + 0.05
-              for match in matched]
-    check("config/member-run-elapsed", raised or (lines, within),
-          (lines, [True]) if len(lines) == 1 else ("one CONFIG RUN line", [True]))
+    except subprocess.TimeoutExpired as exc:
+        # The positive control's git read never finished inside its bound: host load, no
+        # verdict either way, so it is attributed to that timeout, never a red.
+        raised = ("TIMEOUT: member-run-elapsed control: the positive control's git read reached "
+                  "its bound ({})".format(exc))
+        cannot_evaluate.append(raised)
+        _gfe._reopen_members()
+    return out.getvalue(), time.monotonic() - started, raised
 
 
 def _member_bound_checks(roster):

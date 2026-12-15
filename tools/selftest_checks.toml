@@ -3081,6 +3081,7 @@ expected-check-ids = [
   "config/member-roster-oracle",
   "config/member-roster-synthetic",
   "config/member-run-elapsed",
+  "config/member-run-elapsed-timeout",
   "config/member-timeout-cannot-evaluate",
   "config/member-timeout-cleanup-failure",
   "config/member-timeout-cleanup-on-raise",
