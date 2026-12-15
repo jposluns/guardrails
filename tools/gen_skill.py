@@ -172,6 +172,21 @@ SKILL_PLUGIN_ROOT_PARTS = ("plugin", "aiqt")
 PLUGIN_SKILL_REL_PARTS = ("aiqt", "SKILL.md")   # relative to a plugin root's skills/ tree
 PLUGIN_ROOTS = (SKILL_PLUGIN_ROOT_PARTS,)
 RETIRED_PLUGIN_SKILLS_PARTS = ("plugin", "aiqt-hooks", "skills")
+# Published skill downloads pinned by sha256: {basename: 64 lowercase hex}. A key is a versioned skill zip name in
+# the one aiqt-skill- spelling (versioned_zip_basename or flat_zip_basename) or that name plus '.sha256'
+# (_PIN_KEY); any other key or a malformed digest is exit 2 where the map is judged (RETAINED_DOWNLOADS in every
+# tree, PUBLISHED_CURRENT in the authoring tree only).
+# RETAINED_DOWNLOADS: earlier published archives kept under site/downloads beside the current outputs
+# (latest_only_problems). In every tree one that is present must be a regular file, judged without following a
+# link, whose sha256 equals its pin; one that is absent is a problem in the authoring tree only; a key that is
+# also a current output of this generator is exit 2.
+# PUBLISHED_CURRENT: current outputs as published (published_pin_problems, authoring tree only): a build whose
+# bytes for a pinned name differ from the pin, a pinned name that is no current output, and a name in both maps
+# are exit 2 before any write.
+RETAINED_DOWNLOADS = {}
+PUBLISHED_CURRENT = {}
+_PIN_KEY = re.compile(r"aiqt-skill-(?:flat-)?[0-9]+\.[0-9]+\.[0-9]+\.zip(?:\.sha256)?")
+_PIN_HEX = re.compile(r"[0-9a-f]{64}")
 # The skill-only zip's upload shape (the maintainer's packaging requirement of 2026-11-15: one SKILL.md, no
 # .claude-plugin/ entry, at most 200 files).
 SKILL_ZIP_MAX_FILES = 200
@@ -264,6 +279,24 @@ def authoring_marker_tracked(root, marker_rel):
     return proc.returncode == 0 and bool(proc.stdout.strip(b"\x00"))
 
 
+def _authoring_scope(root, what="pack version alignment"):
+    """True when root is the pack authoring tree (it carries the authoring marker, gen_hooks.authoring_tree),
+    False for any other tree (an adopter's). A marker that is absent on disk but tracked in the tree's git index
+    (authoring_marker_tracked) is the authoring repository with its marker deleted, never an adopter tree:
+    ValueError (exit 2) naming the restore, with what naming the rule that cannot be evaluated. The residual
+    resolve_pack_version discloses (no usable git, or the marker also untracked) applies here too."""
+    # Lazy by design: gen_hooks imports this module at load, so the marker reader is imported at call time.
+    import gen_hooks  # noqa: PLC0415
+    if gen_hooks.authoring_tree(root):
+        return True
+    if authoring_marker_tracked(root, gen_hooks.AUTHORING_MARKER_REL):
+        raise ValueError("{1} cannot be evaluated: the authoring marker {0} is tracked in "
+                         "this tree's git index but absent on disk, so this is the authoring repository with "
+                         "its marker deleted, never an adopter tree; restore it (git checkout -- {0}) and "
+                         "rerun; fail-closed".format(gen_hooks.AUTHORING_MARKER_REL, what))
+    return False
+
+
 def resolve_pack_version(root, root_fd=None):
     """(pack_version, source) for the tree at root when the component/pack alignment rule (pack_alignment_problem)
     applies to it, else None. The rule is a release-time rule of the pack authoring repository: it applies only
@@ -294,14 +327,7 @@ def resolve_pack_version(root, root_fd=None):
             return resolve_pack_version(root, own_fd)
         finally:
             os.close(own_fd)
-    # Lazy by design: gen_hooks imports this module at load, so the marker reader is imported at call time.
-    import gen_hooks  # noqa: PLC0415
-    if not gen_hooks.authoring_tree(root):
-        if authoring_marker_tracked(root, gen_hooks.AUTHORING_MARKER_REL):
-            raise ValueError("pack version alignment cannot be evaluated: the authoring marker {0} is tracked in "
-                             "this tree's git index but absent on disk, so this is the authoring repository with "
-                             "its marker deleted, never an adopter tree; restore it (git checkout -- {0}) and "
-                             "rerun; fail-closed".format(gen_hooks.AUTHORING_MARKER_REL))
+    if not _authoring_scope(root):
         return None
     raw = _read_output(root_fd, root, root.joinpath(*PACK_VERSION_PARTS), False, single_link=True,
                        is_input=True, max_bytes=PACK_VERSION_MAX_BYTES)
@@ -823,11 +849,71 @@ def _remove_hint(rel_posix):
     return "remove it with git rm {0} if tracked, or rm {0} if untracked".format(rel_posix)
 
 
-def latest_only_problems(root_fd, current_versioned, require_current, root=None):
+def _pin_sort_key(name):
+    """The order a pin map's keys are judged and reported in: str keys first in their own order, then any other
+    key by its repr, so keys of mixed types sort without a TypeError and a malformed map is reported (exit 2)."""
+    return (0, name, "") if isinstance(name, str) else (1, "", repr(name))
+
+
+def _pin_map_problems(map_name, pins):
+    """The malformed entries of a pin map (RETAINED_DOWNLOADS or PUBLISHED_CURRENT), as messages: a key that is
+    not a versioned skill zip name in the aiqt-skill- spelling or that name plus '.sha256' (_PIN_KEY; the earlier
+    bare aiqt-<version>.zip spelling is not admitted), or a value that is not 64 lowercase hex characters."""
+    problems = []
+    for name in sorted(pins, key=_pin_sort_key):
+        if not isinstance(name, str) or _PIN_KEY.fullmatch(name) is None:
+            problems.append("{} key {!r} is not a versioned skill zip name (aiqt-skill-<version>.zip or "
+                            "aiqt-skill-flat-<version>.zip) or its .sha256 file".format(map_name, name))
+        elif not isinstance(pins[name], str) or _PIN_HEX.fullmatch(pins[name]) is None:
+            problems.append("{} pin for {} is not 64 lowercase hex characters".format(map_name, name))
+    return problems
+
+
+def _retained_sha256(dfd, fn, rel):
+    """The sha256 hex digest of the retained archive fn, opened relative to the site/downloads descriptor dfd with
+    O_NOFOLLOW and O_NONBLOCK and fstat-verified a regular file before it is read, so an entry that became a
+    symlink or a non-regular file after the scan's lstat is refused (OSError, exit 2), never read through. Read
+    in chunks. Any other failure to open or read it is an OSError (exit 2) naming rel as a retained archive
+    pinned in RETAINED_DOWNLOADS (_retained_read_error)."""
+    try:
+        fd = os.open(fn, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise _refusal(rel, rel, "regular file") from exc
+        raise _retained_read_error(rel, exc) from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise _refusal(rel, rel, "regular file")
+        digest = hashlib.sha256()
+        try:
+            while True:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        except OSError as exc:
+            raise _retained_read_error(rel, exc) from exc
+    finally:
+        os.close(fd)
+    return digest.hexdigest()
+
+
+def _retained_read_error(rel, exc):
+    """The OSError (exit 2) for a retained archive at rel that cannot be opened or read: it names rel, says the
+    file is pinned in RETAINED_DOWNLOADS so its digest cannot be checked, and carries the system's reason."""
+    return OSError(exc.errno, "cannot read the retained archive {} pinned in RETAINED_DOWNLOADS ({}), so its "
+                   "digest cannot be checked; make it readable or restore the published file, and "
+                   "rerun".format(rel, exc.strerror or exc))
+
+
+def latest_only_problems(root_fd, current_versioned, require_current, root=None, *, authoring,
+                         retained_problems=None):
     """Latest-only plus ALLOW-LIST scan of the top level of site/downloads, opened from
     the run's root descriptor by _open_dir_fd and judged by lstat relative to it, never following a link. The
     only entries permitted are this generator's declared outputs (the instructions file, the alias
-    aiqt-skill.zip, and current_versioned), each a regular file, the sibling owners' declared top-level
+    aiqt-skill.zip, and current_versioned), each a regular file, the retained archives (RETAINED_DOWNLOADS), each
+    a regular file whose sha256 equals its pin (opened relative to the directory descriptor without following a
+    link; another digest is a problem in every tree), the sibling owners' declared top-level
     outputs (_sibling_downloads_outputs, read from their own tables), the files the plugin release builder
     writes for the releases changelog.toml records (_release_builder_downloads, by the builder's own rule;
     read only when an entry no other rule admits is present, and only with root given), each a regular file,
@@ -838,11 +924,25 @@ def latest_only_problems(root_fd, current_versioned, require_current, root=None)
     name included), a stale versioned zip checksum file (is_versioned_sha), an undeclared name (a backup,
     a leftover temporary file, a case or separator variant, an unrelated file), or a symlink, directory or
     special file. require_current adds a missing current versioned zip as a problem (--check; a normal run
-    writes it). Returns a list of messages, empty when clean; an unreadable dir raises OSError (exit 2)."""
+    writes it). authoring (keyword, required; the caller's _authoring_scope) adds each absent retained archive as
+    a problem; outside the authoring tree an absent one is not judged. A RETAINED_DOWNLOADS key that is also one of
+    this generator's current outputs here, or a malformed entry (_pin_map_problems), raises ValueError (exit 2 in
+    both modes) in every tree. Returns a list of messages, empty when clean; an unreadable dir raises OSError
+    (exit 2). retained_problems (keyword, optional), when a list, also receives each message about a retained
+    archive's bytes or absence (the ones whose repair is a restore, never a removal)."""
+    retained = dict(RETAINED_DOWNLOADS)
+    overlap = sorted(set(retained) & {INSTRUCTIONS_PARTS[-1], ZIP_PARTS[-1], current_versioned})
+    if overlap:
+        raise ValueError("RETAINED_DOWNLOADS names {} as a retained archive, but it is a current output of this "
+                         "generator; a name is either current or retained, never both".format(", ".join(overlap)))
+    malformed = _pin_map_problems("RETAINED_DOWNLOADS", retained)
+    if malformed:
+        raise ValueError("; ".join(malformed))
     problems = []
     dl_rel = "/".join(ZIP_PARTS[:-1])
     dfd = _open_dir_fd(root_fd, ZIP_PARTS[:-1], dl_rel)
     current_present = False
+    retained_seen = set()
     if dfd is not None:
         try:
             alias = ZIP_PARTS[-1]
@@ -856,6 +956,8 @@ def latest_only_problems(root_fd, current_versioned, require_current, root=None)
                     st = os.lstat(fn, dir_fd=dfd)
                 except FileNotFoundError:  # vanished between listdir and lstat: nothing there to judge
                     continue
+                if fn in retained:
+                    retained_seen.add(fn)
                 if fn == reserved_name:
                     if not stat.S_ISDIR(st.st_mode):
                         raise OSError("refusing {}: it is a symlink or not a directory, so the generated tree "
@@ -865,6 +967,14 @@ def latest_only_problems(root_fd, current_versioned, require_current, root=None)
                 if not stat.S_ISREG(st.st_mode):
                     problems.append("{} is a symlink, directory or special file, not a regular file (refused; "
                                     "{})".format(fn, _remove_hint(rel)))
+                elif fn in retained:
+                    got = _retained_sha256(dfd, fn, rel)
+                    if got != retained[fn]:
+                        problems.append("retained archive {} is not the pinned sha256 (RETAINED_DOWNLOADS pins {}, "
+                                        "found {}): a published archive keeps its bytes; restore the published "
+                                        "file".format(fn, retained[fn], got))
+                        if retained_problems is not None:
+                            retained_problems.append(problems[-1])
                 elif fn in allowed:
                     current_present = current_present or fn == current_versioned
                     continue
@@ -894,6 +1004,12 @@ def latest_only_problems(root_fd, current_versioned, require_current, root=None)
                     current_present = True  # present but refused above: named there, not as missing
         finally:
             os.close(dfd)
+    if authoring:
+        for fn in sorted(set(retained) - retained_seen):
+            problems.append("retained archive {} is missing (RETAINED_DOWNLOADS pins it at {}): the authoring tree "
+                            "keeps every retained archive; restore the published file".format(fn, retained[fn]))
+            if retained_problems is not None:
+                retained_problems.append(problems[-1])
     if require_current and not current_present:
         problems.append("the current versioned zip {} is missing (found 0; run tools/gen_skill.py)".format(
             current_versioned))
@@ -1292,7 +1408,48 @@ def build_outputs(root, root_fd=None):
         raise ValueError("the skill-only zip breaks its upload shape: {}".format("; ".join(shape)))
     binary = [(root.joinpath(*ZIP_PARTS), zip_bytes),
               (root.joinpath(*ZIP_VERSIONED_PARTS), zip_bytes)]
+    # Published-bytes pin (published_pin_problems), in the authoring tree only, before anything is written: a
+    # build that would change a published current output, a pin for a name that is no current output, or a name
+    # pinned in both maps is exit 2 in both modes. Not consulted while PUBLISHED_CURRENT is empty.
+    _published_pin_gate(root, standalone + binary)
     return reserved_map, standalone, binary
+
+
+def _published_pin_gate(root, outputs):
+    """Apply published_pin_problems to outputs in the authoring tree only (_authoring_scope), raising ValueError
+    (exit 2 in both modes) when any pin does not hold. Not consulted while PUBLISHED_CURRENT is empty. build_outputs
+    calls it with what it built, and run_gen with no outputs when the corpus is absent, so there every pinned key
+    is no current output."""
+    if PUBLISHED_CURRENT and _authoring_scope(root, "the published skill output pins"):
+        pinned = published_pin_problems(outputs)
+        if pinned:
+            raise ValueError("published pin: {}".format("; ".join(pinned)))
+
+
+def published_pin_problems(outputs):
+    """The PUBLISHED_CURRENT refusals for outputs, the [(path, content)] site/downloads outputs build_outputs
+    formed (content is text, hashed as its UTF-8 bytes as _write_output writes it, or bytes), as messages: a
+    malformed entry (_pin_map_problems); a key also in RETAINED_DOWNLOADS; a key that is no output's basename
+    (move it to RETAINED_DOWNLOADS); and a key whose built sha256 differs from its pin. Empty when every pin
+    holds. The caller applies it in the authoring tree only."""
+    problems = _pin_map_problems("PUBLISHED_CURRENT", PUBLISHED_CURRENT)
+    built = {}
+    for path, content in outputs:
+        blob = content if isinstance(content, bytes) else content.encode("utf-8")
+        built[Path(path).name] = hashlib.sha256(blob).hexdigest()
+    for name in sorted(PUBLISHED_CURRENT, key=_pin_sort_key):
+        pin = PUBLISHED_CURRENT[name]
+        if name in RETAINED_DOWNLOADS:
+            problems.append("{} is pinned in both PUBLISHED_CURRENT and RETAINED_DOWNLOADS; a published name is "
+                            "either current or retained, never both".format(name))
+        elif name not in built:
+            problems.append("{} is pinned as published but is no longer a current output: move it to "
+                            "RETAINED_DOWNLOADS".format(name))
+        elif built[name] != pin:
+            problems.append("published skill output {} would change (pinned {}, built {}): a change to a declared "
+                            "source of a published skill zip needs a skill version bump first (RELEASING.md's "
+                            "version bump checklist, spot a)".format(name, pin, built[name]))
+    return problems
 
 
 def skill_zip_shape_problems(blob):
@@ -1444,6 +1601,8 @@ def run_gen(root, check):
             reserved_map, standalone, binary = build_outputs(root, root_fd)
         else:
             reserved_map, standalone, binary = {}, [], []
+            # Nothing is built, so in the authoring tree every PUBLISHED_CURRENT key is no current output (exit 2).
+            _published_pin_gate(root, [])
     except (ValueError, OSError) as exc:
         if root_fd is not None:
             os.close(root_fd)
@@ -1458,10 +1617,22 @@ def run_gen(root, check):
         # remove (git rm if tracked, rm if untracked). On --check that (or a missing current copy) is drift
         # (exit 1); a normal run fails closed (exit 2) before touching any output. An extra entry is not an
         # output, so the byte comparison below never sees it: this scan is the only detection for it.
-        problems = latest_only_problems(root_fd, ZIP_VERSIONED_PARTS[-1], check and bool(binary), root)
+        # The retained-archive pins (RETAINED_DOWNLOADS) are judged in the same scan; an absent retained archive is
+        # a problem in the authoring tree only (_authoring_scope, consulted only while the map is not empty). A
+        # malformed map, or a retained name that is a current output, is exit 2 in both modes. A retained archive
+        # named for its bytes or its absence is to be restored, never removed, and --check's last line says so.
+        retained_named = []
+        try:
+            authoring = bool(RETAINED_DOWNLOADS) and _authoring_scope(root, "the retained download pins")
+            problems = latest_only_problems(root_fd, ZIP_VERSIONED_PARTS[-1], check and bool(binary), root,
+                                            authoring=authoring, retained_problems=retained_named)
+        except ValueError as exc:
+            print("error: {}".format(exc))
+            return 2
         if problems:
             msg = ("latest-only: expected exactly one versioned skill zip under site/downloads, {} (the "
-                   "declared skill version), beside {} and the other declared outputs: {}".format(
+                   "declared skill version), beside {}, the retained archives pinned in RETAINED_DOWNLOADS "
+                   "and the other declared outputs: {}".format(
                        ZIP_VERSIONED_PARTS[-1], ZIP_PARTS[-1], "; ".join(problems)))
             if not check:
                 print("error: " + msg)
@@ -1469,7 +1640,14 @@ def run_gen(root, check):
             # --check reports this alone (exit 1) before reading any output, so a link at an output name
             # is named here rather than surfacing as the read refusal below.
             print("drift: " + msg)
-            print("remove each named entry (git rm if tracked, rm if untracked), then run tools/gen_skill.py")
+            if not retained_named:
+                print("remove each named entry (git rm if tracked, rm if untracked), then run tools/gen_skill.py")
+            elif len(retained_named) == len(problems):
+                print("restore each retained archive named above from its published file (never remove it), then "
+                      "run tools/gen_skill.py")
+            else:
+                print("restore each retained archive named above from its published file (never remove it); for "
+                      "each other named entry follow its own instruction, then run tools/gen_skill.py")
             return 1
         # Orphan scan over the reserved subtree ONLY (it is 100% generated), also BEFORE any write. An entry
         # with no backing output (a stale SKILL.md, a leftover temporary file, a references/ directory or
@@ -2340,7 +2518,193 @@ def _plugin_copy_failures(tmp, good_src, capture, contract_root):
     return ["[{}] {}".format(contract_root, failure) for failure in failures]
 
 
+def _pin_failures(tmp, good_src, capture):
+    """Self-test case 8c: the retained-archive pins (RETAINED_DOWNLOADS, judged by latest_only_problems) and the
+    published-bytes pins (PUBLISHED_CURRENT, judged by published_pin_problems in build_outputs). Each fixture is
+    generated clean with both maps as this case finds them (self_test_main's empty swap-ins, never the shipped
+    maps), then the maps (and, for the body-change rows, render_skill) are swapped in this process for the row
+    and restored to those empty maps after it. Rows: a retained archive with its pinned bytes
+    passes (exit 0); flipped bytes are --check 1 and a normal run 2 naming 'not the pinned sha256', file kept;
+    absent, it is --check 1 and a normal run 2 in the authoring tree and exit 0 in an adopter tree; a symlink at
+    the retained name (to a file holding the pinned bytes) is refused as not a regular file; a retained name equal
+    to the current versioned zip, a bare aiqt-<version>.zip key and a malformed pin are exit 2 in both modes; a
+    published pin at the built digest passes; a body change under that pin is exit 2 in both modes naming the zip
+    and 'skill version bump' with the zip on disk unchanged, and exit 0 in an adopter tree; a published pin for a
+    name that is no current output is exit 2 naming 'move it to RETAINED_DOWNLOADS'; a name in both maps is exit 2
+    naming both maps. Further rows: --check's last line for a flipped or absent retained archive says to restore
+    it and never to remove each named entry; keys of mixed types in either map are exit 2 in both modes
+    naming the bad key, never a TypeError; an unreadable retained archive is exit 2 in both modes naming its path
+    as pinned in RETAINED_DOWNLOADS (skipped where the process can read a mode-0 file); _retained_sha256 refuses a
+    symlink and a FIFO at the retained name (as after the scan's lstat), without blocking; and in an authoring
+    tree whose corpus is absent a published pin is exit 2 in both modes naming 'no longer a current output' (exit 0
+    in an adopter tree)."""
+    import shutil
+    failures = []
+    g = globals()
+    real_retained, real_published, real_render = g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"], g["render_skill"]
+    kept = versioned_zip_basename("0.9.0")
+    kept_bytes = b"self-test retained archive bytes\n"
+    kept_pin = hashlib.sha256(kept_bytes).hexdigest()
+    current = ZIP_VERSIONED_PARTS[-1]
+
+    def fixture(label, adopter=False):
+        fx = tmp / ("pins-" + label)
+        fx.mkdir()
+        _write_fixture(fx, good_src)
+        if adopter:
+            (fx / ".aiqt" / "authoring.toml").unlink()
+        code, out = capture(fx, False)
+        if code != 0:
+            failures.append("8c {}: the clean first generate expected exit 0, got {}\n{}".format(label, code, out))
+        return fx
+
+    def expect(label, fx, wants, phrases=(), absent=()):
+        for chk, want in wants:
+            try:
+                code, out = capture(fx, chk)
+            except Exception as exc:  # a TypeError or other raise is a failed row, never a crashed self-test
+                code, out = "raised {}".format(type(exc).__name__), str(exc)
+            if code != want or any(p not in out for p in phrases) or any(p in out for p in absent):
+                failures.append("8c {} ({}): expected exit {} naming {!r} and not {!r}, got {}\n{}".format(
+                    label, "--check" if chk else "generate", want, list(phrases), list(absent), code, out))
+
+    def patched_render(data):
+        return real_render(data) + "\nself-test body change\n"
+
+    try:
+        fx = fixture("authoring")
+        dl = fx.joinpath(*ZIP_PARTS[:-1])
+        entry = dl / kept
+        entry.write_bytes(kept_bytes)
+        g["RETAINED_DOWNLOADS"] = {kept: kept_pin}
+        expect("retained present with its pinned bytes", fx, ((False, 0), (True, 0)))
+        flipped = bytes([kept_bytes[0] ^ 0x01]) + kept_bytes[1:]
+        entry.write_bytes(flipped)
+        expect("retained byte-flipped", fx, ((True, 1), (False, 2)),
+               ("retained archive {} is not the pinned sha256".format(kept),))
+        restore_line = "restore each retained archive named above from its published file (never remove it)"
+        remove_line = "remove each named entry (git rm if tracked"
+        expect("retained byte-flipped, the --check repair line", fx, ((True, 1),), (restore_line,), (remove_line,))
+        if entry.read_bytes() != flipped:
+            failures.append("8c retained byte-flipped: the file must be kept byte for byte, never rewritten")
+        entry.unlink()
+        expect("retained missing, authoring tree", fx, ((True, 1), (False, 2)),
+               ("retained archive {} is missing".format(kept),))
+        expect("retained missing, the --check repair line", fx, ((True, 1),), (restore_line,), (remove_line,))
+        holder = fx / "retained-copy.bin"
+        holder.write_bytes(kept_bytes)
+        os.symlink(str(holder), str(entry))
+        expect("retained name is a symlink", fx, ((True, 1), (False, 2)), (kept, "not a regular file"))
+        entry.unlink()
+        entry.write_bytes(kept_bytes)
+        os.chmod(str(entry), 0)
+        try:
+            if not os.access(str(entry), os.R_OK):  # a process that reads a mode-0 file (root) skips this row
+                expect("retained archive unreadable", fx, ((True, 2), (False, 2)),
+                       ("cannot read the retained archive {}/{} pinned in RETAINED_DOWNLOADS".format(
+                           "/".join(ZIP_PARTS[:-1]), kept),))
+        finally:
+            os.chmod(str(entry), 0o644)
+        entry.unlink()
+        # _retained_sha256 itself, on what a swap after the scan's lstat would leave at the name: a symlink (to a
+        # file with the pinned bytes) and a FIFO with no writer are each refused as not a regular file, unread.
+        probe = fx / "retained-probe"
+        probe.mkdir()
+        os.symlink(str(holder), str(probe / kept))
+        os.mkfifo(str(probe / "fifo.zip"))
+        pfd = os.open(str(probe), os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for name, what in ((kept, "symlink"), ("fifo.zip", "FIFO")):
+                try:
+                    got = _retained_sha256(pfd, name, "retained-probe/" + name)
+                    failures.append("8c _retained_sha256 on a {} must refuse it as not a regular file, never read "
+                                    "it; got digest {}".format(what, got))
+                except OSError as exc:
+                    if "not a regular file" not in str(exc):
+                        failures.append("8c _retained_sha256 on a {} must be refused as not a regular file, got "
+                                        "{}".format(what, exc))
+        finally:
+            os.close(pfd)
+        g["RETAINED_DOWNLOADS"] = {kept: kept_pin, 7: kept_pin}
+        expect("retained keys of mixed types", fx, ((True, 2), (False, 2)),
+               ("RETAINED_DOWNLOADS key 7 is not a versioned skill zip name",))
+        g["RETAINED_DOWNLOADS"] = real_retained
+        built = hashlib.sha256(fx.joinpath(*ZIP_VERSIONED_PARTS).read_bytes()).hexdigest()
+        g["RETAINED_DOWNLOADS"] = {current: built}
+        expect("retained name equal to the current versioned zip", fx, ((True, 2), (False, 2)),
+               ("RETAINED_DOWNLOADS names {} as a retained archive, but it is a current output".format(current),))
+        g["RETAINED_DOWNLOADS"] = {"aiqt-0.9.0.zip": kept_pin}
+        expect("retained bare-spelling key", fx, ((True, 2), (False, 2)),
+               ("RETAINED_DOWNLOADS key 'aiqt-0.9.0.zip' is not a versioned skill zip name",))
+        g["RETAINED_DOWNLOADS"] = {kept: kept_pin.upper()}
+        expect("retained malformed pin", fx, ((True, 2), (False, 2)),
+               ("RETAINED_DOWNLOADS pin for {} is not 64 lowercase hex".format(kept),))
+        g["RETAINED_DOWNLOADS"] = real_retained
+
+        g["PUBLISHED_CURRENT"] = {current: built}
+        expect("published pin at the built digest", fx, ((False, 0), (True, 0)))
+        before = fx.joinpath(*ZIP_VERSIONED_PARTS).read_bytes()
+        g["render_skill"] = patched_render
+        expect("published pin, body changed", fx, ((False, 2), (True, 2)),
+               ("published skill output {} would change".format(current), "skill version bump"))
+        g["render_skill"] = real_render
+        if fx.joinpath(*ZIP_VERSIONED_PARTS).read_bytes() != before:
+            failures.append("8c published pin, body changed: the refused run must leave the zip on disk unchanged")
+        g["PUBLISHED_CURRENT"] = {kept: kept_pin}
+        expect("published pin for a name that is no current output", fx, ((False, 2), (True, 2)),
+               ("{} is pinned as published but is no longer a current output: move it to "
+                "RETAINED_DOWNLOADS".format(kept),))
+        g["PUBLISHED_CURRENT"] = {current: built}
+        g["RETAINED_DOWNLOADS"] = {current: built}
+        expect("the same name in both maps", fx, ((False, 2), (True, 2)),
+               ("{} is pinned in both PUBLISHED_CURRENT and RETAINED_DOWNLOADS".format(current),))
+        g["PUBLISHED_CURRENT"], g["RETAINED_DOWNLOADS"] = real_published, real_retained
+        g["PUBLISHED_CURRENT"] = {current: built, 7: built}
+        expect("published keys of mixed types", fx, ((False, 2), (True, 2)),
+               ("PUBLISHED_CURRENT key 7 is not a versioned skill zip name",))
+        g["PUBLISHED_CURRENT"] = real_published
+
+        # An authoring tree whose corpus is absent builds nothing, so a published pin names no current output.
+        for label, adopter, want in (("authoring tree", False, 2), ("adopter tree", True, 0)):
+            nc = tmp / ("pins-no-corpus-" + label.split()[0])
+            nc.mkdir()
+            _write_fixture(nc, good_src)
+            if adopter:
+                (nc / ".aiqt" / "authoring.toml").unlink()
+            shutil.rmtree(str(nc.joinpath(*CORPUS_PARTS)))
+            g["PUBLISHED_CURRENT"] = {current: built}
+            expect("published pin, corpus absent, " + label, nc, ((False, want), (True, want)),
+                   ("{} is pinned as published but is no longer a current output".format(current),) if want else ())
+            g["PUBLISHED_CURRENT"] = real_published
+
+        ad = fixture("adopter", adopter=True)
+        g["RETAINED_DOWNLOADS"] = {kept: kept_pin}
+        expect("retained missing, adopter tree", ad, ((True, 0), (False, 0)))
+        g["RETAINED_DOWNLOADS"] = real_retained
+        g["PUBLISHED_CURRENT"] = {current: built}
+        g["render_skill"] = patched_render
+        expect("published pin, body changed, adopter tree", ad, ((False, 0), (True, 0)))
+    finally:
+        g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"], g["render_skill"] = (
+            real_retained, real_published, real_render)
+    return failures
+
+
 def self_test_main():
+    """The --self-test entry. Every fixture runs with both pin maps (RETAINED_DOWNLOADS, PUBLISHED_CURRENT)
+    swapped in this process for fresh empty maps, so no fixture inherits the shipped pins; the rows that test
+    the pins (case 8c, _pin_failures) swap in their own maps. The shipped maps are restored after the run and
+    never edited."""
+    g = globals()
+    shipped_pins = (g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"])
+    g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"] = {}, {}
+    try:
+        return _self_test_body(shipped_pins)
+    finally:
+        g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"] = shipped_pins
+
+
+def _self_test_body(shipped_pins):
     import io
     import shutil
     import signal
@@ -2354,7 +2718,15 @@ def self_test_main():
     good_src = _SKILL_SRC.replace("__ZIPVER__", zip_versioned_version())
     bad_src = good_src.replace("[secres]\n", "[nosuch9]\n")
 
+    # Pin isolation probe: each generate through capture notes a fixture that sees a shipped pin map object, or
+    # a non-empty map outside case 8c's own rows (pin_rows), in pin_leaks.
+    pin_rows, pin_leaks, pin_runs = [], [], []
+
     def capture(root, check):
+        pin_runs.append(root.name)
+        if (RETAINED_DOWNLOADS is shipped_pins[0] or PUBLISHED_CURRENT is shipped_pins[1]
+                or (not pin_rows and (RETAINED_DOWNLOADS or PUBLISHED_CURRENT))):
+            pin_leaks.append(root.name)
         buf = io.StringIO()
         with redirect_stdout(buf):
             code = run_gen(root, check)
@@ -4046,8 +4418,22 @@ def self_test_main():
         leftover_dir = tmp / "plugcase-leftover"
         leftover_dir.mkdir()
         failures.extend(_retired_skills_leftover_failures(leftover_dir, good_src, capture))
+        pins_dir = tmp / "pins"
+        pins_dir.mkdir()
+        pin_rows.append("8c")
+        try:
+            failures.extend(_pin_failures(pins_dir, good_src, capture))
+        finally:
+            pin_rows.pop()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    # Pin isolation (red when self_test_main runs the fixtures with the shipped maps): no generate above may see
+    # the shipped RETAINED_DOWNLOADS or PUBLISHED_CURRENT object, nor a non-empty map outside case 8c's rows.
+    if not pin_runs or pin_leaks:
+        failures.append("pin isolation: every self-test fixture must generate with both pin maps swapped for empty "
+                        "ones (only case 8c's rows swap in their own); {} of {} generates saw the shipped maps or "
+                        "a non-empty map, first fixtures: {}".format(len(pin_leaks), len(pin_runs),
+                                                                     sorted(set(pin_leaks))[:5]))
     # An unknown option is exit 2 with the usage line and runs nothing (red when main()'s guard is reverted):
     # gen_rules._argv_guard_failures drives main() with run_gen and repo_root stood in for, touching no file.
     from gen_rules import _argv_guard_failures
@@ -4114,7 +4500,19 @@ def self_test_main():
           "rendered zip breaks that shape is exit 2 in both modes with the zips on disk unchanged; a leftover "
           "plugin/aiqt-hooks/skills (the exact earlier copy, that copy with extra entries, an empty directory, a "
           "file, a symlink inside the root or dangling) is named for removal and never deleted (--check exit 1, a "
-          "normal run exit 2 writing nothing) and the run is clean once it is removed.")
+          "normal run exit 2 writing nothing) and the run is clean once it is removed; with the pin maps swapped "
+          "in process, a retained archive with its pinned bytes passes, flipped bytes are --check 1 and a normal "
+          "run 2 (kept), an absent one is --check 1 and a normal run 2 in the authoring tree and exit 0 in an "
+          "adopter tree, a symlink at its name is refused, and a retained name equal to the current zip, a bare "
+          "aiqt-<version>.zip key and a malformed pin are exit 2; a published pin at the built digest passes, a "
+          "body change under it is exit 2 in both modes with the zip unchanged (exit 0 in an adopter tree), and a "
+          "published pin for a name that is no current output or a name in both maps is exit 2; --check's last "
+          "line says to restore a flipped or absent retained archive, never to remove it; keys of mixed types in "
+          "either map, an unreadable retained archive (named with its path; not exercised where the run can read "
+          "a mode-0 file) and, in an authoring tree with no corpus, a published pin are exit 2 in both modes (an "
+          "adopter tree with no corpus passes); a symlink or FIFO reaching the retained reader is "
+          "refused unread; and every other fixture generates with both pin maps swapped for empty ones, never the "
+          "shipped maps.")
     return 0
 
 
