@@ -1,0 +1,1730 @@
+#!/usr/bin/env python3
+"""Brief carry-over lint (BRIEF-CARRYOVER-LINT): refuse a rendered worker brief that still carries a token of
+the brief it was copied from, and resolve every pin line it holds against a named checkout.
+
+  check_brief_carryover.py --old FILE --old-sha256 HEX --new FILE [--keep FILE] [--checkout DIR]
+      carry-over mode, for a brief copied from another: scan the new brief for tokens of the old one, and
+      resolve its pin lines
+  check_brief_carryover.py --pins-only --new FILE --checkout DIR
+      pin mode, for a brief drafted with no copy source: resolve its pin lines only
+  check_brief_carryover.py
+      validate this tool's own static tables; no brief is evaluated, no input is read and no git is run
+  check_brief_carryover.py --self-test [--execution-report ABS_PATH]
+      the self-test (suite brief-carryover-selftest)
+
+Exit: 0 clean (carry-over mode: no unkept carried token and every pin line resolved; pin mode: at least one
+pin line and every pin value resolved); 1 a carried token that no keep entry exempts (carry-over mode only);
+2 cannot evaluate (usage, an unreadable, missing, non-regular, oversized, non-UTF-8 or blank input, a copy
+source whose digest is not the recorded one, a bad keep file, any pin failure, an unexpected error). Exit 2
+takes precedence over exit 1; every HARD and INFO line found is still printed, except when the arguments, an
+input or the keep file stops the run first.
+
+Rules.
+  Copy-source binding: --old-sha256 is the SHA-256 the sender recorded when it made the copy; the --old bytes
+    must hash to it.
+  Tokens, read from every line of the old brief and every line of the new one (prose, code and fences alike):
+    FILE   a word (a run of characters other than space and tab) with quotes, backticks, "*", and a leading
+           "(", "[" or "<" stripped, the text after its first "=", one possessive "'s" stripped, one line
+           citation (":72", ":72-:74", backticked or with U+2013) stripped; its last path part must hold an
+           ASCII letter and either end in a short file suffix with a digit in the stem, or end in "-" and 3 or
+           more digits with a digit before that hyphen. Compared by that last part, exactly.
+    HEX    a bounded run of 7 to 40 or exactly 64 hex characters holding a digit and a letter a to f; two match
+           when one is a prefix of the other (case folded).
+    LINES  a number then "lines" (line counts), compared by value.
+    ROUND  a round, gate, plan, leg or fix noun and its number, an ordinal word or number before the noun, or
+           the joined plan-and-number shape; compared by noun and number.
+    PATH   an absolute path with a part holding a digit, starting a word or right after its first "="; a new
+           path that equals an old one or extends it by whole parts matches.
+  Keep file (carry-over mode): line 1 is "RENDER-SHA256: <the new brief's SHA-256>"; every later non-blank line
+    that does not start with "#" is CLASS<TAB>TOKEN<TAB>REASON<TAB>LINE. TOKEN is the class's key as written
+    above (a line count as its number alone, a round phrase as its noun, one space and its number), and LINE is
+    the exact raw text of a new-brief line. An entry exempts an occurrence only of its class, with its exact key,
+    on a line whose whole raw text is LINE. A malformed, duplicate or unused entry, or a LINE that is no line of
+    the new brief, is exit 2. Every kept occurrence prints an INFO line.
+  Pin lines (both modes): every line the existing lint's P3 reads as a pin, a pin label with a bad value or a
+    look-alike, every line its P9 reader reads or refuses as a hand-back base declaration, and every line that
+    opens with BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE once folded (NFKC, dashes read as "-",
+    case ignored) and once markup, backticks, table pipes, emphasis and whitespace are skipped. The tool's own
+    canonical pattern and label helper read the brief's decoded text, the text P3 reads. Only a column-zero
+    "<LABEL>: <value>" line, read with the same value by the reader its label has, is resolved; every other such
+    line is exit 2. BRIEF-PIN and REVIEWED HEAD take 7 to 40 or 64 lower-case hex digits and the resolved commit
+    must begin with the value; ORCH-RESULT-BASE takes P9's form and its equality test; REVIEW-PIN takes exactly
+    40 or 64 lower-case hex digits that equal the commit they resolve to. BRIEF-PIN lines agree with each other,
+    REVIEWED HEAD lines with the first BRIEF-PIN line (P3's own rules) and, with no BRIEF-PIN line, with each
+    other; ORCH-RESULT-BASE and REVIEW-PIN lines each agree with their first line. A pin line with no --checkout,
+    and in pin mode a brief with no canonical pin line, is exit 2. --checkout must be an absolute directory that
+    holds a ".git" entry and that git confirms as its own top level.
+
+Sender contract. Run the tool once for each rendered leg, on the exact bytes that are queued, after the last
+edit to them: the final per-family text, wrapper included, never the body before it is wrapped. --old is the
+earlier leg's final per-family text as it was sent, with the digest recorded when it was sent, before the new leg
+was copied from it. Use carry-over mode whenever the leg was copied from an earlier brief, and pin mode only for a
+leg drafted with no copy source. Write the keep file after the final bytes exist, entry by entry by hand with its
+own reason; never derive keep entries from this tool's HARD lines. A bare launch is not a lint: it evaluates no
+brief, and its OK line says so. Queue only on exit 0; exits 1 and 2, and any other status, stop the leg.
+
+Residual. In carry-over mode it compares two texts. It does not know which values are right for this run. It
+misses:
+- a stale token that is not in the brief passed as --old (copied from an older brief, typed from memory, or the
+  wrong old brief passed);
+- a stale fact restated in other words, a cardinal written as words (plan forty-seven), the ordinals first and
+  second, an all-digit or all-letter commit id, a token split across a line break, and a shape outside the five
+  classes;
+- among those shapes: a plural round noun followed by its number, a round noun joined to its number by a hyphen
+  or a "#", a file name in "_" emphasis, a file name or path glued to a character it does not strip (it strips
+  quotes, backticks, "*", "(", "[" and "<" before, and those and ".,;:)!?]>" after), and a bare worktree name
+  such as a hypothetical wt-demo-r4 that is neither an absolute path nor a file name; a token split across a line
+  break in one brief only is missed too;
+- for the two word classes, FILE and PATH, a token joined to the word before or after it by a space other than
+  space or tab (a no-break space, for example): the joined text is one word. Where the other brief writes the
+  token apart, it is missed. Where both briefs hold the same joined text, it is caught only if the joined word is
+  itself a file name the tool reads, as when a word is joined before a file name; a file name joined to the word
+  after it and a path joined to the word before it are missed even when both briefs hold them. HEX, LINES and
+  ROUND are bounded matches, not words, so such a space next to them does not hide them; but a round word joined
+  to its number that way, and a line count whose number and "lines" are joined that way, are missed, since those
+  classes need a space or tab inside the token. A path that holds a space is read only up to the space, and a
+  line count written with a malformed comma group is missed;
+- in the old brief, a token glued to another word by a line separator other than LF: the old brief is not read
+  with the new brief's reader, so such a separator is read as an ordinary character;
+- a token in the old brief that holds a format character inside code: the new brief is read with that character
+  removed and the old brief is not, so the two keys differ;
+- a claim made without reading the code, and a hand-merge regression.
+
+It over-refuses a legitimate value that equals the old one until it is kept. Standing text that holds a token in
+every run (a worktree path with a digit, a seed file name, a count such as 4 lines, a review pin that has not
+moved, or a shared name such as a hypothetical notes2026.md) is refused every time unless kept again. The old
+brief is the earlier leg's sent text, wrapper included, so standing wrapper text is refused the same way. Keeps
+are bound to one render, so this costs a fresh keep file for each rendered leg; that is the price of keeps that
+cannot be copied forward.
+
+Keep entries are trusted. Each names one exact line text, and every kept occurrence prints an INFO line. A reason
+can still be wrong, and this tool cannot tell an entry written by hand from one generated from its own HARD
+lines; the sender must never generate them. An entry covers every line that has exactly its text, so a kept line
+repeated word for word is kept wherever it stands. That includes a line whose text stands both in a fenced
+example and outside it. Two lines that differ only by a format character inside code are different lines for a
+keep. A keep token is written as the class's key: a line count as its number alone, a round phrase as its noun,
+one space and its number.
+
+The copy-source digest proves only that --old is the file whose digest the caller supplied. If the caller computes
+that digest from the same wrong file at lint time, it proves nothing.
+
+Pin mode (--pins-only) checks the pin lines only and scans for no carried token. The caller chooses the mode: a
+caller that runs pin mode on a brief that was in fact copied skips the carry-over scan, and nothing in this tool
+can tell. Pin mode on a brief with no pin line is exit 2, never a pass.
+
+The pin check proves that a value resolves, as a commit id, to a commit in the named checkout. It does not prove
+that this is the intended commit:
+- a short value that resolves to the wrong commit with the same prefix passes;
+- a wrong --checkout that happens to hold the commit passes;
+- a stale value that still names a commit in the checkout passes the pin check; only the carry-over scan, in
+  carry-over mode, finds it, and only when the old brief holds it.
+
+--checkout must be a directory that holds a .git entry and that git confirms as its own top level, so a
+subdirectory of a checkout, a directory whose .git entry git does not accept, and a bare repository are exit 2,
+whether or not the brief has a pin line.
+
+The pin reads are hermetic against system and global git configuration, not against the checkout's own. The one
+read that confirms --checkout as a top level is not: it keeps the caller's home, its configuration directory and
+its on-disk git configuration, so the caller's git configuration can change whether a checkout is confirmed.
+
+Only column-zero BRIEF-PIN:, REVIEWED HEAD:, REVIEW-PIN: and ORCH-RESULT-BASE: lines are resolved. Every other
+line that the existing lint's P3 or P9 reads as a pin, or that opens with one of those labels once folded and once
+its markup is skipped, is exit 2:
+- a bold or italic label, a list bullet, a numbered or heading marker, no colon, "=" for the colon, or text after
+  the value: P3 accepts each of these for its labels, and each is exit 2 here;
+- a pin value in upper-case hex: P3 reads it, and it is exit 2 here;
+- a REVIEW-PIN value that is not a full 40 or 64 hex id: no existing lint reads that label, so its rule is this
+  tool's own;
+- the four labels are compared with each other only where the existing lint compares them: REVIEWED HEAD with the
+  first BRIEF-PIN line (and, with none, with the other REVIEWED HEAD lines); BRIEF-PIN, REVIEW-PIN and
+  ORCH-RESULT-BASE are not compared with each other, and REVIEWED HEAD is not compared with REVIEW-PIN or
+  ORCH-RESULT-BASE;
+- a label spelt another way (BRIEF_PIN, Brief pin, REVIEW_PIN) is not read;
+- a new brief the existing lint's reader refuses (a carriage return or another line separator than LF, a format
+  character outside code, or text its shared declaration parser cannot read) is exit 2 here too.
+
+A pin line is read alone. A pin whose value is wrapped onto the next line is judged by the part on the pin line.
+For BRIEF-PIN and REVIEWED HEAD, if that part is 7 to 40 lower-case hex digits that resolve as a commit id and that
+the resolved commit begins with, the line passes and the rest of the value is not read, so a wrong full value
+wrapped after a correct short prefix passes. For REVIEW-PIN and ORCH-RESULT-BASE the part must itself be a full id
+equal to the commit it resolves to. A pin line left with no value is exit 2.
+
+After the first ORCH-RESULT-BASE line the existing lint's P9 reader refuses, no ORCH-RESULT-BASE line is resolved
+and the later ones get no verdict of their own from P9; the run is exit 2 either way.
+
+Exit 0 here does not mean the verifier delivery checker accepts the brief. That checker reads the same BRIEF-PIN
+with a narrower rule: exactly one line, a repeated identical line refused too, holding a full 40-hex id. This tool
+follows P3, which allows 7 to 40 or 64 hex digits and repeated agreeing lines, so such a brief passes here and is
+CANNOT_EVALUATE there. That checker reads no REVIEW-PIN line.
+
+It protects only briefs it is run on, on the bytes that are sent: the final text of each leg, wrapper included. No
+launcher in this repository calls it. Run alone, it is advisory; it blocks only where the sender refuses to send
+on exit 1 or 2.
+"""
+import sys
+
+if tuple(sys.version_info[:2]) < (3, 14):
+    import os
+    try:
+        sys.stderr.write(
+            "error: check_brief_carryover.py requires Python 3.14 or newer; this is Python %d.%d.%d (%s). "
+            "Nothing was run (cannot evaluate).\n"
+            % (tuple(sys.version_info[:3]) + (sys.executable or "unknown interpreter",)))
+        sys.stderr.flush()
+    except BaseException:
+        pass
+    os._exit(2)
+
+sys.dont_write_bytecode = True
+
+import contextlib
+import hashlib
+import io
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import unicodedata
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import check_brief_capability as cbc  # noqa: E402  (P3's and P9's readers, the brief reader, the git read)
+    import _selftest_exit_report  # noqa: E402,F401  (the execution report; unarmed, exit_with is sys.exit)
+    import _git_fixture_env  # noqa: E402,F401  (the self-test's fixture git lifecycle)
+    import check_mistakes_register  # noqa: E402  (confirmed_root, the checkout top-level confirmation)
+except Exception as _import_error:  # an import failure is never exit 1, which is kept for a carry-over
+    try:
+        sys.stderr.write("error: check_brief_carryover.py cannot import its sibling modules ({}: {}). Nothing was "
+                         "run (cannot evaluate).\n".format(type(_import_error).__name__, _import_error))
+        sys.stderr.flush()
+    except BaseException:
+        pass
+    os._exit(2)
+
+EXIT_OK, EXIT_REFUSE, EXIT_CANNOT_EVALUATE = cbc.EXIT_OK, cbc.EXIT_REFUSE, cbc.EXIT_CANNOT_EVALUATE
+MAX_BYTES = cbc.MAX_BYTES
+CannotEvaluate = cbc.CannotEvaluate
+NAME = "check_brief_carryover"
+CLASSES = ("FILE", "HEX", "LINES", "ROUND", "PATH")
+PIN_LABELS = ("BRIEF-PIN", "REVIEWED HEAD", "REVIEW-PIN", "ORCH-RESULT-BASE")
+VALUE_FLAGS = ("--old", "--old-sha256", "--new", "--keep", "--checkout")
+SHA256_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+RENDER_RE = re.compile(r"RENDER-SHA256: ([0-9a-f]{64})", re.ASCII)
+SHORT_PIN_RE = re.compile(r"[0-9a-f]{7,40}|[0-9a-f]{64}", re.ASCII)
+FULL_ID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}", re.ASCII)
+LINE_OF_RE = re.compile(r"line ([0-9]+):", re.ASCII)
+EXCERPT = 160
+
+# Token classes. Bounded: the character before is not in [A-Za-z0-9_-] and the character after is not in
+# [A-Za-z0-9_]. No pattern uses a word-character class; horizontal whitespace is written [ \t].
+HEX_RE = re.compile(r"(?<![A-Za-z0-9_-])([0-9A-Fa-f]{64}|[0-9A-Fa-f]{7,40})(?![A-Za-z0-9_])", re.ASCII)
+LINES_RE = re.compile(r"(?<![A-Za-z0-9_,.-])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)[ \t]+lines(?![A-Za-z0-9_])",
+                      re.ASCII | re.IGNORECASE)
+LINES_LOOSE_RE = re.compile(r"(?<![A-Za-z0-9_-])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)[ \t]+lines(?![A-Za-z0-9_])",
+                            re.ASCII | re.IGNORECASE)
+NOUNS = "round|gate|plan|legs|leg|fix"
+ROUND_RE = re.compile(r"(?<![A-Za-z0-9_-])(" + NOUNS + r")[ \t]+0*([0-9]+)(?![A-Za-z0-9_])",
+                      re.ASCII | re.IGNORECASE)
+ROUND_LOOSE_RE = re.compile(r"(" + NOUNS + r")[ \t]+0*([0-9]+)(?![A-Za-z0-9_])", re.ASCII | re.IGNORECASE)
+PLAN_JOINED_RE = re.compile(r"(?<![A-Za-z0-9_-])plan0*([0-9]+)(?![A-Za-z0-9_])", re.ASCII | re.IGNORECASE)
+_UNIT_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth")
+_TEENS = ("tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
+          "eighteenth", "nineteenth")
+_TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+_TENS_ORDINALS = ("twentieth", "thirtieth", "fortieth", "fiftieth", "sixtieth", "seventieth", "eightieth",
+                  "ninetieth")
+
+
+def _ordinal_words():
+    """{word: number} for the ordinal words third to ninety-ninth."""
+    words = {}
+    for number, word in enumerate(_UNIT_ORDINALS[2:], 3):
+        words[word] = number
+    for number, word in enumerate(_TEENS, 10):
+        words[word] = number
+    for index, tens in enumerate(_TENS):
+        words[_TENS_ORDINALS[index]] = 20 + 10 * index
+        for unit, word in enumerate(_UNIT_ORDINALS, 1):
+            words["{}-{}".format(tens, word)] = 20 + 10 * index + unit
+    return words
+
+
+ORDINAL_WORDS = _ordinal_words()
+ORDINAL_RE = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(sorted(ORDINAL_WORDS, key=len, reverse=True))
+                        + r"|[0-9]+(?:st|nd|rd|th))[ \t]+(round|gate|legs|leg|fix)(?![A-Za-z0-9_])",
+                        re.ASCII | re.IGNORECASE)
+SUFFIX_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,5}$", re.ASCII)
+SERIAL_STEM_RE = re.compile(r"[0-9].*-[0-9]{3,}$", re.ASCII)
+CITATION_RE = re.compile(r":[0-9]+(?:`?[-\N{EN DASH}]`?:?[0-9]+)?$", re.ASCII)
+LEAD_STRIP = "\"'`*\N{LEFT SINGLE QUOTATION MARK}\N{LEFT DOUBLE QUOTATION MARK}"
+TRAIL_STRIP = "\"'`*.,;:)!?\N{RIGHT SINGLE QUOTATION MARK}\N{RIGHT DOUBLE QUOTATION MARK}"
+ATTACHED_LEAD = "([<"
+ATTACHED_TRAIL = "]>"
+WORD_SPLIT_RE = re.compile(r"[ \t]+")
+# Keep tokens in each class's written key form.
+KEY_FORMS = {
+    "HEX": re.compile(r"(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])(?:[0-9a-f]{64}|[0-9a-f]{7,40})", re.ASCII),
+    "LINES": re.compile(r"0|[1-9][0-9]*", re.ASCII),
+    "ROUND": re.compile(r"(?:round|gate|plan|leg|fix) (?:0|[1-9][0-9]*)", re.ASCII),
+}
+
+# The mutation seams the self-test's revert cases switch off, one name per rule or composed decision.
+MUTATIONS = frozenset((
+    "file-class", "hex-class", "lines-class", "round-class", "path-class", "ordinal", "plan-joined",
+    "hex-prefix", "round-boundary", "lines-comma-boundary", "attached-strip", "citation-strip",
+    "possessive-strip", "emphasis-strip", "old-cr-strip", "keep", "keep-line-binding", "keep-exact-token",
+    "keep-raw-line", "keep-key-form", "render-binding", "old-digest", "blank-guard", "new-reader",
+    "pin-resolution", "pin-prefix-check", "pin-agreement", "reviewed-head-self-agreement", "review-pin-label",
+    "review-pin-agreement", "review-pin-form", "review-pin-equality", "result-base-equality", "result-base-p9",
+    "label-helper", "pin-fold", "legacy-pin-rule", "pinmode-require-pin", "pinmode-exclusive", "checkout-root",
+    "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded",
+))
+_DISABLED = frozenset()
+
+
+def _on(name):
+    return name not in _DISABLED
+
+
+# Seams bound at module level so the self-test can patch each one out.
+_resolve_revision = cbc.resolve_revision
+_confirmed_root = check_mistakes_register.confirmed_root
+_decode_brief = cbc.decode_brief
+
+
+def _read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read(MAX_BYTES + 1)
+
+
+def _scan_lines(new_lines, old_index, keep_entries, raw_lines):
+    """Seam for the scan of steps 5 and 6 (patched by the injected-exception case)."""
+    return _scan(new_lines, old_index, keep_entries, raw_lines)
+
+
+class Usage(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------------------------- inputs
+
+def _read_input(path, what):
+    """The bytes of one input: a regular file of at most MAX_BYTES, or CannotEvaluate."""
+    try:
+        info = os.stat(path)
+    except OSError as exc:
+        raise CannotEvaluate("{}: cannot be read ({})".format(what, type(exc).__name__))
+    if not stat.S_ISREG(info.st_mode):
+        raise CannotEvaluate("{}: not a regular file".format(what))
+    if info.st_size > MAX_BYTES:
+        raise CannotEvaluate("{}: larger than {} bytes".format(what, MAX_BYTES))
+    try:
+        data = _read_bytes(path)
+    except OSError as exc:
+        raise CannotEvaluate("{}: cannot be read ({})".format(what, type(exc).__name__))
+    if len(data) > MAX_BYTES:
+        raise CannotEvaluate("{}: larger than {} bytes".format(what, MAX_BYTES))
+    return data
+
+
+def _decode_plain(data, what):
+    """An old brief or keep file as strict UTF-8, refused when blank by the existing lint's own predicate."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CannotEvaluate("{}: not valid UTF-8 ({})".format(what, exc.reason))
+    if _on("blank-guard") and all(cbc._blank_character(ch) for ch in text):
+        raise CannotEvaluate("{}: blank".format(what))
+    return text
+
+
+def _old_lines(text):
+    """(line number, line) pairs split at LF, one trailing CR removed from each line."""
+    out = []
+    for number, line in enumerate(text.split("\n"), 1):
+        if _on("old-cr-strip") and line.endswith("\r"):
+            line = line[:-1]
+        out.append((number, line))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- tokens
+
+def _candidate(word):
+    """A word with its quotes, backticks, emphasis, attached brackets, "=" prefix, possessive and line
+    citation stripped, the text the FILE and PATH classes read."""
+    lead, trail = LEAD_STRIP, TRAIL_STRIP
+    if not _on("emphasis-strip"):
+        lead, trail = lead.replace("*", ""), trail.replace("*", "")
+    if _on("attached-strip"):
+        lead, trail = lead + ATTACHED_LEAD, trail + ATTACHED_TRAIL
+        if "=" in word:
+            word = word.split("=", 1)[1]
+    word = word.lstrip(lead).rstrip(trail)
+    if _on("possessive-strip"):
+        for tail in ("'s", "\N{RIGHT SINGLE QUOTATION MARK}s"):
+            if word.endswith(tail):
+                word = word[:-2].rstrip(trail)
+                break
+    if _on("citation-strip"):
+        match = CITATION_RE.search(word)
+        if match:
+            word = word[:match.start()].rstrip(trail)
+    return word
+
+
+def is_file_key(part):
+    """Whether one last path part is a FILE token: an ASCII letter and either a short suffix with a digit in
+    the stem, or a stem ending in "-" and 3 or more digits with a digit before that hyphen."""
+    if not part or not any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in part):
+        return False
+    suffix = SUFFIX_RE.search(part)
+    stem = part[:suffix.start()] if suffix else part
+    if suffix and any("0" <= ch <= "9" for ch in stem):
+        return True
+    return bool(SERIAL_STEM_RE.search(stem))
+
+
+def is_path_key(path):
+    return path.startswith("/") and any(any("0" <= ch <= "9" for ch in part) for part in path.split("/"))
+
+
+def line_tokens(line):
+    """[(class, key, written)] for every token of one line."""
+    out = []
+    for word in WORD_SPLIT_RE.split(line):
+        if not word:
+            continue
+        candidate = _candidate(word)
+        part = candidate.rsplit("/", 1)[-1]
+        if _on("file-class") and is_file_key(part):
+            out.append(("FILE", part, part))
+        if _on("path-class") and is_path_key(candidate):
+            out.append(("PATH", candidate, candidate))
+    if _on("hex-class"):
+        for match in HEX_RE.finditer(line):
+            run = match.group(1)
+            if any("0" <= ch <= "9" for ch in run) and any(ch in "abcdefABCDEF" for ch in run):
+                out.append(("HEX", run.lower(), run))
+    if _on("lines-class"):
+        for match in (LINES_RE if _on("lines-comma-boundary") else LINES_LOOSE_RE).finditer(line):
+            out.append(("LINES", str(int(match.group(1).replace(",", ""))), match.group(0)))
+    if _on("round-class"):
+        for match in (ROUND_RE if _on("round-boundary") else ROUND_LOOSE_RE).finditer(line):
+            noun = match.group(1).lower()
+            out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, int(match.group(2))),
+                        match.group(0)))
+        if _on("ordinal"):
+            for match in ORDINAL_RE.finditer(line):
+                word, noun = match.group(1).lower(), match.group(2).lower()
+                number = ORDINAL_WORDS.get(word)
+                if number is None:
+                    number = int(re.match(r"[0-9]+", word, re.ASCII).group(0))
+                out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, number), match.group(0)))
+        if _on("plan-joined"):
+            for match in PLAN_JOINED_RE.finditer(line):
+                out.append(("ROUND", "plan {}".format(int(match.group(1))), match.group(0)))
+    return out
+
+
+def _matches(cls, new_key, old_key):
+    if cls == "HEX":
+        if not _on("hex-prefix"):
+            return new_key == old_key
+        return new_key.startswith(old_key) or old_key.startswith(new_key)
+    if cls == "PATH":
+        return new_key == old_key or new_key.startswith(old_key.rstrip("/") + "/")
+    return new_key == old_key
+
+
+def _key_form_ok(cls, token):
+    if cls == "FILE":
+        return "/" not in token and not WORD_SPLIT_RE.search(token) and _candidate(token) == token \
+            and is_file_key(token)
+    if cls == "PATH":
+        return not WORD_SPLIT_RE.search(token) and _candidate(token) == token and is_path_key(token)
+    return bool(KEY_FORMS[cls].fullmatch(token))
+
+
+# ---------------------------------------------------------------------------------------------- keep file
+
+def _parse_keep(data, new_bytes, new_line_set):
+    """The keep entries, or CannotEvaluate."""
+    text = _decode_plain(data, "keep file")
+    if "\r" in text:
+        raise CannotEvaluate("keep file: a carriage return; only LF ends a line")
+    lines = text.split("\n")
+    header = RENDER_RE.fullmatch(lines[0])
+    if _on("render-binding") and (header is None
+                                  or header.group(1) != hashlib.sha256(new_bytes).hexdigest()):
+        raise CannotEvaluate("keep file is bound to another render (line 1 must be RENDER-SHA256: <the new "
+                             "brief's SHA-256>)")
+    entries, seen = [], set()
+    for number, line in enumerate(lines[1:], 2):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t", 3)
+        if len(parts) != 4 or parts[0] not in CLASSES:
+            raise CannotEvaluate("keep file line {}: not CLASS<TAB>TOKEN<TAB>REASON<TAB>LINE".format(number))
+        cls, token, reason, bound = parts
+        if not reason.strip():
+            raise CannotEvaluate("keep file line {}: empty reason".format(number))
+        if not _key_form_ok(cls, token):
+            raise CannotEvaluate("keep file line {}: {!r} is not a {} token in its written key form".format(
+                number, token, cls))
+        if (cls, token, bound) in seen:
+            raise CannotEvaluate("keep file line {}: duplicate entry".format(number))
+        seen.add((cls, token, bound))
+        if bound not in new_line_set:
+            raise CannotEvaluate("keep file line {}: its LINE is not the whole text of any new-brief "
+                                 "line".format(number))
+        entries.append({"cls": cls, "token": token, "reason": reason, "line": bound, "at": number, "used": 0})
+    return entries
+
+
+def _keep_for(entries, cls, key, written, bound_line):
+    for entry in entries:
+        if entry["cls"] != cls:
+            continue
+        if not _on("keep-key-form"):
+            same = entry["token"] == written
+        elif not _on("keep-exact-token") and cls == "HEX":
+            same = key.startswith(entry["token"]) or entry["token"].startswith(key)
+        else:
+            same = entry["token"] == key
+        if same and (not _on("keep-line-binding") or entry["line"] == bound_line):
+            return entry
+    return None
+
+
+# ---------------------------------------------------------------------------------------------- pins
+
+def label_opens(line, label, fold=True):
+    """Whether a line opens with label once folded (NFKC, every Pd dash read as -), after its markup
+    (MarkupEnds) and any backticks, table pipes, emphasis and whitespace, in any case as a whole word: no
+    letter, digit, _ or - right after it. near_result_base with the label as a parameter."""
+    if fold and _on("pin-fold") and not line.isascii():
+        line = "".join("-" if unicodedata.category(ch) in cbc.NEAR_PIN_DASHES else ch
+                       for ch in unicodedata.normalize(cbc.NEAR_PIN_FORM, line))
+    position = cbc.MarkupEnds(line)(0)
+    while position < len(line) and (line[position] in "`|*_" or line[position].isspace()):
+        position += 1
+    if label == "REVIEWED HEAD":
+        match = re.match(r"REVIEWED\s+HEAD", line[position:], re.IGNORECASE)
+        if match is None:
+            return False
+        end = position + match.end()
+    else:
+        end = position + len(label)
+        if line[position:end].upper() != label:
+            return False
+    return not (end < len(line) and (line[end].isalnum() or line[end] in "_-"))
+
+
+def _labels():
+    return tuple(label for label in PIN_LABELS if label != "REVIEW-PIN" or _on("review-pin-label"))
+
+
+def _canonical_re():
+    return re.compile(r"(" + "|".join(re.escape(label) for label in _labels()) + r"): ([^ \t]*)")
+
+
+class _Failures:
+    def __init__(self):
+        self.items = []
+
+    def add(self, line, message, order=0):
+        if not _on("pin-defer"):
+            raise CannotEvaluate(message if message.startswith("line ") or line is None
+                                 else "line {}: {}".format(line, message))
+        self.items.append((line, order, message))
+
+    def first(self):
+        if not self.items:
+            return None
+        line, _order, message = sorted(self.items, key=lambda item: (item[0] is None, item[0] or 0, item[1]))[0]
+        return message if message.startswith("line ") or line is None else "line {}: {}".format(line, message)
+
+
+def _p9(raw, failures):
+    """P9's declarations, or None once P9 has refused a line (recorded as a failure at that line)."""
+    try:
+        return cbc.result_base_declarations(raw)
+    except CannotEvaluate as exc:
+        if not _on("p9-raise-caught"):
+            raise
+        found = LINE_OF_RE.match(str(exc))
+        failures.add(int(found.group(1)) if found else 0, str(exc))
+        return None
+
+
+def _legacy_union(lines):
+    """The earlier pin-line reading: the canonical pattern plus a column-zero mixed-case look-alike."""
+    union = set()
+    for number, line in enumerate(lines, 1):
+        for label in _labels():
+            if line[:len(label)].upper() == label and line[len(label):len(label) + 1] == ":":
+                union.add(number)
+    return union
+
+
+def check_pins(text, raw, checkout, pins_only, failures):
+    """Step 4: find, check and resolve every pin line of the new brief. Returns the number of distinct pin
+    values resolved. Failures are recorded, not raised (unless the defer seam is off)."""
+    lines = text.split("\n")
+    reader_lines = lines if _on("label-readers-on-decoded") else raw.split("\n")
+    names = cbc.PreflightText(text, raw)
+    canonical = _canonical_re()
+    declarations = None
+    legacy = not _on("legacy-pin-rule")
+    if not legacy:
+        union = set(number for number, _ in names.pins) | set(names.bad_pins) | set(
+            number for number, _ in names.near_pins)
+        if _on("result-base-p9"):
+            declarations = _p9(raw, failures)
+        if _on("label-helper"):
+            for number, line in enumerate(reader_lines, 1):
+                if any(label_opens(line, label) for label in _labels()):
+                    union.add(number)
+    else:
+        union = _legacy_union(reader_lines)
+        if _on("result-base-p9"):
+            declarations = []
+    p3_pins = set(names.pins)
+    p9_values = set(declarations) if isinstance(declarations, list) else set()
+    pins, canonical_count = [], 0
+    for number in sorted(union):
+        line = reader_lines[number - 1] if number - 1 < len(reader_lines) else ""
+        match = canonical.fullmatch(line)
+        if match is None:
+            failures.add(number, "a pin line not in the form <LABEL>: <value>")
+            continue
+        canonical_count += 1
+        label, value = match.group(1), match.group(2)
+        if label in ("BRIEF-PIN", "REVIEWED HEAD") or (label == "ORCH-RESULT-BASE"
+                                                       and not _on("result-base-p9")):
+            if label != "ORCH-RESULT-BASE" and not legacy and (number, value) not in p3_pins:
+                failures.add(number, "a pin line not in the form <LABEL>: <value>")
+                continue
+            if not SHORT_PIN_RE.fullmatch(value):
+                failures.add(number, "the {} value {!r} is not 7 to 40 or 64 lower-case hex digits".format(
+                    label, value[:80]))
+                continue
+            pins.append((number, label, value, "prefix"))
+        elif label == "ORCH-RESULT-BASE":
+            if declarations is None:
+                continue  # P9 has refused an earlier line: no result-base line is resolved
+            if not legacy and (number, value) not in p9_values:
+                failures.add(number, "a pin line not in the form <LABEL>: <value>")
+                continue
+            pins.append((number, label, value, "equal" if _on("result-base-equality") else "prefix"))
+        else:
+            if _on("review-pin-form"):
+                if not FULL_ID_RE.fullmatch(value):
+                    failures.add(number, "the REVIEW-PIN value {!r} is not a full 40 or 64 hex id".format(
+                        value[:80]))
+                    continue
+                pins.append((number, label, value, "equal" if _on("review-pin-equality") else "prefix"))
+            else:
+                if not SHORT_PIN_RE.fullmatch(value):
+                    failures.add(number, "the REVIEW-PIN value {!r} is not 7 to 40 or 64 lower-case hex "
+                                         "digits".format(value[:80]))
+                    continue
+                pins.append((number, label, value, "prefix"))
+    if _on("pin-agreement") and not legacy:
+        for conflict in (cbc.brief_pin_conflict(names), cbc.reviewed_head_conflict(names)):
+            if conflict is not None:
+                failures.add(conflict[2], "the {} value {} does not agree with the BRIEF-PIN value {} on line "
+                                          "{}".format(conflict[3], conflict[4], conflict[1], conflict[0]))
+    if _on("reviewed-head-self-agreement") and not legacy and not names.brief_pins and names.reviewed_heads:
+        first_line, first = names.reviewed_heads[0]
+        for other, value in names.reviewed_heads[1:]:
+            if not cbc.pins_agree(value, first):
+                failures.add(other, "the REVIEWED HEAD value {} does not agree with the REVIEWED HEAD value {} on "
+                                    "line {}".format(value, first, first_line))
+    for label in ("ORCH-RESULT-BASE", "REVIEW-PIN") + (("BRIEF-PIN",) if legacy else ()):
+        if label == "REVIEW-PIN" and not _on("review-pin-agreement"):
+            continue
+        same = [(number, value) for number, kind, value, _rule in pins if kind == label]
+        for number, value in same[1:]:
+            if value != same[0][1]:
+                failures.add(number, "the {} value {} does not agree with the {} value {} on line {}".format(
+                    label, value, label, same[0][1], same[0][0]))
+    if pins_only and canonical_count == 0 and _on("pinmode-require-pin"):
+        failures.add(None, "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line to check")
+    if union and checkout is None:
+        failures.add(min(union), "a pin line and no --checkout to resolve it in")
+        return 0
+    resolved, cache = set(), {}
+    for number, label, value, rule in pins:
+        if _on("pin-resolution"):
+            if value not in cache:
+                try:
+                    cache[value] = _resolve_revision(checkout, value)
+                except CannotEvaluate as exc:
+                    cache[value] = exc
+            commit = cache[value]
+            if isinstance(commit, CannotEvaluate):
+                failures.add(number, str(commit))
+                continue
+            if rule == "prefix" and _on("pin-prefix-check") and not commit.startswith(value):
+                failures.add(number, "{} resolves through a ref, not as a commit id".format(value))
+                continue
+            if rule == "equal" and commit != value:
+                failures.add(number, "the declared hand-back base {} does not resolve to that commit".format(value)
+                             if label == "ORCH-RESULT-BASE"
+                             else "the review pin {} does not resolve to that commit".format(value))
+                continue
+        resolved.add(value)
+    return len(resolved)
+
+
+# ---------------------------------------------------------------------------------------------- scan
+
+def _scan(new_lines, old_index, keep_entries, raw_lines):
+    """Steps 5 and 6: [(line, severity, class, key, detail, excerpt)] for every new-brief occurrence that matches
+    an old-brief token."""
+    found = []
+    for number, line in enumerate(new_lines, 1):
+        bound = raw_lines[number - 1] if _on("keep-raw-line") else line
+        for cls, key, written in line_tokens(line):
+            origin = next((old_line for old_key, old_line in old_index.get(cls, ())
+                           if _matches(cls, key, old_key)), None)
+            if origin is None:
+                continue
+            entry = _keep_for(keep_entries, cls, key, written, bound)
+            if entry is None:
+                found.append((number, "HARD", cls, key, origin, line))
+            else:
+                entry["used"] += 1
+                found.append((number, "INFO", cls, key, entry["reason"], line))
+    return found
+
+
+# ---------------------------------------------------------------------------------------------- run
+
+def _parse_args(argv):
+    options, pins_only, index = {}, False, 0
+    while index < len(argv):
+        flag = argv[index]
+        if flag == "--pins-only":
+            if pins_only:
+                raise Usage("repeated flag --pins-only")
+            pins_only, index = True, index + 1
+        elif flag in VALUE_FLAGS:
+            if flag in options:
+                raise Usage("repeated flag {}".format(flag))
+            if index + 1 >= len(argv):
+                raise Usage("flag {} needs a value".format(flag))
+            options[flag], index = argv[index + 1], index + 2
+        else:
+            raise Usage("unknown argument {!r}".format(flag[:80]))
+    if pins_only:
+        if "--new" not in options or "--checkout" not in options:
+            raise Usage("--pins-only needs --new and --checkout")
+        mixed = [flag for flag in ("--old", "--old-sha256", "--keep") if flag in options]
+        if mixed and _on("pinmode-exclusive"):
+            raise Usage("{} cannot be given with --pins-only".format(", ".join(mixed)))
+    else:
+        missing = [flag for flag in ("--old", "--old-sha256", "--new") if flag not in options]
+        if missing:
+            raise Usage("carry-over mode needs {}".format(", ".join(missing)))
+    return options, pins_only
+
+
+def _check_checkout(checkout):
+    if not os.path.isabs(checkout):
+        raise CannotEvaluate("--checkout {!r} is not an absolute path".format(checkout[:200]))
+    if _on("checkout-root"):
+        if not (os.path.isdir(checkout) and os.path.lexists(os.path.join(checkout, ".git"))):
+            raise CannotEvaluate("--checkout {} is not a directory holding a .git entry".format(checkout))
+        if _on("checkout-confirm") and not _confirmed_root(checkout):
+            raise CannotEvaluate("--checkout {} is not a checkout git confirms as its own top level".format(
+                checkout))
+
+
+def lint(argv, out):
+    """The lint: (exit code, summary line); HARD and INFO lines are written to out as they are found."""
+    options, pins_only = _parse_args(argv)
+    old_path, new_path = options.get("--old"), options["--new"]
+    keep_path, checkout = options.get("--keep"), options.get("--checkout")
+    if pins_only:
+        old_path, keep_path = None, None
+    if not pins_only:
+        if not SHA256_RE.fullmatch(options["--old-sha256"]):
+            raise Usage("--old-sha256 is not 64 lower-case hex digits")
+        if os.path.realpath(old_path) == os.path.realpath(new_path):
+            raise CannotEvaluate("--old and --new name the same file")
+    if checkout is not None:
+        _check_checkout(checkout)
+    old_data = _read_input(old_path, "old brief") if old_path is not None else None
+    new_data = _read_input(new_path, "new brief")
+    keep_data = _read_input(keep_path, "keep file") if keep_path is not None and _on("keep") else None
+    if _on("new-reader"):
+        text = _decode_brief(new_data)
+    else:
+        text = new_data.decode("utf-8", "replace")
+    raw = new_data.decode("utf-8", "replace")
+    old_index, total = {}, 0
+    if old_data is not None:
+        old_text = _decode_plain(old_data, "old brief")
+        if _on("old-digest") and hashlib.sha256(old_data).hexdigest() != options["--old-sha256"]:
+            raise CannotEvaluate("--old is not the recorded copy source (its SHA-256 differs from --old-sha256)")
+        for number, line in _old_lines(old_text):
+            for cls, key, _written in line_tokens(line):
+                old_index.setdefault(cls, []).append((key, number))
+                total += 1
+    raw_lines, new_lines = raw.split("\n"), text.split("\n")
+    entries = []
+    if keep_data is not None:
+        entries = _parse_keep(keep_data, new_data,
+                              set(raw_lines if _on("keep-raw-line") else new_lines))
+    failures = _Failures()
+    resolved = check_pins(text, raw, checkout, pins_only, failures)
+    hard = kept = 0
+    if not pins_only:
+        for number, severity, cls, key, detail, excerpt in _scan_lines(new_lines, old_index, entries, raw_lines):
+            if severity == "HARD":
+                hard += 1
+                out("{}:{}: HARD CARRY-{}: {} carried from {}:{}: {}".format(
+                    new_path, number, cls, key, old_path, detail, excerpt[:EXCERPT]))
+            else:
+                kept += 1
+                out("{}:{}: INFO KEPT-{}: {} kept ({}): {}".format(
+                    new_path, number, cls, key, detail, excerpt[:EXCERPT]))
+        for entry in entries:
+            if not entry["used"]:
+                failures.add(None, "keep file line {}: the entry exempted no occurrence".format(entry["at"]),
+                             order=entry["at"])
+    reason = failures.first()
+    if reason is not None:
+        return EXIT_CANNOT_EVALUATE, "CANNOT_EVALUATE: {}".format(reason)
+    if hard:
+        return EXIT_REFUSE, "REFUSE: {} carried".format(hard)
+    if pins_only:
+        return EXIT_OK, "OK: pins only, {} pin values resolved".format(resolved)
+    return EXIT_OK, "OK: {} old-brief tokens, {} kept".format(total, kept)
+
+
+def run(argv, stdout=None, stderr=None):
+    """One lint run with its output written (backslash escapes for what the stream cannot carry)."""
+    stdout = sys.stdout if stdout is None else stdout
+    stderr = sys.stderr if stderr is None else stderr
+
+    def out(line):
+        _write(stdout, line)
+    try:
+        code, summary = lint(argv, out)
+    except Usage as exc:
+        _write(stderr, "{}: CANNOT_EVALUATE: usage: {}".format(NAME, exc))
+        _write(stderr, USAGE)
+        return EXIT_CANNOT_EVALUATE
+    except CannotEvaluate as exc:
+        code, summary = EXIT_CANNOT_EVALUATE, "CANNOT_EVALUATE: {}".format(exc)
+    except Exception as exc:  # any unexpected error is exit 2, never 0
+        code, summary = EXIT_CANNOT_EVALUATE, "CANNOT_EVALUATE: unexpected error ({}: {})".format(
+            type(exc).__name__, exc)
+    _write(stdout, "{}: {}".format(NAME, summary))
+    return code
+
+
+def _write(stream, line):
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    safe = (line + "\n").encode(encoding, "backslashreplace").decode(encoding, "replace")
+    stream.write(safe)
+    stream.flush()
+
+
+USAGE = ("usage: check_brief_carryover.py --old FILE --old-sha256 HEX --new FILE [--keep FILE] [--checkout DIR]\n"
+         "       check_brief_carryover.py --pins-only --new FILE --checkout DIR\n"
+         "       check_brief_carryover.py [--self-test] [--execution-report ABS_PATH]")
+# The bare run's probes of the static tables: (name, text, whether it must be read as a token or match).
+STATIC_PROBES = (
+    ("FILE", "plandemo07.md", True), ("FILE", "qademo05s-3001", True), ("FILE", "python3", False),
+    ("FILE", "check_brief_capability.py", False), ("FILE", "1.0.5", False), ("FILE", "D-417", False),
+    ("HEX", "a1b2c3d", True), ("HEX", "defaced", False), ("HEX", "1039504", False),
+    ("LINES", "212 lines", True), ("LINES", "12,34 lines", False), ("ROUND", "gate 03", True),
+    ("ROUND", "fourteenth gate", True), ("ROUND", "aggregate 3", False), ("PATH", "/srv/demo/wt-r08", True),
+    ("PATH", "/srv/demo/wt", False),
+)
+
+
+def _static_config_problems():
+    problems = []
+    for cls, text, want in STATIC_PROBES:
+        got = any(kind == cls for kind, _key, _written in line_tokens(text))
+        if got != want:
+            problems.append("{} {} {!r}".format(cls, "misses" if want else "reads", text))
+    if len(ORDINAL_WORDS) != 97 or ORDINAL_WORDS.get("ninety-ninth") != 99 or ORDINAL_WORDS.get("third") != 3:
+        problems.append("ORDINAL_WORDS does not hold third to ninety-ninth")
+    if not (_canonical_re().fullmatch("REVIEW-PIN: " + "a1" * 20) and not _canonical_re().fullmatch("BRIEF-PIN x")):
+        problems.append("the canonical pin pattern does not hold <LABEL>: <value>")
+    return problems
+
+
+def _bare_run():
+    problems = _static_config_problems()
+    if problems:
+        print("{}: CANNOT_EVALUATE: static configuration invalid: {}".format(NAME, "; ".join(problems)),
+              file=sys.stderr)
+        return EXIT_CANNOT_EVALUATE
+    print("{}: OK: static tables valid ({} probes); no brief was evaluated; lint a copied brief with "
+          "check_brief_carryover.py --old FILE --old-sha256 HEX --new FILE [--keep FILE] [--checkout DIR], or a "
+          "brief drafted with no copy source with check_brief_carryover.py --pins-only --new FILE --checkout "
+          "DIR".format(NAME, len(STATIC_PROBES)))
+    return EXIT_OK
+
+
+def main(argv=None):
+    if argv is None:
+        # The process entry: the command line, ended through the execution-report finalizer when the
+        # self-test armed it (unarmed, exit_with is sys.exit).
+        _code = main(sys.argv[1:])
+        _finalizer = sys.modules.get("_selftest_exit_report")
+        (sys.exit if _finalizer is None else _finalizer.exit_with)(_code)
+    if not argv:
+        return _bare_run()
+    if argv[0] in ("--self-test", "--execution-report"):
+        rest = argv[1:] if argv[0] == "--self-test" else list(argv)
+        if not rest:
+            return self_test()
+        if len(rest) == 2 and rest[0] == "--execution-report" and os.path.isabs(rest[1]):
+            return self_test(rest[1])
+        print(USAGE, file=sys.stderr)
+        return EXIT_CANNOT_EVALUATE
+    return run(argv)
+
+
+# SELF-TEST: production code ends here. Every fixture below is synthetic (no real brief text, path, or
+# commit id): commit ids are made up or made at run time in throwaway repositories.
+
+SUITE_ID = "brief-carryover-selftest"
+CHECKS_MANIFEST = Path(__file__).resolve().parent / "selftest_checks.toml"
+FAILURES = []
+EXECUTED = []
+_EXECUTED_SET = set()
+_SEEN_LINES = []
+# A round word next to a digit is assembled at run time, so no such text sits in this source.
+RW = "ro" + "und"
+# Made-up hex values: each holds a digit and a letter a to f within the part a case uses.
+HEX40 = "a1b2c3d4" * 5
+HEX64 = "c0ffee12" * 8
+DIGEST64 = "9f8e7d6c" * 8
+MADE40 = "b4d5e6f7" * 5
+TAIL32 = "5e6f7a8b" * 4
+OLD_PLAIN = "Synthetic earlier brief.\nNothing named here.\n"
+HANDBACK = "HAND-BACK: copy plandemo07.md to the hand-back file."
+
+
+def check(name, got, want):
+    if name in _EXECUTED_SET:
+        print("SELF-TEST HARNESS ERROR: duplicate check id {!r}".format(name), file=sys.stderr)
+        sys.exit(2)
+    _EXECUTED_SET.add(name)
+    EXECUTED.append(name)
+    if got != want:
+        FAILURES.append("{}: got {!r}, want {!r}".format(name, got, want))
+
+
+def _without(names, thunk):
+    """thunk() with the named mutation seams switched off, restored afterwards."""
+    global _DISABLED
+    names = frozenset([names] if isinstance(names, str) else names)
+    if not names <= MUTATIONS:
+        raise RuntimeError("self-test switches off an unknown seam {}".format(sorted(names - MUTATIONS)))
+    saved = _DISABLED
+    _DISABLED = saved | names
+    try:
+        return thunk()
+    finally:
+        _DISABLED = saved
+
+
+def _patched(module, name, replacement, thunk):
+    if not hasattr(module, name):
+        raise RuntimeError("self-test patches an unknown attribute {}".format(name))
+    saved = getattr(module, name)
+    setattr(module, name, replacement)
+    try:
+        return thunk()
+    finally:
+        setattr(module, name, saved)
+
+
+class _Result:
+    def __init__(self, code, out, err):
+        self.code, self.out, self.err = code, out, err
+
+    def has(self, *needles):
+        return all(needle in self.out or needle in self.err for needle in needles)
+
+    def hard(self):
+        return sum(1 for line in self.out.split("\n") if ": HARD CARRY-" in line)
+
+    def info(self):
+        return sum(1 for line in self.out.split("\n") if ": INFO KEPT-" in line)
+
+
+class _Fixture:
+    def __init__(self, base):
+        self.base = Path(base)
+        self.count = 0
+        self.repo = self.repo2 = self.bare = self.sha_repo = None
+        self.c = self.d = self.e = None
+
+    def file(self, data, name="input.txt"):
+        self.count += 1
+        path = self.base / "f{:04d}-{}".format(self.count, name)
+        path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return str(path)
+
+    def keep(self, new, entries, render=None):
+        data = new if isinstance(new, bytes) else new.encode("utf-8")
+        head = "RENDER-SHA256: {}\n".format(render or hashlib.sha256(data).hexdigest())
+        return head + "".join("\t".join(entry) + "\n" for entry in entries)
+
+    def lint(self, new, old=OLD_PLAIN, keep=None, checkout=None, pins_only=False, old_sha=None, extra=()):
+        argv = list(extra)
+        new_bytes = new if isinstance(new, bytes) else new.encode("utf-8")
+        if isinstance(new, str):
+            _SEEN_LINES.extend(new.split("\n"))
+        argv += ["--new", self.file(new_bytes, "new.txt")]
+        if pins_only:
+            argv.insert(0, "--pins-only")
+        else:
+            old_bytes = old if isinstance(old, bytes) else old.encode("utf-8")
+            argv += ["--old", self.file(old_bytes, "old.txt"),
+                     "--old-sha256", old_sha or hashlib.sha256(old_bytes).hexdigest()]
+            if keep is not None:
+                argv += ["--keep", self.file(keep, "keep.txt")]
+        if checkout is not None:
+            argv += ["--checkout", str(checkout)]
+        return _invoke(argv)
+
+
+def _invoke(argv):
+    out, err = io.StringIO(), io.StringIO()
+    code = run(argv, out, err)
+    return _Result(code, out.getvalue(), err.getvalue())
+
+
+def _git(cwd, *args):
+    probe = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=60)
+    if probe.returncode != 0:
+        raise RuntimeError("fixture git {} failed: {}".format(args[0], probe.stderr.strip()[:300]))
+    return probe.stdout.strip()
+
+
+def _make_repo(path, commits=1, object_format=None):
+    """A throwaway repository with its own commits: the content names the repository, so two fixture
+    repositories made in the same second never share a commit id."""
+    os.makedirs(path)
+    _git(path, "init", "-q", *(["--object-format=" + object_format] if object_format else []))
+    ids = []
+    for index in range(commits):
+        Path(path, "f.txt").write_text("fixture {} {}\n".format(Path(path).name, index), encoding="utf-8")
+        _git(path, "add", "f.txt")
+        _git(path, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c",
+             "commit.gpgsign=false", "commit", "-q", "-m", "fixture {}".format(index))
+        ids.append(_git(path, "rev-parse", "HEAD"))
+    return ids
+
+
+def _completed(commit):
+    """The commit's first 8 hex digits plus 32 made-up ones that differ from the rest of it."""
+    tail = TAIL32 if commit[8:40] != TAIL32 else TAIL32[::-1]
+    return commit[:8] + tail
+
+
+def _expect(name, result, code, *needles, hard=None, info=None):
+    got = (result.code, result.has(*needles), hard is None or result.hard() == hard,
+           info is None or result.info() == info)
+    check(name, got if got == (code, True, True, True) else (got, result.out[-400:], result.err[-300:]),
+          (code, True, True, True))
+
+
+def _cases_record(fx):
+    c, f = fx.c, _completed(fx.c)
+    pair = HANDBACK + "\n"
+    _expect("carry/handback-file", fx.lint("New brief.\n" + pair, "Old brief.\n" + pair), 1, "HARD CARRY-FILE")
+    _expect("revert/file-class-off", _without("file-class", lambda: fx.lint("New brief.\n" + pair,
+                                                                             "Old brief.\n" + pair)), 0)
+    _expect("fix/handback-corrected", fx.lint("New brief.\n" + pair.replace("07", "09"), "Old brief.\n" + pair), 0)
+    sizes = "SIZES: 212 lines\n"
+    _expect("carry/sizes-lines", fx.lint(sizes, sizes), 1, "HARD CARRY-LINES")
+    _expect("revert/lines-class-off", _without("lines-class", lambda: fx.lint(sizes, sizes)), 0)
+    named = "It named plan 07 and gate 03 files.\n"
+    _expect("carry/sizes-round", fx.lint(named, named), 1, "HARD CARRY-ROUND")
+    _expect("revert/round-class-off", _without("round-class", lambda: fx.lint(named, named)), 0)
+    digest = "The digest was {}.\n".format(DIGEST64)
+    _expect("carry/plan-digest", fx.lint(digest, digest), 1, "HARD CARRY-HEX")
+    _expect("revert/hex-class-off", _without("hex-class", lambda: fx.lint(digest, digest)), 0)
+    for suffix, stale, seam in (("file", "the verifier qademo05v-3001.txt", "file-class"),
+                                ("round", "the " + RW + " 04 verifier", "round-class"),
+                                ("ordinal", "the fourteenth gate legs", "ordinal")):
+        old = "ROUND: earlier.\nQUESTIONS (1) Name {}.\n".format(stale)
+        new = "ROUND: corrected.\nQUESTIONS (1) Name {}.\n".format(stale)
+        _expect("carry/questions-" + suffix, fx.lint(new, old), 1, "HARD CARRY-")
+        _expect("revert/{}-off/questions-{}".format(seam, suffix), _without(seam, lambda: fx.lint(new, old)), 0)
+    for label in ("brief-pin", "result-base"):
+        text = ("BRIEF-PIN: {}\n" if label == "brief-pin" else "ORCH-RESULT-BASE: {}\n").format(f)
+        good = text.replace(f, c)
+        _expect("pin/completed-" + label, fx.lint(text, checkout=fx.repo), 2, "does not resolve")
+        _expect("revert/pin-resolution-off/completed-" + label,
+                _without("pin-resolution", lambda: fx.lint(text, checkout=fx.repo)), 0)
+        _expect("pinmode/completed-" + label, fx.lint(text, checkout=fx.repo, pins_only=True), 2, "does not resolve")
+        _expect("revert/pin-resolution-off/pinmode-completed-" + label,
+                _without("pin-resolution", lambda: fx.lint(text, checkout=fx.repo, pins_only=True)), 0)
+        _expect("fix/pin-real-id/" + label, fx.lint(good, checkout=fx.repo), 0)
+        _expect("fix/pinmode-real-id/" + label, fx.lint(good, checkout=fx.repo, pins_only=True), 0,
+                "OK: pins only, 1 pin values resolved")
+
+
+def _cases_review_pin(fx):
+    c, d, f = fx.c, fx.d, _completed(fx.c)
+    brief = "Dispatch brief.\nREVIEW-PIN: {}\nAnswer the questions.\n"
+    _expect("pin/review-pin-completed", fx.lint(brief.format(f), checkout=fx.repo), 2, "does not resolve")
+    _expect("pin/review-pin-completed/pinmode", fx.lint(brief.format(f), checkout=fx.repo, pins_only=True), 2,
+            "does not resolve")
+    _expect("revert/review-pin-label-off/completed",
+            _without("review-pin-label", lambda: fx.lint(brief.format(f), checkout=fx.repo)), 0)
+    _expect("revert/review-pin-label-off/completed-pinmode",
+            _without("review-pin-label", lambda: fx.lint(brief.format(f), checkout=fx.repo, pins_only=True)), 2,
+            "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line")
+    _expect("revert/pin-resolution-off/review-pin-completed",
+            _without("pin-resolution", lambda: fx.lint(brief.format(f), checkout=fx.repo)), 0)
+    _expect("revert/pin-resolution-off/review-pin-completed-pinmode",
+            _without("pin-resolution", lambda: fx.lint(brief.format(f), checkout=fx.repo, pins_only=True)), 0)
+    # The old brief is OLD_PLAIN: it holds no HEX token, so C is carried from nothing.
+    _expect("fix/review-pin-real-id", fx.lint(brief.format(c), checkout=fx.repo), 0)
+    _expect("fix/review-pin-real-id/pinmode", fx.lint(brief.format(c), checkout=fx.repo, pins_only=True), 0,
+            "OK: pins only, 1 pin values resolved")
+    _expect("revert/review-pin-label-off/real-id-pinmode",
+            _without("review-pin-label", lambda: fx.lint(brief.format(c), checkout=fx.repo, pins_only=True)), 2,
+            "no BRIEF-PIN")
+    stale = brief.format(c)
+    _expect("carry/stale-review-pin", fx.lint(stale, stale, checkout=fx.repo), 1, "HARD CARRY-HEX")
+    _expect("revert/hex-class-off/stale-review-pin",
+            _without("hex-class", lambda: fx.lint(stale, stale, checkout=fx.repo)), 0)
+    _expect("fix/review-pin-updated", fx.lint(brief.format(d), stale, checkout=fx.repo), 0)
+    _expect("revert/review-pin-label-off/stale-review-pin",
+            _without("review-pin-label", lambda: fx.lint(stale, stale, checkout=fx.repo)), 1, "HARD CARRY-HEX")
+    relabelled_old = "Dispatch brief.\nBRIEF-PIN: {}\n".format(c)
+    _expect("carry/stale-review-pin-relabelled", fx.lint(stale, relabelled_old, checkout=fx.repo), 1,
+            "HARD CARRY-HEX")
+    _expect("revert/hex-class-off/stale-review-pin-relabelled",
+            _without("hex-class", lambda: fx.lint(stale, relabelled_old, checkout=fx.repo)), 0)
+    keep = fx.keep(stale, [("HEX", c, "the review pin is unchanged on purpose", "REVIEW-PIN: " + c)])
+    _expect("carry/stale-review-pin-kept-unresolvable", fx.lint(stale, stale, keep=keep, checkout=fx.repo2), 2,
+            "does not resolve", "INFO KEPT-HEX")
+    _expect("revert/review-pin-label-off/kept-unresolvable",
+            _without("review-pin-label", lambda: fx.lint(stale, stale, keep=keep, checkout=fx.repo2)), 0)
+    two = "REVIEW-PIN: {}\nREVIEW-PIN: {}\n".format(c, d)
+    _expect("pin/review-pins-disagree", fx.lint(two, checkout=fx.repo), 2, "does not agree")
+    _expect("pin/review-pins-disagree/pinmode", fx.lint(two, checkout=fx.repo, pins_only=True), 2, "does not agree")
+    _expect("revert/review-pin-agreement-off",
+            _without("review-pin-agreement", lambda: fx.lint(two, checkout=fx.repo, pins_only=True)), 0)
+    short = "REVIEW-PIN: {}\n".format(c[:12])
+    _expect("pin/review-pin-short", fx.lint(short, checkout=fx.repo), 2, "not a full 40 or 64 hex id")
+    _expect("pin/review-pin-short/pinmode", fx.lint(short, checkout=fx.repo, pins_only=True), 2, "not a full")
+    _expect("revert/review-pin-form-off",
+            _without("review-pin-form", lambda: fx.lint(short, checkout=fx.repo, pins_only=True)), 0)
+    _expect("cannot/review-pin-no-checkout", fx.lint("Dispatch brief.\nREVIEW-PIN: {}\n".format(MADE40)), 2,
+            "no --checkout")
+    _expect("revert/review-pin-label-off/no-checkout",
+            _without("review-pin-label", lambda: fx.lint("Dispatch brief.\nREVIEW-PIN: {}\n".format(MADE40))), 0)
+    # The tool's own readers read the decoded text: a format character inside code is removed first.
+    coded = "Dispatch brief.\n`REVIEW-\N{ZERO WIDTH SPACE}PIN: {}`\n".format(f)
+    _expect("pin/review-pin-format-char-in-code", fx.lint(coded, checkout=fx.repo), 2, "not in the form")
+    _expect("revert/label-readers-on-raw",
+            _without("label-readers-on-decoded", lambda: fx.lint(coded, checkout=fx.repo)), 0)
+
+
+def _cases_pinform(fx):
+    c, f = fx.c, _completed(fx.c)
+    forms = (("bullet", "- BRIEF-PIN: {}"), ("numbered", "1. BRIEF-PIN: {}"), ("heading", "# BRIEF-PIN: {}"),
+             ("no-colon", "BRIEF-PIN {}"), ("equals", "BRIEF-PIN={}"), ("base-bullet", "- ORCH-RESULT-BASE: {}"),
+             ("base-no-colon", "ORCH-RESULT-BASE {}"), ("base-equals", "ORCH-RESULT-BASE={}"))
+    for name, form in forms:
+        line = form.format(f)
+        pinmode_brief = "BRIEF-PIN: {}\n{}\n".format(c, line)
+        # a result-base form is refused by P9's own reader first, and the reason names P9's refusal
+        needle = "ORCH-RESULT-BASE" if name.startswith("base-") else "not in the form"
+        _expect("pinform/{}/carry".format(name), fx.lint(line + "\n", checkout=fx.repo), 2, "line 1: ", needle)
+        _expect("pinform/{}/pinmode".format(name), fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True), 2,
+                "line 2: ")
+        _expect("pinform/{}/commit-value".format(name), fx.lint(form.format(c) + "\n", checkout=fx.repo), 2)
+        _expect("revert/legacy-pin-rule/{}/carry".format(name),
+                _without("legacy-pin-rule", lambda: fx.lint(line + "\n", checkout=fx.repo)), 0)
+        _expect("revert/legacy-pin-rule/{}/pinmode".format(name),
+                _without("legacy-pin-rule", lambda: fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True)), 0)
+    reviews = (("review-bullet", "- REVIEW-PIN: {}"), ("review-no-colon", "REVIEW-PIN {}"),
+               ("review-equals", "REVIEW-PIN={}"), ("review-bold", "**REVIEW-PIN:** {}"))
+    for name, form in reviews:
+        line = form.format(f)
+        pinmode_brief = "BRIEF-PIN: {}\n{}\n".format(c, line)
+        _expect("pinform/{}/carry".format(name), fx.lint(line + "\n", checkout=fx.repo), 2, "not in the form")
+        _expect("pinform/{}/pinmode".format(name), fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True), 2)
+        _expect("revert/review-pin-label-off/{}/carry".format(name),
+                _without("review-pin-label", lambda: fx.lint(line + "\n", checkout=fx.repo)), 0)
+        _expect("revert/review-pin-label-off/{}/pinmode".format(name),
+                _without("review-pin-label", lambda: fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True)), 0)
+    names = cbc.PreflightText(*(("\n".join(form.format(f) for _, form in forms[:5]),) * 2))
+    check("fixture/p3-reads-pin-forms", sorted(number for number, _ in names.pins), [1, 2, 3, 4, 5])
+    refused = []
+    for _, form in forms[5:]:
+        try:
+            cbc.result_base_declarations(form.format(f))
+            refused.append(False)
+        except CannotEvaluate:
+            refused.append(True)
+    check("fixture/p9-refuses-base-forms", refused, [True, True, True])
+    review_lines = ["REVIEW-PIN: " + c] + [form.format(f) for _, form in reviews]
+    text = "\n".join(review_lines)
+    names = cbc.PreflightText(text, text)
+    try:
+        declared = cbc.result_base_declarations(text)
+    except CannotEvaluate:
+        declared = "raised"
+    check("fixture/p3-p9-read-no-review-pin", (names.pins, names.bad_pins, names.near_pins, declared),
+          ([], [], [], []))
+
+
+def _cases_pins(fx):
+    c, d, f = fx.c, fx.d, _completed(fx.c)
+    _expect("pin/reviewed-head-completed", fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo), 2,
+            "does not resolve")
+    _expect("revert/pin-resolution-off/reviewed-head-completed",
+            _without("pin-resolution", lambda: fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo)), 0)
+    disagree = "BRIEF-PIN: {}\nREVIEWED HEAD: {}\n".format(c, d[:8])
+    _expect("pin/reviewed-head-disagrees", fx.lint(disagree, checkout=fx.repo), 2, "does not agree")
+    _expect("revert/pin-agreement-off/reviewed-head-disagrees",
+            _without("pin-agreement", lambda: fx.lint(disagree, checkout=fx.repo)), 0)
+    heads = "REVIEWED HEAD: {}\nREVIEWED HEAD: {}\n".format(c, d)
+    _expect("pin/reviewed-heads-disagree", fx.lint(heads, checkout=fx.repo), 2, "does not agree")
+    _expect("pin/reviewed-heads-disagree/pinmode", fx.lint(heads, checkout=fx.repo, pins_only=True), 2)
+    _expect("revert/reviewed-head-self-agreement-off",
+            _without("reviewed-head-self-agreement", lambda: fx.lint(heads, checkout=fx.repo, pins_only=True)), 0)
+    _expect("pinmode/reviewed-head-only", fx.lint("REVIEWED HEAD: {}\n".format(c), checkout=fx.repo,
+                                                  pins_only=True), 0, "OK: pins only, 1 pin values resolved")
+    _expect("pinmode/reviewed-head-only-completed", fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo,
+                                                            pins_only=True), 2)
+    _expect("pin/lookalike-non-hex", fx.lint("Brief-Pin: main\n"), 2, "not in the form")
+    _expect("revert/label-helper-off", _without("label-helper", lambda: fx.lint("Brief-Pin: main\n")), 0)
+    _expect("pin/text-after-value", fx.lint("BRIEF-PIN: {} (main)\n".format(c), checkout=fx.repo), 2)
+    upper = "BRIEF-PIN: {}\n".format(c.upper())
+    check("fixture/p3-reads-upper-case-pin", [number for number, _ in cbc.PreflightText(upper, upper).pins], [1])
+    _expect("pin/upper-case-value", fx.lint(upper, checkout=fx.repo), 2)
+    _expect("pin/wrapped-value", fx.lint("BRIEF-PIN: {}\n{}\n".format(c[:8], f[8:]), checkout=fx.repo,
+                                         pins_only=True), 0, "OK: pins only, 1 pin values resolved")
+    _expect("pin/wrapped-value/empty-label", fx.lint("BRIEF-PIN:\n{}\n".format(f), checkout=fx.repo,
+                                                     pins_only=True), 2)
+    _expect("pin/wrapped-value/review-pin", fx.lint("REVIEW-PIN: {}\n{}\n".format(c[:8], f[8:]), checkout=fx.repo,
+                                                    pins_only=True), 2)
+    pin = "BRIEF-PIN: {}\n".format(c)
+    _expect("pinmode/no-pin-line", fx.lint("A fresh brief.\n", checkout=fx.repo, pins_only=True), 2, "no BRIEF-PIN")
+    _expect("revert/pinmode-require-pin-off",
+            _without("pinmode-require-pin", lambda: fx.lint("A fresh brief.\n", checkout=fx.repo, pins_only=True)), 0)
+    _expect("pinmode/no-checkout", _invoke(["--pins-only", "--new", fx.file(pin)]), 2)
+    old = fx.file(OLD_PLAIN)
+    for name, extra in (("with-old", ["--old", old]),
+                        ("with-old-sha256", ["--old-sha256", hashlib.sha256(OLD_PLAIN.encode()).hexdigest()]),
+                        ("with-keep", ["--keep", fx.file(fx.keep(pin, []))])):
+        _expect("pinmode/" + name, fx.lint(pin, checkout=fx.repo, pins_only=True, extra=extra), 2, "--pins-only")
+    _expect("revert/pinmode-exclusive-off",
+            _without("pinmode-exclusive", lambda: fx.lint(pin, checkout=fx.repo, pins_only=True,
+                                                          extra=["--old", old])), 0,
+            "OK: pins only, 1 pin values resolved")
+    _expect("pinmode/lookalike", fx.lint("Brief-Pin: x\n", checkout=fx.repo, pins_only=True), 2)
+    _expect("pinmode/disagree", fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo,
+                                        pins_only=True), 2, "does not agree")
+    _expect("pinmode/carry-not-scanned", fx.lint(pin + HANDBACK + "\n", checkout=fx.repo, pins_only=True), 0)
+    branch = next(value for value in ("deadbe12", "facade34", "beaded56") if not c.startswith(value)
+                  and not fx.d.startswith(value))
+    _git(fx.repo, "branch", branch, c)
+    try:
+        check("fixture/short-pin-branch-resolves", _resolve_revision(fx.repo, branch), c)
+    except CannotEvaluate as exc:
+        check("fixture/short-pin-branch-resolves", str(exc), c)
+    _expect("pin/branch-named-like-pin", fx.lint("BRIEF-PIN: {}\n".format(branch), checkout=fx.repo), 2,
+            "resolves through a ref")
+    _expect("revert/pin-prefix-check-off",
+            _without("pin-prefix-check", lambda: fx.lint("BRIEF-PIN: {}\n".format(branch), checkout=fx.repo)), 0)
+    e = fx.e or "0" * 64
+    try:
+        resolved = _resolve_revision(fx.sha_repo, e[:40]) if fx.sha_repo else "no sha256 repository"
+    except CannotEvaluate as exc:
+        resolved = str(exc)
+    check("fixture/sha256-abbrev-resolves", (len(e), resolved), (64, e))
+    for label, flip in (("result-base", "result-base-equality"), ("review-pin", "review-pin-equality")):
+        text = ("ORCH-RESULT-BASE: {}\n" if label == "result-base" else "REVIEW-PIN: {}\n").format(e[:40])
+        _expect("pin/{}-40-in-sha256".format(label), fx.lint(text, checkout=fx.sha_repo), 2,
+                "does not resolve to that commit")
+        _expect("pin/{}-40-in-sha256/pinmode".format(label), fx.lint(text, checkout=fx.sha_repo, pins_only=True), 2)
+        _expect("revert/{}-off".format(flip), _without(flip, lambda: fx.lint(text, checkout=fx.sha_repo)), 0)
+    _expect("fix/result-base-full-64", fx.lint("ORCH-RESULT-BASE: {}\n".format(e), checkout=fx.sha_repo), 0)
+    _expect("pin/disagree", fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo), 2,
+            "does not agree")
+    _expect("revert/pin-agreement-off/disagree",
+            _without("pin-agreement", lambda: fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d),
+                                                      checkout=fx.repo)), 0)
+    short = "ORCH-RESULT-BASE: {}\n".format(c[:12])
+    _expect("pin/result-base-short", fx.lint(short, checkout=fx.repo), 2)
+    _expect("revert/result-base-p9-off", _without(("result-base-p9", "result-base-equality"),
+                                                  lambda: fx.lint(short, checkout=fx.repo)), 0)
+    dash = "BRIEF\N{NON-BREAKING HYPHEN}PIN: main\n"
+    _expect("pin/lookalike-pd-dash", fx.lint(dash), 2, "not in the form")
+    check("fixture/p3-misses-folded-non-hex",
+          (lambda n: (n.pins, n.bad_pins, n.near_pins))(cbc.PreflightText(dash, dash)), ([], [], []))
+    _expect("revert/pin-fold-off", _without("pin-fold", lambda: fx.lint(dash)), 0)
+    dash_hex = "BRIEF\N{NON-BREAKING HYPHEN}PIN: {}\n".format(c)
+    check("fixture/p3-near-pins-folded-hex",
+          [number for number, _ in cbc.PreflightText(dash_hex, dash_hex).near_pins], [1])
+    _expect("pin/lookalike-pd-dash-hex", fx.lint(dash_hex, checkout=fx.repo), 2)
+    wide = "".join(chr(ord(ch) + 0xFEE0) if ch.isalpha() else ch for ch in "BRIEF-PIN")
+    _expect("pin/lookalike-fullwidth", fx.lint(wide + ": x\n"), 2)
+    _expect("pin/lookalike-bold", fx.lint("**BRIEF-PIN:** x\n"), 2)
+    _expect("pin/lookalike-mixed-case", fx.lint("Brief-Pin: x\n"), 2)
+    for name, line in (("review-mixed-case", "Review-Pin: x\n"), ("review-pd-dash", "REVIEW\N{NON-BREAKING HYPHEN}PIN: x\n")):
+        _expect("pin/lookalike-" + name, fx.lint(line), 2)
+        _expect("revert/review-pin-label-off/lookalike-" + name,
+                _without("review-pin-label", lambda: fx.lint(line)), 0)
+    both = "BRIEF-PIN: {}\n".format(c)
+    keep = fx.keep(both, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
+    _expect("pin/kept-carried-pin/no-keep", fx.lint(both, both, checkout=fx.repo), 1, "HARD CARRY-HEX")
+    _expect("pin/kept-carried-pin/kept", fx.lint(both, both, keep=keep, checkout=fx.repo), 0, "INFO KEPT-HEX")
+    _expect("pin/kept-carried-pin/checkout-lacks-commit", fx.lint(both, both, keep=keep, checkout=fx.repo2), 2,
+            "does not resolve")
+
+
+def _cases_tokens(fx):
+    old = "Base {} named.\n".format(HEX40)
+    new = "Base {} named.\n".format(HEX40[:7])
+    _expect("hex/prefix-carried", fx.lint(new, old), 1, "HARD CARRY-HEX")
+    _expect("revert/hex-prefix-off/prefix", _without("hex-prefix", lambda: fx.lint(new, old)), 0)
+    old64, new64 = "Digest {}.\n".format(HEX64), "Digest {}.\n".format(HEX64[:12])
+    _expect("hex/sha256-abbrev", fx.lint(new64, old64), 1, "HARD CARRY-HEX")
+    _expect("revert/hex-prefix-off/sha256-abbrev", _without("hex-prefix", lambda: fx.lint(new64, old64)), 0)
+    word_old, word_new = "the fourteenth gate run\n", "the 14th gate run\n"
+    _expect("round/word-equals-digit", fx.lint(word_new, word_old), 1, "HARD CARRY-ROUND")
+    _expect("revert/ordinal-off/word-equals-digit", _without("ordinal", lambda: fx.lint(word_new, word_old)), 0)
+    _expect("round/case-folded", fx.lint(RW + " 04 notes\n", RW.capitalize() + " 04 notes\n"), 1, "CARRY-ROUND")
+    joined = "see plan07 again\n"
+    _expect("round/joined-plan-number", fx.lint(joined, joined), 1, "HARD CARRY-ROUND")
+    _expect("revert/plan-joined-off", _without("plan-joined", lambda: fx.lint(joined, joined)), 0)
+    pairs = (
+        ("path/descendant-carried", "Work in /srv/demo/wt-r08 now.\n", "Edit /srv/demo/wt-r08/tools/x.py now.\n",
+         "CARRY-PATH", "path-class"),
+        ("path/quoted-carried", 'path: "/srv/demo/wt-r08", next\n', 'path: "/srv/demo/wt-r08", next\n',
+         "CARRY-PATH: /srv/demo/wt-r08 ", "path-class"),
+        ("path/attached-carried", "run --checkout=/srv/demo/wt-r08 here\n", "see (/srv/demo/wt-r08) here\n",
+         "CARRY-PATH: /srv/demo/wt-r08 ", "attached-strip"),
+        ("file/parenthesised-carried", "a note (plandemo07.md) here\n", "copy plandemo07.md back\n",
+         "CARRY-FILE", "attached-strip"),
+        ("file/bracketed-carried", "a note [plandemo07.md] here\n", "a note <plandemo07.md> here\n",
+         "CARRY-FILE", "attached-strip"),
+        ("file/after-equals-carried", "run --out=plandemo07.md now\n", "copy plandemo07.md back\n",
+         "CARRY-FILE", "attached-strip"),
+        ("file/citation-carried", "see qademo05v-3001.txt:72 there\n", "see qademo05v-3001.txt:102\N{EN DASH}:104 there\n",
+         "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
+        ("path/citation-carried", "see /srv/demo/wt-r08/x.py:72 there\n", "see /srv/demo/wt-r08/x.py:9 there\n",
+         "CARRY-PATH: /srv/demo/wt-r08/x.py ", "citation-strip"),
+        ("file/backticked-citation-carried", "see qademo05v-3001.txt there\n",
+         "see `qademo05v-3001.txt:54`\N{EN DASH}`:55` there\n", "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
+        ("file/possessive-carried", "the verifier qademo05v-3001.txt's line\n",
+         "the verifier qademo05v-3001.txt's line\n", "CARRY-FILE", "possessive-strip"),
+        ("file/bold-carried", "copy **plandemo07.md** back\n", "copy **plandemo07.md** back\n", "CARRY-FILE",
+         "emphasis-strip"),
+        ("carry/nbsp-file-both", "copy\xa0plandemo07.md back\n", "copy\xa0plandemo07.md back\n", "CARRY-FILE",
+         "file-class"),
+    )
+    for name, old_text, new_text, needle, seam in pairs:
+        _expect(name, fx.lint(new_text, old_text), 1, needle)
+        _expect("revert/{}-off/{}".format(seam, name.replace("/", "-")),
+                _without(seam, lambda: fx.lint(new_text, old_text)), 0)
+    curly = "the verifier qademo05v-3001.txt\N{RIGHT SINGLE QUOTATION MARK}s line\n"
+    _expect("file/possessive-carried/curly", fx.lint(curly, curly), 1, "CARRY-FILE")
+    crlf_old = "Old brief.\r\nHAND-BACK: the hand-back file is plandemo07.md\r\n"
+    crlf_new = "New brief.\nHAND-BACK: the hand-back file is plandemo07.md\n"
+    _expect("old/crlf-carried", fx.lint(crlf_new, crlf_old), 1, "CARRY-FILE")
+    _expect("revert/old-cr-strip-off", _without("old-cr-strip", lambda: fx.lint(crlf_new, crlf_old)), 0)
+
+
+def _cases_keep(fx):
+    c = fx.c
+    both = "BRIEF-PIN: {}\n".format(c)
+    keep = fx.keep(both, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
+    _expect("keep/kept-pin-token", fx.lint(both, both, keep=keep, checkout=fx.repo), 0, "INFO KEPT-HEX", info=1)
+    _expect("revert/keep-off", _without("keep", lambda: fx.lint(both, both, keep=keep, checkout=fx.repo)), 1,
+            hard=1)
+    new = "Earlier plan: plandemo07.md\n{}\n".format(HANDBACK)
+    keep = fx.keep(new, [("FILE", "plandemo07.md", "history of the earlier output", "Earlier plan: plandemo07.md")])
+    _expect("keep/history-and-active-duplicate", fx.lint(new, HANDBACK + "\n", keep=keep), 1, hard=1, info=1)
+    _expect("revert/keep-line-binding-off",
+            _without("keep-line-binding", lambda: fx.lint(new, HANDBACK + "\n", keep=keep)), 0)
+    old = "Base {} named.\n".format(HEX40)
+    line = "Earlier base: {} (full: {})".format(HEX40[:7], HEX40)
+    keep = fx.keep(line + "\n", [("HEX", HEX40[:7], "the short form is history", line)])
+    _expect("keep/prefix-entry-not-family", fx.lint(line + "\n", old, keep=keep), 1, hard=1, info=1)
+    _expect("revert/keep-exact-token-off",
+            _without("keep-exact-token", lambda: fx.lint(line + "\n", old, keep=keep)), 0)
+    two = both + both
+    keep = fx.keep(two, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
+    _expect("keep/repeated-identical-line", fx.lint(two, two, keep=keep, checkout=fx.repo), 0, info=2)
+    _expect("keep/repeated-identical-line/no-keep", fx.lint(two, two, checkout=fx.repo), 1, hard=2)
+    coded = "Earlier: `plandemo07.md`\nEarlier: `plandemo07.md\N{ZERO WIDTH SPACE}`\n"
+    keep = fx.keep(coded, [("FILE", "plandemo07.md", "history", "Earlier: `plandemo07.md`")])
+    _expect("keep/raw-line-binding", fx.lint(coded, HANDBACK + "\n", keep=keep), 1, hard=1, info=1)
+    _expect("revert/keep-decoded-line",
+            _without("keep-raw-line", lambda: fx.lint(coded, HANDBACK + "\n", keep=keep)), 0)
+    fenced = "```\nEarlier: plandemo07.md\n```\nEarlier: plandemo07.md\n"
+    keep = fx.keep(fenced, [("FILE", "plandemo07.md", "history", "Earlier: plandemo07.md")])
+    _expect("keep/identical-line-in-fence", fx.lint(fenced, HANDBACK + "\n", keep=keep), 0, info=2)
+    sizes = "SIZES: 212 lines\n"
+    keep = fx.keep(sizes, [("LINES", "212", "the size is unchanged", "SIZES: 212 lines")])
+    _expect("keep/lines-key", fx.lint(sizes, sizes, keep=keep), 0, info=1)
+    _expect("keep/lines-key/no-keep", fx.lint(sizes, sizes), 1)
+    gates = "named gate 03 files\n"
+    keep = fx.keep(gates, [("ROUND", "gate 3", "the gate is unchanged", "named gate 03 files")])
+    _expect("keep/round-key", fx.lint(gates, gates, keep=keep), 0, info=1)
+    _expect("revert/keep-key-form-off", _without("keep-key-form", lambda: fx.lint(gates, gates, keep=keep)), 2,
+            "HARD CARRY-ROUND", "keep file line 2: the entry exempted no occurrence")
+    for name, entry, text in (("lines-with-word", ("LINES", "212 lines", "r", "SIZES: 212 lines"), sizes),
+                              ("lines-leading-zero", ("LINES", "0212", "r", "SIZES: 212 lines"), sizes),
+                              ("round-leading-zero", ("ROUND", "gate 03", "r", "named gate 03 files"), gates)):
+        _expect("keep/key-not-written-form/" + name, fx.lint(text, text, keep=fx.keep(text, [entry])), 2,
+                "written key form")
+    stale = fx.keep(sizes, [("LINES", "212", "the size is unchanged", "SIZES: 212 lines")],
+                    render=hashlib.sha256(b"other bytes").hexdigest())
+    _expect("keep/stale-render", fx.lint(sizes, sizes, keep=stale), 2, "bound to another render", hard=0)
+    _expect("revert/render-binding-off", _without("render-binding", lambda: fx.lint(sizes, sizes, keep=stale)), 0,
+            info=1)
+    bad = (("unmatched-entry", [("LINES", "212", "r", "SIZES: 212 lines"), ("LINES", "99", "r", "SIZES: 212 lines")],
+            "exempted no occurrence"),
+           ("duplicate-entry", [("LINES", "212", "r", "SIZES: 212 lines")] * 2, "duplicate entry"),
+           ("line-not-in-brief", [("LINES", "212", "r", "SIZES: 213 lines")], "not the whole text"),
+           ("no-reason", [("LINES", "212", " ", "SIZES: 212 lines")], "empty reason"),
+           ("token-not-whole-class", [("FILE", "notes", "r", "SIZES: 212 lines")], "written key form"))
+    for name, entries, needle in bad:
+        _expect("keep/" + name, fx.lint(sizes, sizes, keep=fx.keep(sizes, entries)), 2, needle)
+    reuse_old, reuse_new = "OUTPUT: write plandemo08.md\n", "Read plandemo08.md as the input.\n"
+    _expect("reuse/intended-reuse/no-keep", fx.lint(reuse_new, reuse_old), 1)
+    keep = fx.keep(reuse_new, [("FILE", "plandemo08.md", "the earlier output is this input",
+                                reuse_new.strip())])
+    _expect("reuse/intended-reuse/kept", fx.lint(reuse_new, reuse_old, keep=keep), 0, info=1)
+    other = hashlib.sha256(b"other bytes").hexdigest()
+    _expect("binding/old-digest-mismatch", fx.lint("New brief.\n", old_sha=other), 2, "recorded copy source")
+    flipped = _without("old-digest", lambda: fx.lint("New brief.\n", old_sha=other))
+    check("revert/old-digest-off", flipped.code != 2, True)
+    _expect("binding/old-digest-missing", _invoke(["--old", fx.file(OLD_PLAIN), "--new", fx.file("New brief.\n")]), 2)
+
+
+def _cases_negative(fx):
+    for name, text in (("neg/hand-merge", "and ships under the pack release clause\n"),
+                       ("neg/unread-claim", "the lint already uses an encodability-safe output path\n"),
+                       ("neg/not-round-specific", "python3 -I -B check_brief_capability.py defaced 1039504 D-417\n"),
+                       ("neg/hex-6-41-embedded", "abc123 {}0 x_{} \n".format(HEX40, HEX40[:8])),
+                       ("neg/path-sibling", None), ("neg/bare-ordinal", "the first item\n")):
+        if name == "neg/path-sibling":
+            _expect(name, fx.lint("Work in /srv/demo/wt-r08-extra now.\n", "Work in /srv/demo/wt-r08 now.\n"), 0)
+        else:
+            _expect(name, fx.lint(text, text), 0)
+    boundary = "prefix 7 and aggregate 3\n"
+    _expect("neg/round-no-boundary", fx.lint(boundary, boundary), 0)
+    _expect("revert/round-boundary-off", _without("round-boundary", lambda: fx.lint(boundary, boundary)), 1)
+    comma = "about 12,34 lines\n"
+    _expect("neg/lines-comma-restart", fx.lint(comma, comma), 0)
+    _expect("revert/lines-comma-boundary-off", _without("lines-comma-boundary", lambda: fx.lint(comma, comma)), 1)
+    split = "the size is 212\nlines long\n"
+    _expect("neg/split-token", fx.lint(split, split), 0)
+    _expect("neg/split-token-one-side", (fx.lint(split, "the size is 212 lines long\n").code,
+                                         fx.lint("the size is 212 lines long\n", split).code) == (0, 0)
+            and _Result(0, "", "") or _Result(1, "", ""), 0)
+    shapes = ("{}s 04, {}-04, gate #21, _plandemo07.md_, wt-demo-r4, 212\xa0lines, /srv/demo/wt r08/x\n"
+              .format(RW, RW))
+    _expect("neg/residual-shapes", fx.lint(shapes, shapes), 0)
+    joined, apart = "copy\xa0plandemo07.md back\n", "copy plandemo07.md back\n"
+    _expect("neg/nbsp-file-one-side", _Result(0 if (fx.lint(apart, joined).code, fx.lint(joined, apart).code)
+                                              == (0, 0) else 1, "", ""), 0)
+    nb = "plandemo07.md\xa0back {}\xa037 copy\xa0/srv/demo/wt-r08\n".format(RW)
+    _expect("neg/nbsp-joined-both", fx.lint(nb, nb), 0)
+    _expect("neg/old-separator", fx.lint("copy plandemo07.md back\n", "copy\N{LINE SEPARATOR}plandemo07.md back\n"), 0)
+    _expect("neg/no-pins-no-checkout", fx.lint("Plain brief.\n"), 0)
+
+
+def _cases_cannot(fx):
+    pin_c = "BRIEF-PIN: {}\n".format(fx.c)
+    fifo = str(fx.base / "fifo-input")
+    os.mkfifo(fifo)
+    over = fx.file(b"a" * (MAX_BYTES + 1), "over.txt")
+    inputs = (("missing", str(fx.base / "no-such-file"), "cannot be read"), ("empty", fx.file(b""), "blank"),
+              ("whitespace", fx.file(b" \n\t\n"), "blank"), ("non-utf8", fx.file(b"\xff\xfe x\n"), "UTF-8"),
+              ("fifo", fifo, "not a regular file"), ("over-cap", over, "larger than"))
+    new_ok, old_ok = fx.file("New brief.\n"), fx.file(OLD_PLAIN)
+    digest = hashlib.sha256(OLD_PLAIN.encode()).hexdigest()
+    for name, path, needle in inputs:
+        with open(path, "rb") if name not in ("missing", "fifo") else contextlib.nullcontext() as handle:
+            data = handle.read() if handle else b""
+        old_digest = hashlib.sha256(data).hexdigest()
+        result = _invoke(["--old", path, "--old-sha256", old_digest, "--new", new_ok])
+        _expect("cannot/{}/old".format(name), result, 2, needle)
+        _expect("cannot/{}/new".format(name), _invoke(["--old", old_ok, "--old-sha256", digest, "--new", path]), 2)
+        _expect("cannot/{}/new-pinmode".format(name),
+                _invoke(["--pins-only", "--new", path, "--checkout", str(fx.repo)]), 2)
+        if name in ("empty", "whitespace"):
+            _expect("revert/blank-guard-off/old-" + name,
+                    _without("blank-guard", lambda: _invoke(["--old", path, "--old-sha256", old_digest,
+                                                             "--new", new_ok])), 0)
+            _expect("cannot/{}/new-reason".format(name),
+                    _invoke(["--old", old_ok, "--old-sha256", digest, "--new", path]), 2, "brief: blank")
+            _expect("revert/new-reader-off/blank-new-" + name,
+                    _without("new-reader", lambda: _invoke(["--old", old_ok, "--old-sha256", digest,
+                                                            "--new", path])), 0)
+            keep_args = ["--old", old_ok, "--old-sha256", digest, "--new", new_ok, "--keep", path]
+            _expect("cannot/{}/keep".format(name), _invoke(keep_args), 2, "keep file: blank")
+            _expect("revert/blank-guard-off/keep-" + name, _without("blank-guard", lambda: _invoke(keep_args)), 2,
+                    "bound to another render")
+
+    def failing_read(path):
+        raise OSError("injected read failure")
+    _expect("cannot/read-error", _patched(sys.modules[__name__], "_read_bytes", failing_read,
+                                          lambda: fx.lint("New brief.\n")), 2, "cannot be read")
+    crlf = "New brief.\r\nSecond line.\r\n"
+    _expect("cannot/new-crlf", fx.lint(crlf), 2, "brief: line")
+    _expect("cannot/new-crlf/pinmode", fx.lint(crlf, checkout=fx.repo, pins_only=True), 2, "brief: line")
+    flipped = _without("new-reader", lambda: fx.lint(crlf))
+    check("revert/new-reader-off/crlf", "brief: line" in flipped.out, False)
+    keep_crlf = fx.keep("New brief.\n", []).replace("\n", "\r\n")
+    _expect("cannot/keep-crlf", fx.lint("New brief.\n", keep=keep_crlf), 2, "carriage return")
+    same = fx.file("Same brief.\n")
+    _expect("cannot/same-file", _invoke(["--old", same, "--old-sha256", hashlib.sha256(b"Same brief.\n").hexdigest(),
+                                         "--new", same]), 2, "same file")
+    _expect("cannot/pin-no-checkout", fx.lint(pin_c), 2, "no --checkout")
+    plain_dir = fx.base / "not-a-repository"
+    plain_dir.mkdir()
+    _expect("cannot/checkout-not-git", fx.lint(pin_c, checkout=plain_dir), 2, ".git entry")
+    sub = Path(fx.repo) / "sub"
+    sub.mkdir(exist_ok=True)
+    _expect("cannot/checkout-subdir", fx.lint(pin_c, checkout=sub), 2, ".git entry")
+    _expect("revert/checkout-root-off", _without("checkout-root", lambda: fx.lint(pin_c, checkout=sub)), 0)
+    _expect("cannot/checkout-missing-no-pin", fx.lint("Plain brief.\n", checkout=fx.base / "absent"), 2)
+    _expect("cannot/checkout-bare", fx.lint(pin_c, checkout=fx.bare), 2, ".git entry")
+    _expect("cannot/checkout-relative", fx.lint(pin_c, checkout="relative/dir"), 2, "not an absolute path")
+    marker = Path(fx.repo) / "nested"
+    (marker / ".git").mkdir(parents=True, exist_ok=True)
+    check("fixture/confirmed-root-refuses-marker", (_confirmed_root(str(marker)), _confirmed_root(str(fx.repo))),
+          (False, True))
+    _expect("cannot/checkout-empty-git-marker", fx.lint(pin_c, checkout=marker), 2, "top level")
+    _expect("cannot/checkout-empty-git-marker/pinmode", fx.lint(pin_c, checkout=marker, pins_only=True), 2)
+    _expect("cannot/checkout-empty-git-marker/no-pin", fx.lint("Plain brief.\n", checkout=marker), 2)
+    _expect("revert/checkout-confirm-off", _without("checkout-confirm", lambda: fx.lint(pin_c, checkout=marker)), 0)
+
+    def launcher(exc):
+        def failing(repo, rev):
+            raise exc
+        return failing
+    _expect("cannot/git-oserror", _patched(cbc, "_rev_parse", launcher(OSError("injected launch failure")),
+                                           lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git")
+    _expect("cannot/git-timeout", _patched(cbc, "_rev_parse", launcher(subprocess.TimeoutExpired(["git"], 1)),
+                                           lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git")
+
+    def boom(*_args):
+        raise RuntimeError("injected failure")
+    _expect("cannot/injected-exception", _patched(sys.modules[__name__], "_scan_lines", boom,
+                                                  lambda: fx.lint("New brief.\n")), 2, "unexpected error")
+    f = _completed(fx.c)
+    carried = HANDBACK + "\n"
+    bad_pin = carried + "BRIEF-PIN: {}\n".format(f)
+    _expect("precedence/carry-plus-bad-pin", fx.lint(bad_pin, carried, checkout=fx.repo), 2, "does not resolve",
+            hard=1)
+    _expect("revert/pin-defer-off", _without("pin-defer", lambda: fx.lint(bad_pin, carried, checkout=fx.repo)), 2,
+            hard=0)
+    p9 = carried + "- ORCH-RESULT-BASE: {}\nBRIEF-PIN: {}\n".format(fx.c, f)
+    result = fx.lint(p9, carried, checkout=fx.repo)
+    _expect("precedence/p9-raise-plus-carry", result, 2, "CANNOT_EVALUATE: line 2:", hard=1)
+    _expect("revert/p9-raise-at-once", _without("p9-raise-caught", lambda: fx.lint(p9, carried, checkout=fx.repo)),
+            2, hard=0)
+    stale = fx.keep("other", [])
+    _expect("precedence/bad-keep-stops-early", fx.lint(carried, carried, keep=stale), 2, "bound to another render",
+            hard=0)
+    unused_brief = "BRIEF-PIN: {}\nSIZES: 212 lines\n".format(f)
+    keep = fx.keep(unused_brief, [("LINES", "99", "r", "SIZES: 212 lines")])
+    _expect("precedence/bad-pin-plus-unused-keep", fx.lint(unused_brief, keep=keep, checkout=fx.repo), 2,
+            "CANNOT_EVALUATE: line 1: pinned revision")
+
+
+def _cases_cli(fx, tool):
+    bare = io.StringIO()
+    with contextlib.redirect_stdout(bare):
+        code = main([])
+    check("cli/bare-ok-exit-0", (code, "no brief was evaluated" in bare.getvalue()), (0, True))
+    _expect("cli/wrong-args-2", _invoke(["--bogus"]), 2, "usage")
+    _expect("cli/pins-only-missing-new-2", _invoke(["--pins-only", "--checkout", str(fx.repo)]), 2, "usage")
+    brief = fx.file("BRIEF-PIN: {}\n".format(fx.c))
+    work = fx.base / "direct"
+    work.mkdir()
+    child = subprocess.run([sys.executable, "-I", "-B", str(tool), "--pins-only", "--new", brief, "--checkout",
+                            str(fx.repo)], cwd=str(work), capture_output=True, text=True, timeout=120)
+    check("cli/direct-isolated-lint", (child.returncode, "OK: pins only" in child.stdout),
+          (0, True))
+    stub = fx.base / "stub"
+    stub.mkdir()
+    shutil.copyfile(tool, stub / "check_brief_carryover.py")
+    (stub / "check_brief_capability.py").write_text("raise ImportError('fixture: import refused')\n",
+                                                    encoding="utf-8")
+    child = subprocess.run([sys.executable, "-I", "-B", str(stub / "check_brief_carryover.py"), "--pins-only",
+                            "--new", brief, "--checkout", str(fx.repo)], cwd=str(work), capture_output=True,
+                           text=True, timeout=120)
+    check("cannot/import-failure", (child.returncode, len(child.stderr.strip().split("\n")),
+                                    "cannot import" in child.stderr), (2, 1, True))
+
+
+def _cases_fixtures(fx):
+    values = (HEX40, HEX40[:7], HEX64, HEX64[:12], DIGEST64, MADE40, TAIL32)
+    check("fixture/made-up-hex-are-tokens",
+          [line_tokens(value) == [("HEX", value, value)] for value in values], [True] * len(values))
+    check("fixture/commit-is-hex-token", [line_tokens(value) == [("HEX", value, value)] for value in (fx.c, fx.d)],
+          [True, True])
+    lines = sorted(set(_SEEN_LINES))
+    check("fixture/label-helper-parity",
+          [line for line in lines if label_opens(line, "ORCH-RESULT-BASE") != cbc.near_result_base(line)], [])
+
+
+def _self_test_cases(fx, tool):
+    fx.c, fx.d = _make_repo(str(fx.base / "repo"), commits=2)
+    _make_repo(str(fx.base / "repo2"))
+    fx.repo, fx.repo2 = fx.base / "repo", fx.base / "repo2"
+    fx.bare = fx.base / "bare"
+    _git(fx.base, "init", "-q", "--bare", str(fx.bare))
+    try:
+        fx.e = _make_repo(str(fx.base / "sha"), object_format="sha256")[0]
+        fx.sha_repo = fx.base / "sha"
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print("SELF-TEST NOTE: no sha256 fixture repository: {}".format(exc), file=sys.stderr)
+    _cases_record(fx)
+    _cases_review_pin(fx)
+    _cases_pinform(fx)
+    _cases_pins(fx)
+    _cases_tokens(fx)
+    _cases_keep(fx)
+    _cases_negative(fx)
+    _cases_cannot(fx)
+    _cases_cli(fx, tool)
+    _cases_fixtures(fx)
+
+
+def _expected_check_ids():
+    import tomllib
+    try:
+        with open(CHECKS_MANIFEST, "rb") as handle:
+            data = tomllib.load(handle)
+    except (OSError, tomllib.TOMLDecodeError, ValueError, RecursionError, MemoryError) as exc:
+        print("SELF-TEST HARNESS ERROR: cannot read {}: {}".format(CHECKS_MANIFEST, exc), file=sys.stderr)
+        return None
+    for row in data.get("suite", []):
+        if isinstance(row, dict) and row.get("id") == SUITE_ID:
+            ids = row.get("expected-check-ids")
+            if isinstance(ids, list) and ids and all(isinstance(item, str) and item for item in ids) \
+                    and len(set(ids)) == len(ids):
+                return set(ids)
+            break
+    print("SELF-TEST HARNESS ERROR: missing or malformed suite {!r} in {}".format(SUITE_ID, CHECKS_MANIFEST),
+          file=sys.stderr)
+    return None
+
+
+def self_test(report_path=None):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    if report_path is not None:
+        # The execution report is finalized at interpreter exit (tools/_selftest_exit_report.py).
+        _selftest_exit_report.arm(report_path, SUITE_ID, EXECUTED)
+    from _git_fixture_env import fixture_git_lifecycle
+    tool = Path(__file__).resolve()
+    try:
+        with fixture_git_lifecycle():
+            base = tempfile.mkdtemp(prefix="aiqt-brief-carryover-")
+            try:
+                _self_test_cases(_Fixture(base), tool)
+            finally:
+                shutil.rmtree(base, ignore_errors=True)
+    except (CannotEvaluate, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print("SELF-TEST HARNESS ERROR: {}".format(exc), file=sys.stderr)
+        return 2
+    expected = _expected_check_ids()
+    if expected is None:
+        return 2
+    for check_id in sorted(expected - _EXECUTED_SET):
+        FAILURES.append("execution-set/missing: {}".format(check_id))
+    for check_id in sorted(_EXECUTED_SET - expected):
+        FAILURES.append("execution-set/extra: {}".format(check_id))
+    if FAILURES:
+        print("SELF-TEST FAIL:")
+        for failure in FAILURES:
+            print("  - " + failure)
+        return 1
+    print("SELF-TEST PASS: {} unique checks executed (each rule red or green on its fixture; a revert/ check "
+          "switches a rule off and shows the result change); execution set reconciled against "
+          "tools/selftest_checks.toml".format(len(EXECUTED)))
+    return 0
+
+
+# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# tools/check_child_status_coverage.py pins this copy to by AST. This tool starts git and reads its exit
+# status (subprocess), so under an ignored SIGCHLD a failing child would read as a pass; the guard runs at the
+# entry line, before main() dispatches.
+# The status the probe child exits with; any value other than 0 and the refusal exit would do.
+_CHILD_STATUS_PROBE_CODE = 77
+
+
+def _child_status_refusal():
+    """None when this process can read a child's exit status, otherwise the reason it cannot."""
+    import os
+    import signal
+    if not hasattr(signal, "SIGCHLD"):
+        return None
+    disposition = signal.getsignal(signal.SIGCHLD)
+    if disposition is not signal.SIG_DFL:
+        return ("SIGCHLD is ignored (SIG_IGN) in this process" if disposition is signal.SIG_IGN
+                else "SIGCHLD is not at its default disposition in this process")
+    if not hasattr(os, "fork"):
+        return None
+    try:
+        pid = os.fork()
+    except OSError as exc:
+        return "the child-status probe could not fork ({})".format(type(exc).__name__)
+    if pid == 0:
+        os._exit(_CHILD_STATUS_PROBE_CODE)
+    try:
+        waited, status = os.waitpid(pid, 0)
+    except ChildProcessError:
+        return "the probe child was reaped before its exit status could be read (ECHILD)"
+    except OSError as exc:
+        return "the probe child's exit status could not be read ({})".format(type(exc).__name__)
+    if waited != pid or os.waitstatus_to_exitcode(status) != _CHILD_STATUS_PROBE_CODE:
+        return "a probe child that exited {} was read back as wait status {}".format(
+            _CHILD_STATUS_PROBE_CODE, status)
+    return None
+
+
+def _child_status_refusal_exit(name):
+    """0 when a child's exit status is observable; otherwise write the named refusal and exit 2 at once
+    (os._exit, so no exit-time stream flush can replace the status)."""
+    import os
+    reason = _child_status_refusal()
+    if reason is None:
+        return 0
+    try:
+        sys.stderr.write("error: {} refuses to run: {}, so a failed child would read as a success. Nothing "
+                         "was run (cannot evaluate). Start it from a parent that leaves SIGCHLD at "
+                         "SIG_DFL.\n".format(name, reason))
+        sys.stderr.flush()
+    except BaseException:
+        pass
+    os._exit(2)
+
+
+if __name__ == "__main__":
+    sys.exit(_child_status_refusal_exit("check_brief_carryover.py") or main())
