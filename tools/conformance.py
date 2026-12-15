@@ -1338,6 +1338,38 @@ def _build_hooks(base, plugin_version="0.1.0"):
 
 
 def self_test_main():
+    """The --self-test entry. Every fixture runs with gen_skill's pin maps (RETAINED_DOWNLOADS,
+    PUBLISHED_CURRENT) swapped in this process for fresh empty maps, so no gen_skill build here (run_gen or the
+    C2 mirror) inherits the shipped pins; case 16w swaps in its own retained map. gen_skill.build_outputs is
+    wrapped for the run to note each build that sees a shipped map object, which the body reports as a failure.
+    Everything is restored after the run; the shipped maps are never edited."""
+    shipped_pins = (gen_skill.RETAINED_DOWNLOADS, gen_skill.PUBLISHED_CURRENT)
+    real_build = gen_skill.build_outputs
+    pin_builds = []
+
+    def recording_build(root, root_fd=None):
+        pin_builds.append((Path(root).name, gen_skill.RETAINED_DOWNLOADS is shipped_pins[0]
+                           or gen_skill.PUBLISHED_CURRENT is shipped_pins[1]))
+        return real_build(root, root_fd)
+
+    def pin_isolation_failures():
+        leaks = sorted({name for name, leaked in pin_builds if leaked})
+        if pin_builds and not leaks:
+            return []
+        return ["pin isolation: every gen_skill build in this self-test must see gen_skill's pin maps swapped for "
+                "empty ones, never the shipped maps; {} of {} builds saw a shipped map, first fixtures: {}".format(
+                    sum(1 for _n, leaked in pin_builds if leaked), len(pin_builds), leaks[:5])]
+
+    gen_skill.RETAINED_DOWNLOADS, gen_skill.PUBLISHED_CURRENT = {}, {}
+    gen_skill.build_outputs = recording_build
+    try:
+        return _self_test_body(pin_isolation_failures)
+    finally:
+        gen_skill.build_outputs = real_build
+        gen_skill.RETAINED_DOWNLOADS, gen_skill.PUBLISHED_CURRENT = shipped_pins
+
+
+def _self_test_body(pin_isolation_failures):
     import hashlib
     import io
     import shutil
@@ -2681,6 +2713,8 @@ def self_test_main():
         gen_rules.MAP_KEYS = saved_map_keys
         gen_rules.SEQ_KEYS = saved_seq_keys
         shutil.rmtree(tmp, ignore_errors=True)
+    # Pin isolation (red when self_test_main leaves gen_skill's shipped pin maps in place for the fixtures).
+    failures.extend(pin_isolation_failures())
 
     if failures:
         print("SELF-TEST FAIL:")
@@ -2716,7 +2750,8 @@ def self_test_main():
           "only fails C2 skill; a non-UTF-8 download copy is MALFORMED naming the file, and a "
           "mode-0 hooks plugin root or leftover skills/ is MALFORMED naming it; in an adopter tree a retained "
           "archive pinned in gen_skill.RETAINED_DOWNLOADS (swapped in process) passes gen_skill with its bytes and "
-          "with a byte flipped is exit 2 (write run) and 1 (--check) naming it; an adopter rule with CRLF "
+          "with a byte flipped is exit 2 (write run) and 1 (--check) naming it, and no other gen_skill build "
+          "here sees gen_skill's shipped pin maps (both are swapped for empty ones); an adopter rule with CRLF "
           "line endings or a "
           "frontmatter comment line passes C3; absent input (corpus, "
           ".claude/rules) degrades to NOT APPLICABLE; malformed manifests, unreadable input dirs "
