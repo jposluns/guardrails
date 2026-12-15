@@ -909,6 +909,8 @@ def main():
 #   16p/16q. CRLF in one download copy only fails C2 skill; a leftover with no skill source is still a FAIL.
 #   16s/16v. A non-UTF-8 download copy is MALFORMED as gen_skill refuses it; a mode-0 hooks plugin root or leftover
 #      skills/ is MALFORMED naming it, relative to the root.
+#   16w. In an adopter tree, a retained archive pinned in gen_skill.RETAINED_DOWNLOADS (swapped in process) with a
+#      byte flipped makes gen_skill.run_gen exit 2 (write run) and 1 (--check), naming it.
 
 _APEX = """---
 corpus-id: apex01
@@ -1336,6 +1338,7 @@ def _build_hooks(base, plugin_version="0.1.0"):
 
 
 def self_test_main():
+    import hashlib
     import io
     import shutil
     import tempfile
@@ -2253,6 +2256,42 @@ def self_test_main():
             finally:
                 os.chmod(rdir, 0o755)
 
+        # 16w. A retained archive is byte-checked in every tree, an adopter's included: in an adopter tree (no
+        #      authoring marker) with gen_skill.RETAINED_DOWNLOADS swapped in this process to pin a file under
+        #      site/downloads, gen_skill.run_gen is exit 0 (write run and --check) while the file holds its pinned
+        #      bytes, and once one byte is flipped a write run is exit 2 and --check exit 1, each naming the archive
+        #      as not the pinned sha256, with the file kept. The tree carries the evidence page gen_skill --check
+        #      reads, so the clean --check leg is exit 0 and the exit codes alone tell the legs apart. Red when the
+        #      digest check is scoped to the authoring tree or dropped.
+        wtree = _plugin_skill_tree("retained-adopter")
+        wevidence = wtree.joinpath(*gen_skill.EVIDENCE_PARTS)
+        wevidence.parent.mkdir(parents=True, exist_ok=True)
+        wevidence.write_text("The chat skill now served from the install page is {} under the Apache License "
+                             "2.0.\n".format(gen_skill.zip_versioned_version()), encoding="utf-8")
+        wname = gen_skill.versioned_zip_basename("0.9.0")
+        wfile = wtree.joinpath(*gen_skill.ZIP_PARTS[:-1]) / wname
+        wbytes = b"conformance retained archive bytes\n"
+        wfile.write_bytes(wbytes)
+        real_retained = gen_skill.RETAINED_DOWNLOADS
+        gen_skill.RETAINED_DOWNLOADS = {wname: hashlib.sha256(wbytes).hexdigest()}
+        try:
+            wrun = []
+            for flip, chk in ((False, False), (False, True), (True, False), (True, True)):
+                if flip:
+                    wfile.write_bytes(bytes([wbytes[0] ^ 0x01]) + wbytes[1:])
+                gbuf = io.StringIO()
+                with redirect_stdout(gbuf), redirect_stderr(io.StringIO()):
+                    wrun.append((gen_skill.run_gen(wtree, chk), gbuf.getvalue()))
+        finally:
+            gen_skill.RETAINED_DOWNLOADS = real_retained
+        wnamed = "retained archive {} is not the pinned sha256".format(wname)
+        if ((wtree / ".aiqt" / "authoring.toml").exists() or [c for c, _o in wrun] != [0, 0, 2, 1]
+                or wnamed not in wrun[2][1] or wnamed not in wrun[3][1] or not wfile.exists()):
+            failures.append("16w: an adopter tree with a pinned retained archive expected gen_skill exit 0 (write run "
+                            "and --check) with its bytes, then exit 2 (write run) and 1 (--check) naming {!r} once a "
+                            "byte is flipped, file kept; got {}:\n{}".format(
+                                wnamed, [c for c, _o in wrun], "\n".join(o for _c, o in wrun)))
+
         # 16g. A dangling symlink at .claude must fail closed via C2 and C3 MALFORMED (exit 2), as
         #      check_rule_placement refuses the same tree: it never reads as an absent surface (NOT
         #      APPLICABLE, a false clean). A live link to a directory inside the root is read (19i).
@@ -2675,7 +2714,9 @@ def self_test_main():
           "skill, an empty directory, a file, a symlink inside the root or dangling, never followed) fails C2 "
           "naming it, as gen_skill --check does, with or without a skill source; CRLF in one download copy "
           "only fails C2 skill; a non-UTF-8 download copy is MALFORMED naming the file, and a "
-          "mode-0 hooks plugin root or leftover skills/ is MALFORMED naming it; an adopter rule with CRLF "
+          "mode-0 hooks plugin root or leftover skills/ is MALFORMED naming it; in an adopter tree a retained "
+          "archive pinned in gen_skill.RETAINED_DOWNLOADS (swapped in process) passes gen_skill with its bytes and "
+          "with a byte flipped is exit 2 (write run) and 1 (--check) naming it; an adopter rule with CRLF "
           "line endings or a "
           "frontmatter comment line passes C3; absent input (corpus, "
           ".claude/rules) degrades to NOT APPLICABLE; malformed manifests, unreadable input dirs "
