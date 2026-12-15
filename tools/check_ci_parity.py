@@ -264,22 +264,26 @@ group step put back into quality.yml, and the whole self-test removed,
 repeated or moved out of the heavy jobs each turn the self-test red. The rule
 runs in the self-test, which reads the live files, not in the gate's own run.
 Not checked: which HEAVY_JOBS job runs the whole self-test.
-SHARDS. The local runner runs each config suite of SHARDED_SUITES as its one
-plain tools/check_selftest_execution.py --suite <id> line; quality.yml runs it
-as N lines, --suite <id> --shard K/N for K = 1..N, N the suite's count there,
-each in its own heavy job (SHARD_JOBS, in HEAVY_JOBS and read by the Quality
-gates job's HEAVY_RESULTS line, so every shard must succeed). The set parity
-reads CI through _shard_set_view: exactly that shard set matches the plain
-local line, so neither side is a difference. A shard of 1..N with no line, a
---shard line of the suite outside 1..N of N (a respelled or other-N line
-among them), the plain line run in CI, and shard lines with no plain local
-line are each a shard-set finding (exit 1), and the shard lines then stay
-ci-only. Each shard command is in HEAVY_COMMANDS, so a shard line in a job
-without the pinned if: is a lane finding. The self-test holds SHARDED_SUITES
-equal to the SHARD_COUNTS of tools/check_selftest_execution.py (read with
-ast from the live file). Not checked here: a shard line run twice (the
-member set keeps no count; tools/check_python_host_pin.py holds each shard
-job to its one suite step).
+SHARDS. Each config suite of SHARDED_SUITES runs, on both sides, as N lines
+of tools/check_selftest_execution.py --suite <id> --shard K/N for K = 1..N,
+N the suite's count there, and never as its plain --suite <id> line. The local
+runner holds each such line as its own run_gate line; quality.yml runs each in
+its own heavy job (SHARD_JOBS, in HEAVY_JOBS and read by the Quality gates
+job's HEAVY_RESULTS line, so every shard must succeed). The two shard sets are
+ordinary members, so the set parity compares them line for line. On either
+side, the plain line, a --shard line of the suite outside 1..N of N (a
+respelled or other-N line among them), and a shard of 1..N with no line while
+either side runs any shard line of the suite are each a shard-set finding
+(exit 1) (_shard_set_findings); so is a plain or shard line of the suite that
+the local runner runs on more than one line (_local_shard_repeats, which
+counts the local lines). Each shard command is in HEAVY_COMMANDS, so a shard
+line in a job without the pinned if: is a lane finding. The self-test holds
+SHARDED_SUITES equal to the SHARD_COUNTS of tools/check_selftest_execution.py
+(read with ast from the live file). Not checked here: a CI shard line run
+twice (the CI member set keeps no count; tools/check_python_host_pin.py holds
+each shard job to its one suite step), and a suite of SHARDED_SUITES with no
+line on either side (the launch coverage of tools/check_selftest_execution.py
+is cannot-evaluate on that before it launches any suite).
 CHECKOUT CREDENTIALS. Unless its persist-credentials input is false,
 actions/checkout writes the job token into the git config of the checkout,
 where every later step of the job, each gate this repository runs among
@@ -681,7 +685,8 @@ STEP_SHELL_LINE = "shell: bash"
 # tools/check_selftest_execution.py registers for it in its SHARD_COUNTS (the self-test
 # holds the two equal). quality.yml runs each as N heavy host-patch jobs, the job
 # SHARD_JOB_FORMAT names for shard K running SHARD_SUITE_COMMAND + id + " --shard K/N",
-# and the local runner runs the plain SHARD_SUITE_COMMAND + id line once.
+# and the local runner runs each of those N shard lines once and never the plain
+# SHARD_SUITE_COMMAND + id line.
 SHARDED_SUITES = {"git-fixture-env-config-combined": 12, "git-fixture-env-config-malformed": 12,
                   "git-fixture-env-config-system": 19}
 SHARD_SUITE_COMMAND = "tools/check_selftest_execution.py --suite "
@@ -689,7 +694,7 @@ SHARD_JOB_FORMAT = "{}-shard-{}-host-patch"
 # Every shard job id, suite by suite in SHARDED_SUITES order, shard 1 to N.
 SHARD_JOBS = tuple(SHARD_JOB_FORMAT.format(suite, k)
                    for suite, count in SHARDED_SUITES.items() for k in range(1, count + 1))
-# Every shard command, the CI side of the SHARDS rule.
+# Every shard command, the set each side of the SHARDS rule must hold.
 SHARD_COMMANDS = tuple("{}{} --shard {}/{}".format(SHARD_SUITE_COMMAND, suite, k, count)
                        for suite, count in SHARDED_SUITES.items() for k in range(1, count + 1))
 
@@ -2193,6 +2198,170 @@ def _baseline_absent_identity():
     a base, which only the block's absent branch may run."""
     return normalize(_tokenize(BASELINE_PROBE_ABSENT_GATE).value[2:]).value
 
+
+# The local runner's parallel dispatch (after the maintainer's rulings of 2026-12-15
+# to run what can run in parallel): the width check
+# (PARALLEL_WIDTH_VARIABLE, or nproc when it is unset; any other value exits 2 before any
+# gate), the default width (nproc divided by PARALLEL_DEFAULT_CPU_SHARE, rounded down;
+# the override is not divided), the capture directory and its EXIT trap, set +m (job
+# control off before any gate starts, even when an exported SHELLOPTS turned it on),
+# gate_collect, gate_drain, gate_stop with its SIGINT and SIGTERM traps (SIGTERM to the runner's whole
+# process group when the runner leads it, otherwise to the process of every started gate
+# not yet collected and to a last background process not yet recorded; a wait,
+# PARALLEL_STOP_MESSAGE on stderr and exit 130 or 143) and the run_gate() that replaces
+# the serial one (starting each background gate without job control, so it stays in the
+# runner's process group, in a subshell that restores the default SIGINT and SIGQUIT
+# handling, with its standard input from
+# /dev/null and its stdout and stderr captured to two files, which gate_collect prints on
+# the runner's stdout and stderr in that order), admitted only as this exact reviewed block
+# (compared line by line after comment stripping and whitespace trimming, contiguous,
+# exactly once, at top level after both failure-state initializers and before any other
+# run_gate() definition or gate). Its lines are validated by this membership alone, like
+# BASELINE_PROBE_BLOCK; every failed and failed_names update in it is the run_gate()
+# update. With the block present, GATE_DRAIN_LINE is a scaffold line at top level, and
+# it must sit directly before the gitleaks header echo, the first line of
+# BASELINE_PROBE_BLOCK and the terminal summary (PARALLEL_DRAIN_ANCHORS): without the
+# last, gates still running when the summary reads failed are never collected and
+# their failures are lost; without the first two, failure names and output leave
+# roster order. parallel_dispatch_problems runs the live block (vector 50).
+PARALLEL_WIDTH_VARIABLE = "RUN_ALL_CHECKS_WIDTH"
+PARALLEL_WIDTH_MESSAGE = (
+    "run_all_checks.sh: the gate width must be a positive integer of at most 9 "
+    "digits (" + PARALLEL_WIDTH_VARIABLE + ", or nproc when it is unset); refused: "
+    "'{}'")
+GATE_DRAIN_LINE = "gate_drain"
+GITLEAKS_HEADER_ECHO = 'echo "--- secrets (gitleaks) ---"'
+PARALLEL_DEFAULT_CPU_SHARE = 4
+PARALLEL_STOP_MESSAGE = (
+    "INTERRUPTED: run_all_checks.sh stopped by a signal; every started gate not yet "
+    "collected was sent SIGTERM; no result")
+PARALLEL_DISPATCH_BLOCK = (
+    "gate_cpu_share=1",
+    'if [ -n "${' + PARALLEL_WIDTH_VARIABLE + '+set}" ]; then',
+    "gate_width=$" + PARALLEL_WIDTH_VARIABLE,
+    "else",
+    'gate_width=$(nproc) || { echo "run_all_checks.sh: nproc failed; set '
+    + PARALLEL_WIDTH_VARIABLE + ' to a positive integer" >&2; exit 2; }',
+    "gate_cpu_share={}".format(PARALLEL_DEFAULT_CPU_SHARE),
+    "fi",
+    "case $gate_width in",
+    "'' | 0* | *[!0-9]* | ??????????*)",
+    'printf "' + PARALLEL_WIDTH_MESSAGE.format("%s") + '\\n" "$gate_width" >&2',
+    "exit 2",
+    ";;",
+    "esac",
+    "gate_width=$((gate_width / gate_cpu_share))",
+    "gate_dir=",
+    'if [ "$gate_width" -gt 1 ]; then',
+    "gate_dir=$(mktemp -d) || exit 2",
+    '[ -n "$gate_dir" ] || exit 2',
+    "trap 'rm -rf -- \"$gate_dir\"' EXIT",
+    "fi",
+    "gate_count=0",
+    "gate_next=0",
+    "gate_names=()",
+    "gate_pids=()",
+    "set +m",
+    "gate_collect() {",
+    'local name="${gate_names[$gate_next]}"',
+    "local rc=0",
+    "local unread=0",
+    'wait "${gate_pids[$gate_next]}" || rc=$?',
+    'echo "--- ${name} ---"',
+    'cat -- "$gate_dir/$gate_next.out" || unread=1',
+    'cat -- "$gate_dir/$gate_next.err" >&2 || unread=1',
+    'if [ "$unread" -ne 0 ]; then',
+    "failed=1",
+    'failed_names="${failed_names:+${failed_names}, }${name}"',
+    'echo "GATE FAILED: ${name} (its captured output could not be read; exit ${rc})"',
+    'elif [ "$rc" -ne 0 ]; then',
+    "failed=1",
+    'failed_names="${failed_names:+${failed_names}, }${name}"',
+    'echo "GATE FAILED: ${name} (exit ${rc})"',
+    "fi",
+    "echo",
+    "gate_next=$((gate_next + 1))",
+    "}",
+    "gate_drain() {",
+    'while [ "$gate_next" -lt "$gate_count" ]; do',
+    "gate_collect",
+    "done",
+    "}",
+    "gate_stop() {",
+    "trap '' INT TERM",
+    'if kill -0 -- "-$$" 2>/dev/null; then',
+    'kill -s TERM -- "-$$"',
+    "else",
+    "local index=$gate_next",
+    "local last=",
+    'while [ "$index" -lt "$gate_count" ]; do',
+    'kill -s TERM -- "${gate_pids[$index]}" 2>/dev/null',
+    "index=$((index + 1))",
+    "done",
+    '[ "$gate_count" -eq 0 ] || last=${gate_pids[gate_count - 1]}',
+    'if [ -n "${!:-}" ] && [ "$!" != "$last" ]; then',
+    'kill -s TERM -- "$!" 2>/dev/null',
+    "fi",
+    "fi",
+    "wait",
+    'echo "' + PARALLEL_STOP_MESSAGE + '" >&2',
+    'exit "$1"',
+    "}",
+    "trap 'gate_stop 130' INT",
+    "trap 'gate_stop 143' TERM",
+    "run_gate() {",
+    'local name="$1"; shift',
+    'if [ "$gate_width" -gt 1 ] && [ "$name" != "baseline-pin" ]; then',
+    'while [ $((gate_count - gate_next)) -ge "$gate_width" ]; do',
+    "gate_collect",
+    "done",
+    "gate_names[gate_count]=$name",
+    '( trap - INT QUIT; "$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &',
+    "gate_pids[gate_count]=$!",
+    "gate_count=$((gate_count + 1))",
+    "return 0",
+    "fi",
+    GATE_DRAIN_LINE,
+) + EXPECTED_RUN_GATE_BODY[1:] + ("}",)
+
+
+def _parallel_dispatch_lines(executable):
+    """The line numbers of the one exact PARALLEL_DISPATCH_BLOCK in executable (a list
+    of (line number, stripped code)), and how many times the block occurs."""
+    width = len(PARALLEL_DISPATCH_BLOCK)
+    starts = [index for index in range(len(executable) - width + 1)
+              if tuple(code for number, code in executable[index:index + width])
+              == PARALLEL_DISPATCH_BLOCK]
+    if len(starts) != 1:
+        return (), len(starts)
+    return tuple(number for number, code in
+                 executable[starts[0]:starts[0] + width]), 1
+
+
+def _parallel_drain_findings(executable, probe_lines, terminal_summary_lines):
+    """The (line number, message) pairs for each PARALLEL_DRAIN_ANCHORS place that
+    GATE_DRAIN_LINE does not directly precede: every gitleaks header echo, the first
+    line of the probe block and the first line of the terminal summary (whose absence
+    is itself a finding while the dispatch block is present)."""
+    anchors = [(number, "the gitleaks block") for number, code in executable
+               if code == GITLEAKS_HEADER_ECHO]
+    if probe_lines:
+        anchors.append((probe_lines[0], "the baseline-pin probe block"))
+    if terminal_summary_lines:
+        anchors.append((min(terminal_summary_lines), "the terminal summary"))
+    else:
+        anchors.append((0, "the terminal summary (none recognized)"))
+    index_of = {number: index for index, (number, code) in enumerate(executable)}
+    findings = []
+    for number, label in anchors:
+        index = index_of.get(number)
+        if index is None or index == 0 or executable[index - 1][1] != GATE_DRAIN_LINE:
+            findings.append((number, "with the parallel dispatch block, {} needs {} "
+                             "directly before it, so every started gate is collected "
+                             "(its failure recorded and its output printed in roster "
+                             "order) first".format(label, GATE_DRAIN_LINE)))
+    return findings
+
 # Exact executable suffixes that may contain exits. The standalone roster adapter
 # validates and removes its final exit 0 and directory binding before extraction.
 TERMINAL_SUMMARIES = (
@@ -2483,6 +2652,16 @@ def extract_local(text):
             "the reviewed baseline-pin probe block occurs {} times; it is "
             "admitted exactly once".format(probe_count),
         ))
+    dispatch_lines, dispatch_count = _parallel_dispatch_lines(executable)
+    if dispatch_count > 1:
+        diagnostics.append(_diagnostic(
+            source,
+            0,
+            "parallel-dispatch-position",
+            "the reviewed parallel dispatch block occurs {} times; it is "
+            "admitted exactly once".format(dispatch_count),
+        ))
+    dispatch_seen = False
 
     in_function = False
     function_defined = False
@@ -2502,6 +2681,26 @@ def extract_local(text):
         code = _strip_comment(raw)
         stripped = code.strip()
         if not stripped:
+            continue
+
+        if line_number in dispatch_lines:
+            # The exact reviewed PARALLEL_DISPATCH_BLOCK: self-balanced, so it opens no
+            # frame here. Its first line must sit at top level, outside any function,
+            # after both failure-state initializers and before any run_gate()
+            # definition or gate; it defines run_gate().
+            if line_number == dispatch_lines[0]:
+                if (if_stack or in_function or function_defined or members
+                        or set(failure_initializers) - initialized):
+                    diagnostics.append(_diagnostic(
+                        source,
+                        line_number,
+                        "parallel-dispatch-position",
+                        "the reviewed parallel dispatch block is admitted only at "
+                        "top level after both failure-state initializers and "
+                        "before any run_gate() definition or gate",
+                    ))
+                function_defined = True
+                dispatch_seen = True
             continue
 
         if in_function:
@@ -2545,6 +2744,17 @@ def extract_local(text):
                 # definition-before-first-invocation check below; an
                 # in-branch definition is already refused above.
                 function_defined = True
+            if dispatch_seen:
+                # A later definition would replace the parallel dispatcher's
+                # run_gate() part way through the roster.
+                diagnostics.append(_diagnostic(
+                    source,
+                    line_number,
+                    "parallel-dispatch-position",
+                    "a run_gate() definition after the parallel dispatch block "
+                    "replaces its dispatcher; the block's run_gate() is the only "
+                    "one admitted with it",
+                ))
             in_function = True
             function_body = []
             continue
@@ -2935,6 +3145,11 @@ def extract_local(text):
             scaffold = (bool(if_stack) and if_stack[-1]["failed_check"]
                         and not if_stack[-1]["in_else"]
                         and "failed_names" in initialized)
+        elif stripped == GATE_DRAIN_LINE:
+            # Only with the parallel dispatch block above it (which defines
+            # gate_drain) and only at top level; _parallel_drain_findings below
+            # requires it before the gitleaks block, the probe block and the summary.
+            scaffold = dispatch_seen and not if_stack
         elif stripped in (BASELINE_FETCH_CHECK_LINE, BASELINE_FETCH_ECHO):
             # Only where the real runner puts them: the fetch check and its echo
             # inside the recognized terminal summary tail (the first statement of
@@ -2995,11 +3210,18 @@ def extract_local(text):
             "missing initial {}".format(failure_initializers[variable]),
         ))
 
+    if dispatch_seen:
+        for number, message in _parallel_drain_findings(
+                executable, probe_lines, terminal_summary_lines):
+            diagnostics.append(_diagnostic(
+                source, number, "parallel-dispatch-drain", message))
+
     diagnostics.extend(_shadow_check(text, source, origins))
     return Extraction(
         frozenset(members),
         origins,
         _dedupe_diagnostics(diagnostics),
+        tuple(_local_shard_repeats(code_lines, origins)),
     )
 
 
@@ -4684,57 +4906,88 @@ def _opf_group_wiring_faults(groups, local, ci, heavy=HEAVY_COMMANDS, ci_jobs=No
     return faults
 
 
-def _shard_set_view(local, ci, sharded=None):
-    """The CI member set as the SHARDS rule reads it (module docstring, SHARDS), and its findings.
-    For each suite of `sharded` (SHARDED_SUITES when None) with count N, CI's lines
-    SHARD_SUITE_COMMAND + id + " --shard K/N" for K = 1..N, exactly that set with no other
-    --shard line of the suite, together match the local runner's one plain SHARD_SUITE_COMMAND
-    + id line: they leave the view and the plain line takes their place. Anything else is a
-    shard-set finding and the shard lines stay in the view (so each is also ci-only): a shard
-    of 1..N with no line, a --shard line of the suite outside 1..N of N, the plain line run in
-    CI (one job running the whole lane), and a shard set with no plain local line."""
+def _shard_set_findings(local, ci, sharded=None):
+    """The shard-set findings of the SHARDS rule (module docstring, SHARDS) on the local and CI
+    member sets. For each suite of `sharded` (SHARDED_SUITES when None) with count N, each side
+    must hold exactly the lines SHARD_SUITE_COMMAND + id + " --shard K/N" for K = 1..N, with no
+    other --shard line of the suite and no plain SHARD_SUITE_COMMAND + id line. On each side a
+    shard-set finding is the plain line (one line running the whole lane), a --shard line of the
+    suite outside 1..N of N, and a shard of 1..N with no line while either side holds any
+    --shard line of the suite. Both sets stay as they are, so a shard line one side lacks is also
+    a local-only or ci-only member. The sets keep no count: _local_shard_repeats counts the
+    local lines."""
     sharded = SHARDED_SUITES if sharded is None else sharded
-    view, findings = set(ci), []
+    findings = []
     for suite, count in sorted(sharded.items()):
         plain = SHARD_SUITE_COMMAND + suite
         prefix = plain + " --shard "
-        held = {member for member in ci if member.startswith(prefix)}
         wanted = {"{}{}/{}".format(prefix, k, count) for k in range(1, count + 1)}
-        if plain in ci:
-            findings.append(Finding(
-                "shard-set", plain,
-                "CI runs the whole sharded suite on one line; it runs only as its {} shard "
-                "lines ({}K/{})".format(count, prefix, count)))
-        for member in sorted(held - wanted):
-            findings.append(Finding(
-                "shard-set", member,
-                "a --shard line of {} outside shards 1..{} of its registered count {}".format(
-                    suite, count, count)))
-        absent = sorted(int(member[len(prefix):].split("/")[0]) for member in wanted - held)
-        if held and absent:
-            findings.append(Finding(
-                "shard-set", plain,
-                "CI runs no line for shard(s) {} of {} ({}K/{})".format(
-                    ", ".join(str(k) for k in absent), count, prefix, count)))
-        if held and plain not in local:
-            findings.append(Finding(
-                "shard-set", plain,
-                "CI runs shard lines of {} but the local runner has no plain line for "
-                "them to match".format(suite)))
-        if held == wanted and plain in local and plain not in ci:
-            view = (view - wanted) | {plain}
-    return frozenset(view), findings
+        sides = (("CI", ci), ("the local runner", local))
+        held = {side: {member for member in members if member.startswith(prefix)}
+                for side, members in sides}
+        for side, members in sides:
+            if plain in members:
+                findings.append(Finding(
+                    "shard-set", plain,
+                    "{} runs the whole sharded suite on one line; it runs only as its {} shard "
+                    "lines ({}K/{})".format(side, count, prefix, count)))
+            for member in sorted(held[side] - wanted):
+                findings.append(Finding(
+                    "shard-set", member,
+                    "{} runs a --shard line of {} outside shards 1..{} of its registered "
+                    "count {}".format(side, suite, count, count)))
+            absent = sorted(int(member[len(prefix):].split("/")[0])
+                            for member in wanted - held[side])
+            if absent and any(held.values()):
+                findings.append(Finding(
+                    "shard-set", plain,
+                    "{} runs no line for shard(s) {} of {} ({}K/{})".format(
+                        side, ", ".join(str(k) for k in absent), count, prefix, count)))
+    return findings
+
+
+def _local_shard_repeats(code_lines, origins, sharded=None):
+    """The shard-set findings for a line of a sharded suite (module docstring, SHARDS) that the
+    local runner runs more than once. `code_lines` is extract_local's (line number, code) list and
+    `origins` its line number -> script names map. Each line whose origin names the suite gate is
+    read back through _tokenize and normalize, its run_gate word and label dropped, as
+    _opf_group_lines reads a line back; a plain or --shard line of a suite of `sharded`
+    (SHARDED_SUITES when None) found on more than one line is a finding naming those lines."""
+    sharded = SHARDED_SUITES if sharded is None else sharded
+    script = SHARD_SUITE_COMMAND.split(" ", 1)[0]
+    codes = dict(code_lines)
+    found = {}
+    for number in sorted(origins):
+        if script not in origins[number]:
+            continue
+        tokens = _tokenize(codes.get(number, ""))
+        if not tokens.ok:
+            continue
+        command = tokens.value[2:] if tokens.value[:1] == ["run_gate"] else tokens.value
+        normalized = normalize(command)
+        if normalized.ok:
+            found.setdefault(normalized.value, []).append(number)
+    findings = []
+    for suite in sorted(sharded):
+        plain = SHARD_SUITE_COMMAND + suite
+        for member, numbers in sorted(found.items()):
+            if (member == plain or member.startswith(plain + " --shard ")) and len(numbers) > 1:
+                findings.append(Finding(
+                    "shard-set", member,
+                    "the local runner runs it on {} lines ({}), not once".format(
+                        len(numbers), ", ".join(str(n) for n in numbers))))
+    return findings
 
 
 def reconcile(local_extraction, ci_extraction, allowlist=ALLOWLIST):
-    """Compare extracted sets and reconcile the embedded exceptions. CI's member set is read
-    through _shard_set_view (module docstring, SHARDS), so a complete shard set matches its
-    plain local line."""
+    """Compare extracted sets and reconcile the embedded exceptions. Both sets are compared as
+    extracted, and the SHARDS rule (module docstring, SHARDS) adds its findings: those of
+    _shard_set_findings and the local extraction's own (_local_shard_repeats)."""
     entries, allow_diagnostics = _validate_allowlist(allowlist)
 
     local = frozenset(local_extraction.members)
-    ci_raw = frozenset(ci_extraction.members)
-    ci, shard_findings = _shard_set_view(local, ci_raw)
+    ci = frozenset(ci_extraction.members)
+    shard_findings = _shard_set_findings(local, ci) + list(local_extraction.findings)
     diagnostics = _dedupe_diagnostics(
         list(local_extraction.diagnostics)
         + list(ci_extraction.diagnostics)
@@ -5683,7 +5936,7 @@ def _prepare_stubs(root):
 
 
 def _run_runner_copy(text, stubs, fail_command="", gitleaks_rc=0, probe=None,
-                     opt_out=None):
+                     opt_out=None, width="1"):
     """Run text as tools/run_all_checks.sh in a scratch tree; return (rc, stdout lines, calls).
 
     stubs is the shared (bin directory, BASH_ENV file) pair from _prepare_stubs; nothing
@@ -5691,7 +5944,9 @@ def _run_runner_copy(text, stubs, fail_command="", gitleaks_rc=0, probe=None,
     baseline-pin probe stand-in, whose calls and every git call are then appended to
     calls after the gate calls; otherwise the probe exits 0 silently, git exits 0
     silently, and neither is recorded. opt_out, when given, is the value of
-    BASELINE_PROBE_OPT_OUT in the runner's environment (unset otherwise).
+    BASELINE_PROBE_OPT_OUT in the runner's environment (unset otherwise). width is the
+    value of PARALLEL_WIDTH_VARIABLE (unset when None): "1" by default, so the stub
+    call log keeps roster order; vector 50 runs the live runner at a larger width.
     """
     import os
     import shutil
@@ -5725,6 +5980,8 @@ def _run_runner_copy(text, stubs, fail_command="", gitleaks_rc=0, probe=None,
                        stub_probe_log=str(git_log), stub_git_log=str(git_log))
         if opt_out is not None:
             env[BASELINE_PROBE_OPT_OUT] = opt_out
+        if width is not None:
+            env[PARALLEL_WIDTH_VARIABLE] = width
         proc = subprocess.run(
             [bash, "--noprofile", "--norc", str(runner)],
             cwd=tmp, env=env, stdin=subprocess.DEVNULL,
@@ -5829,11 +6086,14 @@ def _dirname_guard_outcome(text, relative, scenario):
             path.insert(0, str(dirname_dir))
         log = root / "calls.log"
         dirname_log = root / "dirname.log"
+        # Width 1: this PATH holds only the stand-ins, so the dispatcher must need no
+        # other command (nproc, mktemp) there.
         env = dict(PATH=os.pathsep.join(path), BASH_ENV=str(functions),
                    HOME=tmp, LC_ALL="C", stub_log=str(log),
                    stub_fail_command="", stub_gitleaks_rc="0",
                    stub_dirname_out=out, stub_dirname_rc=rc,
                    stub_dirname_log=str(dirname_log))
+        env[PARALLEL_WIDTH_VARIABLE] = "1"
         proc = subprocess.run(
             [bash, "--noprofile", "--norc", str(runner)],
             cwd=str(caller), env=env, stdin=subprocess.DEVNULL,
@@ -5955,6 +6215,7 @@ def _cdpath_outcome(text, relative):
                    stub_fail_command="", stub_gitleaks_rc="0",
                    stub_dirname_out=str(Path(relative).parent), stub_dirname_rc="0",
                    stub_dirname_log=str(dirname_log))
+        env[PARALLEL_WIDTH_VARIABLE] = "1"  # as in _dirname_guard_outcome
         proc = subprocess.run(
             [bash, "--noprofile", "--norc", relative],
             cwd=str(tree), env=env, stdin=subprocess.DEVNULL,
@@ -5985,6 +6246,475 @@ def cdpath_problems(text, relative):
         problems.append("exit")
     if dirname_calls_differ:
         problems.append("dirname-calls")
+    return problems
+
+
+# The python3 shell function for parallel_dispatch_problems (vector 50). Each gate call
+# records "S <arguments>" in the call log, prints "out <arguments>" on stdout and then
+# "err <arguments>" on stderr; the
+# baseline-pin probe stand-in exits 0 silently. The gate whose arguments equal
+# stub_wait_command polls the call log, at most 150 times, for the start of the gate
+# whose arguments equal stub_wait_for and records "O <arguments>" when it sees it: an
+# overlap is that start recorded while the waiting gate still runs, which a run that
+# starts one gate at a time never shows. With stub_hold set, every gate then runs a
+# child subshell (a process the gate started, which a SIGTERM to the gate's own process
+# alone does not end) that polls, at
+# most 1000 times, for the file stub_hold names and records "E <arguments>" when it
+# sees it, or "T <arguments>" when it polled all 1000 times without seeing it: a gate
+# the runner stopped records neither, so a gate that outlived the runner is seen whether
+# the release came before its polls ran out or not. The gate whose arguments equal
+# stub_unreadable_command removes the capture file 0.out (the first gate's) of the
+# runner's capture directory under TMPDIR; the gate whose arguments equal
+# stub_killed_command ends its own process with SIGTERM; the gate whose arguments equal
+# stub_int_command sends its own process SIGINT, which ends it only when SIGINT is not
+# ignored there; the gate whose arguments equal stub_fail_command exits 3.
+_STUB_PYTHON3_OVERLAP_FUNCTION = """python3() {
+  if [ "$*" = '""" + BASELINE_PROBE_ARGS + """' ]; then
+    return 0
+  fi
+  printf '%s\\n' "S $*" >> "$stub_log" || return 2
+  printf '%s\\n' "out $*"
+  printf '%s\\n' "err $*" >&2
+  if [ "$*" = "$stub_wait_command" ]; then
+    local tries=0
+    while [ "$tries" -lt 150 ]; do
+      if grep -qxF -- "S $stub_wait_for" "$stub_log"; then
+        printf '%s\\n' "O $*" >> "$stub_log" || return 2
+        break
+      fi
+      sleep 0.02
+      tries=$((tries + 1))
+    done
+  fi
+  if [ -n "$stub_hold" ]; then
+    (
+      held=0
+      while [ "$held" -lt 1000 ]; do
+        if [ -e "$stub_hold" ]; then
+          printf '%s\\n' "E $*" >> "$stub_log" || exit 2
+          exit 0
+        fi
+        sleep 0.02
+        held=$((held + 1))
+      done
+      printf '%s\\n' "T $*" >> "$stub_log" || exit 2
+    ) || return 2
+  fi
+  if [ "$*" = "$stub_unreadable_command" ]; then
+    rm -- "$TMPDIR"/*/0.out || return 2
+  fi
+  if [ "$*" = "$stub_killed_command" ]; then
+    kill -s TERM "$BASHPID"
+  fi
+  if [ "$*" = "$stub_int_command" ]; then
+    kill -s INT "$BASHPID"
+  fi
+  if [ "$*" = "$stub_fail_command" ]; then
+    return 3
+  fi
+  return 0
+}
+"""
+# The gate width values vector 50 requires the runner to refuse with exit 2, its one
+# PARALLEL_WIDTH_MESSAGE line on stderr, nothing on stdout and no gate started.
+PARALLEL_BAD_WIDTHS = ("", "0", "00", "01", "-1", "+2", "1.5", "2 ", " 2", "x",
+                       "1234567890")
+
+
+def _run_dispatch_copy(text, bin_dir, functions, width, fail_command="",
+                       wait=("", ""), nproc=None, unreadable_command="",
+                       killed_command="", interrupt=None, int_command="",
+                       session=False, group=False, hold=False, monitor=False):
+    """Run text as tools/run_all_checks.sh in a scratch tree with the
+    _STUB_PYTHON3_OVERLAP_FUNCTION gates and PARALLEL_WIDTH_VARIABLE set to width (unset
+    when None); return (rc, stdout lines, stderr, call log lines, entries left in the
+    scratch TMPDIR). wait is the (stub_wait_command, stub_wait_for) pair. nproc, when
+    given, is what an nproc stand-in first on PATH prints. interrupt, when given, is a
+    signal number: every gate holds (stub_hold) until released, the runner gets that
+    signal once the log shows two gates started (rc None when it never does), and the
+    gates are released after the runner has exited, with a grace of 1 s for any gate
+    still running to record its "E" line. hold makes every gate hold the same way with
+    no signal sent. With either, the line "R released" is appended to the call log
+    right before the release, so a line above it was recorded before the runner had
+    exited and been reaped. session starts the runner as the leader of a new session
+    (so of its own process group, which holds only the runner and what it starts);
+    group sends the signal to that process group with os.killpg, never to another,
+    and, once the runner is reaped, appends "G present" to the call log when a process
+    is still in that group 5 s later. monitor exports SHELLOPTS=monitor to the runner,
+    which starts bash with job control on, as a caller with that variable exported
+    would."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+
+    bash = shutil.which("bash")
+    if bash is None:
+        raise RuntimeError("bash not found")
+    with tempfile.TemporaryDirectory(prefix="ci-parity-dispatch-") as tmp:
+        root = Path(tmp)
+        (root / "tree" / "tools").mkdir(parents=True)
+        runner = root / "tree" / "tools" / "run_all_checks.sh"
+        runner.write_text(text, encoding="utf-8")
+        scratch = root / "scratch"
+        scratch.mkdir()
+        log = root / "calls.log"
+        log.write_text("", encoding="utf-8")
+        release = root / "release"
+        path = str(bin_dir) + os.pathsep + os.defpath
+        if nproc is not None:
+            nproc_dir = root / "nproc-bin"
+            nproc_dir.mkdir()
+            stub = nproc_dir / "nproc"
+            stub.write_text("#!/bin/sh\nprintf '%s\\n' '{}'\n".format(nproc), encoding="utf-8")
+            stub.chmod(0o500)
+            path = str(nproc_dir) + os.pathsep + path
+        env = dict(PATH=path,
+                   BASH_ENV=str(functions), HOME=tmp, LC_ALL="C",
+                   TMPDIR=str(scratch), stub_log=str(log),
+                   stub_fail_command=fail_command, stub_gitleaks_rc="0",
+                   stub_wait_command=wait[0], stub_wait_for=wait[1],
+                   stub_hold=str(release) if hold or interrupt is not None else "",
+                   stub_unreadable_command=unreadable_command,
+                   stub_killed_command=killed_command, stub_int_command=int_command)
+        if width is not None:
+            env[PARALLEL_WIDTH_VARIABLE] = width
+        if monitor:
+            env["SHELLOPTS"] = "monitor"
+        argv = [bash, "--noprofile", "--norc", str(runner)]
+        if interrupt is None and not hold:
+            proc = subprocess.run(
+                argv, cwd=str(root / "tree"), env=env, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, timeout=300)
+            rc, out, err = proc.returncode, proc.stdout, proc.stderr
+        else:
+            with subprocess.Popen(
+                    argv, cwd=str(root / "tree"), env=env, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    start_new_session=session) as proc:
+                started = interrupt is None
+                for _ in range(1500 if interrupt is not None else 0):
+                    started = (b"\n" + log.read_bytes()).count(b"\nS ") >= 2
+                    if started or proc.poll() is not None:
+                        break
+                    time.sleep(0.02)
+                if interrupt is not None and started and proc.poll() is None:
+                    if group:
+                        os.killpg(proc.pid, interrupt)
+                    else:
+                        proc.send_signal(interrupt)
+                out, err = proc.communicate(timeout=120)
+                rc = proc.returncode if started else None
+            if group:
+                gone = False
+                for _ in range(100):
+                    try:
+                        os.killpg(proc.pid, 0)
+                    except ProcessLookupError:
+                        gone = True
+                        break
+                    time.sleep(0.05)
+                if not gone:
+                    with open(str(log), "ab") as handle:
+                        handle.write(b"G present\n")
+            with open(str(log), "ab") as handle:
+                handle.write(b"R released\n")
+            release.write_text("", encoding="utf-8")
+            time.sleep(1.0)
+        calls = log.read_text(encoding="utf-8").splitlines()
+        left = sorted(os.listdir(str(scratch)))
+    return rc, out.splitlines(), err, calls, left
+
+
+PARALLEL_DISPATCH_LEGS = ("parallel", "serial", "widths", "cap", "alone", "killed",
+                          "unreadable", "default", "interrupt", "interrupt-member",
+                          "window", "kill", "sigint")
+
+
+def parallel_dispatch_problems(text, legs=PARALLEL_DISPATCH_LEGS):
+    """What the local runner text's parallel dispatch does wrong, as labelled problems
+    (empty when nothing is wrong). Every stub gate passes unless named.
+
+    parallel: at width 2 the first gate waits for the second gate's start, and the
+    second gate exits 3. "overlap" when the first gate never saw the second start
+    while it ran; "order" when the --- name --- headers are not the roster in order
+    (the gitleaks header in its place), a gate's "out" line is not the line right
+    after its own header, or any "out" line appears elsewhere; "calls" when the gates started are not each roster gate
+    once; "failure" when the run does not exit 1 naming exactly the second gate (GATE
+    FAILED with exit 3, then FAILED GATES and RESULT: FAIL); "cleanup" when anything
+    is left in the run's TMPDIR (the capture directory the EXIT trap removes); "stream"
+    when any "err" line (what a gate wrote on its stderr) is on the runner's stdout, or
+    the "err" lines on the runner's stderr are not each roster gate's once in roster order.
+    serial: at width 1 with the same wait, "serial-overlap" when an overlap is seen,
+    "serial-order", "serial-stream" or "serial-result" as above for a passing run.
+    widths: "width <value>" for each PARALLEL_BAD_WIDTHS value the runner does not
+    refuse with exit 2, nothing on stdout, no gate started and the one message line.
+    cap: at width 2 the first gate waits for the third gate's start; "cap" when it sees
+    it, which needs three gates running at once.
+    alone: at width 2 the baseline-pin gate waits for the start of the gate after it;
+    "alone" when it sees it, so baseline-pin did not run alone.
+    killed: at width 2 the second gate ends itself with SIGTERM; "killed" when the run
+    does not exit 1 naming exactly that gate with exit 143.
+    unreadable: at width 2 the first gate removes its own capture file; "unreadable"
+    when the run does not exit 1 naming exactly that gate as unreadable, exit 0, and
+    "unreadable-stderr" when that gate's "err" line is not on the runner's stderr (its
+    captured stderr left unprinted because its stdout capture could not be read).
+    default: PARALLEL_WIDTH_VARIABLE unset, with an nproc stand-in. Printing
+    2 * PARALLEL_DEFAULT_CPU_SHARE (width 2), "default-parallel" when the first gate
+    never sees the second start and "default-cap" when it sees the third start;
+    printing 2 * PARALLEL_DEFAULT_CPU_SHARE - 1 (width 1), "default-small" when the
+    first gate sees the second start.
+    interrupt: at width 2, the runner started as the leader of a new session (so it
+    leads its own process group), every gate holds; once two have started the runner
+    gets SIGTERM, then (a second run) SIGINT. For each, "interrupt-<signal>-start" when two
+    gates never started, "-exit" when the runner does not exit 128 plus the signal
+    number, "-result" for any RESULT line, "-message" when no stderr line is the
+    PARALLEL_STOP_MESSAGE line (bash may add a line for each gate it reaps after a
+    signal), "-left" when a gate records "E" after the release (it
+    was still running after the runner exited) and "-cleanup" when anything is left
+    in TMPDIR.
+    interrupt-member: as interrupt with SIGTERM only, but the runner started in this
+    process's own process group, which it does not lead: "interrupt-member-SIGTERM-"
+    with "start", "exit", "result", "message" and "cleanup" as above, and "stop" when
+    any gate's hold ran out ("T") before the runner exited (the runner waited for
+    gates it did not stop). A process a gate started is not signalled there, so a
+    hold released after the runner exited may record "E"; that is not a problem.
+    window: at width 2, in this process's own process group, every gate holding, the
+    runner sends itself SIGTERM right after its first background launch and before
+    that launch is counted (a line inserted in run_gate): "window-exit" when it does
+    not exit 143, "window-result", "window-message" as above, and "window-stop" when a
+    hold ran out ("T") before the runner exited (the uncounted gate was not stopped).
+    "window-fixture" when the count line to insert before is not there exactly once.
+    kill: at width 2, the runner started as the leader of a new session, every gate
+    holding; once two have started this process sends SIGKILL to the runner's process
+    group (the gate recorder's timeout): "kill-start" when two gates never started,
+    "kill-group" when a process is still in that group 5 s after the runner is reaped,
+    and "kill-left" when a gate records "E" or "T" after that (a gate outside the
+    group outlived the kill); then the same again with SHELLOPTS=monitor exported to
+    the runner (job control inherited on), reported as "kill-monitor-start",
+    "kill-monitor-group" and "kill-monitor-left".
+    sigint: at width 2 the first gate sends itself SIGINT; "sigint" when the run does
+    not exit 1 naming exactly that gate with exit 130 (the gate ignored SIGINT)."""
+    import signal
+    import tempfile
+
+    problems = []
+    registered = []
+    expected_headers = []
+    absent_lines = _baseline_absent_lines(text)
+    for number, raw in enumerate(text.splitlines(), 1):
+        if number in absent_lines:
+            continue  # the probe block's absent branch; the probe stand-in reports the ref usable
+        tokens = shlex.split(raw, comments=True)
+        if tokens[:1] == ["run_gate"] and len(tokens) >= 3 and tokens[2] == "python3":
+            registered.append((tokens[1], " ".join(tokens[3:])))
+            expected_headers.append("--- {} ---".format(tokens[1]))
+        elif raw.strip() == GITLEAKS_HEADER_ECHO:
+            expected_headers.append("--- secrets (gitleaks) ---")
+    if len(registered) < 2:
+        return ["roster"]
+    first, second = registered[0][1], registered[1][1]
+
+    def order_wrong(lines):
+        headers = [line for line in lines if line.startswith("--- ")]
+        if headers != expected_headers:
+            return True
+        if sum(1 for line in lines if line.startswith("out ")) != len(registered):
+            return True  # a gate's output printed again, or outside its own header
+        for name, command in registered:
+            at = lines.index("--- {} ---".format(name))
+            if at + 1 >= len(lines) or lines[at + 1] != "out " + command:
+                return True
+        return False
+
+    def stream_wrong(lines, err):
+        if any(line.startswith("err ") for line in lines):
+            return True  # a gate's stderr moved onto the runner's stdout
+        return ([line for line in err.splitlines() if line.startswith("err ")]
+                != ["err " + command for name, command in registered])
+
+    with tempfile.TemporaryDirectory(prefix="ci-parity-dispatch-stubs-") as shared:
+        stubs = _prepare_stubs(Path(shared))
+        functions = Path(shared) / "stubs-overlap.bash"
+        functions.write_text(_STUB_PYTHON3_OVERLAP_FUNCTION, encoding="utf-8")
+        functions.chmod(0o400)
+        try:
+            if "parallel" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "2", fail_command=second,
+                    wait=(first, second))
+                if "O " + first not in calls:
+                    problems.append("overlap")
+                if order_wrong(lines):
+                    problems.append("order")
+                if stream_wrong(lines, err):
+                    problems.append("stream")
+                started = sorted(call[2:] for call in calls if call.startswith("S "))
+                if started != sorted(command for name, command in registered):
+                    problems.append("calls")
+                named = [line for line in lines if line.startswith("GATE FAILED:")]
+                name = registered[1][0]
+                if (rc != 1 or named != ["GATE FAILED: {} (exit 3)".format(name)]
+                        or lines[-2:] != ["FAILED GATES: " + name, "RESULT: FAIL"]):
+                    problems.append("failure")
+                if left:
+                    problems.append("cleanup")
+            if "serial" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "1", wait=(first, second))
+                if "O " + first in calls:
+                    problems.append("serial-overlap")
+                if order_wrong(lines):
+                    problems.append("serial-order")
+                if stream_wrong(lines, err):
+                    problems.append("serial-stream")
+                if rc != 0 or lines[-1:] != ["RESULT: PASS"]:
+                    problems.append("serial-result")
+            if "widths" in legs:
+                for value in PARALLEL_BAD_WIDTHS:
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text, stubs[0], functions, value)
+                    if (rc != 2 or lines or calls
+                            or err != PARALLEL_WIDTH_MESSAGE.format(value) + "\n"):
+                        problems.append("width " + repr(value))
+            third = registered[2][1] if len(registered) > 2 else None
+            if "cap" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "2", wait=(first, third))
+                if third is None or "O " + first in calls:
+                    problems.append("cap")
+            if "alone" in legs:
+                names = [name for name, command in registered]
+                at = names.index("baseline-pin") if "baseline-pin" in names else -1
+                if at < 0 or at + 1 >= len(registered):
+                    problems.append("alone")
+                else:
+                    pin = registered[at][1]
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text, stubs[0], functions, "2",
+                        wait=(pin, registered[at + 1][1]))
+                    if "O " + pin in calls:
+                        problems.append("alone")
+            if "killed" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "2", killed_command=second)
+                name = registered[1][0]
+                named = [line for line in lines if line.startswith("GATE FAILED:")]
+                if (rc != 1 or named != ["GATE FAILED: {} (exit 143)".format(name)]
+                        or lines[-2:] != ["FAILED GATES: " + name, "RESULT: FAIL"]):
+                    problems.append("killed")
+            if "unreadable" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "2", unreadable_command=first)
+                name = registered[0][0]
+                named = [line for line in lines if line.startswith("GATE FAILED:")]
+                want = ("GATE FAILED: {} (its captured output could not be read; "
+                        "exit 0)".format(name))
+                if (rc != 1 or named != [want]
+                        or lines[-2:] != ["FAILED GATES: " + name, "RESULT: FAIL"]):
+                    problems.append("unreadable")
+                if "\n" + "err " + first + "\n" not in "\n" + err:
+                    problems.append("unreadable-stderr")
+            if "default" in legs:
+                share = PARALLEL_DEFAULT_CPU_SHARE
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, None, wait=(first, second),
+                    nproc=str(2 * share))
+                if "O " + first not in calls:
+                    problems.append("default-parallel")
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, None, wait=(first, third),
+                    nproc=str(2 * share))
+                if third is None or "O " + first in calls:
+                    problems.append("default-cap")
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, None, wait=(first, second),
+                    nproc=str(2 * share - 1))
+                if "O " + first in calls:
+                    problems.append("default-small")
+            if "interrupt" in legs:
+                for label, signum in (("SIGTERM", signal.SIGTERM),
+                                      ("SIGINT", signal.SIGINT)):
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text, stubs[0], functions, "2", interrupt=signum, session=True)
+                    stem = "interrupt-" + label + "-"
+                    if rc is None:
+                        problems.append(stem + "start")
+                        continue
+                    if rc != 128 + int(signum):
+                        problems.append(stem + "exit")
+                    if any(line.startswith("RESULT:") for line in lines):
+                        problems.append(stem + "result")
+                    if "\n" + PARALLEL_STOP_MESSAGE + "\n" not in "\n" + err:
+                        problems.append(stem + "message")
+                    # "E " is a gate released after the runner exited and "T " one
+                    # whose hold ran out first: either outlived the stop.
+                    if any(call.startswith(("E ", "T ")) for call in calls):
+                        problems.append(stem + "left")
+                    if left:
+                        problems.append(stem + "cleanup")
+
+            def ran_out_first(calls):
+                """True when a hold ran out ("T") above the "R released" line."""
+                at = calls.index("R released") if "R released" in calls else len(calls)
+                return any(call.startswith("T ") for call in calls[:at])
+
+            if "interrupt-member" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "2", interrupt=signal.SIGTERM)
+                stem = "interrupt-member-SIGTERM-"
+                if rc is None:
+                    problems.append(stem + "start")
+                else:
+                    if rc != 128 + int(signal.SIGTERM):
+                        problems.append(stem + "exit")
+                    if any(line.startswith("RESULT:") for line in lines):
+                        problems.append(stem + "result")
+                    if "\n" + PARALLEL_STOP_MESSAGE + "\n" not in "\n" + err:
+                        problems.append(stem + "message")
+                    if ran_out_first(calls):
+                        problems.append(stem + "stop")
+                    if left:
+                        problems.append(stem + "cleanup")
+            if "window" in legs:
+                count_line = "    gate_count=$((gate_count + 1))\n"
+                if text.count(count_line) != 1:
+                    problems.append("window-fixture")
+                else:
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text.replace(count_line, '    kill -s TERM "$$"\n' + count_line, 1),
+                        stubs[0], functions, "2", hold=True)
+                    if rc != 128 + int(signal.SIGTERM):
+                        problems.append("window-exit")
+                    if any(line.startswith("RESULT:") for line in lines):
+                        problems.append("window-result")
+                    if "\n" + PARALLEL_STOP_MESSAGE + "\n" not in "\n" + err:
+                        problems.append("window-message")
+                    if ran_out_first(calls):
+                        problems.append("window-stop")
+            if "kill" in legs:
+                for stem, monitor in (("kill-", False), ("kill-monitor-", True)):
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text, stubs[0], functions, "2", interrupt=signal.SIGKILL,
+                        session=True, group=True, monitor=monitor)
+                    if rc is None:
+                        problems.append(stem + "start")
+                    else:
+                        if "G present" in calls:
+                            problems.append(stem + "group")
+                        if any(call.startswith(("E ", "T ")) for call in calls):
+                            problems.append(stem + "left")
+            if "sigint" in legs:
+                rc, lines, err, calls, left = _run_dispatch_copy(
+                    text, stubs[0], functions, "2", int_command=first)
+                name = registered[0][0]
+                named = [line for line in lines if line.startswith("GATE FAILED:")]
+                if (rc != 1 or named != ["GATE FAILED: {} (exit 130)".format(name)]
+                        or lines[-2:] != ["FAILED GATES: " + name, "RESULT: FAIL"]):
+                    problems.append("sigint")
+        finally:
+            stubs[0].chmod(0o700)  # so the shared directory can be removed
     return problems
 
 
@@ -8480,6 +9210,16 @@ def self_test():
             # runner or workflow.
             ("_run_runner_copy", "read_text"): 2,
             ("_run_runner_copy", "splitlines"): 3,
+            # The stub call log, and the runner's stdout (vector 50), never a
+            # runner or workflow file.
+            ("_run_dispatch_copy", "read_text"): 1,
+            ("_run_dispatch_copy", "splitlines"): 2,
+            # Splits runner text read_runner_text already returned: the gate
+            # lines (vector 50).
+            ("parallel_dispatch_problems", "splitlines"): 1,
+            # Splits the stderr a vector 50 runner copy printed (its "err" lines),
+            # never a runner or workflow file.
+            ("stream_wrong", "splitlines"): 1,
             ("_shadow_check", "splitlines"): 1,
             ("adapt_standalone_runner", "splitlines"): 1,
             ("extract_ci", "splitlines"): 1,
@@ -10952,15 +11692,15 @@ def self_test():
                   1, "job {!r} of {} carries a job-level if:".format(
                       removed_job, CI_SOURCE))
 
-    # 41s SHARDS: a sharded config suite runs locally as its one plain line
-    # and in CI as its N shard lines, K = 1..N of the registered N, each a
-    # heavy command (module docstring, SHARDS). The complete set matches the
-    # plain local line and passes; a missing, extra or respelled shard line,
-    # a set of another N, the plain line run in CI and a shard set with no
-    # plain local line are each a shard-set finding, and a shard line in an
-    # unconditioned job is a lane finding. The suites and counts are written
-    # out here, not read from SHARDED_SUITES, so a changed count turns the
-    # control rows red.
+    # 41s SHARDS: a sharded config suite runs on both sides as its N shard
+    # lines, K = 1..N of the registered N, and never as its plain line; in CI
+    # each is a heavy command (module docstring, SHARDS). The complete set on
+    # both sides passes; on either side a missing, extra or respelled shard
+    # line, a set of another N and the plain line are each a shard-set
+    # finding, and so are a local shard line run twice and a CI shard set
+    # with no local shard line; a shard line in an unconditioned job is a
+    # lane finding. The suites and counts are written out here, not read from
+    # SHARDED_SUITES, so a changed count turns the control rows red.
     def shard_case(name, report, want_code, needle):
         case(name, report, want_code, kinds=("shard-set",))
         if not any(needle in finding.message for finding in report.findings
@@ -10974,12 +11714,51 @@ def self_test():
         plain = "python3 -I -B tools/check_selftest_execution.py --suite " + suite
         lines = tuple("{} --shard {}/{}".format(plain, k, shards)
                       for k in range(1, shards + 1))
-        shard_local = local_fixture(common + (
-            "python3 tools/a.py", "python3 tools/b.py", plain))
-        lane_case("41s control: the complete shard set in a heavy job matches "
-                  "the plain local line: " + suite,
-                  evaluate(shard_local, lane_ci(
-                      opf_commands=("python3 tools/b.py",) + lines), ()), 0)
+        local_base = common + ("python3 tools/a.py", "python3 tools/b.py")
+        shard_local = local_fixture(local_base + lines)
+        shard_ci = lane_ci(opf_commands=("python3 tools/b.py",) + lines)
+        lane_case("41s control: the complete shard set run locally and in a "
+                  "heavy job passes: " + suite,
+                  evaluate(shard_local, shard_ci, ()), 0)
+        shard_case("41s a local shard line missing is a shard-set finding: " + suite,
+                   evaluate(local_fixture(local_base + lines[:2] + lines[3:]),
+                            shard_ci, ()),
+                   1, "the local runner runs no line for shard(s) 3 of {}".format(shards))
+        shard_case("41s the plain line run locally beside the shard set is a "
+                   "shard-set finding: " + suite,
+                   evaluate(local_fixture(local_base + lines + (plain,)), shard_ci, ()),
+                   1, "the local runner runs the whole sharded suite on one line")
+        shard_case("41s a local shard line run twice is a shard-set finding: " + suite,
+                   evaluate(local_fixture(local_base + lines + (lines[4],)), shard_ci, ()),
+                   1, "the local runner runs it on 2 lines")
+        shard_case("41s a local extra shard line is a shard-set finding: " + suite,
+                   evaluate(local_fixture(local_base + lines + (
+                       "{} --shard {}/{}".format(plain, shards + 1, shards + 1),)),
+                       shard_ci, ()),
+                   1, "the local runner runs a --shard line of {} outside shards "
+                   "1..{}".format(suite, shards))
+        shard_case("41s a local shard set of another count is a shard-set finding: " + suite,
+                   evaluate(local_fixture(local_base + tuple(
+                       "{} --shard {}/{}".format(plain, k, shards - 1)
+                       for k in range(1, shards))), shard_ci, ()),
+                   1, "the local runner runs no line for shard(s) {} of {}".format(
+                       ", ".join(str(k) for k in range(1, shards + 1)), shards))
+        # The rows above of another count change K and N together (K = 1..N - 1 of
+        # N - 1). These keep every K of 1..N and change only N, so each line's K is in
+        # range and only its N puts it outside the registered set.
+        other_n = tuple("{} --shard {}/{}".format(plain, k, shards + 1)
+                        for k in range(1, shards + 1))
+        shard_case("41s a local set of every K in 1..N over another N is a shard-set "
+                   "finding: " + suite,
+                   evaluate(local_fixture(local_base + other_n), shard_ci, ()),
+                   1, "the local runner runs a --shard line of {} outside shards 1..{} "
+                   "of its registered count {}".format(suite, shards, shards))
+        shard_case("41s a CI set of every K in 1..N over another N is a shard-set "
+                   "finding: " + suite,
+                   evaluate(shard_local, lane_ci(
+                       opf_commands=("python3 tools/b.py",) + other_n), ()),
+                   1, "CI runs a --shard line of {} outside shards 1..{} of its "
+                   "registered count {}".format(suite, shards, shards))
         lane_case("41s a shard line in an unconditioned job is a lane "
                   "finding: " + suite,
                   evaluate(shard_local, lane_ci(
@@ -10996,8 +11775,8 @@ def self_test():
                    evaluate(shard_local, lane_ci(
                        opf_commands=("python3 tools/b.py",) + lines
                        + ("{} --shard {}/{}".format(plain, shards + 1, shards + 1),)), ()),
-                   1, "outside shards 1..{} of its registered count {}".format(
-                       shards, shards))
+                   1, "CI runs a --shard line of {} outside shards 1..{} of its "
+                   "registered count {}".format(suite, shards, shards))
         shard_case("41s a respelled shard line is a shard-set finding: " + suite,
                    evaluate(shard_local, lane_ci(
                        opf_commands=("python3 tools/b.py",) + lines[:2]
@@ -11015,12 +11794,16 @@ def self_test():
                    evaluate(shard_local, lane_ci(
                        opf_commands=("python3 tools/b.py", plain) + lines), ()),
                    1, "CI runs the whole sharded suite on one line")
-        shard_case("41s a shard set with no plain local line is a shard-set "
+        shard_case("41s a CI shard set with no local shard line is a shard-set "
                    "finding: " + suite,
-                   evaluate(local_fixture(common + (
-                       "python3 tools/a.py", "python3 tools/b.py")), lane_ci(
-                           opf_commands=("python3 tools/b.py",) + lines), ()),
-                   1, "the local runner has no plain line")
+                   evaluate(local_fixture(local_base), shard_ci, ()),
+                   1, "the local runner runs no line for shard(s) {} of {}".format(
+                       ", ".join(str(k) for k in range(1, shards + 1)), shards))
+        shard_case("41s a local shard set with no CI shard line is a shard-set "
+                   "finding: " + suite,
+                   evaluate(shard_local, lane_ci(), ()),
+                   1, "CI runs no line for shard(s) {} of {}".format(
+                       ", ".join(str(k) for k in range(1, shards + 1)), shards))
     # The shard counts this gate holds are the ones the execution gate
     # registers: tools/check_selftest_execution.py's top-level SHARD_COUNTS,
     # read with ast from the live file and never run.
@@ -12317,6 +13100,193 @@ def self_test():
                        for diagnostic in grammar_diagnostics(moved, relative)):
                 failures.append("49 grammar admitted the refusal line in {} {}".format(
                     relative, label))
+
+    # 50: the local runner's parallel dispatch (PARALLEL_DISPATCH_BLOCK). The live
+    # runner, copied into a scratch tree with every gate a stub
+    # (parallel_dispatch_problems), must at width 2 run its first two gates at once
+    # (observed as an overlap: the first gate sees the second start while it still
+    # runs, never by timing), print every header in roster order with each gate's own
+    # output right under it, keep each gate's stderr off its stdout and on its stderr in
+    # roster order, start each gate once, name a failing gate and fail the
+    # run, and leave nothing in its TMPDIR; at width 1 it must show no overlap and pass
+    # in roster order with the same streams; and it must refuse each PARALLEL_BAD_WIDTHS
+    # value with exit 2.
+    # At width 2 it must never run three gates at once (cap), must run baseline-pin
+    # alone (alone), must name a gate killed by SIGTERM with exit 143 (killed) and a
+    # gate whose capture cannot be read (unreadable); unset, the width must be nproc
+    # divided by PARALLEL_DEFAULT_CPU_SHARE (default); on SIGTERM or SIGINT, leading
+    # its own process group, it must stop the started gates and exit 143 or 130 with
+    # no RESULT line and nothing left (interrupt); not leading it, it must stop each
+    # started gate's own process (interrupt-member) and the one launched but not yet
+    # counted (window); a SIGKILL to the process group of the runner started in a new
+    # session must leave no gate running (kill, the gate recorder's timeout), also when
+    # the runner inherits job control through an exported SHELLOPTS=monitor; and a
+    # background gate must not ignore SIGINT (sigint). The interrupt legs send the
+    # signal to the runner this vector itself started, and the kill leg to the process
+    # group of that runner's new session, never to another process.
+    # Each fail-without-the-change leg edits the live runner in memory and requires
+    # its own problem: run_gate never dispatching in the background (overlap), gate
+    # output streamed as it runs instead of collected in roster order (order), a gate's
+    # stderr captured with its stdout (stream and nothing else) or its captured stderr
+    # never printed (stream), the width-1 path sending a gate's stderr to stdout
+    # (serial-stream), the stderr replay skipped after an unreadable stdout capture
+    # (unreadable-stderr),
+    # gate_collect not naming a failing gate (failure), the EXIT trap gone (cleanup),
+    # the width check gone (every bad width), -ge made -gt (cap), the baseline-pin
+    # exception gone (alone), a status above 128 read as 0 (killed), the unreadable
+    # branch gone (unreadable), the default share line gone (default-cap and
+    # default-small), both signal traps gone (interrupt left, for each signal), the
+    # SIGTERM to the runner's process group gone or its branch never taken (interrupt
+    # left), the SIGTERM to each gate's process gone (interrupt-member stop), the
+    # SIGTERM to the uncounted last launch gone (window stop), set -m restored before
+    # the launch (kill left), the set +m line gone (kill-monitor left) and the
+    # subshell's SIGINT reset gone (sigint).
+    # The grammar legs require the live
+    # runner to carry no dispatch diagnostic and refuse the runner without each of the
+    # three required gate_drain lines, with a later run_gate() definition, and with an
+    # edited block line.
+    count += 1
+    dispatch_runner, dispatch_diagnostic = read_runner_text(LOCAL_PATH, LOCAL_SOURCE)
+    if dispatch_diagnostic is not None:
+        failures.append("50 cannot read {}: {!r}".format(LOCAL_SOURCE, dispatch_diagnostic))
+    else:
+        live_dispatch = parallel_dispatch_problems(dispatch_runner)
+        if live_dispatch:
+            failures.append("50 live runner: {}".format(live_dispatch))
+        if any(item.code.startswith("parallel-dispatch")
+               for item in extract_local(dispatch_runner).diagnostics):
+            failures.append("50 live runner refused by the dispatch grammar")
+        runtime_legs = (
+            ("background dispatch removed", "overlap", ("parallel",),
+             'if [ "$gate_width" -gt 1 ] && [ "$name" != "baseline-pin" ]; then\n',
+             "if false; then\n"),
+            ("output streamed, not collected", "order", ("parallel",),
+             '"$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &\n',
+             '"$@" ) </dev/null 2>"$gate_dir/$gate_count.err" | tee "$gate_dir/$gate_count.out" &\n'),
+            # A gate's stderr captured with its stdout and so printed on the runner's
+            # stdout, and a gate's captured stderr never printed.
+            # The .err capture is still created (empty), so only the stream contract
+            # breaks: this leg must report "stream" and nothing else.
+            ("gate stderr captured onto stdout", "stream", ("parallel",),
+             '"$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &\n',
+             '"$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>&1 & : >"$gate_dir/$gate_count.err"\n'),
+            ("captured gate stderr not printed", "stream", ("parallel",),
+             '  cat -- "$gate_dir/$gate_next.err" >&2 || unread=1\n', ""),
+            # The width-1 path sending a gate's stderr to the runner's stdout.
+            ("serial gate stderr onto stdout", "serial-stream", ("serial",),
+             '  if "$@"; then :; else\n', '  if "$@" 2>&1; then :; else\n'),
+            # The stderr replay skipped when the stdout replay fails.
+            ("stderr replay skipped after an unreadable stdout capture", "unreadable-stderr",
+             ("unreadable",),
+             '  cat -- "$gate_dir/$gate_next.out" || unread=1\n'
+             '  cat -- "$gate_dir/$gate_next.err" >&2 || unread=1\n',
+             '  cat -- "$gate_dir/$gate_next.out" && cat -- "$gate_dir/$gate_next.err" >&2'
+             ' || unread=1\n'),
+            ("failing gate not named", "failure", ("parallel",),
+             'elif [ "$rc" -ne 0 ]; then\n', "elif false; then\n"),
+            ("EXIT trap removed", "cleanup", ("parallel",),
+             "  trap 'rm -rf -- \"$gate_dir\"' EXIT\n", ""),
+            ("width check removed", "width 'x'", ("widths",),
+             "  '' | 0* | *[!0-9]* | ??????????*)\n", "  __never__)\n"),
+            ("one gate more than the width", "cap", ("cap",),
+             'while [ $((gate_count - gate_next)) -ge "$gate_width" ]; do\n',
+             'while [ $((gate_count - gate_next)) -gt "$gate_width" ]; do\n'),
+            ("baseline-pin dispatched in the background", "alone", ("alone",),
+             'if [ "$gate_width" -gt 1 ] && [ "$name" != "baseline-pin" ]; then\n',
+             'if [ "$gate_width" -gt 1 ]; then\n'),
+            ("a signal-killed gate read as a pass", "killed", ("killed",),
+             'wait "${gate_pids[$gate_next]}" || rc=$?\n',
+             'wait "${gate_pids[$gate_next]}" || rc=$?\n'
+             '  [ "$rc" -le 128 ] || rc=0\n'),
+            ("the unreadable-capture branch removed", "unreadable", ("unreadable",),
+             '  if [ "$unread" -ne 0 ]; then\n', "  if false; then\n"),
+            ("the default width nproc, undivided", "default-cap", ("default",),
+             "  gate_cpu_share={}\n".format(PARALLEL_DEFAULT_CPU_SHARE), ""),
+            ("the INT and TERM traps removed", "interrupt-SIGTERM-left", ("interrupt",),
+             "trap 'gate_stop 130' INT\ntrap 'gate_stop 143' TERM\n", ""),
+            # The traps kept but gate_stop, leading its process group, signalling no
+            # gate: its wait then outlasts every stub's hold, which records "T ".
+            ("gate_stop's SIGTERM to the runner's process group removed",
+             "interrupt-SIGTERM-left", ("interrupt",),
+             '    kill -s TERM -- "-$$"\n', "    :\n"),
+            # gate_stop signalling each gate's own process even when the runner leads
+            # its process group: the gate ends, but the hold its stub started in a
+            # child process outlives it.
+            ("gate_stop's process group branch never taken", "interrupt-SIGTERM-left",
+             ("interrupt",),
+             '  if kill -0 -- "-$$" 2>/dev/null; then\n', "  if false; then\n"),
+            # gate_stop, not leading its process group, signalling no gate: its wait
+            # outlasts the holds, which record "T " before the runner exits.
+            ("gate_stop's SIGTERM to each gate removed", "interrupt-member-SIGTERM-stop",
+             ("interrupt-member",),
+             '      kill -s TERM -- "${gate_pids[$index]}" 2>/dev/null\n', "      :\n"),
+            # A signal between a launch and its count: without the last-launch kill the
+            # uncounted gate is never stopped.
+            ("the uncounted last launch not signalled", "window-stop", ("window",),
+             '      kill -s TERM -- "$!" 2>/dev/null\n', "      :\n"),
+            # Each gate in its own process group again (set -m around the launch): the
+            # SIGKILL to the runner's process group misses every gate.
+            ("a gate launched in its own process group", "kill-left", ("kill",),
+             '    ( trap - INT QUIT; "$@" ) </dev/null',
+             '    set -m\n    ( trap - INT QUIT; "$@" ) </dev/null'),
+            # Without the explicit set +m, job control inherited through an exported
+            # SHELLOPTS=monitor stays on and gives each gate its own process group,
+            # which the SIGKILL to the runner's process group misses.
+            ("job control inherited on, not turned off", "kill-monitor-left", ("kill",),
+             "gate_pids=()\nset +m\n", "gate_pids=()\n"),
+            # Without the subshell's trap reset, a background gate ignores SIGINT, as
+            # bash leaves it without job control.
+            ("a gate left ignoring SIGINT", "sigint", ("sigint",),
+             '( trap - INT QUIT; "$@" )', '( "$@" )'),
+        )
+        for label, want, legs, old, new in runtime_legs:
+            if dispatch_runner.count(old) != 1:
+                failures.append("50 flip fixture drift: {}".format(label))
+                continue
+            got = parallel_dispatch_problems(dispatch_runner.replace(old, new, 1), legs)
+            if want not in got:
+                failures.append("50 flip not caught: {} (want {!r}, got {!r})".format(
+                    label, want, got))
+            if label == "gate stderr captured onto stdout" and got != [want]:
+                failures.append("50 flip not exact: {} (want only {!r}, got {!r})".format(
+                    label, want, got))
+            if label == "width check removed" and len(got) != len(PARALLEL_BAD_WIDTHS):
+                failures.append("50 flip: without the width check, not every bad "
+                                "width was reported ({!r})".format(got))
+            also = {"the default width nproc, undivided": ("default-small",),
+                    "the INT and TERM traps removed": ("interrupt-SIGINT-left",),
+                    "gate_stop's SIGTERM to the runner's process group removed":
+                        ("interrupt-SIGINT-left",),
+                    "gate_stop's process group branch never taken": ("interrupt-SIGINT-left",)}
+            for extra in also.get(label, ()):
+                if extra not in got:
+                    failures.append("50 flip not caught: {} (want {!r}, got {!r})".format(
+                        label, extra, got))
+        drain_comment = ("# Every gate still running is collected before the summary "
+                         "reads failed (check_ci_parity.py requires it).\n")
+        grammar_legs = (
+            ("no gate_drain before the summary", "parallel-dispatch-drain",
+             drain_comment + GATE_DRAIN_LINE + "\n", ""),
+            ("no gate_drain before the gitleaks block", "parallel-dispatch-drain",
+             GATE_DRAIN_LINE + "\n" + GITLEAKS_HEADER_ECHO + "\n",
+             GITLEAKS_HEADER_ECHO + "\n"),
+            ("no gate_drain before the probe block", "parallel-dispatch-drain",
+             GATE_DRAIN_LINE + "\nbaseline_probe() {\n", "baseline_probe() {\n"),
+            ("a run_gate() definition after the block", "parallel-dispatch-position",
+             'run_gate "child-status" ',
+             "run_gate() {\n" + "\n".join(EXPECTED_RUN_GATE_BODY) + "\n}\n"
+             + 'run_gate "child-status" '),
+            ("an edited block line", "unclassified-line",
+             'while [ $((gate_count - gate_next)) -ge "$gate_width" ]; do\n',
+             'while [ $((gate_count - gate_next)) -gt "$gate_width" ]; do\n'),
+        )
+        for label, code, old, new in grammar_legs:
+            if dispatch_runner.count(old) != 1:
+                failures.append("50 grammar fixture drift: {}".format(label))
+                continue
+            mutant = dispatch_runner.replace(old, new, 1)
+            if not any(item.code == code for item in extract_local(mutant).diagnostics):
+                failures.append("50 grammar admitted: {} (no {})".format(label, code))
 
     if failures:
         print("SELF-TEST FAIL:")

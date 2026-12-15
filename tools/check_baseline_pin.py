@@ -1714,28 +1714,32 @@ def _probe_child(tmp, ref, env=None, option="--probe-local-base"):
 
 
 def _runner_block():
-    """The local runner's baseline-pin block, extracted from tools/run_all_checks.sh as committed (the run_gate()
-    definition and the block from its baseline_probe() definition through its fi), as a bash script that starts
-    with the runner's shell options and failure-state initializers and exits with the runner's failed flag; None
-    when the runner does not hold those lines."""
+    """The local runner's baseline-pin block, extracted from tools/run_all_checks.sh as committed (its whole parallel
+    dispatch block, from its gate_cpu_share=1 line through the end of its run_gate() definition, so the width,
+    gate_drain and every other name run_gate() reads are defined as in the runner, and the block from its
+    baseline_probe() definition through its fi), as a bash script that starts with the runner's shell options and
+    failure-state initializers and exits with the runner's failed flag; None when the runner does not hold those
+    lines in that order."""
     try:
         lines = (ROOT / "tools" / "run_all_checks.sh").read_text(encoding="utf-8").splitlines(keepends=True)
+        dispatch = [index for index, line in enumerate(lines) if line == "gate_cpu_share=1\n"]
         define = lines.index("run_gate() {\n")
         define_end = lines.index("}\n", define)
         start = [index for index, line in enumerate(lines) if line == "baseline_probe() {\n"]
         end = lines.index("fi\n", start[0])
     except (OSError, UnicodeDecodeError, ValueError, IndexError):
         return None
-    if len(start) != 1:
+    if len(start) != 1 or len(dispatch) != 1 or not dispatch[0] < define < start[0]:
         return None
-    return ("set -uo pipefail\nfailed=0\nfailed_names=\"\"\n" + "".join(lines[define:define_end + 1])
+    return ("set -uo pipefail\nfailed=0\nfailed_names=\"\"\n" + "".join(lines[dispatch[0]:define_end + 1])
             + "".join(lines[start[0]:end + 1]) + 'exit "$failed"\n')
 
 
 def _runner_child(tmp, block, extra_env=None):
     """(exit code, output) of the extracted runner block run by bash in the fixture tree tmp, its python3 gate lines
     resolving to the fixture's copy of this file (_probe_child writes it first); extra_env is added to this
-    process's environment for the child (the runner's opt-out BASELINE_PIN_ALLOW_NO_BASE is dropped otherwise)."""
+    process's environment for the child (the runner's opt-out BASELINE_PIN_ALLOW_NO_BASE and its gate width
+    RUN_ALL_CHECKS_WIDTH are dropped otherwise, so the block takes the runner's unset-width default)."""
     if block is None:
         return None, "the baseline-pin block could not be extracted from tools/run_all_checks.sh"
     script = Path(tmp) / "runner-block.sh"
@@ -1743,7 +1747,8 @@ def _runner_child(tmp, block, extra_env=None):
         os.unlink(script)
     with open(script, "x", encoding="utf-8") as handle:
         handle.write(block)
-    env = {key: value for key, value in os.environ.items() if key != "BASELINE_PIN_ALLOW_NO_BASE"}
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("BASELINE_PIN_ALLOW_NO_BASE", "RUN_ALL_CHECKS_WIDTH")}
     env.update(extra_env or {})
     try:
         child = subprocess.run(["bash", str(script)], cwd=tmp, capture_output=True, env=env,
@@ -1902,12 +1907,18 @@ def _probe_cases():
         _git_fixture(tmp, "update-ref", ref, "HEAD")
         probe = _probe_child(tmp, ref)
         got, report = _runner_child(tmp, block)
+        # The same block at an explicit gate width of 2: baseline-pin still runs alone in the foreground (its
+        # header and the gate's own report on this block's stdout) and the block exits 0.
+        wide_got, wide_report = _runner_child(tmp, block, {"RUN_ALL_CHECKS_WIDTH": "2"})
         _fixture(tmp, changed, _pin_text(changed))
         changed_probe = _probe_child(tmp, ref)
         changed_got, changed_report = _runner_child(tmp, block)
     check("runner/clean-checkout-at-ref-passes", probe == (0, b"", b"") and got == 0
           and "no digest row changed from the base " in report and note not in report and "GATE FAILED" not in report,
           (probe, got, report))
+    check("runner/clean-checkout-at-ref-passes-at-width-2", wide_got == 0
+          and "--- baseline-pin ---\n" in wide_report and "no digest row changed from the base " in wide_report
+          and "GATE FAILED" not in wide_report, (wide_got, wide_report))
     check("runner/uncommitted-row-change-at-ref-fails", changed_probe == (0, b"", b"") and changed_got == 1
           and "FAIL: {}: the row for baseline.css changed from ".format(PIN_REL) in changed_report
           and "GATE FAILED: baseline-pin (exit 1)" in changed_report and note not in changed_report,
@@ -2645,7 +2656,8 @@ def _self_test():
           "that is a directory, a genuine absence and a clone holding only descendant refs (each with its fetch "
           "NOTE) and an uncommitted changed row at the "
           "ref, names baseline-pin once in its failed-gate list when a genuine absence's bare gate also fails, "
-          "and passes both absences under BASELINE_PIN_ALLOW_NO_BASE=1 and a clean checkout at the ref; "
+          "and passes both absences under BASELINE_PIN_ALLOW_NO_BASE=1 and a clean checkout at the ref (at the "
+          "default width and at RUN_ALL_CHECKS_WIDTH=2); "
           "packed-refs shapes and the packed-refs size bound are checked "
           "and a reftable ref store is refused, never read as absence, as are a per-worktree name that reads as "
           "absent, a symbolically linked and an unlistable directory on the ref's loose path, while a present "
