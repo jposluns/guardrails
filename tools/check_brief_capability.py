@@ -7053,9 +7053,11 @@ U1_MODULE = "unittest"
 U1_STRIP = "`*_\"'()[]{}<>,.;:!?"      # stripped from both ends of each token
 U1_VALUE_LETTERS = "WXcm"              # the python option letters that take a value (see PY_FLAG)
 U1_PROHIBITION_RE = re.compile(CLOSED_PROHIBITION_RE.pattern)
-# COMMAND_WORD_RE read as ASCII: u1_python matches a whole token, so its \d and \w admit only ASCII digits and word
-# characters (the lint's regex-ascii rule); the unanchored scans of the other rules keep COMMAND_WORD_RE unchanged
-U1_COMMAND_WORD_RE = re.compile(COMMAND_WORD_RE.pattern, re.ASCII)
+# a token's last slash-separated part must be python, python3 or python3.N with ASCII [0-9] digits (no \d or \w, so
+# the lint's regex-ascii rule holds); each directory part before it is read as COMMAND_WORD_RE's [\w.~-]* reads it,
+# letter by letter through str.isalnum (the same Unicode word test), so a non-ASCII directory warns as before
+U1_PYTHON_NAME_RE = re.compile(r"python(?:3(?:\.[0-9]+)?)?", re.ASCII)
+U1_DIRECTORY_MARKS = "_.~-"            # the non-alphanumeric characters a directory part may hold
 
 
 def u1_lines(text):
@@ -7077,8 +7079,9 @@ def u1_flags(token):
 
 
 def u1_python(token):
-    found = U1_COMMAND_WORD_RE.match(token + " ")
-    return found is not None and found.group(1) is None and found.end() == len(token)
+    *directories, name = token.split("/")
+    return U1_PYTHON_NAME_RE.fullmatch(name) is not None and all(
+        letter.isalnum() or letter in U1_DIRECTORY_MARKS for part in directories for letter in part)
 
 
 def u1_isolates(token):
@@ -11740,7 +11743,8 @@ def self_test(report_path=None):
             "1. Run python3 -IBm unittest tests/test_a.py.\n", "1. Run python3 -Imunittest tests/test_a.py.\n",
             u1_run + "tests/test_*.py.\n", u1_run + "\"tests/test a.py\".\n", u1_run + "-- tests/test_a.py.\n",
             u1_run + "-k slow tests/test_a.py.\n", u1_run + "tests/test_a.py, it's quick.\n",
-            "1. Run /usr/bin/python3 -I -m unittest tests/test_a.py.\n")),
+            "1. Run /usr/bin/python3 -I -m unittest tests/test_a.py.\n",
+            "1. Run /home/josé/venv/bin/python3 -I -m unittest tests/test_a.py.\n")),
         ("u1/option-value-warned", (
             u1_run + "-k suite. tests/test_a.py.\n",
             "1. Run python3 -W \"ignore:deprecated API\" -I -m unittest tests/test_a.py.\n")),
@@ -11776,7 +11780,13 @@ def self_test(report_path=None):
     u1_module_name = (u1_run + "tests.test_a.\n", u1_run + "tests/test_a.pyc.\n")
     u1_not_unittest = ("1. Run python3 -I -m pytest tests/test_a.py.\n",
                        "1. Run python3 -I tools/run.py unittest tests/test_a.py.\n")
-    u1_no_python = ("1. Run ./run-tests -I -m unittest tests/test_a.py.\n",)
+    u1_no_python = ("1. Run ./run-tests -I -m unittest tests/test_a.py.\n",
+                    "1. Run python3." + chr(0x0661) + chr(0x0662) + " -I -m unittest tests/test_a.py.\n",
+                    "1. Run pythonx -I -m unittest tests/test_a.py.\n",
+                    "1. Run mypython3 -I -m unittest tests/test_a.py.\n",
+                    "1. Run python3/ -I -m unittest tests/test_a.py.\n",
+                    "1. Run $VENV/bin/python3 -I -m unittest tests/test_a.py.\n",
+                    "1. Run C:/Py/python3 -I -m unittest tests/test_a.py.\n")
     u1_prohibited = ("Never run python3 -I -m unittest tests/test_a.py.\n",
                      "Do not run `python3 -I -m unittest tests/test_a.py`.\n",
                      "Run it here, and never run python3 -I -m unittest tests/test_a.py.\n",

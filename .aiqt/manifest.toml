@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "1a35e36bcfe5bf2c06ba80e336de195ab799316db33dc67c7132cb5799fce5ff"
+tree-sha256 = "fecd5128713deea5070b44280ce1237f5ff6ea339ce9ae5e68aa0263abbecf50"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3882,8 +3882,8 @@ sha256 = "9ec3224a7e8f517b357ab6738f82a4ce41a9bca6fcba66c3194b3a9157ff9ce0"
 
 [[sources]]
 path = "tools/check_brief_capability.py"
-bytes = 1061771
-sha256 = "9a827b04aed922cc37f4b45ca9f7d0df09504537e8742847047c2eb281d4d4df"
+bytes = 1062627
+sha256 = "8db231e4e57cbda14e16b9b1ca55af5173060f5499d2e7db8bc24895d1054620"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
