@@ -5,7 +5,9 @@ The pack's mechanical-enforcement controls are declared in .aiqt/core/hooks/mani
 [[hook]] per control) with the handler implementations beside it under .aiqt/core/hooks/scripts/.
 This tool renders them into the shipped, NESTED plugin surface under plugin/aiqt-hooks/:
   plugin/aiqt-hooks/hooks/hooks.json             the plugin hook config
-  plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py  the dispatcher, copied byte-identical
+  plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py  the dispatcher, copied with its line endings normalized to LF
+                                                 (read as text, so a CRLF or lone CR in the source is written
+                                                 as LF: the copy is byte-identical to an LF source only)
   plugin/aiqt-hooks/.claude-plugin/plugin.json   the plugin manifest (with the [skill-plugin] table, it
                                                  declares a dependency on the skill plugin, in every tree)
   plugin/aiqt-hooks/LICENSE, .../NOTICE          the root LICENSE and NOTICE, copied byte for byte
@@ -26,7 +28,9 @@ writes, compares, prunes or deletes anything under a skills/ tree, and build_des
 The plugin is nested (not the whole repo) so an adopter installs only the plugin, never the authoring
 repo. The .aiqt/core/hooks/ tree is the single edit point; the generated surface is always
 regenerated, never hand-edited, and plugin/aiqt-hooks/hooks/ is a RESERVED subtree (100%
-generated, orphan-pruned) exactly like the .cursor/rules/aiqt-guardrails/ adapter. The repository-local
+generated, orphan-pruned) exactly like the .cursor/rules/aiqt-guardrails/ adapter: a regular file there that no render
+names, or a real directory there holding no rendered file at any depth, is an orphan, and a symlink (to a directory or not) or another entry
+that is not a regular file is refused (exit 2, cases 38l, 38o and 38p). The repository-local
 .claude/settings.json is generated WHOLE (personal settings belong in .claude/settings.local.json): it
 registers the PROJECT_HOOK_IDS controls for this repository's own Claude Code sessions, each matcher copied
 from the manifest, so those controls run here without the plugin installed. run() renders it ONLY when the
@@ -343,11 +347,83 @@ def _exists(path):
     return True
 
 
+def _leaf_exists(path):
+    """_exists for a generated target or an orphan candidate, probed with os.lstat so a leaf symlink is never
+    followed: a dangling symlink is not read as absent (Path.stat() raises FileNotFoundError through it), and no
+    write goes through a symlink to the file it names. A leaf that is a symlink, dangling or not, is OSError,
+    which the caller's fail-closed try turns into exit 2 (cannot evaluate). So is a leaf that is there but is not
+    a regular file (a directory, a FIFO, a socket or a device): it is refused from the lstat alone, before any
+    open, so a FIFO is never read (a read would block) and a directory orphan is never pruned (cases 38o).
+    Absent -> False; an unreadable parent -> OSError, as _exists."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        raise OSError("{} is a symlink; a generated target or orphan candidate is never followed (cannot "
+                      "evaluate)".format(path))
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError("{} is not a regular file; a generated target or orphan candidate that is a directory, FIFO, "
+                      "socket or device is never read, written or deleted (cannot evaluate)".format(path))
+    return True
+
+
+def _shown(text):
+    """text as run() prints it: a surrogate-escaped character (a path byte that is not UTF-8, as os.walk gives
+    it) becomes its backslash escape, so a strict UTF-8 standard output prints the line and the exit stays the
+    named one (1 for drift, 2 for a refusal), never a UnicodeEncodeError traceback."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def _req_str(table, key, where):
     value = table.get(key)
     if not isinstance(value, str) or not value:
         raise ValueError("{}: field '{}' must be a non-empty string".format(where, key))
     return value
+
+
+def _check_bridge(data, name):
+    """Validate the optional [bridge] table of the parsed manifest data with the shared plugin-release parser
+    (_plugin_release_model.parse_bridge, the one the plugin release builder uses), imported lazily so the table has
+    one parser. Its bridge_reserved supplies the names a bridge plugin may not be: the skill plugin name
+    SKILL_PLUGIN_NAME (aiqt) in every manifest, an adopter's included, any [skill-plugin] name, and the enforcement
+    plugin (the [plugin] name) of this manifest. Any refusal, or a shared module that cannot be
+    imported, is a ValueError (exit 2). Each bridge plugin name is then held to the [plugin] name's own rules here
+    (parse_bridge alone also takes a leading digit and a reserved prefix): a kebab-case id by ID_RE and no
+    RESERVED_NAME_PREFIXES member (case 40b, and 40d in an adopter tree). Returns the declared bridge plugins,
+    sorted. No render reads them: run() renders the two-plugin marketplace only, so it refuses a declared table in
+    the authoring tree (bridge_render_refusal)."""
+    try:
+        import _plugin_release_model  # noqa: PLC0415  lazy by design: only a manifest with a [bridge] table needs it
+    except ImportError as exc:
+        raise ValueError("{}: the [bridge] table cannot be validated: tools/_plugin_release_model.py cannot be "
+                         "imported ({})".format(name, exc))
+    try:
+        bridges = _plugin_release_model.parse_bridge(data["bridge"], _plugin_release_model.bridge_reserved(data))
+    except _plugin_release_model.BuildError as exc:
+        raise ValueError("{}: {}".format(name, exc))
+    for bridge in bridges:
+        if not ID_RE.fullmatch(bridge):
+            raise ValueError("{}: [bridge] plugins entry {!r} must match ^[a-z][a-z0-9-]*$ (kebab-case, the [plugin] "
+                             "name form)".format(name, bridge))
+        _check_reserved_name(bridge, "[bridge] plugins entry", name)
+    return bridges
+
+
+def bridge_render_refusal(path):
+    """Why the authoring tree's render must refuse the hooks manifest at path, or None. This generator renders the
+    repository marketplace with exactly the skill plugin and the [plugin] plugin (packaging_problems), while
+    tools/build_plugin_release.py's preflight requires that marketplace to list every bridge plugin a [bridge] table
+    declares: with a table declared no tree passes both checks. So a declared table is refused (exit 2) until this
+    generator renders the bridge plugins, instead of a clean render the builder's --check then fails."""
+    data = load_toml(path)
+    if "bridge" not in data:
+        return None
+    bridges = _check_bridge(data, path.name)
+    return ("{}: the [bridge] table declares {}, but this generator renders the two-plugin marketplace only and "
+            "tools/build_plugin_release.py's preflight requires the repository marketplace to list each bridge "
+            "plugin; a [bridge] table is refused in the authoring tree until its bridge plugins are rendered".format(
+                path.name, ", ".join(bridges)))
 
 
 def load_manifest(path):
@@ -359,9 +435,11 @@ def load_manifest(path):
     more than one control (cnsdif has a Stop layer and a PreToolUse diff-source layer), so the corpus
     linkage lives in `rules` (cross-checked against load_corpus) and `id` keys the control."""
     data = load_toml(path)
-    extra = set(data) - {"plugin", "hook", "skill-plugin", "marketplace"}
+    extra = set(data) - {"plugin", "hook", "skill-plugin", "marketplace", "bridge"}
     if extra:
         raise ValueError("{}: unknown top-level key(s): {}".format(path.name, ", ".join(sorted(extra))))
+    if "bridge" in data:
+        _check_bridge(data, path.name)
     plugin = data.get("plugin")
     if not isinstance(plugin, dict):
         raise ValueError("{}: a [plugin] table is required".format(path.name))
@@ -1076,7 +1154,7 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
         # closed too, never read as an absent manifest.
         _present, problem = dir_or_absent(src_dir, root)
         if problem is not None:
-            print("error: {} {} (cannot evaluate)".format(src_dir, problem))
+            print(_shown("error: {} {} (cannot evaluate)".format(src_dir, problem)))
             return 2
         # The authoring test does not depend on the hooks source: with the source directory removed from the
         # authoring tree, the skill plugin manifest and the marketplace file it rendered are still reconciled
@@ -1089,6 +1167,12 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
                     _plugin, hooks = load_manifest(src_dir / "manifest.toml")
                     desired[PROJECT_SETTINGS_REL] = render_project_settings(hooks, project_ids)
                 desired.update(licence_copies(root))
+                # A declared [bridge] table is refused in the authoring tree whether or not the manifest carries the
+                # packaging tables: without a [marketplace] no repository marketplace lists the bridge plugins either,
+                # so the builder's preflight could not pass (case 40c).
+                refusal = bridge_render_refusal(src_dir / "manifest.toml")
+                if refusal is not None:
+                    raise ValueError(refusal)
                 # The skill plugin manifest and the marketplace, in the authoring tree only and only when the
                 # manifest carries their tables (load_packaging: a [marketplace] needs a [skill-plugin]).
                 plugin, skill, market = load_packaging(src_dir / "manifest.toml")
@@ -1100,14 +1184,14 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
                     # read by the one reader both generators share; an unreadable VERSION is exit 2 here.
                     pack = resolve_pack_version(root)
     except (ValueError, OSError) as exc:
-        print("error: {}".format(exc))
+        print(_shown("error: {}".format(exc)))
         return 2
     # The ruled two-plugin layout, judged on what this run renders (packaging_problems), before anything is
     # written: a rendered marketplace that breaks it fails closed (exit 2) in both modes, whatever the disk holds.
     if MARKETPLACE_JSON_REL in desired:
         problems = packaging_problems(desired, skill["name"])
         if problems:
-            print("error: the two-plugin layout does not hold: " + "; ".join(problems))
+            print(_shown("error: the two-plugin layout does not hold: " + "; ".join(problems)))
             return 2
         # The unified version (checks N1 and N2), judged the same way: exit 2 in both modes, nothing written.
         try:
@@ -1115,15 +1199,16 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
                 raise ValueError("the pack version for the unified-version checks was not read; fail-closed")
             problems = version_alignment_problems(desired, pack[0], pack[1])
         except ValueError as exc:
-            print("error: {}".format(exc))
+            print(_shown("error: {}".format(exc)))
             return 2
         if problems:
-            print("error: the unified version does not hold: " + "; ".join(problems))
+            print(_shown("error: the unified version does not hold: " + "; ".join(problems)))
             return 2
     # Reconcile even when src_dir is absent (desired empty) so orphaned generated files are never
-    # concealed. Fail-closed throughout: an unreadable target ( _exists / read_text) or an unreadable
+    # concealed. Fail-closed throughout: an unreadable target (_leaf_exists / read_bytes), an unreadable
     # plugin hooks/ dir at any depth (os.walk(onerror=raise), never rglob, which silently skips an
-    # unlistable subdir) becomes a clean exit 2, not a traceback or a concealed orphan.
+    # unlistable subdir) or a symlinked directory under hooks/ becomes a clean exit 2, not a traceback or a
+    # concealed orphan.
     drift = []
 
     def _raise(exc):
@@ -1136,9 +1221,10 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
         # (a regular file, or a symlink that is dangling, whose target is not a directory or resolves outside the
         # root) is exit 2 with nothing written or deleted, never followed out of the repository, and an unreadable
         # parent raises (exit 2 below), never skipping the orphan scan. A symlink to a directory inside the root is
-        # read. A directory absent here can only be created below, holding desired files alone. The orphan scan
-        # deletes only in the directories os.walk enters below the probed hooks/, and os.walk does not follow a
-        # symlink there.
+        # read here; below hooks/ (hooks/scripts/ included) the orphan scan then refuses it (exit 2, case 38p),
+        # whether or not a target lies beneath it. A directory absent here can only be created below, holding
+        # desired files alone. The orphan scan deletes only in the directories os.walk enters below the probed
+        # hooks/, and every directory entry it lists is a real directory, a symlink one being refused first.
         hooks_dir = root.joinpath(*HOOKS_SUBTREE_PARTS)
         plugin_json = root / PLUGIN_JSON_REL
         # In the authoring tree the skill plugin manifest and the marketplace file are reconciled (rendered or,
@@ -1152,7 +1238,7 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
                      *sorted({(root / rel).parent for rel in desired})):
             probed[path], problem = dir_chain_or_absent(path, root)
             if problem is not None:
-                print("error: {} {} (cannot evaluate)".format(path, problem))
+                print(_shown("error: {} {} (cannot evaluate)".format(path, problem)))
                 return 2
         # A hooks/ directory under the skill plugin root would register hooks from the skill plugin, which the
         # ruled layout forbids. This generator never writes or deletes it, so it is named in both modes: drift
@@ -1161,9 +1247,20 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
             msg = "{}/hooks: the skill plugin must register no hooks; remove it (git rm -r if tracked)".format(
                 SKILL_PLUGIN_ROOT_REL)
             if not check:
+                # Printed as it is: msg is built from the constant SKILL_PLUGIN_ROOT_REL alone, so it holds no
+                # character a strict UTF-8 stdout refuses (see the note at the end of run()).
                 print("error: " + msg)
                 return 2
             drift.append(msg)
+        # Every target and every orphan candidate is judged here, before the first write or delete. A target is
+        # read: a leaf symlink, a leaf that is not a regular file, a target that cannot be read and a non-UTF-8 str
+        # target are refused. An orphan candidate is judged by lstat alone and never read: a leaf symlink, a leaf
+        # that is not a regular file, an unlistable hooks/ subdirectory and a symlinked directory under hooks/ are
+        # refused, while a regular orphan whose contents this user cannot read is still drift and, in a write run,
+        # is deleted when its directory permits. Each refusal is exit 2 with every target keeping its bytes (in the
+        # target pass, cases 38j and 38o; in the orphan scan, cases 38k, 38l, 38o and 38p), never a refusal after
+        # earlier targets were rewritten. The writes and deletes below act only on what this pass found.
+        writes = []
         for rel, content in sorted(desired.items()):
             target = root / rel
             # Every target is compared and written as bytes: a bytes value (a licence copy) as itself, a str
@@ -1171,46 +1268,78 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
             # disk is drift (self-test case 38i) and a write on any platform puts down exactly the LF render.
             # A str target that is not valid UTF-8 still fails closed (exit 2, the UnicodeDecodeError below).
             data = content if isinstance(content, bytes) else content.encode("utf-8")
-            current = target.read_bytes() if _exists(target) else None
+            current = target.read_bytes() if _leaf_exists(target) else None
             if current is not None and not isinstance(content, bytes):
                 current.decode("utf-8")
             if current != data:
                 drift.append(rel)
-                if not check:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(data)
+                writes.append((target, data))
         # Orphan scan, scoped to the RESERVED plugin hooks/ subtree (100% generated) plus the one
-        # managed .claude-plugin/plugin.json; nothing else is ever walked, written, or deleted.
+        # managed .claude-plugin/plugin.json; nothing else is ever walked, written, or deleted. The writes below
+        # only create desired files, so walking before them finds the same orphans.
+        deletes = []
+        orphan_dirs = []
         if probed[hooks_dir]:
-            for dirpath, _dirs, filenames in os.walk(hooks_dir, onerror=_raise):
+            for dirpath, dirnames, filenames in os.walk(hooks_dir, onerror=_raise):
+                # Every directory entry os.walk lists is judged too (case 38p), whether or not this run renders a
+                # file beneath it. One that is a symlink (to a directory: os.walk lists every other symlink among
+                # the files) is OSError, exit 2 before any write or delete, inside the root or outside it, whatever
+                # the desired set holds: os.walk would not follow it, so its contents could be neither reconciled
+                # nor pruned. A real directory that holds no desired file at any depth (an empty one included) is an
+                # orphan directory: drift under --check, and removed by a write run once the orphans in it are gone.
+                dirnames.sort()
+                for dn in dirnames:
+                    d = Path(dirpath) / dn
+                    if stat.S_ISLNK(os.lstat(d).st_mode):
+                        raise OSError("{} is a symlink to a directory under the reserved {} subtree; it is never "
+                                      "followed (cannot evaluate)".format(d, "/".join(HOOKS_SUBTREE_PARTS)))
+                    drel = d.relative_to(root).as_posix()
+                    if not any(rel.startswith(drel + "/") for rel in desired):
+                        drift.append("orphan directory " + drel)
+                        orphan_dirs.append(d)
                 for fn in sorted(filenames):
                     f = Path(dirpath) / fn
                     # as_posix(), not str(): desired keys are forward-slash rel paths, so a backslash
                     # from str() on Windows would flag every generated file as an orphan.
                     rel = f.relative_to(root).as_posix()
-                    if rel not in desired:
+                    # A file entry os.walk lists (a symlink to anything but a directory, dangling included, is
+                    # listed among the files, and so is a FIFO, a socket or a device) is probed with _leaf_exists
+                    # like the other orphan candidates, so a symlink orphan (case 38l) or one that is not a regular
+                    # file (case 38o) is exit 2 here, before any write or delete, never pruned. Directory entries are
+                    # judged above.
+                    if rel not in desired and _leaf_exists(f):
                         drift.append("orphan " + rel)
-                        if not check:
-                            f.unlink()
-        if PLUGIN_JSON_REL not in desired and _exists(plugin_json):
+                        deletes.append(f)
+        if PLUGIN_JSON_REL not in desired and _leaf_exists(plugin_json):
             drift.append("orphan " + PLUGIN_JSON_REL)
-            if not check:
-                plugin_json.unlink()
+            deletes.append(plugin_json)
         # In the authoring tree a skill plugin manifest or marketplace file the manifest no longer declares is an
         # orphan; in any other tree neither is ever read, written or deleted.
         for path in authored:
             rel = path.relative_to(root).as_posix()
-            if rel not in desired and _exists(path):
+            if rel not in desired and _leaf_exists(path):
                 drift.append("orphan " + rel)
-                if not check:
-                    path.unlink()
+                deletes.append(path)
+        if not check:
+            for target, data in writes:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            for path in deletes:
+                path.unlink()
+            # os.walk listed each orphan directory after its parent, so the reversed list removes the deepest first.
+            for path in reversed(orphan_dirs):
+                os.rmdir(path)
     except (OSError, ValueError) as exc:
         # ValueError catches UnicodeDecodeError from the strict decode of a non-utf-8 str target during the
-        # drift comparison; fail closed (exit 2), never a traceback.
-        print("error: {}".format(exc))
+        # drift comparison; fail closed (exit 2), never a traceback. Every line run() prints that carries a path,
+        # a problem text or an exception text goes through _shown, so a path byte that is not UTF-8 is printed as
+        # its backslash escape: eight lines, each with its own row (the drift line and this one, case 38m; the
+        # other six, case 38n). The two lines built from constants alone (the skill plugin hooks/ refusal and the
+        # regenerate hint below) are printed as they are.
+        print(_shown("error: {}".format(exc)))
         return 2
     if check and drift:
-        print("drift: " + "; ".join(drift))
+        print(_shown("drift: " + "; ".join(drift)))
         print("run tools/gen_hooks.py to regenerate")
         return 1
     return 0
@@ -1247,15 +1376,17 @@ def main():
 #  5e. the plugin root or its hooks/ symlinked outside the root fails closed (exit 2) in write mode with
 #      nothing written or deleted there; symlinked inside the root, it is read and reconciled,
 #  5f. so does plugin/ above the plugin root, hooks/scripts/, .claude-plugin/ (its plugin.json an orphan) and,
-#      in the authoring tree, .claude/; each symlinked inside the root is read and reconciled,
+#      in the authoring tree, .claude/; each symlinked inside the root is read and reconciled, except
+#      hooks/scripts/, which is refused there too (exit 2, nothing written: case 38p),
 #   6. a bad/unknown event fails closed (exit 2),
 #   7. an uncompilable matcher regex fails closed (exit 2),
 #   8. a named handler not defined in the source script fails closed (exit 2),
 #   9. a missing handler script fails closed (exit 2),
 #  10. an unreadable manifest fails closed (exit 2),
 #  11. the FULL "warn" default policy, table-driven across every KNOWN_EVENTS event: warn is REJECTED
-#      (exit 2) on every non-warn event and ACCEPTED (clean generate + drift-clean) on Stop and
-#      SubagentStop, the only WARN_EVENTS,
+#      (exit 2) on every non-warn event and ACCEPTED (clean generate + drift-clean) on every WARN_EVENTS
+#      event (PostToolUse, PostToolUseFailure, UserPromptSubmit, Stop, SubagentStop, SessionStart and
+#      TeammateIdle),
 # 11b. PostToolUseFailure, spelled literally rather than read from the event sets: a warn hook on it with an
 #      all-tools matcher generates drift-clean and renders between PostToolUse and UserPromptSubmit, and the
 #      same hook with no matcher fails closed (exit 2), as on any tool event,
@@ -1408,6 +1539,14 @@ def main():
 #      every tree state, and cannot evaluate pack None; run() fails closed (exit 2, both modes, nothing written)
 #      on a render it refuses, on a skill plugin rendered at 1.1.0 and on the hooks plugin at 0.7.0 under VERSION
 #      1.1.1, and generates clean at 1.1.1 and at 1.1.1-dev.
+#  40. the [bridge] table (_bridge_failures; packaging PR 2): parsed by _plugin_release_model.parse_bridge; absent,
+#      the authoring packaging tree renders unchanged with a clean --check; a well-formed declared table is refused
+#      there (exit 2, both modes, nothing written: bridge_render_refusal, since the two-plugin marketplace render
+#      and the builder's preflight cannot both pass); and a malformed table, or one naming the [plugin] or
+#      [skill-plugin] name as a bridge plugin, or a bridge plugin name with a reserved prefix or a leading digit, is
+#      exit 2 in both modes, load_manifest naming the [bridge] reason; in an adopter tree (40d) a well-formed table
+#      is accepted and not read (exit 0, both modes) and a malformed one, a reserved-prefix bridge plugin name and a
+#      digit-leading one are exit 2.
 # Every vector that removes the entries its own faults caused (cases 20b, 21b, 27 and 28)
 # does so by PROVENANCE, never by message text: each named entry from the staged cleanup,
 # the removal and absence helpers and the launch diagnostic carries its stage and the
@@ -1573,6 +1712,134 @@ _WANT_DEPENDENCY = ('  "homepage": "https://example.invalid",\n  "repository": "
                     '  "license": "Apache-2.0",\n  "dependencies": [\n    "selftest-skill"\n  ]\n}\n')
 
 
+def _tree_bytes(base, skip):
+    """{relative path: bytes} of every regular file under base, minus the relative paths in skip."""
+    out = {}
+    for dirpath, _dirs, files in os.walk(base):
+        for f in files:
+            full = Path(dirpath) / f
+            rel = full.relative_to(base).as_posix()
+            if rel not in skip and full.is_file() and not full.is_symlink():
+                out[rel] = full.read_bytes()
+    return out
+
+
+_BRIDGE_TAIL = '\n[bridge]\nplugins = ["aiqt-hooks"]\n'
+
+
+def _bridge_failures(tmp, run_project):
+    """Self-test case 40, the hooks manifest's [bridge] table (packaging PR 2), parsed by
+    _plugin_release_model.parse_bridge. 40a: an authoring packaging tree with the table absent generates clean and
+    --check is clean; with a well-formed table declared, both modes are exit 2 naming the refusal and nothing is
+    written, since this generator renders the two-plugin marketplace only and the builder's preflight requires it to
+    list each bridge plugin (bridge_render_refusal). 40b: a malformed table, or one naming the [plugin] name (the
+    enforcement plugin) or the [skill-plugin] name as a bridge plugin, or a bridge plugin name with a reserved prefix
+    or a leading digit, is exit 2 in both modes, and load_manifest names the [bridge] reason (not an unknown
+    top-level key). 40c: an authoring tree declaring the table without the [skill-plugin] and [marketplace] tables is
+    refused the same way (exit 2, nothing written). 40d: in an adopter tree a well-formed table is accepted unread
+    (exit 0, both modes), and a malformed one, a reserved-prefix bridge plugin name and a digit-leading one are exit
+    2."""
+    import io
+    from contextlib import redirect_stdout
+    failures = []
+    manifest_rel = ".aiqt/core/hooks/manifest.toml"
+    refused = "a [bridge] table is refused in the authoring tree until its bridge plugins are rendered"
+    for label, tail in (("absent", ""), ("declared", _BRIDGE_TAIL)):
+        base = tmp / ("bridge-" + label)
+        base.mkdir()
+        _build_project_tree(base)
+        manifest = base / manifest_rel
+        manifest.write_text(manifest.read_text(encoding="utf-8") + _PACKAGING_TAIL + tail, encoding="utf-8")
+        if not tail:
+            if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+                failures.append("40a: a packaging tree with no [bridge] table expected a clean generate and a clean "
+                                "--check")
+            continue
+        before = _tree_bytes(base, set())
+        for check in (True, False):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = run(base, check)
+            if rc != 2 or refused not in out.getvalue():
+                failures.append("40a: a declared [bridge] table in an authoring packaging tree expected exit 2 naming "
+                                "the refusal (check={}; exit {}: {!r})".format(check, rc, out.getvalue()[-300:]))
+        if _tree_bytes(base, set()) != before:
+            failures.append("40a: a refused [bridge] table must write nothing")
+    # 40c: an authoring tree whose manifest declares a [bridge] table without the packaging tables is refused too
+    # (exit 2 naming the refusal, nothing written), never a clean render with no marketplace listing the bridge.
+    base = tmp / "bridge-no-packaging"
+    base.mkdir()
+    _build_project_tree(base)
+    manifest = base / manifest_rel
+    manifest.write_text(manifest.read_text(encoding="utf-8") + _BRIDGE_TAIL, encoding="utf-8")
+    before = _tree_bytes(base, set())
+    for check in (True, False):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = run(base, check)
+        if rc != 2 or refused not in out.getvalue():
+            failures.append("40c: a declared [bridge] table in an authoring tree with no packaging tables expected exit "
+                            "2 naming the refusal (check={}; exit {}: {!r})".format(check, rc, out.getvalue()[-300:]))
+    if _tree_bytes(base, set()) != before:
+        failures.append("40c: a refused [bridge] table must write nothing")
+    base = tmp / "bridge-declared"
+    manifest = base / manifest_rel
+    plain = manifest.read_text(encoding="utf-8")[:-len(_BRIDGE_TAIL)]
+    for label, tail, reason in (
+            ("not a table", None, "[bridge] is not a table"),
+            ("no plugins", "\n[bridge]\n", "[bridge] plugins must be a non-empty array"),
+            ("empty plugins", "\n[bridge]\nplugins = []\n", "[bridge] plugins must be a non-empty array"),
+            ("a non-kebab name", '\n[bridge]\nplugins = ["Aiqt_Hooks"]\n', "is not a bridge plugin name"),
+            ("a repeated name", '\n[bridge]\nplugins = ["aiqt-hooks", "aiqt-hooks"]\n', "more than once"),
+            ("an unknown key", '\n[bridge]\nplugins = ["aiqt-hooks"]\nfilter = true\n',
+             "[bridge] has unknown key(s): filter"),
+            ("the [plugin] name", '\n[bridge]\nplugins = ["aiqt-selftest-hooks"]\n',
+             "[bridge] plugins entry 'aiqt-selftest-hooks' is the enforcement plugin ([plugin] name)"),
+            ("the [skill-plugin] name", '\n[bridge]\nplugins = ["aiqt-hooks", "selftest-skill"]\n',
+             "[bridge] plugins entry 'selftest-skill' is the skill plugin"),
+            # changed (red without _check_bridge's own name checks; parse_bridge takes both): a reserved prefix and
+            # a leading digit, refused as the [plugin] name is.
+            ("a reserved-prefix name", '\n[bridge]\nplugins = ["claude-hooks"]\n',
+             "[bridge] plugins entry name 'claude-hooks' must not start with 'claude-'"),
+            ("a digit-leading name", '\n[bridge]\nplugins = ["9hooks"]\n',
+             "[bridge] plugins entry '9hooks' must match ^[a-z][a-z0-9-]*$")):
+        # A top-level bridge key that is not a table goes first, before any table header.
+        text = 'bridge = "aiqt-hooks"\n' + plain if tail is None else plain + tail
+        manifest.write_text(text, encoding="utf-8")
+        for check in (True, False):
+            if run_project(base, check=check) != 2:
+                failures.append("40b: a malformed [bridge] table ({}) expected exit 2 (check={})".format(label, check))
+        try:
+            load_manifest(manifest)
+            failures.append("40b: load_manifest must refuse a malformed [bridge] table ({})".format(label))
+        except ValueError as exc:
+            if reason not in str(exc):
+                failures.append("40b: load_manifest must name {!r} for {} (got {!r})".format(reason, label, str(exc)))
+    manifest.write_text(plain + _BRIDGE_TAIL, encoding="utf-8")
+    # 40d (coverage of the authoring-tree scope; red with "bridge" not an accepted top-level key): in an adopter tree
+    # (no authoring marker) a well-formed [bridge] table is validated by load_manifest and is otherwise not read, so
+    # a generate and --check are exit 0; a malformed one is still exit 2 there.
+    adopter = tmp / "bridge-adopter"
+    adopter.mkdir()
+    _build_project_tree(adopter, authoring=False)
+    adopter_manifest = adopter / manifest_rel
+    adopter_plain = adopter_manifest.read_text(encoding="utf-8")
+    adopter_manifest.write_text(adopter_plain + _BRIDGE_TAIL, encoding="utf-8")
+    if run_project(adopter, check=False) != 0 or run_project(adopter, check=True) != 0:
+        failures.append("40d: a well-formed [bridge] table in an adopter tree expected a clean generate and a clean "
+                        "--check")
+    # changed (red without _check_bridge's own name checks): a reserved-prefix or digit-leading bridge plugin name
+    # was a clean generate there (exit 0); now it is exit 2 like any malformed table.
+    for tail in ("\n[bridge]\nplugins = []\n", '\n[bridge]\nplugins = ["anthropic-hooks"]\n',
+                 '\n[bridge]\nplugins = ["9hooks"]\n'):
+        adopter_manifest.write_text(adopter_plain + tail, encoding="utf-8")
+        for check in (True, False):
+            if run_project(adopter, check=check) != 2:
+                failures.append("40d: a malformed [bridge] table ({!r}) in an adopter tree expected exit 2 "
+                                "(check={})".format(tail.strip(), check))
+    return failures
+
+
 def _packaging_failures(tmp, run_project):
     """Self-test case 38, the two-plugin layout. 38a: an authoring tree with the [skill-plugin] and
     [marketplace] tables renders the marketplace and the skill plugin manifest to spelled-out bytes, the hooks
@@ -1586,7 +1853,22 @@ def _packaging_failures(tmp, run_project):
     and a write run prunes them. 38f: an adopter tree never gets either file, build_desired() never carries
     them, and the adopter's hooks plugin manifest declares the dependency, on disk and in build_desired(). 38h: run()
     fails closed (exit 2, nothing written) on a layout packaging_problems refuses. 38i: a CRLF marketplace or
-    hooks plugin manifest is --check drift and a write run restores the LF bytes. 38g: this repository's own
+    hooks plugin manifest is --check drift and a write run restores the LF bytes. 38j: a hooks plugin manifest
+    that is a dangling leaf symlink is exit 2 in both modes, the write creates nothing where it points and leaves a
+    stale marketplace.json as it was. 38k: an orphan hooks plugin manifest or marketplace.json that is a dangling
+    leaf symlink is exit 2 in both modes and the refused write deletes no other orphan and, for the marketplace,
+    leaves a stale hooks plugin manifest as it was. 38l: a dangling symlink file entry under the hooks plugin's
+    hooks/ subtree is exit 2 in both modes, and the refused write keeps the link and a stale marketplace.json. 38m:
+    an orphan under hooks/ whose name is not UTF-8 is named with a backslash escape on a strict UTF-8 stdout, at
+    --check exit 1 for a regular file and exit 2 for a symlink, and a write run prunes the regular one. 38n: each
+    of the six other lines run() prints with a path, a problem text or an exception text is printed escaped on a
+    strict UTF-8 stdout at exit 2 (two on a tree whose root name is not UTF-8, four from a stand-in). 38o: a FIFO
+    at a generated target, a FIFO or a socket orphan under hooks/, and a FIFO or a directory at an orphan
+    marketplace.json are exit 2 in both modes, never read, and the refused write keeps the leaf and a stale target.
+    38p: hooks/scripts/ symlinked outside the root with the hooks source removed, hooks/scripts/ symlinked inside the
+    root, and a stray directory symlink under hooks/ are exit 2 in both modes with nothing written or deleted; an
+    empty directory, or one holding only orphans, under hooks/ is --check drift (exit 1) and a write run removes it.
+    38g: this repository's own
     manifest renders exactly the ruled identities: the marketplace aiqt listing aiqt and aiqt-hooks, the hooks
     plugin depending on aiqt, both plugin manifests carrying the repository and the Apache-2.0 licence, with no
     problem. The fleet distribution standard of 2026-11-15 adds: in 38b, a marketplace not named as the skill
@@ -1825,6 +2107,497 @@ def _packaging_failures(tmp, run_project):
         if run_project(base, check=False) != 0 or (base / rel).read_bytes() != lf:
             failures.append("38i: a write run after a CRLF {} expected the LF bytes restored".format(rel))
 
+    # 38j (red with the leaf probed through Path.stat()): a generated target that is a dangling leaf
+    # symlink was read as absent, and the write run created the file it names. Now --check and a write run are
+    # exit 2 (cannot evaluate) and nothing is created at the symlink's target.
+    # Also changed (red with each target written as the loop reached it): with a stale marketplace.json, which
+    # sorts before the hooks plugin manifest, the write run rewrote the marketplace and then refused the leaf
+    # symlink (exit 2). Now every target is judged before the first write, so the stale bytes are kept.
+    leaf = base / PLUGIN_JSON_REL
+    named = base / "38j-named-by-the-link"
+    market = base / MARKETPLACE_JSON_REL
+    if not leaf.is_file() or not market.is_file():
+        failures.append("38j: {} and {} expected on disk before the leaf-symlink case".format(
+            PLUGIN_JSON_REL, MARKETPLACE_JSON_REL))
+    else:
+        kept = leaf.read_bytes()
+        market_kept = market.read_bytes()
+        stale = market_kept + b"\n"
+        market.write_bytes(stale)
+        leaf.unlink()
+        try:
+            os.symlink(str(named), str(leaf))
+        except OSError as exc:
+            failures.append("NOT RUN: 38j: the dangling leaf symlink could not be planted ({})".format(exc))
+        else:
+            for check in (True, False):
+                if run_project(base, check=check) != 2:
+                    failures.append("38j: a dangling leaf symlink at {} expected exit 2 (check={})".format(
+                        PLUGIN_JSON_REL, check))
+            if os.path.lexists(named):
+                failures.append("38j: a write run must not create the file a leaf symlink names")
+            if market.read_bytes() != stale:
+                failures.append("38j: a write run refused at {} must leave the stale {} as it was, not rewrite "
+                                "it first".format(PLUGIN_JSON_REL, MARKETPLACE_JSON_REL))
+            leaf.unlink()
+        leaf.write_bytes(kept)
+        market.write_bytes(market_kept)
+        if run_project(base, check=True) != 0:
+            failures.append("38j: the restored {} expected --check exit 0".format(PLUGIN_JSON_REL))
+
+    # 38k (red with either orphan probe through Path.stat()): an orphan candidate that is a dangling leaf symlink
+    # was read as absent, so it was never named and --check passed it. Now it is exit 2 in both modes (_leaf_exists)
+    # and the refused write run deletes no other orphan. (a) the hooks plugin manifest with the hooks source
+    # removed; (b) the marketplace once its table is removed. coverage: the restored tree is clean.
+    # Also changed in (b) (red with the pending writes done before the orphan scan): a stale hooks plugin manifest,
+    # a target this run would rewrite, keeps its bytes when the orphan probe refuses.
+    for label, orphan, undeclare, redeclare in (
+            ("a", PLUGIN_JSON_REL,
+             lambda: (base / ".aiqt" / "core" / "hooks").rename(base / "38k-hooks-away"),
+             lambda: (base / "38k-hooks-away").rename(base / ".aiqt" / "core" / "hooks")),
+            ("b", MARKETPLACE_JSON_REL,
+             lambda: manifest.write_text(plain, encoding="utf-8"),
+             lambda: manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8"))):
+        if run_project(base, check=False) != 0:
+            failures.append("38k{}: regeneration before the orphan leaf-symlink case expected exit 0".format(label))
+            continue
+        cand = base / orphan
+        cand_kept = cand.read_bytes()
+        others = {rel: (base / rel).read_bytes() for rel in (HOOKS_JSON_REL, SKILL_PLUGIN_JSON_REL)
+                  if (base / rel).is_file()}
+        cand.unlink()
+        named = base / "38k-named-by-the-link"
+        try:
+            os.symlink(str(named), str(cand))
+        except OSError as exc:
+            failures.append("NOT RUN: 38k{}: the dangling leaf symlink could not be planted ({})".format(label, exc))
+            cand.write_bytes(cand_kept)
+            continue
+        undeclare()
+        pending = base / PLUGIN_JSON_REL if label == "b" else None
+        pending_kept = pending.read_bytes() if pending is not None else None
+        try:
+            if pending is not None:
+                pending.write_bytes(pending_kept + b"\n")
+            for check in (True, False):
+                if run_project(base, check=check) != 2:
+                    failures.append("38k{}: an orphan {} that is a dangling leaf symlink expected exit 2 "
+                                    "(check={})".format(label, orphan, check))
+            if os.path.lexists(named):
+                failures.append("38k{}: a write run must not create the file a leaf symlink names".format(label))
+            for rel, raw in others.items():
+                if not (base / rel).is_file() or (base / rel).read_bytes() != raw:
+                    failures.append("38k{}: a refused write run must keep the orphan {} as it was".format(label, rel))
+            if pending is not None and pending.read_bytes() != pending_kept + b"\n":
+                failures.append("38k{}: a write run refused at the orphan {} must leave the stale {} as it was, not "
+                                "rewrite it first".format(label, orphan, PLUGIN_JSON_REL))
+        finally:
+            if pending is not None:
+                pending.write_bytes(pending_kept)
+            cand.unlink()
+            cand.write_bytes(cand_kept)
+            redeclare()
+        if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+            failures.append("38k{}: the restored tree expected a clean regeneration and --check".format(label))
+
+    # 38l, changed (red with the hooks/ walk's file entries not probed by _leaf_exists; red too with the pending
+    # writes done before the orphan scan): a symlink file entry no render names under the hooks plugin's hooks/
+    # subtree, here a dangling one, was pruned as an orphan: --check exit 1, and a write run rewrote a stale
+    # marketplace.json, deleted the link and exited 0. Now both modes are exit 2 before any write or delete, so the
+    # link and the stale marketplace are kept. coverage: the restored tree is clean.
+    hooks_sub = base.joinpath(*HOOKS_SUBTREE_PARTS)
+    if run_project(base, check=False) != 0 or not hooks_sub.is_dir():
+        failures.append("38l: regeneration before the hooks/ symlink orphan case expected exit 0 and {}".format(
+            hooks_sub))
+    else:
+        link = hooks_sub / "38l-orphan-link"
+        named = base / "38l-named-by-the-link"
+        market_kept = market.read_bytes()
+        try:
+            os.symlink(str(named), str(link))
+        except OSError as exc:
+            failures.append("NOT RUN: 38l: the dangling symlink under hooks/ could not be planted ({})".format(exc))
+        else:
+            market.write_bytes(market_kept + b"\n")
+            try:
+                for check in (True, False):
+                    if run_project(base, check=check) != 2:
+                        failures.append("38l: a symlink orphan under {} expected exit 2 (check={})".format(
+                            "/".join(HOOKS_SUBTREE_PARTS), check))
+                if not os.path.lexists(link) or os.path.lexists(named):
+                    failures.append("38l: a refused write run must keep the symlink orphan and create nothing where "
+                                    "it points")
+                if market.read_bytes() != market_kept + b"\n":
+                    failures.append("38l: a write run refused at the hooks/ orphan scan must leave the stale {} as it "
+                                    "was, not rewrite it first".format(MARKETPLACE_JSON_REL))
+            finally:
+                if os.path.lexists(link):
+                    link.unlink()
+                market.write_bytes(market_kept)
+        if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+            failures.append("38l: the restored tree expected a clean regeneration and --check")
+
+    # 38m, changed (red with run()'s lines printed unescaped): an orphan under hooks/ whose name is not UTF-8 is
+    # named in the --check drift line, and a symlink one in the exit-2 error line; on a strict UTF-8 standard output
+    # each print raised UnicodeEncodeError (a traceback, exit 1) instead. Now each line carries the backslash escape
+    # and the exit is the named one (1, then 2). coverage: a write run prunes the regular orphan.
+    import io
+    from contextlib import redirect_stdout
+
+    def strict_run(check, root=base):
+        buf = io.BytesIO()
+        out = io.TextIOWrapper(buf, encoding="utf-8", errors="strict")
+        try:
+            with redirect_stdout(out):
+                rc = run(root, check)
+                out.flush()
+        except UnicodeEncodeError as exc:
+            return "raised UnicodeEncodeError: {}".format(exc), ""
+        return rc, buf.getvalue().decode("utf-8")
+    raw_dir = os.fsencode(str(hooks_sub))
+    for label, plant, want_rc in (
+            ("a regular orphan", lambda p: open(p, "wb").close(), 1),
+            ("a symlink orphan", lambda p: os.symlink(os.fsencode(str(base / "38m-named")), p), 2)):
+        path = os.path.join(raw_dir, b"38m-\xff")
+        try:
+            plant(path)
+        except (OSError, ValueError) as exc:
+            failures.append("NOT RUN: 38m: {} whose name is not UTF-8 could not be planted ({})".format(label, exc))
+            continue
+        try:
+            rc, text = strict_run(True)
+            if rc != want_rc or "38m-\\udcff" not in text:
+                failures.append("38m: {} named 38m-\\xff expected --check exit {} naming it escaped on a strict UTF-8 "
+                                "stdout (got {!r}: {!r})".format(label, want_rc, rc, text[-300:]))
+            if want_rc == 1 and (run_project(base, check=False) != 0 or os.path.lexists(path)):
+                failures.append("38m: a write run must prune {} whose name is not UTF-8".format(label))
+        finally:
+            if os.path.lexists(path):
+                os.unlink(path)
+    if run_project(base, check=True) != 0:
+        failures.append("38m: the restored tree expected a clean --check")
+
+    # 38n, changed (each row red with _shown removed from its one line): the six other lines run() prints with a
+    # path, a problem text or an exception text, each made to carry a character that is not UTF-8, on a strict UTF-8
+    # standard output. Unescaped, each print raised UnicodeEncodeError: inside a fail-closed try (the source
+    # directory line, the directory probe line) the handler then printed the codec's message instead of the refusal,
+    # which no longer named the path; outside one (the first try's handler line and the unified-version handler
+    # line, each in an except clause, and the layout and unified-version lines) the error left run() as a
+    # traceback. Now each is exit 2 naming the escaped text. The source directory
+    # and directory probe rows run on a tree whose root name is not UTF-8; the other four take their text from a
+    # stand-in, as 38h does.
+    raw_tmp = os.fsencode(str(tmp))
+    stand_in = "38n-\udcff stand-in"
+
+    def raise_stand_in(*_args, **_kwargs):
+        raise ValueError(stand_in)
+    source_root = Path(os.fsdecode(os.path.join(raw_tmp, b"38n-\xff-source")))
+    probe_root = Path(os.fsdecode(os.path.join(raw_tmp, b"38n-\xff-probe")))
+    try:
+        (source_root / ".aiqt" / "core").mkdir(parents=True)
+        (source_root / ".aiqt" / "core" / "hooks").write_bytes(b"")
+        probe_root.mkdir()
+        (probe_root / "plugin").write_bytes(b"")
+    except (OSError, ValueError) as exc:
+        failures.append("NOT RUN: 38n: a tree whose root name is not UTF-8 could not be planted ({})".format(exc))
+    else:
+        real_authoring = globals()["authoring_tree"]
+        real_packaging = globals()["packaging_problems"]
+        real_version = globals()["version_alignment_problems"]
+        # stubs: the stand-ins for authoring_tree, packaging_problems and version_alignment_problems, None keeping the
+        # real function.
+        for label, root, stubs, want in (
+                ("the source directory line", source_root, (None, None, None),
+                 "38n-\\udcff-source/.aiqt/core/hooks is not a directory (cannot evaluate)"),
+                ("the first try's handler line", base, (raise_stand_in, None, None),
+                 "error: 38n-\\udcff stand-in"),
+                ("the layout line", base, (None, lambda desired, skill_name: [stand_in], None),
+                 "the two-plugin layout does not hold: 38n-\\udcff stand-in"),
+                ("the unified-version handler line", base, (None, None, raise_stand_in),
+                 "error: 38n-\\udcff stand-in"),
+                ("the unified-version line", base, (None, None, lambda *_a, **_k: [stand_in]),
+                 "the unified version does not hold: 38n-\\udcff stand-in"),
+                ("the directory probe line", probe_root, (None, None, None),
+                 "38n-\\udcff-probe/plugin that is not a directory (cannot evaluate)")):
+            globals()["authoring_tree"] = stubs[0] or real_authoring
+            globals()["packaging_problems"] = stubs[1] or real_packaging
+            globals()["version_alignment_problems"] = stubs[2] or real_version
+            try:
+                rc, text = strict_run(True, root)
+            finally:
+                globals()["authoring_tree"] = real_authoring
+                globals()["packaging_problems"] = real_packaging
+                globals()["version_alignment_problems"] = real_version
+            if rc != 2 or want not in text:
+                failures.append("38n: {} expected exit 2 naming {!r} on a strict UTF-8 stdout (got {!r}: {!r})".format(
+                    label, want, rc, text[-300:]))
+    finally:
+        for root in (source_root, probe_root):
+            if os.path.lexists(root):
+                shutil.rmtree(root)
+    if run_project(base, check=True) != 0:
+        failures.append("38n: the restored tree expected a clean --check")
+
+    # 38o, changed (each row red with _leaf_exists refusing a symlink alone): a leaf that is there but is not a
+    # regular file was taken as one. (a) A FIFO at a generated target, the hooks plugin manifest: --check blocked in
+    # the read. (b) A FIFO orphan under the hooks plugin's hooks/ subtree and (c) a FIFO at the marketplace once its
+    # table is removed were pruned: --check exit 1, and a write run deleted the FIFO and exited 0. (d) A directory at
+    # the marketplace once its table is removed: --check exit 1, and a write run rewrote the stale hooks plugin
+    # manifest, then failed to delete the directory (exit 2). (e) A socket orphan under the hooks plugin's hooks/
+    # subtree was pruned as (b) was (red too with _leaf_exists refusing only a FIFO or a directory). Now each is exit
+    # 2 in both modes from the lstat alone, before any read, write or delete: the leaf is kept and so is the stale
+    # target. Each run is bounded, so a read blocked on a FIFO is a named failure here, never a hung self-test: once
+    # the bound passes, a writer open on the FIFO ends the blocked read.
+    import threading
+
+    def bounded_run(check, fifo):
+        box = {}
+
+        def body():
+            try:
+                box["rc"] = run_project(base, check)
+            except BaseException as exc:  # reported as the row's result, never lost in the thread
+                box["rc"] = "raised {!r}".format(exc)
+        worker = threading.Thread(target=body, daemon=True)
+        worker.start()
+        worker.join(10)
+        if not worker.is_alive():
+            return box.get("rc")
+        try:
+            os.close(os.open(str(fifo), os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        worker.join(10)
+        return "blocked reading {}".format(fifo)
+
+    def plant_fifo(path):
+        if not hasattr(os, "mkfifo"):
+            raise OSError("no os.mkfifo on this platform")
+        os.mkfifo(str(path))
+
+    def plant_dir(path):
+        path.mkdir()
+        (path / "38o-inside").write_bytes(b"38o\n")
+
+    def plant_socket(path):
+        # A socket node made by os.mknod, which needs no privilege on Linux and no bind (so no AF_UNIX path length
+        # limit); where mknod cannot make one, a bound AF_UNIX socket, closed once bound (the node stays).
+        try:
+            os.mknod(str(path), 0o600 | stat.S_IFSOCK)
+            return
+        except (AttributeError, OSError):
+            pass
+        import socket
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        except (AttributeError, OSError) as exc:
+            raise OSError("no socket node could be made ({})".format(exc))
+        try:
+            sock.bind(str(path))
+        finally:
+            sock.close()
+    pj = base / PLUGIN_JSON_REL
+    for label, leaf, plant, undeclare in (
+            ("a: a FIFO at the generated target {}".format(PLUGIN_JSON_REL), pj, plant_fifo, False),
+            ("b: a FIFO orphan under {}".format("/".join(HOOKS_SUBTREE_PARTS)), hooks_sub / "38o-fifo", plant_fifo,
+             False),
+            ("c: a FIFO at the orphan {}".format(MARKETPLACE_JSON_REL), market, plant_fifo, True),
+            ("d: a directory at the orphan {}".format(MARKETPLACE_JSON_REL), market, plant_dir, True),
+            ("e: a socket orphan under {}".format("/".join(HOOKS_SUBTREE_PARTS)), hooks_sub / "38o-socket",
+             plant_socket, False)):
+        if run_project(base, check=False) != 0 or not pj.is_file() or not market.is_file():
+            failures.append("38o{}: regeneration before the case expected exit 0".format(label[0]))
+            continue
+        pj_kept = pj.read_bytes()
+        market_kept = market.read_bytes()
+        if undeclare:
+            # The hooks plugin manifest drops its dependency once the tables are removed: a pending write.
+            manifest.write_text(plain, encoding="utf-8")
+            stale, stale_bytes = pj, pj_kept
+        else:
+            stale, stale_bytes = market, market_kept + b"\n"
+            market.write_bytes(stale_bytes)
+        if leaf.is_file():
+            leaf.unlink()
+        try:
+            try:
+                plant(leaf)
+            except OSError as exc:
+                failures.append("NOT RUN: 38o{}: the leaf could not be planted ({})".format(label, exc))
+                continue
+            for check in (True, False):
+                rc = bounded_run(check, leaf)
+                if rc != 2:
+                    failures.append("38o{} expected exit 2 (check={}, got {!r})".format(label, check, rc))
+                if isinstance(rc, str):
+                    break
+            if not os.path.lexists(leaf) or leaf.is_file():
+                failures.append("38o{}: a refused write run must keep the leaf as it was".format(label))
+            if not stale.is_file() or stale.read_bytes() != stale_bytes:
+                failures.append("38o{}: a refused write run must leave the stale {} as it was, not rewrite it "
+                                "first".format(label, stale.relative_to(base).as_posix()))
+        finally:
+            if os.path.isdir(leaf) and not os.path.islink(leaf):
+                shutil.rmtree(leaf)
+            elif os.path.lexists(leaf):
+                leaf.unlink()
+            if leaf in (pj, market):
+                leaf.write_bytes(pj_kept if leaf == pj else market_kept)
+            if stale == market:
+                market.write_bytes(market_kept)
+            manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8")
+        if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+            failures.append("38o{}: the restored tree expected a clean regeneration and --check".format(label[0]))
+
+    # 38p, changed (rows a to c red with the hooks/ walk's directory symlinks not refused; row d red with its orphan
+    # directories not named or not removed, and red with them removed shallowest first). The walk listed directory
+    # entries without judging them, as it did at ea6e923f, and hooks/scripts/ was probed only when a target lay
+    # beneath it. (a) hooks/scripts/ symlinked outside the root with the hooks source removed: --check exit 1 naming
+    # the other orphans, and a write run deleted them and exited 0, the link never refused. (b) hooks/scripts/
+    # symlinked inside the root, holding a stale script and an orphan: exit 0, the script rewritten through the link
+    # and the orphan never walked. (c) A stray directory symlink under hooks/ passed both modes. Now each is exit 2
+    # in both modes with nothing written or deleted. (d) An empty directory, and a directory holding an orphan file
+    # and an empty directory, under hooks/ passed --check and were kept; now --check is exit 1 naming each orphan
+    # directory, and a write run removes them (exit 0). coverage: hooks/scripts/, which holds the script, is kept,
+    # and every restored tree is clean.
+    away = base / "38p-hooks-away"
+    src = base / ".aiqt" / "core" / "hooks"
+    scripts = hooks_sub / "scripts"
+    hooks_json = base / HOOKS_JSON_REL
+    for label in ("a", "b", "c"):
+        if run_project(base, check=False) != 0 or not scripts.is_dir() or not hooks_json.is_file():
+            failures.append("38p{}: regeneration before the case expected exit 0".format(label))
+            continue
+        market_kept = market.read_bytes()
+        hooks_json_kept = hooks_json.read_bytes()
+        held = None
+        link = scripts
+        try:
+            if label == "c":
+                held = base / "38p-elsewhere"
+                held.mkdir()
+                link = hooks_sub / "38p-dir-link"
+                link.symlink_to(os.path.relpath(held, link.parent))
+            else:
+                held = tmp / "38p-outside-scripts" if label == "a" else base / "38p-held-scripts"
+                shutil.move(str(scripts), str(held))
+                link.symlink_to(held if label == "a" else os.path.relpath(held, link.parent))
+            (held / "38p-orphan.txt").write_bytes(b"38p\n")
+            if label == "a":
+                src.rename(away)
+            elif label == "b":
+                (held / SCRIPT_NAME).write_bytes((held / SCRIPT_NAME).read_bytes() + b"\n")
+            if label != "a":
+                market.write_bytes(market_kept + b"\n")
+            before = {p.name: p.read_bytes() for p in sorted(held.iterdir())}
+            for check in (True, False):
+                rc, text = strict_run(check)
+                if rc != 2 or "is a symlink to a directory under the reserved" not in text:
+                    failures.append("38p{}: {} expected exit 2 naming the directory symlink (check={}; got {!r}: "
+                                    "{!r})".format(label, link.relative_to(base).as_posix(), check, rc, text[-300:]))
+            after = {p.name: p.read_bytes() for p in sorted(held.iterdir())} if held.is_dir() else None
+            if after != before or not os.path.islink(link):
+                failures.append("38p{}: a refused run must keep the link and every byte beneath it".format(label))
+            if label == "a" and (not hooks_json.is_file() or hooks_json.read_bytes() != hooks_json_kept):
+                failures.append("38p{}: a refused run must delete no orphan ({} kept)".format(label, HOOKS_JSON_REL))
+            if label != "a" and market.read_bytes() != market_kept + b"\n":
+                failures.append("38p{}: a refused run must leave the stale {} as it was".format(
+                    label, MARKETPLACE_JSON_REL))
+        except OSError as exc:
+            failures.append("NOT RUN: 38p{}: the fixture could not be planted ({})".format(label, exc))
+        finally:
+            if os.path.islink(link):
+                link.unlink()
+            if held is not None and held.is_dir():
+                if label == "c":
+                    shutil.rmtree(held)
+                else:
+                    os.unlink(held / "38p-orphan.txt")
+                    shutil.move(str(held), str(scripts))
+            if away.is_dir():
+                away.rename(src)
+            market.write_bytes(market_kept)
+        if run_project(base, check=False) != 0 or run_project(base, check=True) != 0:
+            failures.append("38p{}: the restored tree expected a clean regeneration and --check".format(label))
+    hooks_rel = "/".join(HOOKS_SUBTREE_PARTS)
+    empty, old = hooks_sub / "38p-empty", hooks_sub / "38p-old"
+    try:
+        empty.mkdir()
+        (old / "inner").mkdir(parents=True)
+        (old / "x.txt").write_bytes(b"38p\n")
+    except OSError as exc:
+        failures.append("NOT RUN: 38pd: the orphan directories could not be planted ({})".format(exc))
+    else:
+        rc, text = strict_run(True)
+        for want in ("orphan directory {}/38p-empty".format(hooks_rel), "orphan directory {}/38p-old;".format(hooks_rel),
+                     "orphan directory {}/38p-old/inner".format(hooks_rel), "orphan {}/38p-old/x.txt".format(hooks_rel)):
+            if rc != 1 or want not in text:
+                failures.append("38pd: --check expected exit 1 naming {!r} (got {!r}: {!r})".format(
+                    want, rc, text[-400:]))
+        if "orphan directory {}/scripts".format(hooks_rel) in text:
+            failures.append("38pd: hooks/scripts/, which holds the script, must not be an orphan directory")
+        rc = run_project(base, check=False)
+        if rc != 0 or os.path.lexists(empty) or os.path.lexists(old) or not (scripts / SCRIPT_NAME).is_file():
+            failures.append("38pd: a write run expected exit 0 removing the orphan directories and keeping "
+                            "hooks/scripts/ (got exit {}; 38p-empty there {}, 38p-old there {})".format(
+                                rc, os.path.lexists(empty), os.path.lexists(old)))
+    finally:
+        if os.path.lexists(old):
+            shutil.rmtree(old)
+        if os.path.lexists(empty):
+            os.rmdir(empty)
+    if run_project(base, check=True) != 0:
+        failures.append("38pd: the restored tree expected a clean --check")
+
+    # 38pe, coverage (red with the directory symlink refused only as a direct child of hooks/, where rows a to c
+    # place theirs): a directory symlink one level deeper, hooks/scripts/38p-nested-link to a directory inside the
+    # root, is exit 2 in both modes, and the link and the file beneath it are kept.
+    nested_held, nested = base / "38p-nested-held", scripts / "38p-nested-link"
+    try:
+        nested_held.mkdir()
+        (nested_held / "38p-orphan.txt").write_bytes(b"38p\n")
+        nested.symlink_to(os.path.relpath(nested_held, nested.parent))
+    except OSError as exc:
+        failures.append("NOT RUN: 38pe: the nested directory symlink could not be planted ({})".format(exc))
+    else:
+        for check in (True, False):
+            rc, text = strict_run(check)
+            if rc != 2 or "is a symlink to a directory under the reserved" not in text:
+                failures.append("38pe: {} expected exit 2 naming the directory symlink (check={}; got {!r}: "
+                                "{!r})".format(nested.relative_to(base).as_posix(), check, rc, text[-300:]))
+        if not os.path.islink(nested) or not (nested_held / "38p-orphan.txt").is_file():
+            failures.append("38pe: a refused run must keep the nested link and the file beneath it")
+    finally:
+        if os.path.islink(nested):
+            nested.unlink()
+        if nested_held.is_dir():
+            shutil.rmtree(nested_held)
+    if run_project(base, check=True) != 0:
+        failures.append("38pe: the restored tree expected a clean --check")
+
+    # 38pf, coverage (red with the orphan-directory test matching a string prefix of a desired path instead of a
+    # whole path component): an empty directory hooks/scr, whose name is a string prefix of hooks/scripts/, is an
+    # orphan directory under --check (exit 1), and a write run removes it (exit 0).
+    prefix_dir = hooks_sub / "scr"
+    try:
+        prefix_dir.mkdir()
+    except OSError as exc:
+        failures.append("NOT RUN: 38pf: the directory could not be planted ({})".format(exc))
+    else:
+        rc, text = strict_run(True)
+        want = "orphan directory {}/scr".format(hooks_rel)
+        if rc != 1 or re.search(re.escape(want) + r"(?:;|$)", text, re.M) is None:
+            failures.append("38pf: --check expected exit 1 naming {!r} (got {!r}: {!r})".format(want, rc, text[-400:]))
+        rc = run_project(base, check=False)
+        if rc != 0 or os.path.lexists(prefix_dir):
+            failures.append("38pf: a write run expected exit 0 removing {} (got exit {}; there {})".format(
+                want, rc, os.path.lexists(prefix_dir)))
+    finally:
+        if os.path.lexists(prefix_dir):
+            os.rmdir(prefix_dir)
+    if run_project(base, check=True) != 0:
+        failures.append("38pf: the restored tree expected a clean --check")
+
     # 38g. This repository's own manifest.
     real = Path(__file__).resolve().parent.parent / ".aiqt" / "core" / "hooks" / "manifest.toml"
     try:
@@ -1970,7 +2743,7 @@ def _version_alignment_failures(tmp, run_project):
                 failures.append("39b: a render version_alignment_problems refuses expected exit 2 (check={}), got "
                                 "{} {!r}".format(check, code, out))
         if (base / MARKETPLACE_JSON_REL).read_text(encoding="utf-8") != "{}\n":
-            failures.append("39b: a refused run must write nothing")
+            failures.append("39b: a refused run must leave the seeded marketplace.json unwritten")
     finally:
         globals()["version_alignment_problems"] = real_problems
     real_render = globals()["render_skill_plugin_json"]
@@ -1985,7 +2758,8 @@ def _version_alignment_failures(tmp, run_project):
         globals()["render_skill_plugin_json"] = real_render
     # The fail-closed branch of run(): a marketplace rendered while the pack version was not
     # read (resolve_pack_version standing in to return None) is exit 2 in both modes, naming the unread pack
-    # version, and writes nothing. Red if that branch passes the render through instead of refusing it.
+    # version, and leaves the seeded marketplace.json unwritten (the only output read here). Red if that branch
+    # passes the render through instead of refusing it.
     real_resolve = globals()["resolve_pack_version"]
     globals()["resolve_pack_version"] = lambda root: None
     try:
@@ -1996,7 +2770,7 @@ def _version_alignment_failures(tmp, run_project):
                 failures.append("39b: a render whose pack version was not read expected exit 2 naming it (check={}), "
                                 "got {} {!r}".format(check, code, out))
         if (base / MARKETPLACE_JSON_REL).read_text(encoding="utf-8") != "{}\n":
-            failures.append("39b: a run refused for an unread pack version must write nothing")
+            failures.append("39b: a run refused for an unread pack version must leave marketplace.json unwritten")
     finally:
         globals()["resolve_pack_version"] = real_resolve
     if run_project(base, check=False) != 0 or {rel: (base / rel).read_bytes() for rel in before} != before:
@@ -2730,11 +3504,14 @@ def self_test_main(_nested=False):
         #     orphan), and .claude/ in the authoring tree (no settings.json). Outside the root, it is exit 2 with
         #     nothing written or deleted there, never followed out of the repository; inside the root, it is read
         #     (exit 0, the file written there, or the orphan pruned).
+        #     Changed (red with the hooks/ walk's directory entries not judged): hooks/scripts/ symlinked inside the
+        #     root was read (exit 0, the script written through the link, an orphan beside it never walked). It sits
+        #     below the reserved hooks/ subtree, so it is now exit 2 with nothing written there (case 38p).
         for name, parts, sub, fname in (("plugin", ("plugin",), ("aiqt-hooks", "hooks"), "hooks.json"),
                                         ("scripts", HOOKS_SUBTREE_PARTS + ("scripts",), (), SCRIPT_NAME),
                                         ("claude-plugin", PLUGIN_ROOT_PARTS + (".claude-plugin",), (), "plugin.json"),
                                         ("claude", (".claude",), (), "settings.json")):
-            for where, want in (("outside", 2), ("in-root", 0)):
+            for where, want in (("outside", 2), ("in-root", 2 if name == "scripts" else 0)):
                 deep = tmp / ("deep-" + name + "-" + where)
                 deep.mkdir()
                 (_build_project_tree if name == "claude" else _build_tree)(deep)
@@ -5447,6 +6224,7 @@ def self_test_main(_nested=False):
 
         failures.extend(_packaging_failures(tmp, run_project))
         failures.extend(_version_alignment_failures(tmp, run_project))
+        failures.extend(_bridge_failures(tmp, run_project))
     finally:
         try:
             _rmtree_verified(tmp, "suite temp cleanup")
@@ -5542,7 +6320,8 @@ def self_test_main(_nested=False):
           "an unreadable source tree, a source path that is not a directory (a symlink to a directory inside "
           "the root is read), a rule corpus symlinked outside the root, a plugin root, plugin hooks/, "
           "plugin/ above it, hooks/scripts/, .claude-plugin/ or authoring .claude/ symlinked outside the root "
-          "(nothing written or deleted there; one inside the root is read), a "
+          "(nothing written or deleted there; one inside the root is read, except hooks/scripts/, which is "
+          "refused inside the root too), a "
           "bad/unknown event, an uncompilable matcher, a handler not in "
           "the script, a missing handler script, an unreadable manifest, and a malformed default keyword "
           "all fail closed; the full 'warn' default policy holds across every known event (rejected on "
@@ -5608,7 +6387,19 @@ def self_test_main(_nested=False):
           "field, a reserved name prefix and a missing or malformed repository or SPDX license are refused; "
           "under pack 1.1.1 the skill plugin at 1.1.0, a marketplace entry at 1.1.0 and the hooks plugin at 0.7.0 "
           "are refused (exit 2, nothing written), neither of the first two judged under 1.1.1-dev, and a "
-          "marketplace entry differing from its plugin.json is refused in every tree state"
+          "marketplace entry differing from its plugin.json is refused in every tree state; a declared [bridge] "
+          "table is refused in the authoring tree, with or without the packaging tables (exit 2, nothing written), "
+          "and a malformed one, or one "
+          "naming the [plugin] or [skill-plugin] name as a bridge plugin, is refused (exit 2) naming why, while an "
+          "adopter tree accepts a well-formed one unread, and a bridge plugin name with a reserved prefix or a "
+          "leading digit is refused there too; a generated target that is a dangling leaf symlink, and an orphan "
+          "hooks plugin manifest, marketplace.json or file entry under the hooks plugin's hooks/ subtree that is a "
+          "dangling symlink, or a FIFO, socket or directory where a target or orphan is judged, is refused (exit "
+          "2) before anything is read through it, written or deleted, a stale target this run would rewrite "
+          "keeping its bytes; a directory symlink anywhere under that hooks/ subtree (hooks/scripts/ included, "
+          "with or without the hooks source) is refused (exit 2) with nothing written or deleted, and an empty "
+          "or orphan-only directory there is drift that a write run removes; a path, problem or exception text that is not UTF-8 is printed escaped on a strict UTF-8 "
+          "stdout by each of the eight lines that can carry one"
           + note)
     return 0
 
