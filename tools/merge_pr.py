@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """The repository-owned merge entry point (merge-pr): land ONE pull request, by squash only, onto the
-commit the caller checked.
+commit the caller checked; the one exception is THE RELEASE-CUT MERGE-COMMIT MODE below.
 
   merge_pr.py --pr N --head SHA --base main --method squash --expect-base SHA (--train | --not-train)
               [--require-status CONTEXT] [--repair-red-main]
+  merge_pr.py --pr N --head SHA --base main --method merge --release-cut-tag vX.Y.Z --expect-base SHA
+              (--train | --not-train) [--require-status CONTEXT]
   merge_pr.py --self-test [--execution-report ABS_PATH]
   any other argument list is refused (exit 2) before any read
 
 Exit: 0 merged, every landing property below confirmed after the merge, main's push run for it green, and
 main's tip, read after that run, containing the landing commit;
-1 refused (a method other than squash, a base other than main, squash disabled on the hosting service, a
-pull request that is not the one named, the RELEASING.md step 6a attestation pull request, a base commit
+1 refused (a method other than squash, or other than merge in the release-cut mode, a base other than
+main, squash disabled on the hosting service (merge commits disabled, in that mode), a
+pull request that is not the one named, the RELEASING.md step 6a attestation pull request outside that mode
+and any other pull request in it, a release tag that is lightweight or does not peel to the base, in that
+mode also --not-train and a head commit whose message holds an AI attribution line or whose author or
+committer is not the maintainer identity, a base commit
 other than --expect-base, an empty pull request body, a pull request title, body or squash message holding
 an AI attribution line, a red gate or an API rejection, and with
 --repair-red-main also --not-train, a green main, a train tree with a failed Quality run or no successful
@@ -54,11 +60,66 @@ THE ATTESTATION PULL REQUEST. RELEASING.md step 6a lands the commit check_releas
 certified, unchanged, with the tagged commit as its parent; a squash writes a new commit instead. So the
 step 6a pull request, the one that appends a [[release]] row to .aiqt/core/releases.toml (any pull request
 whose compare read lists that path, as filename or previous_filename, is treated as it), is refused (exit
-1, the message points to RELEASING.md step 6a); a compare read whose file list is missing, malformed or
-300 or more entries long is cannot-evaluate (exit 2; the hosting service lists at most 300 files, so the
-path could be hidden).
-Changing step 6a for squash-only landings waits for the maintainer's open decision on squash-only landings
-(PD-SQUASH-ONLY-MERGE-METHOD); until it is taken, this tool never lands that pull request.
+1, the message points to RELEASING.md step 6a) on every path but the release-cut mode; a compare read
+whose file list is missing, malformed or 300 or more entries long is cannot-evaluate (exit 2; the hosting
+service lists at most 300 files, so the path could be hidden).
+
+THE RELEASE-CUT MERGE-COMMIT MODE (--release-cut-tag vX.Y.Z with --method merge). RELEASING.md step 6a
+requires the commit check_release_build.py --post-tag certified to land unchanged, with the tagged commit
+as its parent (no squash or rebase), so that one landing is a merge commit while every other pull request
+lands by squash (RELEASING.md, the merge route before step 1). The mode lands that one attestation pull
+request as a merge commit whose first parent is the tagged commit and whose second parent is the certified
+commit, and refuses every other pull request. It lands only when all of these hold, each checked in both
+reads before the request (a change between them is a refusal):
+  method   --method merge (squash or rebase with the option is refused, exit 1, before any read, and so
+           are --repair-red-main and --not-train: the head CI gate needs a green Quality run on the head,
+           and Quality runs its heavy jobs, which its aggregate requires, only on a merge-train-* head
+           branch of this repository, so --train is required and its check of step (2) applies); the
+           settings allow merge commits (allow_merge_commit true; false is refused, exit 1); the final
+           assertion before the request is merge;
+  tag      the tag ref refs/tags/vX.Y.Z (GET git/ref/tags/vX.Y.Z) names an annotated tag object (a
+           lightweight tag is refused), that object (GET git/tags/OID) names the tag vX.Y.Z and a
+           commit, and that commit is --expect-base, which the compare read already requires to be
+           main's commit the head is up to date with (another commit is refused, a missing or malformed
+           read cannot-evaluate);
+  change   the compare read lists .aiqt/core/releases.toml, and every entry is a modification of one of
+           the four files step 6a commits (releases.toml, .aiqt/manifest.toml, .aiqt/release/root.txt,
+           .aiqt/release/announce-snippet.txt) with no previous_filename; any other path, an added,
+           removed or renamed entry, or a list without releases.toml is refused;
+  head     the head is exactly one commit ahead of main (ahead_by 1), and the head commit read names
+           exactly one parent, --expect-base (the tagged commit);
+  identity the head commit itself lands on main as the merge's second parent, so its own record must
+           pass what the pull request text passes: its message (the head commit read's commit.message),
+           read line by line with the same predicate (THE AI ATTRIBUTION REFUSAL), holds no AI attribution
+           line, and its author and its committer (commit.author and commit.committer, name and email)
+           are each exactly the maintainer identity, MAINTAINER_NAME and MAINTAINER_EMAIL below, which
+           CLAUDE.md names for every commit ("Commits are authored `NAME <EMAIL>`, with NO AI author,
+           committer, or co-author trailer"; the commit-identity rule,
+           .aiqt/core/rules/integ-commit-identity.md, requires the human maintainer's own identity as
+           author and no AI as author, committer or co-author). Another name or email, an AI identity
+           included, is refused (exit 1); a missing or malformed message, author or committer is
+           cannot-evaluate (exit 2). The match is exact (case and spacing included), never a pattern;
+  after    the landing commit has exactly two parents, the checked base first and the head second (one
+           parent, or the head itself, is NOT A MERGE COMMIT; another first parent a MOVED BASE; another
+           second parent MERGED ANOTHER COMMIT), the head's tree, and the pull request title and body as
+           its message (the request sends them as commit_title and commit_message), each reported on its
+           own RESULT line.
+The rest of the normal path applies unchanged: the binding and the origin read; the pull request read
+(open, not a draft, the named number, head and base, a head branch of this repository, the --train check);
+the composed title and message, the empty-body refusal and THE AI ATTRIBUTION REFUSAL on the pull request
+title, body and composed message; the compare's behind_by 0, merge base and --expect-base; the head
+commit's tree; the gates of step (4) (main green, the head CI gate, --require-status when given); the
+fresh reads of step (5) with their refusal of a changed title, body, base, tree or tag; the one request
+pinned to the head; and every post-merge read: the pull request read back, the tree, the message, main's
+push run and main's tip containing the landing. What the mode replaces: the method and the setting
+(merge, allow_merge_commit, in place of squash, allow_squash_merge), the attestation pull request refusal
+(in place of it, the change, head and identity conditions above) and the one-parent landing shape (in
+place of it, the two-parent shape above). Neither path reads the landing commit's own author or
+committer, which the hosting service writes for the merge or squash it makes. The mode is printed as a
+MODE line after the BOUNDARY line and noted on the MERGED line. Whether check_release_build.py --post-tag
+and the release-delta gate passed on the head is the caller's step (RELEASING.md step 6a); this tool does
+not run them, and it does not read releases.toml, so it does not tie the tag it is given to the appended
+row's tag (post-tag checks that row against its own tag ref).
 
 THE AI ATTRIBUTION REFUSAL (the commit-identity rule; the maintainer's decision of 2026-11-26: leave the
 history on main as it is, enforce from now on). A squash writes the pull request title and body into the
@@ -174,7 +235,7 @@ Nothing here changes a hosting setting.
 THE SEQUENCE. Before any read the argument list is validated: the method and the base (a missing,
 unknown or malformed value is a usage refusal, exit 2; merge, rebase and a base other than main are
 refused, exit 1); exactly one of --train and --not-train (neither or both given is a usage refusal,
-exit 2); and --repair-red-main with --not-train (refused, exit 1). (1) Bind the target
+exit 2); and --repair-red-main or --release-cut-tag with --not-train (refused, exit 1). (1) Bind the target
 and read the settings; (2) read the pull request and require it open, not a draft, not merged, at the
 named head and base, its head branch in this repository (with --train, also a merge-train-* head branch
 carrying the merge-train label), compose the squash title and message from it and refuse an AI
@@ -327,6 +388,20 @@ TRAIN_PREFIX = "merge-train-"
 TRAIN_LABEL = "merge-train"
 ALLOWED_BASE = "main"
 ATTESTATION_PATH = ".aiqt/core/releases.toml"
+# THE RELEASE-CUT MERGE-COMMIT MODE: the one landing by merge commit, of the step 6a attestation pull
+# request only, whose change is confined to the four files RELEASING.md step 6a commits.
+RELEASE_CUT_OPTION = "--release-cut-tag"
+RELEASE_CUT_METHOD = "merge"
+RELEASE_CUT_PATHS = (ATTESTATION_PATH, ".aiqt/manifest.toml", ".aiqt/release/root.txt",
+                     ".aiqt/release/announce-snippet.txt")
+# The maintainer identity every commit carries as author and committer, exactly as CLAUDE.md's Git and
+# writing conventions name it ("Commits are authored `NAME <EMAIL>`, with NO AI author, committer, or
+# co-author trailer"; the commit-identity rule, .aiqt/core/rules/integ-commit-identity.md). The release-cut
+# mode requires it on the head commit, which lands on main unchanged; the self-test row
+# cut/maintainer-identity-is-claude-md-line fails when these drift from that CLAUDE.md line.
+MAINTAINER_NAME = "Jeff Posluns"
+MAINTAINER_EMAIL = "jeff@posluns.ca"
+MAINTAINER_SOURCE_REL = "CLAUDE.md"
 COMPARE_FILE_CAP = 300
 ATTRIBUTION_SHOWN = 5
 REJECTED_HTTP = ("405", "409", "422")
@@ -350,7 +425,11 @@ BRANCH_RE = re.compile("[{0}_](?:[{0}._/-]{{0,198}}[{0}_])?".format(_ALNUM))
 CONTEXT_RE = re.compile("[{0}][{0}._/:-]{{0,99}}".format(_ALNUM))
 HTTP_STATUS_RE = re.compile(r"\(HTTP ([0-9]{3})\)")
 ORIGIN_PREFIXES = ("https://github.com/", "ssh://git@github.com/", "git@github.com:")
-VALUE_OPTIONS = ("--pr", "--head", "--base", "--method", "--expect-base", "--require-status")
+VALUE_OPTIONS = ("--pr", "--head", "--base", "--method", "--expect-base", "--require-status",
+                 RELEASE_CUT_OPTION)
+# A release tag: v and a bare X.Y.Z, each part 0 or a number with no leading zero.
+_VERSION_PART = "(?:0|[123456789][0123456789]{0,8})"
+RELEASE_TAG_RE = re.compile("v" + _VERSION_PART + "[.]" + _VERSION_PART + "[.]" + _VERSION_PART)
 # THE RED-MAIN REPAIR MODE: the only option under which a red main is not a refusal.
 REPAIR_OPTION = "--repair-red-main"
 FLAG_OPTIONS = ("--train", "--not-train", REPAIR_OPTION)
@@ -368,6 +447,13 @@ REPAIR_RED_NOTE = ("NOTE: REPAIR-RED-MAIN (--repair-red-main): the main-health r
                    "merge-train pull request, not a refusal, and the run goes on to its remaining gates and "
                    "reads. The gate's advice holds for every other pull request: merge nothing else onto main "
                    "until it is green.")
+RELEASE_CUT_MODE_LINE = ("MODE: RELEASE-CUT-MERGE (--release-cut-tag): lands only the RELEASING.md step 6a "
+                         "attestation pull request, by one merge commit whose first parent is the commit the "
+                         "named annotated tag peels to (main's tip, --expect-base) and whose second parent is "
+                         "the head, the one certified commit on it; its change must be releases.toml within the "
+                         "four files step 6a commits, the head commit's message must hold no AI attribution line "
+                         "and its author and committer must be the maintainer identity, and the rest of the "
+                         "normal path's checks and gates apply unchanged.")
 
 
 class CannotEvaluate(Exception):
@@ -427,8 +513,9 @@ def parse_args(argv):
             continue
         if name not in VALUE_OPTIONS:
             return EXIT_CANNOT, ("unknown argument {} (only --pr N, --head SHA, --base main, --method squash, "
-                                 "--expect-base SHA, --train or --not-train, --require-status CONTEXT and "
-                                 "--repair-red-main are accepted; no option is passed through)".format(_shown(name)))
+                                 "--expect-base SHA, --train or --not-train, --require-status CONTEXT, "
+                                 "--repair-red-main and, with --method merge, --release-cut-tag vX.Y.Z are "
+                                 "accepted; no option is passed through)".format(_shown(name)))
         if name in options:
             return EXIT_CANNOT, "{} is given more than once; a repeated option is refused".format(name)
         if index + 1 >= len(argv):
@@ -441,10 +528,22 @@ def parse_args(argv):
     method = options.get("--method")
     if method is None:
         return EXIT_CANNOT, "an explicit --method squash is required; no default method is assumed"
-    if method in REFUSED_METHODS:
+    if RELEASE_CUT_OPTION in options:
+        # THE RELEASE-CUT MERGE-COMMIT MODE: merge only, and only with a well-formed release tag.
+        if not RELEASE_TAG_RE.fullmatch(options[RELEASE_CUT_OPTION]):
+            return EXIT_CANNOT, "{} needs a release tag vX.Y.Z (a bare version, no leading zero)".format(
+                RELEASE_CUT_OPTION)
+        if method not in REFUSED_METHODS + (ALLOWED_METHOD,):
+            return EXIT_CANNOT, "unknown merge method {}; only merge is accepted with {}".format(
+                _shown(method), RELEASE_CUT_OPTION)
+        if method != RELEASE_CUT_METHOD:
+            return EXIT_REFUSED, ("REFUSED: merge method {} is refused with {}; that mode lands the RELEASING.md "
+                                  "step 6a attestation pull request by merge commit only".format(
+                                      method, RELEASE_CUT_OPTION))
+    elif method in REFUSED_METHODS:
         return EXIT_REFUSED, ("REFUSED: merge method {} is refused; this repository lands pull requests by "
                               "squash only".format(method))
-    if method != ALLOWED_METHOD:
+    elif method != ALLOWED_METHOD:
         return EXIT_CANNOT, "unknown merge method {}; only squash is accepted".format(_shown(method))
     for name, pattern, what in (("--pr", PR_RE, "a pull-request number (decimal, no leading zero)"),
                                 ("--head", SHA_RE, "the full head commit id (40 or 64 lowercase hex)"),
@@ -467,6 +566,15 @@ def parse_args(argv):
     if REPAIR_OPTION in options and "--not-train" in options:
         return EXIT_REFUSED, ("REFUSED: {} lands only a merge-train pull request (--train); a pull request that "
                               "is not a train cannot land while main is red".format(REPAIR_OPTION))
+    if REPAIR_OPTION in options and RELEASE_CUT_OPTION in options:
+        return EXIT_REFUSED, ("REFUSED: {} and {} are refused together; the release-cut merge lands only on a "
+                              "green main".format(REPAIR_OPTION, RELEASE_CUT_OPTION))
+    if "--not-train" in options and RELEASE_CUT_OPTION in options:
+        return EXIT_REFUSED, ("REFUSED: --not-train is refused with {}; the head CI gate needs a green Quality run "
+                              "on the head, which Quality gives only a merge-train-* head branch of this "
+                              "repository: push the attestation commit to such a branch, label the pull request "
+                              "{} and run with --train (RELEASING.md step 6a)".format(RELEASE_CUT_OPTION,
+                                                                                    TRAIN_LABEL))
     return options
 
 
@@ -505,10 +613,16 @@ def read_json(api, endpoint, what):
     return doc
 
 
-def evaluate_policy(method, settings, repo):
+def evaluate_policy(method, settings, repo, release_cut=False):
     """(verdict, extras, message) for the requested method and the repository read: verdict is permit,
-    warn, refuse or cannot; extras the enabled methods beyond squash. The method is judged first."""
-    if method != ALLOWED_METHOD:
+    warn, refuse or cannot; extras the enabled methods beyond squash. The method is judged first. With
+    release_cut (THE RELEASE-CUT MERGE-COMMIT MODE) only merge is accepted and the settings must allow
+    merge commits; squash need not be allowed for that one landing."""
+    if release_cut:
+        if method != RELEASE_CUT_METHOD:
+            return "refuse", (), "merge method {} is refused in the release-cut mode; only merge is accepted".format(
+                _shown(method))
+    elif method != ALLOWED_METHOD:
         return "refuse", (), "merge method {} is refused; only squash is accepted".format(_shown(method))
     if not isinstance(settings, dict):
         return "cannot", (), "the repository settings are not a JSON object"
@@ -521,6 +635,13 @@ def evaluate_policy(method, settings, repo):
         if type(settings[field]) is not bool:
             return "cannot", (), "the repository setting {} is not a JSON boolean ({})".format(
                 field, _shown(settings[field], 40))
+    if release_cut:
+        if settings["allow_merge_commit"] is not True:
+            return "refuse", (), ("merge commits are disabled for {}, so the release-cut merge commit cannot land; "
+                                  "allow merge commits in the repository settings for this landing (RELEASING.md "
+                                  "step 6a)".format(repo))
+        return "permit", (), ("merge commits are allowed for {}; this run sends one merge-commit request, for the "
+                              "release-cut attestation pull request only".format(repo))
     if settings["allow_squash_merge"] is not True:
         return "refuse", (), "squash merging is disabled for {}, so no landing is possible".format(repo)
     extras = tuple(label for field, label in EXTRA_METHODS if settings[field] is True)
@@ -662,14 +783,35 @@ def judge_compare(doc, opts):
         raise CannotEvaluate("the compare read carries no complete file list (missing, malformed, or {} or more "
                              "entries, which the hosting service may have cut short), so the step 6a "
                              "attestation pull request cannot be ruled out".format(COMPARE_FILE_CAP))
+    release_cut = RELEASE_CUT_OPTION in opts
+    changed = []
     for entry in files:
         names = (entry.get("filename"), entry.get("previous_filename", "")) if isinstance(entry, dict) else (None,)
         if not all(isinstance(name, str) for name in names) or not names[0]:
             raise CannotEvaluate("the compare read's file list carries a malformed entry")
-        if ATTESTATION_PATH in names:
+        if release_cut:
+            # THE RELEASE-CUT MERGE-COMMIT MODE: only a modification of one of the four step 6a files.
+            if names[1] or names[0] not in RELEASE_CUT_PATHS or entry.get("status") != "modified":
+                raise Refused("pull request #{} changes {} (status {}), which the RELEASING.md step 6a attestation "
+                              "commit never does: it only modifies {}; {} lands that pull request only".format(
+                                  opts["--pr"], _shown(names[1] or names[0]), _shown(entry.get("status")),
+                                  ", ".join(RELEASE_CUT_PATHS), RELEASE_CUT_OPTION))
+            changed.append(names[0])
+        elif ATTESTATION_PATH in names:
             raise Refused("pull request #{} changes {}, so it is the RELEASING.md step 6a attestation pull "
                           "request; this tool never lands it by squash: follow RELEASING.md step 6a, which lands "
-                          "the certified commit itself".format(opts["--pr"], ATTESTATION_PATH))
+                          "it with {} as a merge commit".format(opts["--pr"], ATTESTATION_PATH, RELEASE_CUT_OPTION))
+    if release_cut:
+        if ATTESTATION_PATH not in changed:
+            raise Refused("pull request #{} does not change {}, so it is not the RELEASING.md step 6a attestation "
+                          "pull request, the only one {} lands".format(opts["--pr"], ATTESTATION_PATH,
+                                                                        RELEASE_CUT_OPTION))
+        ahead = doc.get("ahead_by")
+        if type(ahead) is not int or ahead < 0:
+            raise CannotEvaluate("the compare read carries no usable ahead_by")
+        if ahead != 1:
+            raise Refused("the head is {} commit(s) ahead of {}; {} lands only the one certified attestation commit "
+                          "made on the tagged commit".format(ahead, opts["--base"], RELEASE_CUT_OPTION))
     return base_sha
 
 
@@ -681,6 +823,89 @@ def judge_head_commit(doc, opts):
     if tree is None:
         raise CannotEvaluate("the head commit read carries no full tree id")
     return tree
+
+
+def judge_cut_head_parent(doc, opts):
+    """THE RELEASE-CUT MERGE-COMMIT MODE: None when the head commit read names exactly one parent and it
+    is --expect-base (the tagged commit); Refused or CannotEvaluate otherwise."""
+    parents = doc.get("parents")
+    if not isinstance(parents, list) or not parents:
+        raise CannotEvaluate("the head commit read carries no parents list")
+    parent_ids = [_sha_at(parent, "sha") for parent in parents]
+    if None in parent_ids:
+        raise CannotEvaluate("the head commit read carries a parent with no full commit id")
+    if parent_ids != [opts["--expect-base"]]:
+        raise Refused("the head commit {} has parent(s) {}, not the one tagged commit {}; {} lands only the "
+                      "attestation commit made directly on the tagged commit".format(
+                          opts["--head"], ", ".join(parent_ids), opts["--expect-base"], RELEASE_CUT_OPTION))
+
+
+def judge_cut_head_identity(doc, opts):
+    """THE RELEASE-CUT MERGE-COMMIT MODE: None when the head commit, which lands on main unchanged as the
+    merge's second parent, carries no AI attribution line in its message (check_msg_leaks'
+    ai_attribution_lines, the predicate the pull request text is read with) and names the maintainer
+    identity (MAINTAINER_NAME, MAINTAINER_EMAIL) as both its author and its committer; Refused otherwise,
+    CannotEvaluate when the message, the author or the committer is missing or malformed. The message
+    lines are named by their one-based position and never echoed."""
+    commit = doc.get("commit")
+    message = commit.get("message") if isinstance(commit, dict) else None
+    if not isinstance(message, str):
+        raise CannotEvaluate("the head commit read carries no commit message")
+    found = []
+    for role in ("author", "committer"):
+        person = commit.get(role)
+        name = person.get("name") if isinstance(person, dict) else None
+        email = person.get("email") if isinstance(person, dict) else None
+        if not isinstance(name, str) or not isinstance(email, str):
+            raise CannotEvaluate("the head commit read carries no {} name and email".format(role))
+        if (name, email) != (MAINTAINER_NAME, MAINTAINER_EMAIL):
+            found.append("its {} is {} <{}>, not the maintainer identity {} <{}> ({})".format(
+                role, _shown(name, 80), _shown(email, 80), MAINTAINER_NAME, MAINTAINER_EMAIL,
+                MAINTAINER_SOURCE_REL))
+    lines = ai_attribution_lines(message)
+    if lines:
+        more = len(lines) - ATTRIBUTION_SHOWN
+        found.append("its message carries an AI attribution line, which the commit-identity rule forbids: {}{}"
+                     .format("; ".join("the head commit message line {} ({})".format(position, label)
+                                       for position, label in lines[:ATTRIBUTION_SHOWN]),
+                             "; and {} more".format(more) if more > 0 else ""))
+    if found:
+        raise Refused("the head commit {} lands on main unchanged in {}, and {}; recommit it as the maintainer, "
+                      "with no AI attribution line, and run again".format(
+                          opts["--head"], RELEASE_CUT_OPTION, "; ".join(found)))
+
+
+def judge_release_tag(ref_doc, tag_doc, opts):
+    """THE RELEASE-CUT MERGE-COMMIT MODE's tag binding: the full id of the annotated tag object, when the
+    ref read names refs/tags/TAG pointing at a tag object, the tag object read names that object, the tag
+    TAG and a commit, and that commit is --expect-base. A lightweight tag or another commit is Refused; a
+    malformed read is CannotEvaluate. tag_doc is None when the ref read is to be judged alone."""
+    tag = opts[RELEASE_CUT_OPTION]
+    obj = ref_doc.get("object")
+    if ref_doc.get("ref") != "refs/tags/" + tag or not isinstance(obj, dict) or _sha_at(obj, "sha") is None:
+        raise CannotEvaluate("the read of the release tag {} does not name refs/tags/{} with a full object id".format(
+            tag, tag))
+    if obj.get("type") == "commit":
+        raise Refused("release tag {} is lightweight; RELEASING.md step 6 applies an annotated tag, so {} is "
+                      "refused".format(tag, RELEASE_CUT_OPTION))
+    if obj.get("type") != "tag":
+        raise CannotEvaluate("release tag {} names a {}, not a tag object".format(tag, _shown(obj.get("type"))))
+    tag_oid = obj["sha"]
+    if tag_doc is None:
+        return tag_oid
+    target = tag_doc.get("object")
+    if _sha_at(tag_doc, "sha") != tag_oid or tag_doc.get("tag") != tag or not isinstance(target, dict):
+        raise CannotEvaluate("the tag object read for {} does not name tag object {} and the tag {}".format(
+            tag, tag_oid, tag))
+    if target.get("type") != "commit" or _sha_at(target, "sha") is None:
+        raise Refused("release tag {} does not point directly at a commit (its target is a {}); {} lands only on "
+                      "the commit an annotated release tag names".format(tag, _shown(target.get("type")),
+                                                                        RELEASE_CUT_OPTION))
+    if target["sha"] != opts["--expect-base"]:
+        raise Refused("release tag {} peels to {}, not the expected base {}; {} lands the attestation commit only "
+                      "onto the tagged commit main is frozen at".format(tag, target["sha"], opts["--expect-base"],
+                                                                       RELEASE_CUT_OPTION))
+    return tag_oid
 
 
 def judge_branch_tip(doc, branch):
@@ -729,8 +954,9 @@ class _Run:
         """(policy verdict tuple, checked) from fresh reads, checked being what the landing must carry:
         {"base": base commit id, "tree": the head's tree id, "text": (squash title, squash message)};
         raises on anything not landable."""
+        release_cut = RELEASE_CUT_OPTION in opts
         settings = read_json(self.api, "repos/{}".format(repo), "repository settings")
-        verdict = evaluate_policy(opts["--method"], settings, repo)
+        verdict = evaluate_policy(opts["--method"], settings, repo, release_cut=release_cut)
         if verdict[0] == "cannot":
             raise CannotEvaluate(verdict[2])
         if verdict[0] == "refuse":
@@ -742,9 +968,20 @@ class _Run:
         compare = read_json(self.api, "repos/{}/compare/{}...{}".format(repo, opts["--base"], opts["--head"]),
                             "compare")
         base_sha = judge_compare(compare, opts)
-        tree = judge_head_commit(read_json(self.api, "repos/{}/commits/{}".format(repo, opts["--head"]),
-                                           "head commit"), opts)
-        return verdict, {"base": base_sha, "tree": tree, "text": text}
+        head_doc = read_json(self.api, "repos/{}/commits/{}".format(repo, opts["--head"]), "head commit")
+        tree = judge_head_commit(head_doc, opts)
+        checked = {"base": base_sha, "tree": tree, "text": text}
+        if release_cut:
+            # THE RELEASE-CUT MERGE-COMMIT MODE: the head sits on the tagged commit, and the named annotated
+            # tag peels to that commit; the tag object is recorded, so a tag moved while the gates ran refuses.
+            judge_cut_head_parent(head_doc, opts)
+            judge_cut_head_identity(head_doc, opts)
+            tag = opts[RELEASE_CUT_OPTION]
+            ref_doc = read_json(self.api, "repos/{}/git/ref/tags/{}".format(repo, tag), "release tag ref")
+            tag_oid = judge_release_tag(ref_doc, None, opts)
+            tag_doc = read_json(self.api, "repos/{}/git/tags/{}".format(repo, tag_oid), "release tag object")
+            checked["tag"] = judge_release_tag(ref_doc, tag_doc, opts)
+        return verdict, checked
 
     def run_gate(self, repo, args, what):
         """tools/ci-status.sh with args, bound to the validated repo (the gate binds the API host)."""
@@ -813,9 +1050,16 @@ class _Run:
 
     def submit(self, repo, opts, checked):
         """The one merge request; returns (exit code, landing sha or None)."""
-        if opts["--method"] != ALLOWED_METHOD:  # the final assertion, immediately before the request
+        # The final assertion, immediately before the request: squash, or merge in the release-cut mode only.
+        if RELEASE_CUT_OPTION in opts:
+            if opts["--method"] != RELEASE_CUT_METHOD or "tag" not in checked:
+                raise Refused("merge method is not merge, or the release tag is unchecked, at submission in the "
+                              "release-cut mode")
+            payload = dict(squash_payload(opts, checked), merge_method=RELEASE_CUT_METHOD)
+        elif opts["--method"] != ALLOWED_METHOD:
             raise Refused("merge method is not squash at submission")
-        payload = squash_payload(opts, checked)
+        else:
+            payload = squash_payload(opts, checked)
         endpoint = "repos/{}/pulls/{}/merge".format(repo, opts["--pr"])
         self.request_sent = True
         try:
@@ -847,6 +1091,7 @@ class _Run:
     def confirm(self, repo, opts, sha, checked):
         """The post-merge reads and main's health for the landing commit sha, every landing property
         checked against what the last pre-request read recorded (checked); an exit code."""
+        release_cut = RELEASE_CUT_OPTION in opts
         try:
             pr = read_json(self.api, "repos/{}/pulls/{}".format(repo, opts["--pr"]), "pull request (after)")
             if pr.get("merged") is not True or pr.get("merge_commit_sha") != sha:
@@ -866,8 +1111,9 @@ class _Run:
             message = commit.get("commit", {}).get("message") if isinstance(commit.get("commit"), dict) else None
             # A landing commit without exactly one parent is NOT A SQUASH (exit 1) whatever else it
             # carries; a single-parent one must carry every value the remaining properties are judged on.
-            if len(parents) == 1:
-                if parent_ids[0] is None or landed_tree is None or not isinstance(message, str):
+            # In the release-cut mode the same holds for exactly two parents (NOT A MERGE COMMIT otherwise).
+            if len(parents) == (2 if release_cut else 1):
+                if None in parent_ids or landed_tree is None or not isinstance(message, str):
                     raise CannotEvaluate("the landing commit read carries no full parent or tree id or no message")
                 head_tree = judge_head_commit(read_json(
                     self.api, "repos/{}/commits/{}".format(repo, opts["--head"]), "head commit (after)"), opts)
@@ -884,7 +1130,19 @@ class _Run:
         if pr_base != opts["--base"]:
             failed.append("MERGED INTO ANOTHER BASE: pull request #{} reads back with base {}, not {}".format(
                 opts["--pr"], _shown(pr_base), opts["--base"]))
-        if sha == opts["--head"] or len(parents) != 1:
+        if release_cut:
+            # THE RELEASE-CUT MERGE-COMMIT MODE: exactly two parents, the checked base then the head.
+            if sha == opts["--head"] or len(parents) != 2:
+                failed.append("MERGED BUT NOT A MERGE COMMIT: landing commit {} is {} with {} parent(s)".format(
+                    sha, "the head itself" if sha == opts["--head"] else "a new commit", len(parents)))
+            else:
+                if parent_ids[0] != checked["base"]:
+                    failed.append("MERGED ONTO A MOVED BASE: landing commit {}'s first parent is {}, not the "
+                                  "tagged base commit {}".format(sha, parent_ids[0], checked["base"]))
+                if parent_ids[1] != opts["--head"]:
+                    failed.append("MERGED ANOTHER COMMIT: landing commit {}'s second parent is {}, not the "
+                                  "certified head {}".format(sha, parent_ids[1], opts["--head"]))
+        elif sha == opts["--head"] or len(parents) != 1:
             failed.append("MERGED BUT NOT A SQUASH: landing commit {} is {} with {} parent(s)".format(
                 sha, "the head itself" if sha == opts["--head"] else "a new commit", len(parents)))
         elif parent_ids[0] != checked["base"]:
@@ -901,10 +1159,14 @@ class _Run:
             for line in failed:
                 self.out("RESULT: " + line)
             return EXIT_REFUSED
-        self.out("MERGED: #{} squashed onto {} at {} as {}, tree {} (the head's), message {}{}".format(
-            opts["--pr"], opts["--base"], checked["base"], sha, landed_tree, _shown(checked["text"][0], 120),
+        self.out("MERGED: #{} {} onto {} at {} as {}, tree {} (the head's), message {}{}".format(
+            opts["--pr"], "merged as a merge commit" if release_cut else "squashed", opts["--base"],
+            checked["base"], sha, landed_tree, _shown(checked["text"][0], 120),
             " (red-main repair mode, {}: main was red before the request)".format(REPAIR_OPTION)
-            if opts.get(REPAIR_OPTION) else ""))
+            if opts.get(REPAIR_OPTION) else
+            " (release-cut mode, {} {}: the head is its second parent)".format(RELEASE_CUT_OPTION,
+                                                                              opts[RELEASE_CUT_OPTION])
+            if release_cut else ""))
         try:
             rc, _lines = self.run_gate(repo, ["--main-health", "--merge-commit", sha], "post-merge main health")
         except CannotEvaluate as exc:
@@ -949,6 +1211,8 @@ class _Run:
         self.out(BOUNDARY)
         if opts.get(REPAIR_OPTION):
             self.out(REPAIR_MODE_LINE)
+        if RELEASE_CUT_OPTION in opts:
+            self.out(RELEASE_CUT_MODE_LINE)
         try:
             verdict, first = self.snapshot(repo, opts)
             if verdict[0] == "warn":
@@ -963,6 +1227,10 @@ class _Run:
             if checked["text"] != first["text"]:
                 raise Refused("pull request #{}'s title or body changed while the gates ran; review it and run "
                               "again".format(opts["--pr"]))
+            if checked.get("tag") != first.get("tag"):
+                raise Refused("release tag {} moved while the gates ran (it names tag object {}, not {}); check "
+                              "the tag and run again".format(opts[RELEASE_CUT_OPTION], checked.get("tag"),
+                                                             first.get("tag")))
             if checked != first:
                 raise Refused("the base commit or the head's tree changed while the gates ran; check again")
             if opts.get(REPAIR_OPTION):
@@ -1198,9 +1466,18 @@ def _compare(behind=0, base=FX_BASE, merge_base=FX_BASE, files=FX_FILES):
             "merge_base_commit": {"sha": merge_base}, "files": files}
 
 
-def _commit(sha=FX_LANDED, parents=(FX_BASE,), tree=FX_TREE, message=FX_LANDED_MESSAGE):
-    return {"sha": sha, "commit": {"tree": {"sha": tree}, "message": message},
-            "parents": [{"sha": parent} for parent in parents]}
+FX_MAINTAINER = {"name": MAINTAINER_NAME, "email": MAINTAINER_EMAIL}
+
+
+def _commit(sha=FX_LANDED, parents=(FX_BASE,), tree=FX_TREE, message=FX_LANDED_MESSAGE, author=FX_MAINTAINER,
+            committer=FX_MAINTAINER):
+    """A commit read; author or committer None leaves that field out."""
+    doc = {"sha": sha, "commit": {"tree": {"sha": tree}, "message": message},
+           "parents": [{"sha": parent} for parent in parents]}
+    for role, person in (("author", author), ("committer", committer)):
+        if person is not None:
+            doc["commit"][role] = dict(person)
+    return doc
 
 
 def _tip_ref(sha=FX_TIP, ref="refs/heads/main", kind="commit"):
@@ -2369,6 +2646,280 @@ def _self_test_repair():
               (code, api.calls, gates, out, err))
 
 
+FX_CUT_TAG = "v1.1.1"
+FX_TAG_OBJECT = "56" * 20
+FX_CUT_FILES = [{"filename": path, "status": "modified"} for path in RELEASE_CUT_PATHS]
+FX_CUT_ARGS = _argv(method="merge", extra=[RELEASE_CUT_OPTION, FX_CUT_TAG])
+
+
+def _cut_ref(kind="tag", sha=FX_TAG_OBJECT, ref="refs/tags/" + FX_CUT_TAG):
+    return {"ref": ref, "object": {"type": kind, "sha": sha}}
+
+
+def _cut_tag_object(target=FX_BASE, kind="commit", tag=FX_CUT_TAG, sha=FX_TAG_OBJECT):
+    return {"sha": sha, "tag": tag, "object": {"type": kind, "sha": target}}
+
+
+def _cut_gets(ref=None, tag_object=None, **changes):
+    """The release-cut fixture: merge commits allowed, the four step 6a files changed, the head on the
+    tagged commit FX_BASE, the annotated tag peeling to it, and a two-parent landing commit."""
+    changes.setdefault("settings", _settings(merge=True))
+    changes.setdefault("compare", _compare(files=FX_CUT_FILES))
+    changes.setdefault("head_commit", _commit(FX_HEAD, (FX_BASE,)))
+    changes.setdefault("commit", _commit(parents=(FX_BASE, FX_HEAD)))
+    changes.setdefault("after", _merged_after())
+    gets = _gets(**changes)
+    gets["repos/{}/git/ref/tags/{}".format(FX_REPO, FX_CUT_TAG)] = ref if ref is not None else _cut_ref()
+    gets["repos/{}/git/tags/{}".format(FX_REPO, FX_TAG_OBJECT)] = (tag_object if tag_object is not None
+                                                                   else _cut_tag_object())
+    return gets
+
+
+def _cut_put_payload():
+    return json.dumps({"merge_method": "merge", "sha": FX_HEAD, "commit_title": FX_SQUASH_TITLE,
+                       "commit_message": FX_SQUASH_MESSAGE}, sort_keys=True)
+
+
+def _self_test_release_cut():
+    """THE RELEASE-CUT MERGE-COMMIT MODE: the step 6a attestation pull request lands as one merge commit on
+    the tagged commit; each binding (the method and setting, the four step 6a files with releases.toml
+    among them, one commit ahead, the head's one parent, the head commit's message and its author and
+    committer identity, the annotated tag peeling to the base, and the two parents after) refuses when it
+    does not hold, beside its flip landing; a malformed head parent, head identity, tag object id or
+    landing parent is cannot-evaluate; the mode refuses squash, rebase, the repair mode and --not-train
+    before any read; and the normal path still refuses the attestation pull request and every merge
+    method."""
+    endpoint_put = "repos/{}/pulls/7/merge".format(FX_REPO)
+    tag_ref = "repos/{}/git/ref/tags/{}".format(FX_REPO, FX_CUT_TAG)
+
+    code, api, gates, out, err = _land(_cut_gets(), argv=FX_CUT_ARGS)
+    check("cut/attestation-pr-lands-as-merge-commit",
+          code == 0 and api.puts() == [("PUT", endpoint_put, _cut_put_payload())]
+          and gates == [("--main-health",), (FX_HEAD, "--require-base", "main"),
+                        ("--main-health", "--merge-commit", FX_LANDED)]
+          and [call[1] for call in api.calls].count(tag_ref) == 2
+          and RELEASE_CUT_MODE_LINE in out and out.index(RELEASE_CUT_MODE_LINE) == out.index(BOUNDARY) + 1
+          and any(line.startswith("MERGED: #7 merged as a merge commit") and RELEASE_CUT_OPTION in line
+                  for line in out)
+          and any(line.startswith("RESULT: LANDED:") for line in out), (code, api.calls, gates, out, err))
+
+    other_file = {"filename": "tools/merge_pr.py", "status": "modified"}
+    for name, gets, argv, code_expected, sent, needle in (
+            # the method and the setting
+            ("cut/merge-commits-disabled-refused", _cut_gets(settings=_settings(merge=False)), FX_CUT_ARGS, 1, 0,
+             "merge commits are disabled"),
+            ("cut/merge-commits-enabled-flip-lands", _cut_gets(settings=_settings(merge=True)), FX_CUT_ARGS, 0, 1,
+             "RESULT: LANDED:"),
+            ("cut/squash-disabled-merge-enabled-lands", _cut_gets(settings=_settings(squash=False, merge=True)),
+             FX_CUT_ARGS, 0, 1, "RESULT: LANDED:"),
+            # the change: releases.toml, within the four step 6a files, each a plain modification
+            ("cut/pr-other-change-refused", _cut_gets(compare=_compare(files=FX_FILES)), FX_CUT_ARGS, 1,
+             0, "never does"),
+            ("cut/pr-without-releases-toml-cut-paths-refused", _cut_gets(compare=_compare(files=FX_CUT_FILES[1:])),
+             FX_CUT_ARGS, 1, 0, "not the RELEASING.md step 6a attestation"),
+            ("cut/pr-extra-path-refused", _cut_gets(compare=_compare(files=FX_CUT_FILES + [other_file])),
+             FX_CUT_ARGS, 1, 0, "never does"),
+            ("cut/pr-renamed-entry-refused",
+             _cut_gets(compare=_compare(files=[dict(FX_CUT_FILES[0], previous_filename="x.toml", status="renamed")]
+                                        + FX_CUT_FILES[1:])), FX_CUT_ARGS, 1, 0, "never does"),
+            # a previous_filename alone refuses, whatever the status reads (the renamed row above also has
+            # status renamed, so only this row fails when the previous_filename test is dropped)
+            ("cut/pr-modified-entry-with-previous-filename-refused",
+             _cut_gets(compare=_compare(files=[dict(FX_CUT_FILES[0], previous_filename="x.toml")]
+                                        + FX_CUT_FILES[1:])), FX_CUT_ARGS, 1, 0, "never does"),
+            ("cut/pr-removed-entry-refused",
+             _cut_gets(compare=_compare(files=FX_CUT_FILES[:1] + [dict(FX_CUT_FILES[1], status="removed")])),
+             FX_CUT_ARGS, 1, 0, "never does"),
+            ("cut/pr-releases-toml-only-flip-lands", _cut_gets(compare=_compare(files=FX_CUT_FILES[:1])),
+             FX_CUT_ARGS, 0, 1, "RESULT: LANDED:"),
+            # one commit ahead, on the tagged commit
+            ("cut/two-commits-ahead-refused", _cut_gets(compare=dict(_compare(files=FX_CUT_FILES), ahead_by=2)),
+             FX_CUT_ARGS, 1, 0, "2 commit(s) ahead"),
+            ("cut/ahead-malformed-cannot", _cut_gets(compare=dict(_compare(files=FX_CUT_FILES), ahead_by="1")),
+             FX_CUT_ARGS, 2, 0, "ahead_by"),
+            ("cut/head-parent-not-tagged-refused", _cut_gets(head_commit=_commit(FX_HEAD, ("aa" * 20,))),
+             FX_CUT_ARGS, 1, 0, "not the one tagged commit"),
+            ("cut/head-two-parents-refused", _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE, "aa" * 20))),
+             FX_CUT_ARGS, 1, 0, "not the one tagged commit"),
+            ("cut/head-parent-tagged-flip-lands", _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,))), FX_CUT_ARGS,
+             0, 1, "RESULT: LANDED:"),
+            ("cut/head-parent-malformed-cannot", _cut_gets(head_commit=_commit(FX_HEAD, ("zz",))), FX_CUT_ARGS,
+             2, 0, "parent with no full commit id"),
+            # the head commit lands on main unchanged: its message and its author and committer identity
+            ("cut/head-message-ai-trailer-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), message="Attest release 1.1.1\n\n"
+                                           "Co-Authored-By: Claude <noreply@anthropic.com>\n")), FX_CUT_ARGS, 1, 0,
+             "the head commit message line 3"),
+            ("cut/head-message-generated-with-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), message="Attest release 1.1.1\n\n"
+                                           "Generated with Claude Code\n")), FX_CUT_ARGS, 1, 0,
+             "the head commit message line 3"),
+            ("cut/head-message-clean-flip-lands",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), message="Attest release 1.1.1\n")), FX_CUT_ARGS,
+             0, 1, "RESULT: LANDED:"),
+            ("cut/head-message-missing-cannot", _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), message=None)),
+             FX_CUT_ARGS, 2, 0, "carries no commit message"),
+            ("cut/head-author-ai-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,),
+                                           author={"name": "Claude", "email": "noreply@anthropic.com"})),
+             FX_CUT_ARGS, 1, 0, "its author is"),
+            ("cut/head-author-other-name-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,),
+                                           author={"name": "J. Posluns", "email": MAINTAINER_EMAIL})),
+             FX_CUT_ARGS, 1, 0, "its author is"),
+            ("cut/head-author-other-email-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,),
+                                           author={"name": MAINTAINER_NAME, "email": "maintainer@example.invalid"})),
+             FX_CUT_ARGS, 1, 0, "its author is"),
+            ("cut/head-committer-other-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,),
+                                           committer={"name": "GitHub", "email": "noreply@github.com"})),
+             FX_CUT_ARGS, 1, 0, "its committer is"),
+            ("cut/head-committer-ai-refused",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,),
+                                           committer={"name": "Claude", "email": "noreply@anthropic.com"})),
+             FX_CUT_ARGS, 1, 0, "its committer is"),
+            ("cut/head-author-missing-cannot", _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), author=None)),
+             FX_CUT_ARGS, 2, 0, "no author name and email"),
+            ("cut/head-committer-malformed-cannot",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), committer={"name": 7, "email": MAINTAINER_EMAIL})),
+             FX_CUT_ARGS, 2, 0, "no committer name and email"),
+            ("cut/head-identity-maintainer-flip-lands",
+             _cut_gets(head_commit=_commit(FX_HEAD, (FX_BASE,), author=FX_MAINTAINER, committer=FX_MAINTAINER)),
+             FX_CUT_ARGS, 0, 1, "RESULT: LANDED:"),
+            # the normal path does not land the head commit itself, so it does not read these
+            ("cut/normal-path-head-identity-not-read",
+             _gets(head_commit=_commit(FX_HEAD, ("aa" * 20,), author={"name": "Claude",
+                                                                    "email": "noreply@anthropic.com"}),
+                   after=_merged_after()), FX_ARGS, 0, 1, "RESULT: LANDED:"),
+            # the annotated tag peels to the base
+            ("cut/tag-lightweight-refused", _cut_gets(ref=_cut_ref(kind="commit", sha=FX_BASE)), FX_CUT_ARGS, 1, 0,
+             "is lightweight"),
+            ("cut/tag-peels-elsewhere-refused", _cut_gets(tag_object=_cut_tag_object(target="11" * 20)),
+             FX_CUT_ARGS, 1, 0, "not the expected base"),
+            ("cut/tag-targets-tag-refused", _cut_gets(tag_object=_cut_tag_object(kind="tag")), FX_CUT_ARGS, 1, 0,
+             "does not point directly at a commit"),
+            ("cut/tag-object-other-name-cannot", _cut_gets(tag_object=_cut_tag_object(tag="v1.1.2")), FX_CUT_ARGS,
+             2, 0, "does not name tag object"),
+            ("cut/tag-object-other-oid-cannot", _cut_gets(tag_object=_cut_tag_object(sha="57" * 20)), FX_CUT_ARGS,
+             2, 0, "does not name tag object"),
+            ("cut/tag-missing-cannot", dict(_cut_gets(), **{tag_ref: (1, "", "gh: Not Found (HTTP 404)")}),
+             FX_CUT_ARGS, 2, 0, "release tag ref"),
+            ("cut/tag-other-tag-argv-cannot", _cut_gets(), _argv(method="merge", extra=[RELEASE_CUT_OPTION, "v1.1.2"]),
+             2, 0, "release tag ref"),
+            ("cut/tag-moved-during-gates-refused",
+             dict(_cut_gets(), **{tag_ref: [_cut_ref(), _cut_ref(sha="57" * 20)],
+                                  "repos/{}/git/tags/{}".format(FX_REPO, "57" * 20):
+                                      _cut_tag_object(sha="57" * 20)}), FX_CUT_ARGS, 1, 0,
+             "release tag v1.1.1 moved while the gates ran"),
+            ("cut/tag-peels-to-base-flip-lands", _cut_gets(tag_object=_cut_tag_object(target=FX_BASE)), FX_CUT_ARGS,
+             0, 1, "RESULT: LANDED:"),
+            # after the request: two parents, the base first and the head second
+            ("cut/after-single-parent-refused", _cut_gets(commit=_commit(parents=(FX_BASE,))), FX_CUT_ARGS, 1, 1,
+             "NOT A MERGE COMMIT"),
+            ("cut/after-fast-forward-refused",
+             _cut_gets(after=_pr(merged=True, state="closed", merge_commit_sha=FX_HEAD)), FX_CUT_ARGS, 1, 1,
+             "NOT A MERGE COMMIT"),
+            ("cut/after-first-parent-moved-refused", _cut_gets(commit=_commit(parents=("11" * 20, FX_HEAD))),
+             FX_CUT_ARGS, 1, 1, "MOVED BASE"),
+            ("cut/after-second-parent-other-refused", _cut_gets(commit=_commit(parents=(FX_BASE, "11" * 20))),
+             FX_CUT_ARGS, 1, 1, "MERGED ANOTHER COMMIT"),
+            # a malformed second parent is not judged as another commit: it is an unreadable landing
+            ("cut/after-second-parent-malformed-cannot", _cut_gets(commit=_commit(parents=(FX_BASE, "zz"))),
+             FX_CUT_ARGS, 2, 1, "carries no full parent or tree id"),
+            ("cut/after-tree-differs-refused",
+             _cut_gets(commit=_commit(parents=(FX_BASE, FX_HEAD), tree="13" * 20)), FX_CUT_ARGS, 1, 1,
+             "TREE DIFFERS"),
+            ("cut/after-message-differs-refused",
+             _cut_gets(commit=_commit(parents=(FX_BASE, FX_HEAD), message="Merge pull request #7\n")), FX_CUT_ARGS,
+             1, 1, "MESSAGE DIFFERS"),
+            ("cut/after-two-parents-flip-lands", _cut_gets(commit=_commit(parents=(FX_BASE, FX_HEAD))), FX_CUT_ARGS,
+             0, 1, "RESULT: LANDED:"),
+            # every other gate of the normal path applies unchanged
+            ("cut/main-red-refused", _cut_gets(), FX_CUT_ARGS, 1, 0, "main is red"),
+            ("cut/expect-base-differs-refused", _cut_gets(),
+             _argv(method="merge", expect="11" * 20, extra=[RELEASE_CUT_OPTION, FX_CUT_TAG]), 1, 0,
+             "not the expected base"),
+            ("cut/empty-body-refused", _cut_gets(pr=_pr(body="")), FX_CUT_ARGS, 1, 0, "empty body"),
+            # the normal path is unchanged: the attestation pull request and a merge method are refused
+            ("cut/normal-path-attestation-pr-refused", _cut_gets(settings=_settings(merge=True)), FX_ARGS, 1, 0,
+             "step 6a"),
+            ("cut/normal-path-merge-method-refused", _cut_gets(), _argv(method="merge"), 1, 0, "squash only")):
+        gate_kwargs = {"main": 1} if name == "cut/main-red-refused" else {}
+        # A fast-forward lands the head itself: the response names it as the landing commit.
+        put = {"merged": True, "sha": FX_HEAD, "message": "ok"} if name == "cut/after-fast-forward-refused" else None
+        code, api, _gates, out, err = _land(gets, put=put, argv=argv, **gate_kwargs)
+        cutting = RELEASE_CUT_OPTION in argv and not isinstance(parse_args(argv), tuple)
+        check(name, code == code_expected and len(api.puts()) == sent
+              and (sent == 0 or api.puts()[0][2] == (_cut_put_payload() if cutting else _good_put_payload()))
+              and any(needle in line for line in out + err)
+              and (RELEASE_CUT_MODE_LINE in out) == cutting
+              and (code_expected == 0) == any(line.startswith("RESULT: LANDED:") for line in out),
+              (code, api.calls, out, err))
+
+    # Every argument refusal of the mode comes before any read.
+    for name, argv, code_expected in (
+            ("cut/args-squash-refused", _argv(method="squash", extra=[RELEASE_CUT_OPTION, FX_CUT_TAG]), EXIT_REFUSED),
+            ("cut/args-rebase-refused", _argv(method="rebase", extra=[RELEASE_CUT_OPTION, FX_CUT_TAG]), EXIT_REFUSED),
+            ("cut/args-unknown-method-cannot", _argv(method="Merge", extra=[RELEASE_CUT_OPTION, FX_CUT_TAG]),
+             EXIT_CANNOT),
+            ("cut/args-tag-no-v-cannot", _argv(method="merge", extra=[RELEASE_CUT_OPTION, "1.1.1"]), EXIT_CANNOT),
+            ("cut/args-tag-leading-zero-cannot", _argv(method="merge", extra=[RELEASE_CUT_OPTION, "v1.01.1"]),
+             EXIT_CANNOT),
+            ("cut/args-tag-suffix-cannot", _argv(method="merge", extra=[RELEASE_CUT_OPTION, "v1.1.1-rc1"]),
+             EXIT_CANNOT),
+            ("cut/args-tag-repeated-cannot", FX_CUT_ARGS + [RELEASE_CUT_OPTION, FX_CUT_TAG], EXIT_CANNOT),
+            ("cut/args-with-repair-refused", FX_CUT_ARGS + [REPAIR_OPTION], EXIT_REFUSED),
+            ("cut/args-not-train-refused",
+             _argv(method="merge", train="--not-train", extra=[RELEASE_CUT_OPTION, FX_CUT_TAG]), EXIT_REFUSED)):
+        code, api, gate_calls, _out, _err = _land(_cut_gets(), argv=argv)
+        check(name, (code, api.calls, gate_calls) == (code_expected, [], []), (code, api.calls, gate_calls))
+    check("cut/args-valid-flip-parses", not isinstance(parse_args(FX_CUT_ARGS), tuple), parse_args(FX_CUT_ARGS))
+
+    # The policy table of the mode.
+    for name, method, settings, verdict in (
+            ("cut/policy-merge-allowed-permit", "merge", _settings(merge=True), "permit"),
+            ("cut/policy-merge-disabled-refused", "merge", _settings(merge=False), "refuse"),
+            ("cut/policy-squash-refused", "squash", _settings(merge=True), "refuse"),
+            ("cut/policy-other-repo-cannot", "merge", _settings(merge=True, full_name="other/guardrails"), "cannot")):
+        got = evaluate_policy(method, settings, FX_REPO, release_cut=True)
+        check(name, got[0] == verdict, got)
+
+    # The identity the mode requires of the head commit is the one CLAUDE.md names for every commit: this
+    # row fails when MAINTAINER_NAME or MAINTAINER_EMAIL drifts from that line (a text row: it holds the
+    # line, not every rewording of it).
+    try:
+        claude_lines = (ROOT / MAINTAINER_SOURCE_REL).read_text(encoding="utf-8").split("\n")
+    except (OSError, ValueError) as exc:
+        claude_lines = ["cannot read {}: {}".format(MAINTAINER_SOURCE_REL, exc)]
+    wanted = "- Commits are authored `{} <{}>`, with NO AI author, committer, or co-author".format(
+        MAINTAINER_NAME, MAINTAINER_EMAIL)
+    check("cut/maintainer-identity-is-claude-md-line", wanted in claude_lines, (wanted, claude_lines[:1]))
+    # The mode's docstring rests on RELEASING.md step 6a's own requirement, not on a dated ruling the tree
+    # does not record (a text row).
+    doc = __doc__ or ""
+    mode_doc = doc[doc.find("THE RELEASE-CUT MERGE-COMMIT MODE ("):doc.find("THE AI ATTRIBUTION REFUSAL (")]
+    check("cut/docstring-cites-step-6a-not-a-ruling",
+          mode_doc.startswith("THE RELEASE-CUT MERGE-COMMIT MODE (--release-cut-tag vX.Y.Z with --method merge). "
+                              "RELEASING.md step 6a\nrequires")
+          and "ruling" not in mode_doc and "2026-10-24" not in mode_doc, mode_doc[:200])
+
+    # The final assertion of the mode: a run whose method is altered to squash, or whose tag was never
+    # checked, after parsing never sends.
+    for name, method, checked_extra in (("cut/final-assertion-refuses-squash", "squash", {"tag": FX_TAG_OBJECT}),
+                                        ("cut/final-assertion-refuses-unchecked-tag", "merge", {})):
+        opts = parse_args(FX_CUT_ARGS)
+        opts["--method"] = method
+        run = _Run(_Recorded(_cut_gets()), _gate_fn([]), lambda: FX_ORIGIN, lambda line: None, lambda line: None)
+        try:
+            run.submit(FX_REPO, opts, dict({"base": FX_BASE, "tree": FX_TREE,
+                                            "text": (FX_SQUASH_TITLE, FX_SQUASH_MESSAGE)}, **checked_extra))
+            refused = False
+        except Refused:
+            refused = True
+        check(name, refused and run.api.puts() == [], run.api.calls)
+
+
 def _self_test():
     _self_test_policy()
     _self_test_binding()
@@ -2378,6 +2929,7 @@ def _self_test():
     _self_test_exit_paths()
     _self_test_live_argv()
     _self_test_repair()
+    _self_test_release_cut()
     got = [_main_exit(argv) for argv in (["--self-test", "--bogus"], ["--execution-report", "relative/report"],
                                          [])]
     check("cli/unrecognized-arguments-exit-2", got == [2, 2, 2], got)
@@ -2428,7 +2980,16 @@ def _self_test():
           "on main's tip while main is red and is refused on a green main, a red train run, a base that is "
           "not main's tip and a pull request that is not a train, every other gate applying unchanged "
           "(--require-status and the refusal of a head tree that changed while the gates ran included), while "
-          "the normal path still refuses a red main)".format(
+          "the normal path still refuses a red main; the release-cut merge-commit mode lands the step 6a "
+          "attestation pull request as one merge commit on the tagged commit and refuses a disabled merge "
+          "setting, a change outside the four step 6a files or without releases.toml (a previous_filename "
+          "alone included), a head not one commit on the tagged commit, a head commit whose message holds "
+          "an AI attribution line or whose author or committer is not the maintainer identity CLAUDE.md "
+          "names, a lightweight, moved or elsewhere-peeling tag, squash, rebase, the repair mode and "
+          "--not-train, and a landing without the base and the head as its two parents, each beside its "
+          "flip, a malformed head parent, head identity, tag object id or landing parent cannot-evaluate, "
+          "while the normal path still refuses the attestation pull request and every merge "
+          "method)".format(
               len(EXECUTED)))
     return 0
 

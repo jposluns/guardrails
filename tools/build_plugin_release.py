@@ -18,12 +18,17 @@ aiqt-hooks-plugin-<V>.zip, the same <plugin>-plugin-<V> rule, as the maintainer 
 layout (the standard names one plugin per project): each archive has its own SHA256SUMS line and its own
 latest alias. The versioned skill archive is aiqt-skill-<V>.zip for every skill version (skill_archive_name,
 the one spelling this tool and check_artifact_checksums use, with no change of name at 1.1.1);
-tools/gen_skill.py writes the zip. No tool writes its
-/downloads/aiqt-latest.zip /downloads/aiqt-skill-N.zip 302 line in site/_redirects: the maintainer sets that one line by
-hand in RELEASING.md step 3, above the generated block. render_redirects keeps every line outside the block in its
+tools/gen_skill.py writes the zip, and the 1.1.1 freeze sets its
+/downloads/aiqt-latest.zip /downloads/aiqt-skill-N.zip 302 line in site/_redirects by hand (RELEASING.md step 2 says
+the freeze adds it and step 3 says this tool keeps it byte for byte; no tool writes that line), one line set by the
+maintainer above the generated block. render_redirects keeps every line outside the block in its
 order and puts the block at the end of the file, so a line set after the block is moved above it in the render and,
 once the record carries the plugin archives, --check reports site/_redirects out of date with the render (exit 1;
-self-test row D9). This tool never lists the alias in SHA256SUMS.
+self-test row D9). This tool never lists the alias in SHA256SUMS. The file is read as UTF-8 text (redirects_text),
+split on LF only and written back with LF line ends and one final line feed, the generated block last
+(render_redirects), so a missing final line feed outside the block is normalized, while a carriage return (a CRLF or
+lone CR line end) anywhere in the file is refused (exit 2); the text of every line outside the block, and their
+order, is kept.
 
 The archive (deterministic_zip). Members are every regular file under the plugin root, sorted by their
 ASCII path relative to that root, so the root sits at the top of the zip (.claude-plugin/plugin.json has no
@@ -119,7 +124,11 @@ records them in changelog.toml (step 3); a second run renders the marketplace, S
 record. The marketplace sits outside every plugin root and no member may be named marketplace.json, so no
 file holds a hash of something that holds it (self-test T9).
 
-Lifecycle. The release files are written at the cut, and a rerun rewrites a recorded archive only with identical bytes.
+Lifecycle. The release files are a frozen record: their bytes are fixed at the cut, and a rerun rewrites a recorded
+archive only with identical bytes. A default run at the release version (the step 3 rerun included) rebuilds each
+archive and refuses bytes that differ from the recorded digest (overwrite_problem), so a rerun keeps the recorded
+bytes but replaces the file itself: an archive whose rebuild matches is still in the write set and is renamed into
+place as a new file (its inode, mode and times are the new file's).
   VERSION X.Y.Z-dev, or below PACKAGING_FIRST_VERSION: the default run writes nothing (NOT APPLICABLE).
   VERSION X.Y.Z at or above PACKAGING_FIRST_VERSION (from the freeze to the reopening): the default run
   writes the archives, refusing (exit 2) bytes that differ from a digest already recorded for <V>; once the
@@ -232,7 +241,8 @@ Lifecycle. The release files are written at the cut, and a rerun rewrites a reco
   lstat shows is
   not a regular file (a symlink, dangling or not, a directory or a FIFO) or that cannot be examined or read is
   exit 2, never read as absent, and so is a plugin archive of its own release that a record carries with a value
-  other than sha256 and 64 lowercase hex (check_artifact_checksums R2 refuses the same);
+  other than sha256 and 64 lowercase hex (check_artifact_checksums R2 refuses the same), and so is a hosted plugin
+  entry name present but not a string (malformed input, exit 2, parse_catalog);
   an entry named skills at the root of any plugin other than the skill plugin (skill_dir_problems,
   T15), which --out refuses, is a finding (exit 1); the versioned skill archive name must be one name across
   its producers and RELEASING.md (skill_name_problems, S0): gen_skill.versioned_zip_basename, skill_archive_name
@@ -1228,12 +1238,21 @@ def render_catalog(mp, version, digests):
 
 
 def parse_catalog(raw):
+    """The hosted marketplace from its bytes. Raises BuildError (exit 2) when it is not UTF-8 JSON, has no
+    plugins array, or has a plugin entry object whose name is present but not a string: a JSON array, object,
+    number, boolean or null is no plugin name, and T7, T8 and N3 read the name as a lookup key, in a set and
+    in archive names. Every reader of the hosted marketplace (run_check and the self-test) takes it from here,
+    so the refusal covers each of them. An entry that is not an object, or has no name, is left to T7 and T8."""
     try:
         obj = strict_json(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise BuildError("the hosted marketplace is not UTF-8 JSON: {}".format(exc))
     if not isinstance(obj, dict) or not isinstance(obj.get("plugins"), list):
         raise BuildError("the hosted marketplace has no plugins array")
+    for entry in obj["plugins"]:
+        if isinstance(entry, dict) and "name" in entry and not isinstance(entry["name"], str):
+            raise BuildError("the hosted marketplace has a plugin entry name that is not a string ({})".format(
+                type(entry["name"]).__name__))
     return obj
 
 
@@ -1274,7 +1293,8 @@ def catalog_digest_problems(catalog, digests, label):
     for entry in catalog["plugins"]:
         name = entry.get("name") if isinstance(entry, dict) else None
         # A non-string name (a list or an object) is never a dict key or set
-        # member, so it is a finding here, not a TypeError.
+        # member, so it is a finding here, not a TypeError. A name present but not a string is refused
+        # first by parse_catalog (exit 2); a missing name, or an entry that is not an object, reaches here as None.
         if not isinstance(name, str):
             out.append("T8 hosted plugin entry name {!r} is not a string".format(name))
             continue
@@ -1380,8 +1400,8 @@ def render_sums(entries):
 def render_redirects(existing, plugins, version):
     """site/_redirects with its generated alias block (one 302 per plugin) removed from where it stood and put at the
     end of the file, every other line kept in its order. A hand-set line after the block (the skill's latest alias,
-    which RELEASING.md step 3 sets above it) therefore renders above it, and --check's byte comparison in the release
-    state reports the file out of date (row D9)."""
+    which the freeze sets by hand above it, RELEASING.md step 2) therefore renders above it, and --check's byte
+    comparison in the release state reports the file out of date (row D9)."""
     lines = existing.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -2458,7 +2478,7 @@ def self_test_main(_mkdtemp=None, _cases=None):
     if rc != 0:
         return rc
     print("SELF-TEST PASS: T1 determinism, T2 byte layout, T3 root layout, T4 members, T5 identity, "
-          "T6 dependency, T7 sources, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle (and "
+          "T6 dependency, T7 sources and names, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle (and "
           "run_write's backstop: an OSError or a ValueError reaching it exit 2, fail-closed), "
           "T12 environment, T13 lists, T14 skill archive and alias, T15 skill placement (no skills/ in the hooks "
           "archive or, under --check, the hooks plugin root), S0 one skill archive name across gen_skill, this tool "
@@ -2705,6 +2725,33 @@ def _self_test_cases(tmp, expect, gen_skill):
     r = _released_tree(tmp / "t7-check")
     (r / "site/marketplace.json").write_text(json.dumps(bad, indent=2) + "\n")
     expect("T7", _quiet(run_check, r) == 1, "an http source in the hosted marketplace must fail --check")
+    # T7 hosted names: a hosted plugin entry name that is a list, a mapping or a number is malformed input, refused
+    # by parse_catalog (exit 2, the normal refusal line naming the type), never a traceback; in the release state
+    # (T7, T8, T10, N3) and in the development state (T7 and T8 through catalog_version). Red when the refusal is
+    # removed: the run then no longer gives this exit 2 refusal line (catalog_digest_problems reports a non-string
+    # name as a T8 finding instead, and the B12 hosted-list-name row expects this refusal too).
+    for state in ("release", "dev"):
+        for shape, value in (("list", ["aiqt"]), ("mapping", {"n": 1}), ("number", 7)):
+            r = _released_tree(tmp / "t7-name-{}-{}".format(state, shape))
+            if r is None:
+                expect("T7", False, "the {} {} hosted name fixture could not be built".format(state, shape))
+                continue
+            if state == "dev":
+                (r / "VERSION").write_text("1.1.2-dev\n")
+            hosted = json.loads((r / "site/marketplace.json").read_text(encoding="utf-8"))
+            hosted["plugins"][0]["name"] = value
+            (r / "site/marketplace.json").write_text(json.dumps(hosted, indent=2) + "\n", encoding="utf-8")
+            err = io.StringIO()
+            try:
+                with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                    rc = run_check(r)
+            except Exception as exc:  # an escaped error is the failure this row guards against
+                rc = "raised {}".format(type(exc).__name__)
+            want = ("error: the hosted marketplace has a plugin entry name that is not a string ({}); "
+                    "fail-closed".format(type(value).__name__))
+            expect("T7", rc == 2 and err.getvalue().strip() == want,
+                   "a hosted plugin name that is a {} must be refused under --check in the {} state with exit 2 and "
+                   "{!r} (got {}: {!r})".format(shape, state, want, rc, err.getvalue()[-200:]))
 
     # T8 digest coupling: one flipped archive byte.
     r = _released_tree(tmp / "t8")
@@ -4220,12 +4267,12 @@ def _self_test_b12(tmp, expect):
     check("--check on a development tree, a range in a repository marketplace entry", rc, text, 1,
           "T6 (at the build version 1.1.1) " + want)
 
-    # changed: a list as a hosted entry name raised TypeError.
+    # changed: a list as a hosted entry name raised TypeError; parse_catalog refuses it as malformed input (exit 2).
     r = dev_released("hosted-list-name")
     edit_json(r / "site/marketplace.json", lambda o: o["plugins"][1].__setitem__("name", ["aiqt-hooks"]))
     rc, text = _run_mode(run_check, r)
-    check("--check on a development tree, a list as a hosted entry name", rc, text, 1,
-          "T8 hosted plugin entry name ['aiqt-hooks'] is not a string")
+    check("--check on a development tree, a list as a hosted entry name", rc, text, 2,
+          "the hosted marketplace has a plugin entry name that is not a string (list)")
 
     # changed: an unhashable BINARY_ALLOW element raised TypeError.
     r = _fx_tree(tmp / "b12-allow-unhashable", tree_version="1.1.2-dev\n")

@@ -5635,8 +5635,10 @@ _SCAN_ALLOWED_UNPINNED = (
      " subcommand is maintenance-triggering and no commit is ever made there",
      1),
     ("tools/check_version_monotonicity.py", "_git", ("git",),
-     "production gate read funnel (rev-parse/cat-file/ls-tree/show/merge-base reads);"
-     " read-only by design, and production launches stay unchanged",
+     "production gate read funnel under check_release_cut.git_environment() and"
+     " --no-replace-objects (rev-parse/cat-file/ls-tree/show/merge-base reads, and the"
+     " ls-files listings of the no-change probe, made only when M7 would refuse; no status"
+     " call); read-only by design, and production launches stay unchanged",
      1),
     ("opf/tools/_opf_observe.py", "_run_git_config_discovery", ("git",),
      "production read-only config/index-discovery funnel under --no-pager (config reads,"
