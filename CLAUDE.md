@@ -1,6 +1,6 @@
 # CLAUDE.md: AIQT Guardrails
 
-**Version 0.2.37** (this file carries its own version, independent of the pack's SemVer release
+**Version 0.2.39** (this file carries its own version, independent of the pack's SemVer release
 version; bump it on every substantive change to this file).
 
 This repository AUTHORS the portable AIQT Guardrails pack and the aiqt.ai site, and it dogfoods the
@@ -319,9 +319,30 @@ in CI only when all N of its shards pass; on a site-only train the fast lane ski
 jobs, and that accepted skip is not a pass of the suite. The counts were sized from CI run 43600403087 (combined
 112.8, malformed 113.5 and system 148.5 minutes) so that each shard's share of its lane plus its N + 1
 shard listings (15.4 s each, from one measured listing) is estimated at about 13 minutes (an estimate: shards balance member counts, not measured durations); a shard is never
-shorter than its longest member, and every shard repeats the lane's controls. The local runner keeps
-one plain `--suite` line per config suite, which `tools/check_ci_parity.py` matches to the complete CI
-shard set (its SHARDS rule). These host jobs are the ONLY CI run of the OPF tooling self-test and of the combined, malformed and system
+shorter than its longest member, and every shard repeats the lane's controls. The local runner runs
+the same N shard lines per config suite, one `run_gate` line each, and no plain `--suite` line for it.
+Each shard line first runs its lane's N + 1 listings, so the 43 lines run 692 listings (12 times 13,
+12 times 13 and 19 times 20), an estimated 178 minutes at the one 15.4 s measurement above if run one
+after another. `tools/run_all_checks.sh` therefore starts its gates in the background, at most
+`RUN_ALL_CHECKS_WIDTH` at once (a positive integer of at most 9 digits, with no sign and no leading
+zero; any other value exits 2 before any gate; 1 runs them one at a time as before). Unset, the width is
+the number `nproc` prints divided by 4, rounded down, and below 2 runs them one at a time: a config shard
+gate runs up to 4 suite members at once and `tools/selftest_git_fixture_env.py` records members reaching
+their fixed bounds under load, so the default aims to keep running members near that number. It is no
+bound: a member can start more processes, one config shard gate still runs up to 4 members when `nproc`
+prints less than 4, and `nproc` prints the processing units available to the runner, which an
+`OMP_NUM_THREADS` or `OMP_THREAD_LIMIT` setting or a CPU affinity mask can make differ from the CPU count
+(set `RUN_ALL_CHECKS_WIDTH` then). That share is an estimate; no load or time was measured at any width.
+It runs baseline-pin alone, prints each gate's output and failure in roster order, keeps each background
+gate in the runner's process group (so the gate recorder's timeout SIGKILL to that group reaches it), and on
+SIGINT or SIGTERM sends SIGTERM to that whole group when it leads it, otherwise to each started gate's
+own process not yet collected, waits, and exits 130 or 143 with no RESULT line (a process a gate starts
+outlives that stop when the runner does not lead its group, a process a gate moves to another process
+group or session stops only if that gate stops it, and a signal arriving while a gate runs in the
+foreground takes effect once that gate ends); how much shorter a run gets was not measured.
+`tools/check_ci_parity.py` (its SHARDS rule) reports, on either side, a plain line, an extra or other-N
+shard line and, while either side runs a shard line of the suite, a missing one, and it reports a local
+shard line run twice. These host jobs are the ONLY CI run of the OPF tooling self-test and of the combined, malformed and system
 git-fixture-env suites; `git-fixture-env-core` stays on `3.14` as the one canary of those suites. Every
 other job there that sets up Python pins `3.14` (the Quality gates job sets up none); with `check-latest`
 off, setup-python may resolve that pin to a 3.14 already on the runner rather than the newest patch release.

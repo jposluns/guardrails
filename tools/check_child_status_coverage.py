@@ -2851,10 +2851,14 @@ def _load_mutant(source, directory, number):
 
 
 def _truncated_runner(text, tail_marker):
-    """The runner's scaffold, its first gate line and its terminal summary: the choke point alone, runnable."""
+    """The runner's scaffold, its first gate line and its terminal summary: the choke point alone, runnable. A
+    gate_drain line directly before the summary (the local runner's parallel dispatch, which may have started the
+    first gate in the background) is kept with it, so the summary reads failed only after that gate is collected."""
     lines = text.splitlines(True)
     first = next(index for index, line in enumerate(lines) if line.startswith('run_gate "'))
     tail = next(index for index, line in enumerate(lines) if line.startswith(tail_marker))
+    if tail > first + 1 and lines[tail - 1] == "gate_drain\n":
+        tail -= 1
     return "".join(lines[:first + 1] + lines[tail:])
 
 

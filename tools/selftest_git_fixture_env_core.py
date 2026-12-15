@@ -101,17 +101,23 @@ def _roster_checks():
     # The valid failure-state initializers, so an empty-roster fixture reaches
     # its own guard rather than the missing-initializer diagnostic.
     state = 'failed=0\nfailed_names=""\n'
-    # The real dispatcher definition, so a fixture that declares a gate
-    # reaches its own guard rather than the definition-order diagnostic.
-    definition_start = local_text.index("run_gate() {")
-    definition = local_text[
-        definition_start:local_text.index("\n}\n", definition_start) + 3]
+    # The serial dispatcher definition the parser admits (EXPECTED_RUN_GATE_BODY,
+    # the opf runner's form), so a fixture that declares a gate reaches its own
+    # guard rather than the definition-order diagnostic. The local runner's
+    # run_gate() alone is not usable here: it is the tail of its parallel
+    # dispatch block, which the parser admits only whole, with gate_drain before
+    # the gitleaks block, the probe block and the summary.
+    definition = ("run_gate() {\n"
+                  + "".join("  " + line + "\n"
+                            for line in check_ci_parity.EXPECTED_RUN_GATE_BODY)
+                  + "}\n")
 
     def add_local(command):
-        # Keep the exact terminal summary last so each fixture reaches its own guard.
-        summary = 'if [ "$failed" -ne 0 ]; then\n'
+        # Keep the final gate_drain and the exact terminal summary last so each
+        # fixture's gate is collected by that drain and reaches its own guard.
+        summary = 'gate_drain\nif [ "$failed" -ne 0 ]; then\n'
         if local_text.count(summary) != 1:  # explicit, not an assert: python -O strips asserts
-            raise AssertionError("the runner's terminal summary is not unique")
+            raise AssertionError("the runner's final gate_drain and terminal summary are not unique")
         return local_text.replace(summary, command + "\n" + summary, 1)
 
     def refusal():
@@ -269,8 +275,9 @@ def _roster_checks():
           and not any((runner,) in roster for runner in lane_runners), True)
 
     # A shard line of a sharded config suite (--suite <id> --shard K/N, N that suite's registered
-    # count, the form the CI shard jobs run) is part of that suite's launch, so it gets the plain
-    # line's recursion exclusion: neither the shard line nor a lane runner joins the roster. A shard
+    # count, the form the CI shard jobs and tools/run_all_checks.sh run) is part of that suite's
+    # launch, so it gets the plain line's recursion exclusion: neither the shard line nor a lane
+    # runner joins the roster. A shard
     # line with any other N is no launch the execution gate accepts, so the roster refuses it.
     shard_counts = sorted(check_selftest_execution.SHARD_COUNTS.items())
     extra = "".join(

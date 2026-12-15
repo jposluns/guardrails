@@ -893,7 +893,8 @@ def _command_identity(argv):
 def _suite_identity(argv):
     """_command_identity, except that one shard of a sharded suite (the execution gate's
     --suite <id> --shard K/N, <id> in its SHARD_COUNTS and N that suite's registered count) reads
-    as the plain --suite <id> launch it is a part of, so a CI shard line gets the same recursion
+    as the plain --suite <id> launch it is a part of, so a shard line (the form both the CI shard
+    jobs and tools/run_all_checks.sh run for each sharded config suite) gets the same recursion
     exclusion as the plain suite line. Any other --shard line keeps its whole identity, which the
     roster refuses as an unparseable suite invocation."""
     identity = _command_identity(argv)
