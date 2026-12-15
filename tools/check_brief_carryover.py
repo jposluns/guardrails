@@ -175,8 +175,6 @@ if tuple(sys.version_info[:2]) < (3, 14):
         pass
     os._exit(2)
 
-sys.dont_write_bytecode = True
-
 import contextlib
 import hashlib
 import io
@@ -195,10 +193,11 @@ try:
     import _selftest_exit_report  # noqa: E402,F401  (the execution report; unarmed, exit_with is sys.exit)
     import _git_fixture_env  # noqa: E402,F401  (the self-test's fixture git lifecycle)
     import check_mistakes_register  # noqa: E402  (confirmed_root, the checkout top-level confirmation)
-except Exception as _import_error:  # an import failure is never exit 1, which is kept for a carry-over
+except Exception:  # an import failure is never exit 1, which is kept for a carry-over
+    import os
     try:
-        sys.stderr.write("error: check_brief_carryover.py cannot import its sibling modules ({}: {}). Nothing was "
-                         "run (cannot evaluate).\n".format(type(_import_error).__name__, _import_error))
+        sys.stderr.write("error: check_brief_carryover.py cannot import its sibling modules. Nothing was run "
+                         "(cannot evaluate).\n")
         sys.stderr.flush()
     except BaseException:
         pass
@@ -1039,108 +1038,129 @@ def _completed(commit):
     return commit[:8] + tail
 
 
-def _expect(name, result, code, *needles, hard=None, info=None):
+def _outcome(result, code, *needles, hard=None, info=None):
+    """(got, want) for check(): want is (code, True, True, True); got is the result's exit code, whether every
+    needle is in its output, and whether its HARD and INFO line counts are hard and info (when given). A
+    mismatch carries the tail of the result's output, so a failure shows what the run printed. Every call site
+    writes its check id as a string literal or a for-loop literal, check("<id>", *_outcome(...)), so the
+    execution gate's static layer resolves it."""
     got = (result.code, result.has(*needles), hard is None or result.hard() == hard,
            info is None or result.info() == info)
-    check(name, got if got == (code, True, True, True) else (got, result.out[-400:], result.err[-300:]),
-          (code, True, True, True))
+    want = (code, True, True, True)
+    return (got if got == want else (got, result.out[-400:], result.err[-300:])), want
 
 
 def _cases_record(fx):
     c, f = fx.c, _completed(fx.c)
     pair = HANDBACK + "\n"
-    _expect("carry/handback-file", fx.lint("New brief.\n" + pair, "Old brief.\n" + pair), 1, "HARD CARRY-FILE")
-    _expect("revert/file-class-off", _without("file-class", lambda: fx.lint("New brief.\n" + pair,
-                                                                             "Old brief.\n" + pair)), 0)
-    _expect("fix/handback-corrected", fx.lint("New brief.\n" + pair.replace("07", "09"), "Old brief.\n" + pair), 0)
+    check("carry/handback-file", *_outcome(fx.lint("New brief.\n" + pair, "Old brief.\n" + pair), 1,
+                                           "HARD CARRY-FILE"))
+    check("revert/file-class-off", *_outcome(_without("file-class", lambda: fx.lint("New brief.\n" + pair,
+                                                                                     "Old brief.\n" + pair)), 0))
+    check("fix/handback-corrected", *_outcome(fx.lint("New brief.\n" + pair.replace("07", "09"),
+                                                      "Old brief.\n" + pair), 0))
     sizes = "SIZES: 212 lines\n"
-    _expect("carry/sizes-lines", fx.lint(sizes, sizes), 1, "HARD CARRY-LINES")
-    _expect("revert/lines-class-off", _without("lines-class", lambda: fx.lint(sizes, sizes)), 0)
+    check("carry/sizes-lines", *_outcome(fx.lint(sizes, sizes), 1, "HARD CARRY-LINES"))
+    check("revert/lines-class-off", *_outcome(_without("lines-class", lambda: fx.lint(sizes, sizes)), 0))
     named = "It named plan 07 and gate 03 files.\n"
-    _expect("carry/sizes-round", fx.lint(named, named), 1, "HARD CARRY-ROUND")
-    _expect("revert/round-class-off", _without("round-class", lambda: fx.lint(named, named)), 0)
+    check("carry/sizes-round", *_outcome(fx.lint(named, named), 1, "HARD CARRY-ROUND"))
+    check("revert/round-class-off", *_outcome(_without("round-class", lambda: fx.lint(named, named)), 0))
     digest = "The digest was {}.\n".format(DIGEST64)
-    _expect("carry/plan-digest", fx.lint(digest, digest), 1, "HARD CARRY-HEX")
-    _expect("revert/hex-class-off", _without("hex-class", lambda: fx.lint(digest, digest)), 0)
-    for suffix, stale, seam in (("file", "the verifier qademo05v-3001.txt", "file-class"),
-                                ("round", "the " + RW + " 04 verifier", "round-class"),
-                                ("ordinal", "the fourteenth gate legs", "ordinal")):
+    check("carry/plan-digest", *_outcome(fx.lint(digest, digest), 1, "HARD CARRY-HEX"))
+    check("revert/hex-class-off", *_outcome(_without("hex-class", lambda: fx.lint(digest, digest)), 0))
+    for carry_id, revert_id, stale, seam in (
+            ("carry/questions-file", "revert/file-class-off/questions-file", "the verifier qademo05v-3001.txt",
+             "file-class"),
+            ("carry/questions-round", "revert/round-class-off/questions-round", "the " + RW + " 04 verifier",
+             "round-class"),
+            ("carry/questions-ordinal", "revert/ordinal-off/questions-ordinal", "the fourteenth gate legs",
+             "ordinal")):
         old = "ROUND: earlier.\nQUESTIONS (1) Name {}.\n".format(stale)
         new = "ROUND: corrected.\nQUESTIONS (1) Name {}.\n".format(stale)
-        _expect("carry/questions-" + suffix, fx.lint(new, old), 1, "HARD CARRY-")
-        _expect("revert/{}-off/questions-{}".format(seam, suffix), _without(seam, lambda: fx.lint(new, old)), 0)
-    for label in ("brief-pin", "result-base"):
-        text = ("BRIEF-PIN: {}\n" if label == "brief-pin" else "ORCH-RESULT-BASE: {}\n").format(f)
+        check(carry_id, *_outcome(fx.lint(new, old), 1, "HARD CARRY-"))
+        check(revert_id, *_outcome(_without(seam, lambda: fx.lint(new, old)), 0))
+    for completed_id, revert_id, pinmode_id, revert_pinmode_id, fix_id, fix_pinmode_id, head in (
+            ("pin/completed-brief-pin", "revert/pin-resolution-off/completed-brief-pin",
+             "pinmode/completed-brief-pin", "revert/pin-resolution-off/pinmode-completed-brief-pin",
+             "fix/pin-real-id/brief-pin", "fix/pinmode-real-id/brief-pin", "BRIEF-PIN: {}\n"),
+            ("pin/completed-result-base", "revert/pin-resolution-off/completed-result-base",
+             "pinmode/completed-result-base", "revert/pin-resolution-off/pinmode-completed-result-base",
+             "fix/pin-real-id/result-base", "fix/pinmode-real-id/result-base", "ORCH-RESULT-BASE: {}\n")):
+        text = head.format(f)
         good = text.replace(f, c)
-        _expect("pin/completed-" + label, fx.lint(text, checkout=fx.repo), 2, "does not resolve")
-        _expect("revert/pin-resolution-off/completed-" + label,
-                _without("pin-resolution", lambda: fx.lint(text, checkout=fx.repo)), 0)
-        _expect("pinmode/completed-" + label, fx.lint(text, checkout=fx.repo, pins_only=True), 2, "does not resolve")
-        _expect("revert/pin-resolution-off/pinmode-completed-" + label,
-                _without("pin-resolution", lambda: fx.lint(text, checkout=fx.repo, pins_only=True)), 0)
-        _expect("fix/pin-real-id/" + label, fx.lint(good, checkout=fx.repo), 0)
-        _expect("fix/pinmode-real-id/" + label, fx.lint(good, checkout=fx.repo, pins_only=True), 0,
-                "OK: pins only, 1 pin values resolved")
+        check(completed_id, *_outcome(fx.lint(text, checkout=fx.repo), 2, "does not resolve"))
+        check(revert_id, *_outcome(_without("pin-resolution", lambda: fx.lint(text, checkout=fx.repo)), 0))
+        check(pinmode_id, *_outcome(fx.lint(text, checkout=fx.repo, pins_only=True), 2, "does not resolve"))
+        check(revert_pinmode_id,
+              *_outcome(_without("pin-resolution", lambda: fx.lint(text, checkout=fx.repo, pins_only=True)), 0))
+        check(fix_id, *_outcome(fx.lint(good, checkout=fx.repo), 0))
+        check(fix_pinmode_id, *_outcome(fx.lint(good, checkout=fx.repo, pins_only=True), 0,
+                                        "OK: pins only, 1 pin values resolved"))
 
 
 def _cases_review_pin(fx):
     c, d, f = fx.c, fx.d, _completed(fx.c)
     brief = "Dispatch brief.\nREVIEW-PIN: {}\nAnswer the questions.\n"
-    _expect("pin/review-pin-completed", fx.lint(brief.format(f), checkout=fx.repo), 2, "does not resolve")
-    _expect("pin/review-pin-completed/pinmode", fx.lint(brief.format(f), checkout=fx.repo, pins_only=True), 2,
-            "does not resolve")
-    _expect("revert/review-pin-label-off/completed",
-            _without("review-pin-label", lambda: fx.lint(brief.format(f), checkout=fx.repo)), 0)
-    _expect("revert/review-pin-label-off/completed-pinmode",
-            _without("review-pin-label", lambda: fx.lint(brief.format(f), checkout=fx.repo, pins_only=True)), 2,
-            "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line")
-    _expect("revert/pin-resolution-off/review-pin-completed",
-            _without("pin-resolution", lambda: fx.lint(brief.format(f), checkout=fx.repo)), 0)
-    _expect("revert/pin-resolution-off/review-pin-completed-pinmode",
-            _without("pin-resolution", lambda: fx.lint(brief.format(f), checkout=fx.repo, pins_only=True)), 0)
+    check("pin/review-pin-completed", *_outcome(fx.lint(brief.format(f), checkout=fx.repo), 2, "does not resolve"))
+    check("pin/review-pin-completed/pinmode",
+          *_outcome(fx.lint(brief.format(f), checkout=fx.repo, pins_only=True), 2, "does not resolve"))
+    check("revert/review-pin-label-off/completed",
+          *_outcome(_without("review-pin-label", lambda: fx.lint(brief.format(f), checkout=fx.repo)), 0))
+    check("revert/review-pin-label-off/completed-pinmode",
+          *_outcome(_without("review-pin-label", lambda: fx.lint(brief.format(f), checkout=fx.repo, pins_only=True)),
+                    2, "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line"))
+    check("revert/pin-resolution-off/review-pin-completed",
+          *_outcome(_without("pin-resolution", lambda: fx.lint(brief.format(f), checkout=fx.repo)), 0))
+    check("revert/pin-resolution-off/review-pin-completed-pinmode",
+          *_outcome(_without("pin-resolution", lambda: fx.lint(brief.format(f), checkout=fx.repo, pins_only=True)),
+                    0))
     # The old brief is OLD_PLAIN: it holds no HEX token, so C is carried from nothing.
-    _expect("fix/review-pin-real-id", fx.lint(brief.format(c), checkout=fx.repo), 0)
-    _expect("fix/review-pin-real-id/pinmode", fx.lint(brief.format(c), checkout=fx.repo, pins_only=True), 0,
-            "OK: pins only, 1 pin values resolved")
-    _expect("revert/review-pin-label-off/real-id-pinmode",
-            _without("review-pin-label", lambda: fx.lint(brief.format(c), checkout=fx.repo, pins_only=True)), 2,
-            "no BRIEF-PIN")
+    check("fix/review-pin-real-id", *_outcome(fx.lint(brief.format(c), checkout=fx.repo), 0))
+    check("fix/review-pin-real-id/pinmode", *_outcome(fx.lint(brief.format(c), checkout=fx.repo, pins_only=True), 0,
+                                                      "OK: pins only, 1 pin values resolved"))
+    check("revert/review-pin-label-off/real-id-pinmode",
+          *_outcome(_without("review-pin-label", lambda: fx.lint(brief.format(c), checkout=fx.repo, pins_only=True)),
+                    2, "no BRIEF-PIN"))
     stale = brief.format(c)
-    _expect("carry/stale-review-pin", fx.lint(stale, stale, checkout=fx.repo), 1, "HARD CARRY-HEX")
-    _expect("revert/hex-class-off/stale-review-pin",
-            _without("hex-class", lambda: fx.lint(stale, stale, checkout=fx.repo)), 0)
-    _expect("fix/review-pin-updated", fx.lint(brief.format(d), stale, checkout=fx.repo), 0)
-    _expect("revert/review-pin-label-off/stale-review-pin",
-            _without("review-pin-label", lambda: fx.lint(stale, stale, checkout=fx.repo)), 1, "HARD CARRY-HEX")
+    check("carry/stale-review-pin", *_outcome(fx.lint(stale, stale, checkout=fx.repo), 1, "HARD CARRY-HEX"))
+    check("revert/hex-class-off/stale-review-pin",
+          *_outcome(_without("hex-class", lambda: fx.lint(stale, stale, checkout=fx.repo)), 0))
+    check("fix/review-pin-updated", *_outcome(fx.lint(brief.format(d), stale, checkout=fx.repo), 0))
+    check("revert/review-pin-label-off/stale-review-pin",
+          *_outcome(_without("review-pin-label", lambda: fx.lint(stale, stale, checkout=fx.repo)), 1,
+                    "HARD CARRY-HEX"))
     relabelled_old = "Dispatch brief.\nBRIEF-PIN: {}\n".format(c)
-    _expect("carry/stale-review-pin-relabelled", fx.lint(stale, relabelled_old, checkout=fx.repo), 1,
-            "HARD CARRY-HEX")
-    _expect("revert/hex-class-off/stale-review-pin-relabelled",
-            _without("hex-class", lambda: fx.lint(stale, relabelled_old, checkout=fx.repo)), 0)
+    check("carry/stale-review-pin-relabelled", *_outcome(fx.lint(stale, relabelled_old, checkout=fx.repo), 1,
+                                                         "HARD CARRY-HEX"))
+    check("revert/hex-class-off/stale-review-pin-relabelled",
+          *_outcome(_without("hex-class", lambda: fx.lint(stale, relabelled_old, checkout=fx.repo)), 0))
     keep = fx.keep(stale, [("HEX", c, "the review pin is unchanged on purpose", "REVIEW-PIN: " + c)])
-    _expect("carry/stale-review-pin-kept-unresolvable", fx.lint(stale, stale, keep=keep, checkout=fx.repo2), 2,
-            "does not resolve", "INFO KEPT-HEX")
-    _expect("revert/review-pin-label-off/kept-unresolvable",
-            _without("review-pin-label", lambda: fx.lint(stale, stale, keep=keep, checkout=fx.repo2)), 0)
+    check("carry/stale-review-pin-kept-unresolvable",
+          *_outcome(fx.lint(stale, stale, keep=keep, checkout=fx.repo2), 2, "does not resolve", "INFO KEPT-HEX"))
+    check("revert/review-pin-label-off/kept-unresolvable",
+          *_outcome(_without("review-pin-label", lambda: fx.lint(stale, stale, keep=keep, checkout=fx.repo2)), 0))
     two = "REVIEW-PIN: {}\nREVIEW-PIN: {}\n".format(c, d)
-    _expect("pin/review-pins-disagree", fx.lint(two, checkout=fx.repo), 2, "does not agree")
-    _expect("pin/review-pins-disagree/pinmode", fx.lint(two, checkout=fx.repo, pins_only=True), 2, "does not agree")
-    _expect("revert/review-pin-agreement-off",
-            _without("review-pin-agreement", lambda: fx.lint(two, checkout=fx.repo, pins_only=True)), 0)
+    check("pin/review-pins-disagree", *_outcome(fx.lint(two, checkout=fx.repo), 2, "does not agree"))
+    check("pin/review-pins-disagree/pinmode",
+          *_outcome(fx.lint(two, checkout=fx.repo, pins_only=True), 2, "does not agree"))
+    check("revert/review-pin-agreement-off",
+          *_outcome(_without("review-pin-agreement", lambda: fx.lint(two, checkout=fx.repo, pins_only=True)), 0))
     short = "REVIEW-PIN: {}\n".format(c[:12])
-    _expect("pin/review-pin-short", fx.lint(short, checkout=fx.repo), 2, "not a full 40 or 64 hex id")
-    _expect("pin/review-pin-short/pinmode", fx.lint(short, checkout=fx.repo, pins_only=True), 2, "not a full")
-    _expect("revert/review-pin-form-off",
-            _without("review-pin-form", lambda: fx.lint(short, checkout=fx.repo, pins_only=True)), 0)
-    _expect("cannot/review-pin-no-checkout", fx.lint("Dispatch brief.\nREVIEW-PIN: {}\n".format(MADE40)), 2,
-            "no --checkout")
-    _expect("revert/review-pin-label-off/no-checkout",
-            _without("review-pin-label", lambda: fx.lint("Dispatch brief.\nREVIEW-PIN: {}\n".format(MADE40))), 0)
+    check("pin/review-pin-short", *_outcome(fx.lint(short, checkout=fx.repo), 2, "not a full 40 or 64 hex id"))
+    check("pin/review-pin-short/pinmode",
+          *_outcome(fx.lint(short, checkout=fx.repo, pins_only=True), 2, "not a full"))
+    check("revert/review-pin-form-off",
+          *_outcome(_without("review-pin-form", lambda: fx.lint(short, checkout=fx.repo, pins_only=True)), 0))
+    check("cannot/review-pin-no-checkout",
+          *_outcome(fx.lint("Dispatch brief.\nREVIEW-PIN: {}\n".format(MADE40)), 2, "no --checkout"))
+    check("revert/review-pin-label-off/no-checkout",
+          *_outcome(_without("review-pin-label", lambda: fx.lint("Dispatch brief.\nREVIEW-PIN: {}\n".format(MADE40))),
+                    0))
     # The tool's own readers read the decoded text: a format character inside code is removed first.
     coded = "Dispatch brief.\n`REVIEW-\N{ZERO WIDTH SPACE}PIN: {}`\n".format(f)
-    _expect("pin/review-pin-format-char-in-code", fx.lint(coded, checkout=fx.repo), 2, "not in the form")
-    _expect("revert/label-readers-on-raw",
-            _without("label-readers-on-decoded", lambda: fx.lint(coded, checkout=fx.repo)), 0)
+    check("pin/review-pin-format-char-in-code", *_outcome(fx.lint(coded, checkout=fx.repo), 2, "not in the form"))
+    check("revert/label-readers-on-raw",
+          *_outcome(_without("label-readers-on-decoded", lambda: fx.lint(coded, checkout=fx.repo)), 0))
 
 
 def _cases_pinform(fx):
@@ -1148,30 +1168,68 @@ def _cases_pinform(fx):
     forms = (("bullet", "- BRIEF-PIN: {}"), ("numbered", "1. BRIEF-PIN: {}"), ("heading", "# BRIEF-PIN: {}"),
              ("no-colon", "BRIEF-PIN {}"), ("equals", "BRIEF-PIN={}"), ("base-bullet", "- ORCH-RESULT-BASE: {}"),
              ("base-no-colon", "ORCH-RESULT-BASE {}"), ("base-equals", "ORCH-RESULT-BASE={}"))
-    for name, form in forms:
+    # Each row: its five check ids, then the form (forms[index][1]); a result-base form is refused by P9's own
+    # reader first, so its carry reason names P9's refusal.
+    for carry_id, pinmode_id, commit_id, revert_carry_id, revert_pinmode_id, form, needle in (
+            ("pinform/bullet/carry", "pinform/bullet/pinmode", "pinform/bullet/commit-value",
+             "revert/legacy-pin-rule/bullet/carry", "revert/legacy-pin-rule/bullet/pinmode", forms[0][1],
+             "not in the form"),
+            ("pinform/numbered/carry", "pinform/numbered/pinmode", "pinform/numbered/commit-value",
+             "revert/legacy-pin-rule/numbered/carry", "revert/legacy-pin-rule/numbered/pinmode", forms[1][1],
+             "not in the form"),
+            ("pinform/heading/carry", "pinform/heading/pinmode", "pinform/heading/commit-value",
+             "revert/legacy-pin-rule/heading/carry", "revert/legacy-pin-rule/heading/pinmode", forms[2][1],
+             "not in the form"),
+            ("pinform/no-colon/carry", "pinform/no-colon/pinmode", "pinform/no-colon/commit-value",
+             "revert/legacy-pin-rule/no-colon/carry", "revert/legacy-pin-rule/no-colon/pinmode", forms[3][1],
+             "not in the form"),
+            ("pinform/equals/carry", "pinform/equals/pinmode", "pinform/equals/commit-value",
+             "revert/legacy-pin-rule/equals/carry", "revert/legacy-pin-rule/equals/pinmode", forms[4][1],
+             "not in the form"),
+            ("pinform/base-bullet/carry", "pinform/base-bullet/pinmode", "pinform/base-bullet/commit-value",
+             "revert/legacy-pin-rule/base-bullet/carry", "revert/legacy-pin-rule/base-bullet/pinmode", forms[5][1],
+             "ORCH-RESULT-BASE"),
+            ("pinform/base-no-colon/carry", "pinform/base-no-colon/pinmode", "pinform/base-no-colon/commit-value",
+             "revert/legacy-pin-rule/base-no-colon/carry", "revert/legacy-pin-rule/base-no-colon/pinmode",
+             forms[6][1], "ORCH-RESULT-BASE"),
+            ("pinform/base-equals/carry", "pinform/base-equals/pinmode", "pinform/base-equals/commit-value",
+             "revert/legacy-pin-rule/base-equals/carry", "revert/legacy-pin-rule/base-equals/pinmode",
+             forms[7][1], "ORCH-RESULT-BASE")):
         line = form.format(f)
         pinmode_brief = "BRIEF-PIN: {}\n{}\n".format(c, line)
-        # a result-base form is refused by P9's own reader first, and the reason names P9's refusal
-        needle = "ORCH-RESULT-BASE" if name.startswith("base-") else "not in the form"
-        _expect("pinform/{}/carry".format(name), fx.lint(line + "\n", checkout=fx.repo), 2, "line 1: ", needle)
-        _expect("pinform/{}/pinmode".format(name), fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True), 2,
-                "line 2: ")
-        _expect("pinform/{}/commit-value".format(name), fx.lint(form.format(c) + "\n", checkout=fx.repo), 2)
-        _expect("revert/legacy-pin-rule/{}/carry".format(name),
-                _without("legacy-pin-rule", lambda: fx.lint(line + "\n", checkout=fx.repo)), 0)
-        _expect("revert/legacy-pin-rule/{}/pinmode".format(name),
-                _without("legacy-pin-rule", lambda: fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True)), 0)
+        check(carry_id, *_outcome(fx.lint(line + "\n", checkout=fx.repo), 2, "line 1: ", needle))
+        check(pinmode_id, *_outcome(fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True), 2, "line 2: "))
+        check(commit_id, *_outcome(fx.lint(form.format(c) + "\n", checkout=fx.repo), 2))
+        check(revert_carry_id, *_outcome(_without("legacy-pin-rule", lambda: fx.lint(line + "\n", checkout=fx.repo)),
+                                         0))
+        check(revert_pinmode_id,
+              *_outcome(_without("legacy-pin-rule", lambda: fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True)),
+                        0))
     reviews = (("review-bullet", "- REVIEW-PIN: {}"), ("review-no-colon", "REVIEW-PIN {}"),
                ("review-equals", "REVIEW-PIN={}"), ("review-bold", "**REVIEW-PIN:** {}"))
-    for name, form in reviews:
+    # Each row: its four check ids, then the form (reviews[index][1]).
+    for carry_id, pinmode_id, revert_carry_id, revert_pinmode_id, form in (
+            ("pinform/review-bullet/carry", "pinform/review-bullet/pinmode",
+             "revert/review-pin-label-off/review-bullet/carry", "revert/review-pin-label-off/review-bullet/pinmode",
+             reviews[0][1]),
+            ("pinform/review-no-colon/carry", "pinform/review-no-colon/pinmode",
+             "revert/review-pin-label-off/review-no-colon/carry",
+             "revert/review-pin-label-off/review-no-colon/pinmode", reviews[1][1]),
+            ("pinform/review-equals/carry", "pinform/review-equals/pinmode",
+             "revert/review-pin-label-off/review-equals/carry", "revert/review-pin-label-off/review-equals/pinmode",
+             reviews[2][1]),
+            ("pinform/review-bold/carry", "pinform/review-bold/pinmode",
+             "revert/review-pin-label-off/review-bold/carry", "revert/review-pin-label-off/review-bold/pinmode",
+             reviews[3][1])):
         line = form.format(f)
         pinmode_brief = "BRIEF-PIN: {}\n{}\n".format(c, line)
-        _expect("pinform/{}/carry".format(name), fx.lint(line + "\n", checkout=fx.repo), 2, "not in the form")
-        _expect("pinform/{}/pinmode".format(name), fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True), 2)
-        _expect("revert/review-pin-label-off/{}/carry".format(name),
-                _without("review-pin-label", lambda: fx.lint(line + "\n", checkout=fx.repo)), 0)
-        _expect("revert/review-pin-label-off/{}/pinmode".format(name),
-                _without("review-pin-label", lambda: fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True)), 0)
+        check(carry_id, *_outcome(fx.lint(line + "\n", checkout=fx.repo), 2, "not in the form"))
+        check(pinmode_id, *_outcome(fx.lint(pinmode_brief, checkout=fx.repo, pins_only=True), 2))
+        check(revert_carry_id,
+              *_outcome(_without("review-pin-label", lambda: fx.lint(line + "\n", checkout=fx.repo)), 0))
+        check(revert_pinmode_id,
+              *_outcome(_without("review-pin-label", lambda: fx.lint(pinmode_brief, checkout=fx.repo,
+                                                                     pins_only=True)), 0))
     names = cbc.PreflightText(*(("\n".join(form.format(f) for _, form in forms[:5]),) * 2))
     check("fixture/p3-reads-pin-forms", sorted(number for number, _ in names.pins), [1, 2, 3, 4, 5])
     refused = []
@@ -1195,264 +1253,299 @@ def _cases_pinform(fx):
 
 def _cases_pins(fx):
     c, d, f = fx.c, fx.d, _completed(fx.c)
-    _expect("pin/reviewed-head-completed", fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo), 2,
-            "does not resolve")
-    _expect("revert/pin-resolution-off/reviewed-head-completed",
-            _without("pin-resolution", lambda: fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo)), 0)
+    check("pin/reviewed-head-completed",
+          *_outcome(fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo), 2, "does not resolve"))
+    check("revert/pin-resolution-off/reviewed-head-completed",
+          *_outcome(_without("pin-resolution", lambda: fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo)),
+                    0))
     disagree = "BRIEF-PIN: {}\nREVIEWED HEAD: {}\n".format(c, d[:8])
-    _expect("pin/reviewed-head-disagrees", fx.lint(disagree, checkout=fx.repo), 2, "does not agree")
-    _expect("revert/pin-agreement-off/reviewed-head-disagrees",
-            _without("pin-agreement", lambda: fx.lint(disagree, checkout=fx.repo)), 0)
+    check("pin/reviewed-head-disagrees", *_outcome(fx.lint(disagree, checkout=fx.repo), 2, "does not agree"))
+    check("revert/pin-agreement-off/reviewed-head-disagrees",
+          *_outcome(_without("pin-agreement", lambda: fx.lint(disagree, checkout=fx.repo)), 0))
     heads = "REVIEWED HEAD: {}\nREVIEWED HEAD: {}\n".format(c, d)
-    _expect("pin/reviewed-heads-disagree", fx.lint(heads, checkout=fx.repo), 2, "does not agree")
-    _expect("pin/reviewed-heads-disagree/pinmode", fx.lint(heads, checkout=fx.repo, pins_only=True), 2)
-    _expect("revert/reviewed-head-self-agreement-off",
-            _without("reviewed-head-self-agreement", lambda: fx.lint(heads, checkout=fx.repo, pins_only=True)), 0)
-    _expect("pinmode/reviewed-head-only", fx.lint("REVIEWED HEAD: {}\n".format(c), checkout=fx.repo,
-                                                  pins_only=True), 0, "OK: pins only, 1 pin values resolved")
-    _expect("pinmode/reviewed-head-only-completed", fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo,
-                                                            pins_only=True), 2)
-    _expect("pin/lookalike-non-hex", fx.lint("Brief-Pin: main\n"), 2, "not in the form")
-    _expect("revert/label-helper-off", _without("label-helper", lambda: fx.lint("Brief-Pin: main\n")), 0)
-    _expect("pin/text-after-value", fx.lint("BRIEF-PIN: {} (main)\n".format(c), checkout=fx.repo), 2)
+    check("pin/reviewed-heads-disagree", *_outcome(fx.lint(heads, checkout=fx.repo), 2, "does not agree"))
+    check("pin/reviewed-heads-disagree/pinmode", *_outcome(fx.lint(heads, checkout=fx.repo, pins_only=True), 2))
+    check("revert/reviewed-head-self-agreement-off",
+          *_outcome(_without("reviewed-head-self-agreement", lambda: fx.lint(heads, checkout=fx.repo,
+                                                                             pins_only=True)), 0))
+    check("pinmode/reviewed-head-only", *_outcome(fx.lint("REVIEWED HEAD: {}\n".format(c), checkout=fx.repo,
+                                                          pins_only=True), 0, "OK: pins only, 1 pin values resolved"))
+    check("pinmode/reviewed-head-only-completed",
+          *_outcome(fx.lint("REVIEWED HEAD: {}\n".format(f), checkout=fx.repo, pins_only=True), 2))
+    check("pin/lookalike-non-hex", *_outcome(fx.lint("Brief-Pin: main\n"), 2, "not in the form"))
+    check("revert/label-helper-off", *_outcome(_without("label-helper", lambda: fx.lint("Brief-Pin: main\n")), 0))
+    check("pin/text-after-value", *_outcome(fx.lint("BRIEF-PIN: {} (main)\n".format(c), checkout=fx.repo), 2))
     upper = "BRIEF-PIN: {}\n".format(c.upper())
     check("fixture/p3-reads-upper-case-pin", [number for number, _ in cbc.PreflightText(upper, upper).pins], [1])
-    _expect("pin/upper-case-value", fx.lint(upper, checkout=fx.repo), 2)
-    _expect("pin/wrapped-value", fx.lint("BRIEF-PIN: {}\n{}\n".format(c[:8], f[8:]), checkout=fx.repo,
-                                         pins_only=True), 0, "OK: pins only, 1 pin values resolved")
-    _expect("pin/wrapped-value/empty-label", fx.lint("BRIEF-PIN:\n{}\n".format(f), checkout=fx.repo,
-                                                     pins_only=True), 2)
-    _expect("pin/wrapped-value/review-pin", fx.lint("REVIEW-PIN: {}\n{}\n".format(c[:8], f[8:]), checkout=fx.repo,
-                                                    pins_only=True), 2)
+    check("pin/upper-case-value", *_outcome(fx.lint(upper, checkout=fx.repo), 2))
+    check("pin/wrapped-value", *_outcome(fx.lint("BRIEF-PIN: {}\n{}\n".format(c[:8], f[8:]), checkout=fx.repo,
+                                                 pins_only=True), 0, "OK: pins only, 1 pin values resolved"))
+    check("pin/wrapped-value/empty-label",
+          *_outcome(fx.lint("BRIEF-PIN:\n{}\n".format(f), checkout=fx.repo, pins_only=True), 2))
+    check("pin/wrapped-value/review-pin",
+          *_outcome(fx.lint("REVIEW-PIN: {}\n{}\n".format(c[:8], f[8:]), checkout=fx.repo, pins_only=True), 2))
     pin = "BRIEF-PIN: {}\n".format(c)
-    _expect("pinmode/no-pin-line", fx.lint("A fresh brief.\n", checkout=fx.repo, pins_only=True), 2, "no BRIEF-PIN")
-    _expect("revert/pinmode-require-pin-off",
-            _without("pinmode-require-pin", lambda: fx.lint("A fresh brief.\n", checkout=fx.repo, pins_only=True)), 0)
-    _expect("pinmode/no-checkout", _invoke(["--pins-only", "--new", fx.file(pin)]), 2)
+    check("pinmode/no-pin-line",
+          *_outcome(fx.lint("A fresh brief.\n", checkout=fx.repo, pins_only=True), 2, "no BRIEF-PIN"))
+    check("revert/pinmode-require-pin-off",
+          *_outcome(_without("pinmode-require-pin", lambda: fx.lint("A fresh brief.\n", checkout=fx.repo,
+                                                                    pins_only=True)), 0))
+    check("pinmode/no-checkout", *_outcome(_invoke(["--pins-only", "--new", fx.file(pin)]), 2))
     old = fx.file(OLD_PLAIN)
-    for name, extra in (("with-old", ["--old", old]),
-                        ("with-old-sha256", ["--old-sha256", hashlib.sha256(OLD_PLAIN.encode()).hexdigest()]),
-                        ("with-keep", ["--keep", fx.file(fx.keep(pin, []))])):
-        _expect("pinmode/" + name, fx.lint(pin, checkout=fx.repo, pins_only=True, extra=extra), 2, "--pins-only")
-    _expect("revert/pinmode-exclusive-off",
-            _without("pinmode-exclusive", lambda: fx.lint(pin, checkout=fx.repo, pins_only=True,
-                                                          extra=["--old", old])), 0,
-            "OK: pins only, 1 pin values resolved")
-    _expect("pinmode/lookalike", fx.lint("Brief-Pin: x\n", checkout=fx.repo, pins_only=True), 2)
-    _expect("pinmode/disagree", fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo,
-                                        pins_only=True), 2, "does not agree")
-    _expect("pinmode/carry-not-scanned", fx.lint(pin + HANDBACK + "\n", checkout=fx.repo, pins_only=True), 0)
+    for check_id, extra in (("pinmode/with-old", ["--old", old]),
+                            ("pinmode/with-old-sha256",
+                             ["--old-sha256", hashlib.sha256(OLD_PLAIN.encode()).hexdigest()]),
+                            ("pinmode/with-keep", ["--keep", fx.file(fx.keep(pin, []))])):
+        check(check_id, *_outcome(fx.lint(pin, checkout=fx.repo, pins_only=True, extra=extra), 2, "--pins-only"))
+    check("revert/pinmode-exclusive-off",
+          *_outcome(_without("pinmode-exclusive", lambda: fx.lint(pin, checkout=fx.repo, pins_only=True,
+                                                                  extra=["--old", old])), 0,
+                    "OK: pins only, 1 pin values resolved"))
+    check("pinmode/lookalike", *_outcome(fx.lint("Brief-Pin: x\n", checkout=fx.repo, pins_only=True), 2))
+    check("pinmode/disagree", *_outcome(fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo,
+                                                pins_only=True), 2, "does not agree"))
+    check("pinmode/carry-not-scanned",
+          *_outcome(fx.lint(pin + HANDBACK + "\n", checkout=fx.repo, pins_only=True), 0))
     branch = next(value for value in ("deadbe12", "facade34", "beaded56") if not c.startswith(value)
                   and not fx.d.startswith(value))
     _git(fx.repo, "branch", branch, c)
     try:
-        check("fixture/short-pin-branch-resolves", _resolve_revision(fx.repo, branch), c)
+        branch_resolved = _resolve_revision(fx.repo, branch)
     except CannotEvaluate as exc:
-        check("fixture/short-pin-branch-resolves", str(exc), c)
-    _expect("pin/branch-named-like-pin", fx.lint("BRIEF-PIN: {}\n".format(branch), checkout=fx.repo), 2,
-            "resolves through a ref")
-    _expect("revert/pin-prefix-check-off",
-            _without("pin-prefix-check", lambda: fx.lint("BRIEF-PIN: {}\n".format(branch), checkout=fx.repo)), 0)
+        branch_resolved = str(exc)
+    check("fixture/short-pin-branch-resolves", branch_resolved, c)
+    check("pin/branch-named-like-pin", *_outcome(fx.lint("BRIEF-PIN: {}\n".format(branch), checkout=fx.repo), 2,
+                                                 "resolves through a ref"))
+    check("revert/pin-prefix-check-off",
+          *_outcome(_without("pin-prefix-check", lambda: fx.lint("BRIEF-PIN: {}\n".format(branch),
+                                                                 checkout=fx.repo)), 0))
     e = fx.e or "0" * 64
     try:
         resolved = _resolve_revision(fx.sha_repo, e[:40]) if fx.sha_repo else "no sha256 repository"
     except CannotEvaluate as exc:
         resolved = str(exc)
     check("fixture/sha256-abbrev-resolves", (len(e), resolved), (64, e))
-    for label, flip in (("result-base", "result-base-equality"), ("review-pin", "review-pin-equality")):
-        text = ("ORCH-RESULT-BASE: {}\n" if label == "result-base" else "REVIEW-PIN: {}\n").format(e[:40])
-        _expect("pin/{}-40-in-sha256".format(label), fx.lint(text, checkout=fx.sha_repo), 2,
-                "does not resolve to that commit")
-        _expect("pin/{}-40-in-sha256/pinmode".format(label), fx.lint(text, checkout=fx.sha_repo, pins_only=True), 2)
-        _expect("revert/{}-off".format(flip), _without(flip, lambda: fx.lint(text, checkout=fx.sha_repo)), 0)
-    _expect("fix/result-base-full-64", fx.lint("ORCH-RESULT-BASE: {}\n".format(e), checkout=fx.sha_repo), 0)
-    _expect("pin/disagree", fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo), 2,
-            "does not agree")
-    _expect("revert/pin-agreement-off/disagree",
-            _without("pin-agreement", lambda: fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d),
-                                                      checkout=fx.repo)), 0)
+    for pin_id, pinmode_id, revert_id, head, flip in (
+            ("pin/result-base-40-in-sha256", "pin/result-base-40-in-sha256/pinmode", "revert/result-base-equality-off",
+             "ORCH-RESULT-BASE: {}\n", "result-base-equality"),
+            ("pin/review-pin-40-in-sha256", "pin/review-pin-40-in-sha256/pinmode", "revert/review-pin-equality-off",
+             "REVIEW-PIN: {}\n", "review-pin-equality")):
+        text = head.format(e[:40])
+        check(pin_id, *_outcome(fx.lint(text, checkout=fx.sha_repo), 2, "does not resolve to that commit"))
+        check(pinmode_id, *_outcome(fx.lint(text, checkout=fx.sha_repo, pins_only=True), 2))
+        check(revert_id, *_outcome(_without(flip, lambda: fx.lint(text, checkout=fx.sha_repo)), 0))
+    check("fix/result-base-full-64", *_outcome(fx.lint("ORCH-RESULT-BASE: {}\n".format(e), checkout=fx.sha_repo), 0))
+    check("pin/disagree", *_outcome(fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo), 2,
+                                    "does not agree"))
+    check("revert/pin-agreement-off/disagree",
+          *_outcome(_without("pin-agreement", lambda: fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d),
+                                                              checkout=fx.repo)), 0))
     short = "ORCH-RESULT-BASE: {}\n".format(c[:12])
-    _expect("pin/result-base-short", fx.lint(short, checkout=fx.repo), 2)
-    _expect("revert/result-base-p9-off", _without(("result-base-p9", "result-base-equality"),
-                                                  lambda: fx.lint(short, checkout=fx.repo)), 0)
+    check("pin/result-base-short", *_outcome(fx.lint(short, checkout=fx.repo), 2))
+    check("revert/result-base-p9-off", *_outcome(_without(("result-base-p9", "result-base-equality"),
+                                                          lambda: fx.lint(short, checkout=fx.repo)), 0))
     dash = "BRIEF\N{NON-BREAKING HYPHEN}PIN: main\n"
-    _expect("pin/lookalike-pd-dash", fx.lint(dash), 2, "not in the form")
+    check("pin/lookalike-pd-dash", *_outcome(fx.lint(dash), 2, "not in the form"))
     check("fixture/p3-misses-folded-non-hex",
           (lambda n: (n.pins, n.bad_pins, n.near_pins))(cbc.PreflightText(dash, dash)), ([], [], []))
-    _expect("revert/pin-fold-off", _without("pin-fold", lambda: fx.lint(dash)), 0)
+    check("revert/pin-fold-off", *_outcome(_without("pin-fold", lambda: fx.lint(dash)), 0))
     dash_hex = "BRIEF\N{NON-BREAKING HYPHEN}PIN: {}\n".format(c)
     check("fixture/p3-near-pins-folded-hex",
           [number for number, _ in cbc.PreflightText(dash_hex, dash_hex).near_pins], [1])
-    _expect("pin/lookalike-pd-dash-hex", fx.lint(dash_hex, checkout=fx.repo), 2)
+    check("pin/lookalike-pd-dash-hex", *_outcome(fx.lint(dash_hex, checkout=fx.repo), 2))
     wide = "".join(chr(ord(ch) + 0xFEE0) if ch.isalpha() else ch for ch in "BRIEF-PIN")
-    _expect("pin/lookalike-fullwidth", fx.lint(wide + ": x\n"), 2)
-    _expect("pin/lookalike-bold", fx.lint("**BRIEF-PIN:** x\n"), 2)
-    _expect("pin/lookalike-mixed-case", fx.lint("Brief-Pin: x\n"), 2)
-    for name, line in (("review-mixed-case", "Review-Pin: x\n"), ("review-pd-dash", "REVIEW\N{NON-BREAKING HYPHEN}PIN: x\n")):
-        _expect("pin/lookalike-" + name, fx.lint(line), 2)
-        _expect("revert/review-pin-label-off/lookalike-" + name,
-                _without("review-pin-label", lambda: fx.lint(line)), 0)
+    check("pin/lookalike-fullwidth", *_outcome(fx.lint(wide + ": x\n"), 2))
+    check("pin/lookalike-bold", *_outcome(fx.lint("**BRIEF-PIN:** x\n"), 2))
+    check("pin/lookalike-mixed-case", *_outcome(fx.lint("Brief-Pin: x\n"), 2))
+    for lookalike_id, revert_id, line in (
+            ("pin/lookalike-review-mixed-case", "revert/review-pin-label-off/lookalike-review-mixed-case",
+             "Review-Pin: x\n"),
+            ("pin/lookalike-review-pd-dash", "revert/review-pin-label-off/lookalike-review-pd-dash",
+             "REVIEW\N{NON-BREAKING HYPHEN}PIN: x\n")):
+        check(lookalike_id, *_outcome(fx.lint(line), 2))
+        check(revert_id, *_outcome(_without("review-pin-label", lambda: fx.lint(line)), 0))
     both = "BRIEF-PIN: {}\n".format(c)
     keep = fx.keep(both, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
-    _expect("pin/kept-carried-pin/no-keep", fx.lint(both, both, checkout=fx.repo), 1, "HARD CARRY-HEX")
-    _expect("pin/kept-carried-pin/kept", fx.lint(both, both, keep=keep, checkout=fx.repo), 0, "INFO KEPT-HEX")
-    _expect("pin/kept-carried-pin/checkout-lacks-commit", fx.lint(both, both, keep=keep, checkout=fx.repo2), 2,
-            "does not resolve")
+    check("pin/kept-carried-pin/no-keep", *_outcome(fx.lint(both, both, checkout=fx.repo), 1, "HARD CARRY-HEX"))
+    check("pin/kept-carried-pin/kept",
+          *_outcome(fx.lint(both, both, keep=keep, checkout=fx.repo), 0, "INFO KEPT-HEX"))
+    check("pin/kept-carried-pin/checkout-lacks-commit",
+          *_outcome(fx.lint(both, both, keep=keep, checkout=fx.repo2), 2, "does not resolve"))
 
 
 def _cases_tokens(fx):
     old = "Base {} named.\n".format(HEX40)
     new = "Base {} named.\n".format(HEX40[:7])
-    _expect("hex/prefix-carried", fx.lint(new, old), 1, "HARD CARRY-HEX")
-    _expect("revert/hex-prefix-off/prefix", _without("hex-prefix", lambda: fx.lint(new, old)), 0)
+    check("hex/prefix-carried", *_outcome(fx.lint(new, old), 1, "HARD CARRY-HEX"))
+    check("revert/hex-prefix-off/prefix", *_outcome(_without("hex-prefix", lambda: fx.lint(new, old)), 0))
     old64, new64 = "Digest {}.\n".format(HEX64), "Digest {}.\n".format(HEX64[:12])
-    _expect("hex/sha256-abbrev", fx.lint(new64, old64), 1, "HARD CARRY-HEX")
-    _expect("revert/hex-prefix-off/sha256-abbrev", _without("hex-prefix", lambda: fx.lint(new64, old64)), 0)
+    check("hex/sha256-abbrev", *_outcome(fx.lint(new64, old64), 1, "HARD CARRY-HEX"))
+    check("revert/hex-prefix-off/sha256-abbrev", *_outcome(_without("hex-prefix", lambda: fx.lint(new64, old64)), 0))
     word_old, word_new = "the fourteenth gate run\n", "the 14th gate run\n"
-    _expect("round/word-equals-digit", fx.lint(word_new, word_old), 1, "HARD CARRY-ROUND")
-    _expect("revert/ordinal-off/word-equals-digit", _without("ordinal", lambda: fx.lint(word_new, word_old)), 0)
-    _expect("round/case-folded", fx.lint(RW + " 04 notes\n", RW.capitalize() + " 04 notes\n"), 1, "CARRY-ROUND")
+    check("round/word-equals-digit", *_outcome(fx.lint(word_new, word_old), 1, "HARD CARRY-ROUND"))
+    check("revert/ordinal-off/word-equals-digit",
+          *_outcome(_without("ordinal", lambda: fx.lint(word_new, word_old)), 0))
+    check("round/case-folded",
+          *_outcome(fx.lint(RW + " 04 notes\n", RW.capitalize() + " 04 notes\n"), 1, "CARRY-ROUND"))
     joined = "see plan07 again\n"
-    _expect("round/joined-plan-number", fx.lint(joined, joined), 1, "HARD CARRY-ROUND")
-    _expect("revert/plan-joined-off", _without("plan-joined", lambda: fx.lint(joined, joined)), 0)
-    pairs = (
-        ("path/descendant-carried", "Work in /srv/demo/wt-r08 now.\n", "Edit /srv/demo/wt-r08/tools/x.py now.\n",
-         "CARRY-PATH", "path-class"),
-        ("path/quoted-carried", 'path: "/srv/demo/wt-r08", next\n', 'path: "/srv/demo/wt-r08", next\n',
-         "CARRY-PATH: /srv/demo/wt-r08 ", "path-class"),
-        ("path/attached-carried", "run --checkout=/srv/demo/wt-r08 here\n", "see (/srv/demo/wt-r08) here\n",
-         "CARRY-PATH: /srv/demo/wt-r08 ", "attached-strip"),
-        ("file/parenthesised-carried", "a note (plandemo07.md) here\n", "copy plandemo07.md back\n",
-         "CARRY-FILE", "attached-strip"),
-        ("file/bracketed-carried", "a note [plandemo07.md] here\n", "a note <plandemo07.md> here\n",
-         "CARRY-FILE", "attached-strip"),
-        ("file/after-equals-carried", "run --out=plandemo07.md now\n", "copy plandemo07.md back\n",
-         "CARRY-FILE", "attached-strip"),
-        ("file/citation-carried", "see qademo05v-3001.txt:72 there\n", "see qademo05v-3001.txt:102\N{EN DASH}:104 there\n",
-         "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
-        ("path/citation-carried", "see /srv/demo/wt-r08/x.py:72 there\n", "see /srv/demo/wt-r08/x.py:9 there\n",
-         "CARRY-PATH: /srv/demo/wt-r08/x.py ", "citation-strip"),
-        ("file/backticked-citation-carried", "see qademo05v-3001.txt there\n",
-         "see `qademo05v-3001.txt:54`\N{EN DASH}`:55` there\n", "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
-        ("file/possessive-carried", "the verifier qademo05v-3001.txt's line\n",
-         "the verifier qademo05v-3001.txt's line\n", "CARRY-FILE", "possessive-strip"),
-        ("file/bold-carried", "copy **plandemo07.md** back\n", "copy **plandemo07.md** back\n", "CARRY-FILE",
-         "emphasis-strip"),
-        ("carry/nbsp-file-both", "copy\xa0plandemo07.md back\n", "copy\xa0plandemo07.md back\n", "CARRY-FILE",
-         "file-class"),
-    )
-    for name, old_text, new_text, needle, seam in pairs:
-        _expect(name, fx.lint(new_text, old_text), 1, needle)
-        _expect("revert/{}-off/{}".format(seam, name.replace("/", "-")),
-                _without(seam, lambda: fx.lint(new_text, old_text)), 0)
+    check("round/joined-plan-number", *_outcome(fx.lint(joined, joined), 1, "HARD CARRY-ROUND"))
+    check("revert/plan-joined-off", *_outcome(_without("plan-joined", lambda: fx.lint(joined, joined)), 0))
+    # Each row: the carry check id, the id of its revert (the seam switched off), the old and new text, the
+    # needle and the seam.
+    for carry_id, revert_id, old_text, new_text, needle, seam in (
+            ("path/descendant-carried", "revert/path-class-off/path-descendant-carried",
+             "Work in /srv/demo/wt-r08 now.\n", "Edit /srv/demo/wt-r08/tools/x.py now.\n", "CARRY-PATH",
+             "path-class"),
+            ("path/quoted-carried", "revert/path-class-off/path-quoted-carried",
+             'path: "/srv/demo/wt-r08", next\n', 'path: "/srv/demo/wt-r08", next\n',
+             "CARRY-PATH: /srv/demo/wt-r08 ", "path-class"),
+            ("path/attached-carried", "revert/attached-strip-off/path-attached-carried",
+             "run --checkout=/srv/demo/wt-r08 here\n", "see (/srv/demo/wt-r08) here\n",
+             "CARRY-PATH: /srv/demo/wt-r08 ", "attached-strip"),
+            ("file/parenthesised-carried", "revert/attached-strip-off/file-parenthesised-carried",
+             "a note (plandemo07.md) here\n", "copy plandemo07.md back\n", "CARRY-FILE", "attached-strip"),
+            ("file/bracketed-carried", "revert/attached-strip-off/file-bracketed-carried",
+             "a note [plandemo07.md] here\n", "a note <plandemo07.md> here\n", "CARRY-FILE", "attached-strip"),
+            ("file/after-equals-carried", "revert/attached-strip-off/file-after-equals-carried",
+             "run --out=plandemo07.md now\n", "copy plandemo07.md back\n", "CARRY-FILE", "attached-strip"),
+            ("file/citation-carried", "revert/citation-strip-off/file-citation-carried",
+             "see qademo05v-3001.txt:72 there\n", "see qademo05v-3001.txt:102\N{EN DASH}:104 there\n",
+             "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
+            ("path/citation-carried", "revert/citation-strip-off/path-citation-carried",
+             "see /srv/demo/wt-r08/x.py:72 there\n", "see /srv/demo/wt-r08/x.py:9 there\n",
+             "CARRY-PATH: /srv/demo/wt-r08/x.py ", "citation-strip"),
+            ("file/backticked-citation-carried", "revert/citation-strip-off/file-backticked-citation-carried",
+             "see qademo05v-3001.txt there\n", "see `qademo05v-3001.txt:54`\N{EN DASH}`:55` there\n",
+             "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
+            ("file/possessive-carried", "revert/possessive-strip-off/file-possessive-carried",
+             "the verifier qademo05v-3001.txt's line\n", "the verifier qademo05v-3001.txt's line\n", "CARRY-FILE",
+             "possessive-strip"),
+            ("file/bold-carried", "revert/emphasis-strip-off/file-bold-carried",
+             "copy **plandemo07.md** back\n", "copy **plandemo07.md** back\n", "CARRY-FILE", "emphasis-strip"),
+            ("carry/nbsp-file-both", "revert/file-class-off/carry-nbsp-file-both",
+             "copy\xa0plandemo07.md back\n", "copy\xa0plandemo07.md back\n", "CARRY-FILE", "file-class")):
+        check(carry_id, *_outcome(fx.lint(new_text, old_text), 1, needle))
+        check(revert_id, *_outcome(_without(seam, lambda: fx.lint(new_text, old_text)), 0))
     curly = "the verifier qademo05v-3001.txt\N{RIGHT SINGLE QUOTATION MARK}s line\n"
-    _expect("file/possessive-carried/curly", fx.lint(curly, curly), 1, "CARRY-FILE")
+    check("file/possessive-carried/curly", *_outcome(fx.lint(curly, curly), 1, "CARRY-FILE"))
     crlf_old = "Old brief.\r\nHAND-BACK: the hand-back file is plandemo07.md\r\n"
     crlf_new = "New brief.\nHAND-BACK: the hand-back file is plandemo07.md\n"
-    _expect("old/crlf-carried", fx.lint(crlf_new, crlf_old), 1, "CARRY-FILE")
-    _expect("revert/old-cr-strip-off", _without("old-cr-strip", lambda: fx.lint(crlf_new, crlf_old)), 0)
+    check("old/crlf-carried", *_outcome(fx.lint(crlf_new, crlf_old), 1, "CARRY-FILE"))
+    check("revert/old-cr-strip-off", *_outcome(_without("old-cr-strip", lambda: fx.lint(crlf_new, crlf_old)), 0))
 
 
 def _cases_keep(fx):
     c = fx.c
     both = "BRIEF-PIN: {}\n".format(c)
     keep = fx.keep(both, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
-    _expect("keep/kept-pin-token", fx.lint(both, both, keep=keep, checkout=fx.repo), 0, "INFO KEPT-HEX", info=1)
-    _expect("revert/keep-off", _without("keep", lambda: fx.lint(both, both, keep=keep, checkout=fx.repo)), 1,
-            hard=1)
+    check("keep/kept-pin-token",
+          *_outcome(fx.lint(both, both, keep=keep, checkout=fx.repo), 0, "INFO KEPT-HEX", info=1))
+    check("revert/keep-off",
+          *_outcome(_without("keep", lambda: fx.lint(both, both, keep=keep, checkout=fx.repo)), 1, hard=1))
     new = "Earlier plan: plandemo07.md\n{}\n".format(HANDBACK)
     keep = fx.keep(new, [("FILE", "plandemo07.md", "history of the earlier output", "Earlier plan: plandemo07.md")])
-    _expect("keep/history-and-active-duplicate", fx.lint(new, HANDBACK + "\n", keep=keep), 1, hard=1, info=1)
-    _expect("revert/keep-line-binding-off",
-            _without("keep-line-binding", lambda: fx.lint(new, HANDBACK + "\n", keep=keep)), 0)
+    check("keep/history-and-active-duplicate", *_outcome(fx.lint(new, HANDBACK + "\n", keep=keep), 1, hard=1, info=1))
+    check("revert/keep-line-binding-off",
+          *_outcome(_without("keep-line-binding", lambda: fx.lint(new, HANDBACK + "\n", keep=keep)), 0))
     old = "Base {} named.\n".format(HEX40)
     line = "Earlier base: {} (full: {})".format(HEX40[:7], HEX40)
     keep = fx.keep(line + "\n", [("HEX", HEX40[:7], "the short form is history", line)])
-    _expect("keep/prefix-entry-not-family", fx.lint(line + "\n", old, keep=keep), 1, hard=1, info=1)
-    _expect("revert/keep-exact-token-off",
-            _without("keep-exact-token", lambda: fx.lint(line + "\n", old, keep=keep)), 0)
+    check("keep/prefix-entry-not-family", *_outcome(fx.lint(line + "\n", old, keep=keep), 1, hard=1, info=1))
+    check("revert/keep-exact-token-off",
+          *_outcome(_without("keep-exact-token", lambda: fx.lint(line + "\n", old, keep=keep)), 0))
     two = both + both
     keep = fx.keep(two, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
-    _expect("keep/repeated-identical-line", fx.lint(two, two, keep=keep, checkout=fx.repo), 0, info=2)
-    _expect("keep/repeated-identical-line/no-keep", fx.lint(two, two, checkout=fx.repo), 1, hard=2)
+    check("keep/repeated-identical-line", *_outcome(fx.lint(two, two, keep=keep, checkout=fx.repo), 0, info=2))
+    check("keep/repeated-identical-line/no-keep", *_outcome(fx.lint(two, two, checkout=fx.repo), 1, hard=2))
     coded = "Earlier: `plandemo07.md`\nEarlier: `plandemo07.md\N{ZERO WIDTH SPACE}`\n"
     keep = fx.keep(coded, [("FILE", "plandemo07.md", "history", "Earlier: `plandemo07.md`")])
-    _expect("keep/raw-line-binding", fx.lint(coded, HANDBACK + "\n", keep=keep), 1, hard=1, info=1)
-    _expect("revert/keep-decoded-line",
-            _without("keep-raw-line", lambda: fx.lint(coded, HANDBACK + "\n", keep=keep)), 0)
+    check("keep/raw-line-binding", *_outcome(fx.lint(coded, HANDBACK + "\n", keep=keep), 1, hard=1, info=1))
+    check("revert/keep-decoded-line",
+          *_outcome(_without("keep-raw-line", lambda: fx.lint(coded, HANDBACK + "\n", keep=keep)), 0))
     fenced = "```\nEarlier: plandemo07.md\n```\nEarlier: plandemo07.md\n"
     keep = fx.keep(fenced, [("FILE", "plandemo07.md", "history", "Earlier: plandemo07.md")])
-    _expect("keep/identical-line-in-fence", fx.lint(fenced, HANDBACK + "\n", keep=keep), 0, info=2)
+    check("keep/identical-line-in-fence", *_outcome(fx.lint(fenced, HANDBACK + "\n", keep=keep), 0, info=2))
     sizes = "SIZES: 212 lines\n"
     keep = fx.keep(sizes, [("LINES", "212", "the size is unchanged", "SIZES: 212 lines")])
-    _expect("keep/lines-key", fx.lint(sizes, sizes, keep=keep), 0, info=1)
-    _expect("keep/lines-key/no-keep", fx.lint(sizes, sizes), 1)
+    check("keep/lines-key", *_outcome(fx.lint(sizes, sizes, keep=keep), 0, info=1))
+    check("keep/lines-key/no-keep", *_outcome(fx.lint(sizes, sizes), 1))
     gates = "named gate 03 files\n"
     keep = fx.keep(gates, [("ROUND", "gate 3", "the gate is unchanged", "named gate 03 files")])
-    _expect("keep/round-key", fx.lint(gates, gates, keep=keep), 0, info=1)
-    _expect("revert/keep-key-form-off", _without("keep-key-form", lambda: fx.lint(gates, gates, keep=keep)), 2,
-            "HARD CARRY-ROUND", "keep file line 2: the entry exempted no occurrence")
-    for name, entry, text in (("lines-with-word", ("LINES", "212 lines", "r", "SIZES: 212 lines"), sizes),
-                              ("lines-leading-zero", ("LINES", "0212", "r", "SIZES: 212 lines"), sizes),
-                              ("round-leading-zero", ("ROUND", "gate 03", "r", "named gate 03 files"), gates)):
-        _expect("keep/key-not-written-form/" + name, fx.lint(text, text, keep=fx.keep(text, [entry])), 2,
-                "written key form")
+    check("keep/round-key", *_outcome(fx.lint(gates, gates, keep=keep), 0, info=1))
+    check("revert/keep-key-form-off",
+          *_outcome(_without("keep-key-form", lambda: fx.lint(gates, gates, keep=keep)), 2,
+                    "HARD CARRY-ROUND", "keep file line 2: the entry exempted no occurrence"))
+    for check_id, entry, text in (
+            ("keep/key-not-written-form/lines-with-word", ("LINES", "212 lines", "r", "SIZES: 212 lines"), sizes),
+            ("keep/key-not-written-form/lines-leading-zero", ("LINES", "0212", "r", "SIZES: 212 lines"), sizes),
+            ("keep/key-not-written-form/round-leading-zero", ("ROUND", "gate 03", "r", "named gate 03 files"),
+             gates)):
+        check(check_id, *_outcome(fx.lint(text, text, keep=fx.keep(text, [entry])), 2, "written key form"))
     stale = fx.keep(sizes, [("LINES", "212", "the size is unchanged", "SIZES: 212 lines")],
                     render=hashlib.sha256(b"other bytes").hexdigest())
-    _expect("keep/stale-render", fx.lint(sizes, sizes, keep=stale), 2, "bound to another render", hard=0)
-    _expect("revert/render-binding-off", _without("render-binding", lambda: fx.lint(sizes, sizes, keep=stale)), 0,
-            info=1)
-    bad = (("unmatched-entry", [("LINES", "212", "r", "SIZES: 212 lines"), ("LINES", "99", "r", "SIZES: 212 lines")],
-            "exempted no occurrence"),
-           ("duplicate-entry", [("LINES", "212", "r", "SIZES: 212 lines")] * 2, "duplicate entry"),
-           ("line-not-in-brief", [("LINES", "212", "r", "SIZES: 213 lines")], "not the whole text"),
-           ("no-reason", [("LINES", "212", " ", "SIZES: 212 lines")], "empty reason"),
-           ("token-not-whole-class", [("FILE", "notes", "r", "SIZES: 212 lines")], "written key form"))
-    for name, entries, needle in bad:
-        _expect("keep/" + name, fx.lint(sizes, sizes, keep=fx.keep(sizes, entries)), 2, needle)
+    check("keep/stale-render", *_outcome(fx.lint(sizes, sizes, keep=stale), 2, "bound to another render", hard=0))
+    check("revert/render-binding-off",
+          *_outcome(_without("render-binding", lambda: fx.lint(sizes, sizes, keep=stale)), 0, info=1))
+    for check_id, entries, needle in (
+            ("keep/unmatched-entry",
+             [("LINES", "212", "r", "SIZES: 212 lines"), ("LINES", "99", "r", "SIZES: 212 lines")],
+             "exempted no occurrence"),
+            ("keep/duplicate-entry", [("LINES", "212", "r", "SIZES: 212 lines")] * 2, "duplicate entry"),
+            ("keep/line-not-in-brief", [("LINES", "212", "r", "SIZES: 213 lines")], "not the whole text"),
+            ("keep/no-reason", [("LINES", "212", " ", "SIZES: 212 lines")], "empty reason"),
+            ("keep/token-not-whole-class", [("FILE", "notes", "r", "SIZES: 212 lines")], "written key form")):
+        check(check_id, *_outcome(fx.lint(sizes, sizes, keep=fx.keep(sizes, entries)), 2, needle))
     reuse_old, reuse_new = "OUTPUT: write plandemo08.md\n", "Read plandemo08.md as the input.\n"
-    _expect("reuse/intended-reuse/no-keep", fx.lint(reuse_new, reuse_old), 1)
+    check("reuse/intended-reuse/no-keep", *_outcome(fx.lint(reuse_new, reuse_old), 1))
     keep = fx.keep(reuse_new, [("FILE", "plandemo08.md", "the earlier output is this input",
                                 reuse_new.strip())])
-    _expect("reuse/intended-reuse/kept", fx.lint(reuse_new, reuse_old, keep=keep), 0, info=1)
+    check("reuse/intended-reuse/kept", *_outcome(fx.lint(reuse_new, reuse_old, keep=keep), 0, info=1))
     other = hashlib.sha256(b"other bytes").hexdigest()
-    _expect("binding/old-digest-mismatch", fx.lint("New brief.\n", old_sha=other), 2, "recorded copy source")
+    check("binding/old-digest-mismatch", *_outcome(fx.lint("New brief.\n", old_sha=other), 2, "recorded copy source"))
     flipped = _without("old-digest", lambda: fx.lint("New brief.\n", old_sha=other))
     check("revert/old-digest-off", flipped.code != 2, True)
-    _expect("binding/old-digest-missing", _invoke(["--old", fx.file(OLD_PLAIN), "--new", fx.file("New brief.\n")]), 2)
+    check("binding/old-digest-missing",
+          *_outcome(_invoke(["--old", fx.file(OLD_PLAIN), "--new", fx.file("New brief.\n")]), 2))
 
 
 def _cases_negative(fx):
-    for name, text in (("neg/hand-merge", "and ships under the pack release clause\n"),
-                       ("neg/unread-claim", "the lint already uses an encodability-safe output path\n"),
-                       ("neg/not-round-specific", "python3 -I -B check_brief_capability.py defaced 1039504 D-417\n"),
-                       ("neg/hex-6-41-embedded", "abc123 {}0 x_{} \n".format(HEX40, HEX40[:8])),
-                       ("neg/path-sibling", None), ("neg/bare-ordinal", "the first item\n")):
-        if name == "neg/path-sibling":
-            _expect(name, fx.lint("Work in /srv/demo/wt-r08-extra now.\n", "Work in /srv/demo/wt-r08 now.\n"), 0)
-        else:
-            _expect(name, fx.lint(text, text), 0)
+    # Each row: the check id, the new text and the old text (the same text but for neg/path-sibling); one check()
+    # site, so each id is resolved once.
+    hex_embedded = "abc123 {}0 x_{} \n".format(HEX40, HEX40[:8])
+    for name, new_text, old_text in (
+            ("neg/hand-merge", "and ships under the pack release clause\n",
+             "and ships under the pack release clause\n"),
+            ("neg/unread-claim", "the lint already uses an encodability-safe output path\n",
+             "the lint already uses an encodability-safe output path\n"),
+            ("neg/not-round-specific", "python3 -I -B check_brief_capability.py defaced 1039504 D-417\n",
+             "python3 -I -B check_brief_capability.py defaced 1039504 D-417\n"),
+            ("neg/hex-6-41-embedded", hex_embedded, hex_embedded),
+            ("neg/path-sibling", "Work in /srv/demo/wt-r08-extra now.\n", "Work in /srv/demo/wt-r08 now.\n"),
+            ("neg/bare-ordinal", "the first item\n", "the first item\n")):
+        check(name, *_outcome(fx.lint(new_text, old_text), 0))
     boundary = "prefix 7 and aggregate 3\n"
-    _expect("neg/round-no-boundary", fx.lint(boundary, boundary), 0)
-    _expect("revert/round-boundary-off", _without("round-boundary", lambda: fx.lint(boundary, boundary)), 1)
+    check("neg/round-no-boundary", *_outcome(fx.lint(boundary, boundary), 0))
+    check("revert/round-boundary-off", *_outcome(_without("round-boundary", lambda: fx.lint(boundary, boundary)), 1))
     comma = "about 12,34 lines\n"
-    _expect("neg/lines-comma-restart", fx.lint(comma, comma), 0)
-    _expect("revert/lines-comma-boundary-off", _without("lines-comma-boundary", lambda: fx.lint(comma, comma)), 1)
+    check("neg/lines-comma-restart", *_outcome(fx.lint(comma, comma), 0))
+    check("revert/lines-comma-boundary-off",
+          *_outcome(_without("lines-comma-boundary", lambda: fx.lint(comma, comma)), 1))
     split = "the size is 212\nlines long\n"
-    _expect("neg/split-token", fx.lint(split, split), 0)
-    _expect("neg/split-token-one-side", (fx.lint(split, "the size is 212 lines long\n").code,
-                                         fx.lint("the size is 212 lines long\n", split).code) == (0, 0)
-            and _Result(0, "", "") or _Result(1, "", ""), 0)
+    check("neg/split-token", *_outcome(fx.lint(split, split), 0))
+    check("neg/split-token-one-side", *_outcome((fx.lint(split, "the size is 212 lines long\n").code,
+                                                 fx.lint("the size is 212 lines long\n", split).code) == (0, 0)
+                                                and _Result(0, "", "") or _Result(1, "", ""), 0))
     shapes = ("{}s 04, {}-04, gate #21, _plandemo07.md_, wt-demo-r4, 212\xa0lines, /srv/demo/wt r08/x\n"
               .format(RW, RW))
-    _expect("neg/residual-shapes", fx.lint(shapes, shapes), 0)
+    check("neg/residual-shapes", *_outcome(fx.lint(shapes, shapes), 0))
     joined, apart = "copy\xa0plandemo07.md back\n", "copy plandemo07.md back\n"
-    _expect("neg/nbsp-file-one-side", _Result(0 if (fx.lint(apart, joined).code, fx.lint(joined, apart).code)
-                                              == (0, 0) else 1, "", ""), 0)
+    check("neg/nbsp-file-one-side", *_outcome(_Result(0 if (fx.lint(apart, joined).code, fx.lint(joined, apart).code)
+                                                      == (0, 0) else 1, "", ""), 0))
     nb = "plandemo07.md\xa0back {}\xa037 copy\xa0/srv/demo/wt-r08\n".format(RW)
-    _expect("neg/nbsp-joined-both", fx.lint(nb, nb), 0)
-    _expect("neg/old-separator", fx.lint("copy plandemo07.md back\n", "copy\N{LINE SEPARATOR}plandemo07.md back\n"), 0)
-    _expect("neg/no-pins-no-checkout", fx.lint("Plain brief.\n"), 0)
+    check("neg/nbsp-joined-both", *_outcome(fx.lint(nb, nb), 0))
+    check("neg/old-separator",
+          *_outcome(fx.lint("copy plandemo07.md back\n", "copy\N{LINE SEPARATOR}plandemo07.md back\n"), 0))
+    check("neg/no-pins-no-checkout", *_outcome(fx.lint("Plain brief.\n"), 0))
 
 
 def _cases_cannot(fx):
@@ -1460,100 +1553,118 @@ def _cases_cannot(fx):
     fifo = str(fx.base / "fifo-input")
     os.mkfifo(fifo)
     over = fx.file(b"a" * (MAX_BYTES + 1), "over.txt")
-    inputs = (("missing", str(fx.base / "no-such-file"), "cannot be read"), ("empty", fx.file(b""), "blank"),
-              ("whitespace", fx.file(b" \n\t\n"), "blank"), ("non-utf8", fx.file(b"\xff\xfe x\n"), "UTF-8"),
-              ("fifo", fifo, "not a regular file"), ("over-cap", over, "larger than"))
+    empty, whitespace = fx.file(b""), fx.file(b" \n\t\n")
     new_ok, old_ok = fx.file("New brief.\n"), fx.file(OLD_PLAIN)
     digest = hashlib.sha256(OLD_PLAIN.encode()).hexdigest()
-    for name, path, needle in inputs:
-        with open(path, "rb") if name not in ("missing", "fifo") else contextlib.nullcontext() as handle:
+    # Each row: its three check ids, the input path, whether the path is read for the copy-source digest, and
+    # the needle of the old-brief refusal.
+    for old_id, new_id, pinmode_id, path, readable, needle in (
+            ("cannot/missing/old", "cannot/missing/new", "cannot/missing/new-pinmode", str(fx.base / "no-such-file"),
+             False, "cannot be read"),
+            ("cannot/empty/old", "cannot/empty/new", "cannot/empty/new-pinmode", empty, True, "blank"),
+            ("cannot/whitespace/old", "cannot/whitespace/new", "cannot/whitespace/new-pinmode", whitespace, True,
+             "blank"),
+            ("cannot/non-utf8/old", "cannot/non-utf8/new", "cannot/non-utf8/new-pinmode", fx.file(b"\xff\xfe x\n"),
+             True, "UTF-8"),
+            ("cannot/fifo/old", "cannot/fifo/new", "cannot/fifo/new-pinmode", fifo, False, "not a regular file"),
+            ("cannot/over-cap/old", "cannot/over-cap/new", "cannot/over-cap/new-pinmode", over, True,
+             "larger than")):
+        with open(path, "rb") if readable else contextlib.nullcontext() as handle:
             data = handle.read() if handle else b""
         old_digest = hashlib.sha256(data).hexdigest()
         result = _invoke(["--old", path, "--old-sha256", old_digest, "--new", new_ok])
-        _expect("cannot/{}/old".format(name), result, 2, needle)
-        _expect("cannot/{}/new".format(name), _invoke(["--old", old_ok, "--old-sha256", digest, "--new", path]), 2)
-        _expect("cannot/{}/new-pinmode".format(name),
-                _invoke(["--pins-only", "--new", path, "--checkout", str(fx.repo)]), 2)
-        if name in ("empty", "whitespace"):
-            _expect("revert/blank-guard-off/old-" + name,
-                    _without("blank-guard", lambda: _invoke(["--old", path, "--old-sha256", old_digest,
-                                                             "--new", new_ok])), 0)
-            _expect("cannot/{}/new-reason".format(name),
-                    _invoke(["--old", old_ok, "--old-sha256", digest, "--new", path]), 2, "brief: blank")
-            _expect("revert/new-reader-off/blank-new-" + name,
-                    _without("new-reader", lambda: _invoke(["--old", old_ok, "--old-sha256", digest,
-                                                            "--new", path])), 0)
-            keep_args = ["--old", old_ok, "--old-sha256", digest, "--new", new_ok, "--keep", path]
-            _expect("cannot/{}/keep".format(name), _invoke(keep_args), 2, "keep file: blank")
-            _expect("revert/blank-guard-off/keep-" + name, _without("blank-guard", lambda: _invoke(keep_args)), 2,
-                    "bound to another render")
+        check(old_id, *_outcome(result, 2, needle))
+        check(new_id, *_outcome(_invoke(["--old", old_ok, "--old-sha256", digest, "--new", path]), 2))
+        check(pinmode_id, *_outcome(_invoke(["--pins-only", "--new", path, "--checkout", str(fx.repo)]), 2))
+    # The two blank inputs: each row holds its five further check ids and the input path.
+    for revert_old_id, reason_id, revert_new_id, keep_id, revert_keep_id, path in (
+            ("revert/blank-guard-off/old-empty", "cannot/empty/new-reason", "revert/new-reader-off/blank-new-empty",
+             "cannot/empty/keep", "revert/blank-guard-off/keep-empty", empty),
+            ("revert/blank-guard-off/old-whitespace", "cannot/whitespace/new-reason",
+             "revert/new-reader-off/blank-new-whitespace", "cannot/whitespace/keep",
+             "revert/blank-guard-off/keep-whitespace", whitespace)):
+        with open(path, "rb") as handle:
+            old_digest = hashlib.sha256(handle.read()).hexdigest()
+        check(revert_old_id, *_outcome(_without("blank-guard", lambda: _invoke(["--old", path, "--old-sha256",
+                                                                                old_digest, "--new", new_ok])), 0))
+        check(reason_id, *_outcome(_invoke(["--old", old_ok, "--old-sha256", digest, "--new", path]), 2,
+                                   "brief: blank"))
+        check(revert_new_id, *_outcome(_without("new-reader", lambda: _invoke(["--old", old_ok, "--old-sha256",
+                                                                               digest, "--new", path])), 0))
+        keep_args = ["--old", old_ok, "--old-sha256", digest, "--new", new_ok, "--keep", path]
+        check(keep_id, *_outcome(_invoke(keep_args), 2, "keep file: blank"))
+        check(revert_keep_id, *_outcome(_without("blank-guard", lambda: _invoke(keep_args)), 2,
+                                        "bound to another render"))
 
     def failing_read(path):
         raise OSError("injected read failure")
-    _expect("cannot/read-error", _patched(sys.modules[__name__], "_read_bytes", failing_read,
-                                          lambda: fx.lint("New brief.\n")), 2, "cannot be read")
+    check("cannot/read-error", *_outcome(_patched(sys.modules[__name__], "_read_bytes", failing_read,
+                                                  lambda: fx.lint("New brief.\n")), 2, "cannot be read"))
     crlf = "New brief.\r\nSecond line.\r\n"
-    _expect("cannot/new-crlf", fx.lint(crlf), 2, "brief: line")
-    _expect("cannot/new-crlf/pinmode", fx.lint(crlf, checkout=fx.repo, pins_only=True), 2, "brief: line")
+    check("cannot/new-crlf", *_outcome(fx.lint(crlf), 2, "brief: line"))
+    check("cannot/new-crlf/pinmode", *_outcome(fx.lint(crlf, checkout=fx.repo, pins_only=True), 2, "brief: line"))
     flipped = _without("new-reader", lambda: fx.lint(crlf))
     check("revert/new-reader-off/crlf", "brief: line" in flipped.out, False)
     keep_crlf = fx.keep("New brief.\n", []).replace("\n", "\r\n")
-    _expect("cannot/keep-crlf", fx.lint("New brief.\n", keep=keep_crlf), 2, "carriage return")
+    check("cannot/keep-crlf", *_outcome(fx.lint("New brief.\n", keep=keep_crlf), 2, "carriage return"))
     same = fx.file("Same brief.\n")
-    _expect("cannot/same-file", _invoke(["--old", same, "--old-sha256", hashlib.sha256(b"Same brief.\n").hexdigest(),
-                                         "--new", same]), 2, "same file")
-    _expect("cannot/pin-no-checkout", fx.lint(pin_c), 2, "no --checkout")
+    check("cannot/same-file",
+          *_outcome(_invoke(["--old", same, "--old-sha256", hashlib.sha256(b"Same brief.\n").hexdigest(),
+                             "--new", same]), 2, "same file"))
+    check("cannot/pin-no-checkout", *_outcome(fx.lint(pin_c), 2, "no --checkout"))
     plain_dir = fx.base / "not-a-repository"
     plain_dir.mkdir()
-    _expect("cannot/checkout-not-git", fx.lint(pin_c, checkout=plain_dir), 2, ".git entry")
+    check("cannot/checkout-not-git", *_outcome(fx.lint(pin_c, checkout=plain_dir), 2, ".git entry"))
     sub = Path(fx.repo) / "sub"
     sub.mkdir(exist_ok=True)
-    _expect("cannot/checkout-subdir", fx.lint(pin_c, checkout=sub), 2, ".git entry")
-    _expect("revert/checkout-root-off", _without("checkout-root", lambda: fx.lint(pin_c, checkout=sub)), 0)
-    _expect("cannot/checkout-missing-no-pin", fx.lint("Plain brief.\n", checkout=fx.base / "absent"), 2)
-    _expect("cannot/checkout-bare", fx.lint(pin_c, checkout=fx.bare), 2, ".git entry")
-    _expect("cannot/checkout-relative", fx.lint(pin_c, checkout="relative/dir"), 2, "not an absolute path")
+    check("cannot/checkout-subdir", *_outcome(fx.lint(pin_c, checkout=sub), 2, ".git entry"))
+    check("revert/checkout-root-off", *_outcome(_without("checkout-root", lambda: fx.lint(pin_c, checkout=sub)), 0))
+    check("cannot/checkout-missing-no-pin", *_outcome(fx.lint("Plain brief.\n", checkout=fx.base / "absent"), 2))
+    check("cannot/checkout-bare", *_outcome(fx.lint(pin_c, checkout=fx.bare), 2, ".git entry"))
+    check("cannot/checkout-relative", *_outcome(fx.lint(pin_c, checkout="relative/dir"), 2, "not an absolute path"))
     marker = Path(fx.repo) / "nested"
     (marker / ".git").mkdir(parents=True, exist_ok=True)
     check("fixture/confirmed-root-refuses-marker", (_confirmed_root(str(marker)), _confirmed_root(str(fx.repo))),
           (False, True))
-    _expect("cannot/checkout-empty-git-marker", fx.lint(pin_c, checkout=marker), 2, "top level")
-    _expect("cannot/checkout-empty-git-marker/pinmode", fx.lint(pin_c, checkout=marker, pins_only=True), 2)
-    _expect("cannot/checkout-empty-git-marker/no-pin", fx.lint("Plain brief.\n", checkout=marker), 2)
-    _expect("revert/checkout-confirm-off", _without("checkout-confirm", lambda: fx.lint(pin_c, checkout=marker)), 0)
+    check("cannot/checkout-empty-git-marker", *_outcome(fx.lint(pin_c, checkout=marker), 2, "top level"))
+    check("cannot/checkout-empty-git-marker/pinmode", *_outcome(fx.lint(pin_c, checkout=marker, pins_only=True), 2))
+    check("cannot/checkout-empty-git-marker/no-pin", *_outcome(fx.lint("Plain brief.\n", checkout=marker), 2))
+    check("revert/checkout-confirm-off",
+          *_outcome(_without("checkout-confirm", lambda: fx.lint(pin_c, checkout=marker)), 0))
 
     def launcher(exc):
         def failing(repo, rev):
             raise exc
         return failing
-    _expect("cannot/git-oserror", _patched(cbc, "_rev_parse", launcher(OSError("injected launch failure")),
-                                           lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git")
-    _expect("cannot/git-timeout", _patched(cbc, "_rev_parse", launcher(subprocess.TimeoutExpired(["git"], 1)),
-                                           lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git")
+    check("cannot/git-oserror", *_outcome(_patched(cbc, "_rev_parse", launcher(OSError("injected launch failure")),
+                                                   lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git"))
+    check("cannot/git-timeout",
+          *_outcome(_patched(cbc, "_rev_parse", launcher(subprocess.TimeoutExpired(["git"], 1)),
+                             lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git"))
 
     def boom(*_args):
         raise RuntimeError("injected failure")
-    _expect("cannot/injected-exception", _patched(sys.modules[__name__], "_scan_lines", boom,
-                                                  lambda: fx.lint("New brief.\n")), 2, "unexpected error")
+    check("cannot/injected-exception", *_outcome(_patched(sys.modules[__name__], "_scan_lines", boom,
+                                                          lambda: fx.lint("New brief.\n")), 2, "unexpected error"))
     f = _completed(fx.c)
     carried = HANDBACK + "\n"
     bad_pin = carried + "BRIEF-PIN: {}\n".format(f)
-    _expect("precedence/carry-plus-bad-pin", fx.lint(bad_pin, carried, checkout=fx.repo), 2, "does not resolve",
-            hard=1)
-    _expect("revert/pin-defer-off", _without("pin-defer", lambda: fx.lint(bad_pin, carried, checkout=fx.repo)), 2,
-            hard=0)
+    check("precedence/carry-plus-bad-pin",
+          *_outcome(fx.lint(bad_pin, carried, checkout=fx.repo), 2, "does not resolve", hard=1))
+    check("revert/pin-defer-off",
+          *_outcome(_without("pin-defer", lambda: fx.lint(bad_pin, carried, checkout=fx.repo)), 2, hard=0))
     p9 = carried + "- ORCH-RESULT-BASE: {}\nBRIEF-PIN: {}\n".format(fx.c, f)
     result = fx.lint(p9, carried, checkout=fx.repo)
-    _expect("precedence/p9-raise-plus-carry", result, 2, "CANNOT_EVALUATE: line 2:", hard=1)
-    _expect("revert/p9-raise-at-once", _without("p9-raise-caught", lambda: fx.lint(p9, carried, checkout=fx.repo)),
-            2, hard=0)
+    check("precedence/p9-raise-plus-carry", *_outcome(result, 2, "CANNOT_EVALUATE: line 2:", hard=1))
+    check("revert/p9-raise-at-once",
+          *_outcome(_without("p9-raise-caught", lambda: fx.lint(p9, carried, checkout=fx.repo)), 2, hard=0))
     stale = fx.keep("other", [])
-    _expect("precedence/bad-keep-stops-early", fx.lint(carried, carried, keep=stale), 2, "bound to another render",
-            hard=0)
+    check("precedence/bad-keep-stops-early",
+          *_outcome(fx.lint(carried, carried, keep=stale), 2, "bound to another render", hard=0))
     unused_brief = "BRIEF-PIN: {}\nSIZES: 212 lines\n".format(f)
     keep = fx.keep(unused_brief, [("LINES", "99", "r", "SIZES: 212 lines")])
-    _expect("precedence/bad-pin-plus-unused-keep", fx.lint(unused_brief, keep=keep, checkout=fx.repo), 2,
-            "CANNOT_EVALUATE: line 1: pinned revision")
+    check("precedence/bad-pin-plus-unused-keep",
+          *_outcome(fx.lint(unused_brief, keep=keep, checkout=fx.repo), 2, "CANNOT_EVALUATE: line 1: pinned revision"))
 
 
 def _cases_cli(fx, tool):
@@ -1561,8 +1672,8 @@ def _cases_cli(fx, tool):
     with contextlib.redirect_stdout(bare):
         code = main([])
     check("cli/bare-ok-exit-0", (code, "no brief was evaluated" in bare.getvalue()), (0, True))
-    _expect("cli/wrong-args-2", _invoke(["--bogus"]), 2, "usage")
-    _expect("cli/pins-only-missing-new-2", _invoke(["--pins-only", "--checkout", str(fx.repo)]), 2, "usage")
+    check("cli/wrong-args-2", *_outcome(_invoke(["--bogus"]), 2, "usage"))
+    check("cli/pins-only-missing-new-2", *_outcome(_invoke(["--pins-only", "--checkout", str(fx.repo)]), 2, "usage"))
     brief = fx.file("BRIEF-PIN: {}\n".format(fx.c))
     work = fx.base / "direct"
     work.mkdir()
@@ -1578,8 +1689,11 @@ def _cases_cli(fx, tool):
     child = subprocess.run([sys.executable, "-I", "-B", str(stub / "check_brief_carryover.py"), "--pins-only",
                             "--new", brief, "--checkout", str(fx.repo)], cwd=str(work), capture_output=True,
                            text=True, timeout=120)
-    check("cannot/import-failure", (child.returncode, len(child.stderr.strip().split("\n")),
-                                    "cannot import" in child.stderr), (2, 1, True))
+    # The import fallback is the canonical write-flush-exit refusal (tools/check_python_floor.py): exit 2 and
+    # exactly its one literal line, nothing else on stderr.
+    check("cannot/import-failure", (child.returncode, child.stderr),
+          (2, "error: check_brief_carryover.py cannot import its sibling modules. Nothing was run (cannot "
+              "evaluate).\n"))
 
 
 def _cases_fixtures(fx):

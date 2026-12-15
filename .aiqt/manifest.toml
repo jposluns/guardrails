@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "fa26ad08a328f0e9cc6470a4abc2d88fb941acbc96d1d02f70a74812c72fb068"
+tree-sha256 = "3befa546043610b7edd0d2c1963227718c5991b4fcdaeeb174daa85af5147373"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3887,8 +3887,8 @@ sha256 = "e9dece12ef0961c8ce11d7f48e4339577166ee4f696798ecb5b983422bf3bf85"
 
 [[sources]]
 path = "tools/check_brief_carryover.py"
-bytes = 98846
-sha256 = "67d0423465354703e07a926f7cb790ceccfbea1066af85ec13cad0e96da79875"
+bytes = 107921
+sha256 = "2bfd82058c298e25e920851883e465b1bdcbf099aec44be379fe87cf4f0f4634"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
