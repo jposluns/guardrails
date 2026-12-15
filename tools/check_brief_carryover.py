@@ -23,26 +23,28 @@ Rules.
   Copy-source binding: --old-sha256 is the SHA-256 the sender recorded when it made the copy; the --old bytes
     must hash to it.
   Tokens, read from every line of the old brief and every line of the new one (prose, code and fences alike):
-    FILE   a word (a run of characters other than space and tab) with quotes, backticks, "*", and a leading
-           "(", "[" or "<" stripped, the text after its first "=", one possessive "'s" stripped, one line
-           citation (":72", ":72-:74", backticked or with U+2013) stripped; its last path part must hold an
-           ASCII letter and either end in a short file suffix with a digit in the stem, or end in "-" and 3 or
-           more digits with a digit before that hyphen. Compared by that last part, exactly.
+    FILE   a word (a run of characters other than space and tab), the text after its first "=", with quotes,
+           backticks, "*", and a leading "(", "[" or "<" stripped, then a possessive "'s" and a line citation
+           (":72", ":72-:74", ":12:5", backticked or with U+2013) stripped, these strips repeated until none
+           applies; its last path part, stripped the same way, must hold an ASCII letter and either end in a
+           short file suffix with a digit in the stem, or end in "-" and 3 or more digits with a digit before
+           that hyphen. Compared by that last part, exactly.
     HEX    a bounded run of 7 to 40 or exactly 64 hex characters holding a digit and a letter a to f, bounded
            meaning that the character before it is not a letter, digit, "_" or "-" and the character after it is
            not a letter, digit or "_"; two match when one is a prefix of the other (case folded).
     LINES  a number then "lines" (line counts), compared by value.
     ROUND  a round, gate, plan, leg or fix noun and its number, an ordinal word or number before the noun, or
            the joined plan-and-number shape; compared by noun and number.
-    PATH   an absolute path with a part holding a digit, starting a word or right after its first "="; a new
-           path that equals an old one or extends it by whole parts matches.
+    PATH   an absolute path with a part holding a digit, starting a word or right after its first "=", stripped
+           as FILE strips its word; a new path that equals an old one or extends it by whole parts matches.
   Keep file (carry-over mode): line 1 is "RENDER-SHA256: <the new brief's SHA-256>"; every later non-blank line
     that does not start with "#" is CLASS<TAB>TOKEN<TAB>REASON<TAB>LINE. TOKEN is the class's key as written
     above (a line count as its number alone, a round phrase as its noun, one space and its number, a FILE or
-    PATH key that holds "=", read after an earlier "=" of its word, whole, as it is reported), and LINE is
-    the exact raw text of a new-brief line. An entry exempts an occurrence only of its class, with its exact key,
-    on a line whose whole raw text is LINE. A malformed, duplicate or unused entry, or a LINE that is no line of
-    the new brief, is exit 2. Every kept occurrence prints an INFO line.
+    PATH key that holds "=", read after an earlier "=" of its word, whole, as it is reported; the strips run
+    until none applies, so a FILE or PATH key is accepted as TOKEN exactly as a HARD line reports it), and
+    LINE is the exact raw text of a new-brief line. An entry exempts an occurrence only of its class, with its
+    exact key, on a line whose whole raw text is LINE. A malformed, duplicate or unused entry, or a LINE that is
+    no line of the new brief, is exit 2. Every kept occurrence prints an INFO line.
   Pin lines (both modes): every line the existing lint's P3 reads as a pin, a pin label with a bad value or a
     look-alike, every line its P9 reader reads or refuses as a hand-back base declaration, and every line that
     opens with BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE once folded (NFKC, dashes read as "-",
@@ -167,7 +169,8 @@ CANNOT_EVALUATE there. That checker reads no REVIEW-PIN line.
 
 A summary line that stdout refuses (a pipe with no reader, for example) is exit 2: the stream is first pointed at
 the null device, so the interpreter's final flush of the unwritten line does not replace the exit. If the null
-device cannot be opened, that final flush can still fail and end the process with Python's own exit 120.
+device cannot be opened, that final flush can still fail and end the process with Python's own exit 120. A
+usage error whose message stderr refuses is exit 2 the same way.
 
 It protects only briefs it is run on, on the bytes that are sent: the final text of each leg, wrapper included. No
 launcher in this repository calls it. Run alone, it is advisory; it blocks only where the sender refuses to send
@@ -293,7 +296,7 @@ MUTATIONS = frozenset((
     "review-pin-agreement", "review-pin-form", "review-pin-equality", "result-base-equality", "result-base-p9",
     "label-helper", "pin-fold", "legacy-pin-rule", "pinmode-require-pin", "pinmode-exclusive", "checkout-root",
     "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded", "keep-key-after-equals",
-    "scan-index",
+    "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index",
 ))
 _DISABLED = frozenset()
 
@@ -366,27 +369,42 @@ def _old_lines(text):
 
 # ---------------------------------------------------------------------------------------------- tokens
 
-def _candidate(word):
-    """A word with its quotes, backticks, emphasis, attached brackets, "=" prefix, possessive and line
-    citation stripped, the text the FILE and PATH classes read."""
+def _strip_sets():
+    """The leading and trailing characters the word classes strip."""
     lead, trail = LEAD_STRIP, TRAIL_STRIP
     if not _on("emphasis-strip"):
         lead, trail = lead.replace("*", ""), trail.replace("*", "")
     if _on("attached-strip"):
         lead, trail = lead + ATTACHED_LEAD, trail + ATTACHED_TRAIL
-        if "=" in word:
-            word = word.split("=", 1)[1]
-    word = word.lstrip(lead).rstrip(trail)
-    if _on("possessive-strip"):
-        for tail in ("'s", "\N{RIGHT SINGLE QUOTATION MARK}s"):
-            if word.endswith(tail):
-                word = word[:-2].rstrip(trail)
-                break
-    if _on("citation-strip"):
-        match = CITATION_RE.search(word)
-        if match:
-            word = word[:match.start()].rstrip(trail)
-    return word
+    return lead, trail
+
+
+def _stripped(word):
+    """A word with its quotes, backticks, emphasis, attached brackets, possessive and line citation stripped,
+    the strips repeated until none applies, so that the result is its own stripped form."""
+    lead, trail = _strip_sets()
+    while True:
+        before = word
+        word = word.lstrip(lead).rstrip(trail)
+        if _on("possessive-strip"):
+            for tail in ("'s", "\N{RIGHT SINGLE QUOTATION MARK}s"):
+                if word.endswith(tail):
+                    word = word[:-2].rstrip(trail)
+                    break
+        if _on("citation-strip"):
+            match = CITATION_RE.search(word)
+            if match:
+                word = word[:match.start()].rstrip(trail)
+        if word == before or not _on("strip-fixpoint"):
+            return word
+
+
+def _candidate(word):
+    """A word with its "=" prefix removed and then stripped (_stripped), the text the FILE and PATH classes
+    read."""
+    if _on("attached-strip") and "=" in word:
+        word = word.split("=", 1)[1]
+    return _stripped(word)
 
 
 def is_file_key(part):
@@ -413,6 +431,8 @@ def line_tokens(line):
             continue
         candidate = _candidate(word)
         part = candidate.rsplit("/", 1)[-1]
+        if _on("strip-fixpoint"):
+            part = _stripped(part)  # a leading quote or bracket after the last "/" is stripped too
         if _on("file-class") and is_file_key(part):
             out.append(("FILE", part, part))
         if _on("path-class") and is_path_key(candidate):
@@ -456,7 +476,8 @@ def _matches(cls, new_key, old_key):
 def _key_form_ok(cls, token):
     # A FILE or PATH key is read from the text after its word's first "=", so a key that itself holds "=" (the
     # key archive=notes2026.md of a hypothetical --out=archive=notes2026.md) is tested as that text: it is in key
-    # form when the reader, given "=" and the key, reads back the key unchanged.
+    # form when the reader, given "=" and the key, reads back the key unchanged. Every reported key is its own
+    # stripped form (_stripped), so the reader reads it back unchanged.
     word = "=" + token if _on("attached-strip") and _on("keep-key-after-equals") else token
     if cls == "FILE":
         return "/" not in token and not WORD_SPLIT_RE.search(token) and _candidate(word) == token \
@@ -502,8 +523,22 @@ def _parse_keep(data, new_bytes, new_line_set):
     return entries
 
 
-def _keep_for(entries, cls, key, written, bound_line):
+def _keep_index(entries):
+    """The keep entries by (class, token, line), or None when a seam makes the lookup other than exact. The
+    keep file refuses a duplicate entry, so each such triple names at most one entry."""
+    if not all(_on(name) for name in ("keep-index", "keep-key-form", "keep-exact-token", "keep-line-binding")):
+        return None
+    return {(entry["cls"], entry["token"], entry["line"]): entry for entry in entries}
+
+
+def _keep_for(entries, cls, key, written, bound_line, index=None):
+    """The keep entry that exempts one occurrence, or None: one lookup in the index when there is one,
+    otherwise a walk of the entries in keep-file order."""
+    if index is not None:
+        _KEEP_WORK[0] += 1
+        return index.get((cls, key, bound_line))
     for entry in entries:
+        _KEEP_WORK[0] += 1
         if entry["cls"] != cls:
             continue
         if not _on("keep-key-form"):
@@ -703,6 +738,8 @@ def check_pins(text, raw, checkout, pins_only, failures):
 
 # The comparison work of the last scan: one unit per old token compared (the traversal) or per index probe.
 _SCAN_WORK = [0]
+# The keep lookup work of the last scan: one unit per index lookup or per keep entry walked.
+_KEEP_WORK = [0]
 
 
 def _range_min_table(values):
@@ -791,15 +828,16 @@ def _scan(new_lines, old_index, keep_entries, raw_lines):
     """Steps 5 and 6: [(line, severity, class, key, detail, excerpt)] for every new-brief occurrence that matches
     an old-brief token."""
     found = []
-    _SCAN_WORK[0] = 0
+    _SCAN_WORK[0] = _KEEP_WORK[0] = 0
     index = _OldIndex(old_index) if _on("scan-index") else None
+    keep_index = _keep_index(keep_entries)
     for number, line in enumerate(new_lines, 1):
         bound = raw_lines[number - 1] if _on("keep-raw-line") else line
         for cls, key, written in line_tokens(line):
             origin = index.origin(cls, key) if index is not None else _traversal_origin(old_index, cls, key)
             if origin is None:
                 continue
-            entry = _keep_for(keep_entries, cls, key, written, bound)
+            entry = _keep_for(keep_entries, cls, key, written, bound, keep_index)
             if entry is None:
                 found.append((number, "HARD", cls, key, origin, line))
             else:
@@ -923,8 +961,13 @@ def run(argv, stdout=None, stderr=None):
     try:
         code, summary = lint(argv, out)
     except Usage as exc:
-        _write(stderr, "{}: CANNOT_EVALUATE: usage: {}".format(NAME, exc))
-        _write(stderr, USAGE)
+        try:
+            _write(stderr, "{}: CANNOT_EVALUATE: usage: {}".format(NAME, exc))
+            _write(stderr, USAGE)
+        except Exception:  # a usage error the caller never read is still exit 2
+            if not _on("usage-write-guard"):
+                raise
+            _discard_unwritten(stderr)
         return EXIT_CANNOT_EVALUATE
     except CannotEvaluate as exc:
         code, summary = EXIT_CANNOT_EVALUATE, "CANNOT_EVALUATE: {}".format(exc)
@@ -1551,6 +1594,12 @@ def _cases_tokens(fx):
             ("path/citation-carried", "revert/citation-strip-off/path-citation-carried",
              "see /srv/demo/wt-r08/x.py:72 there\n", "see /srv/demo/wt-r08/x.py:9 there\n",
              "CARRY-PATH: /srv/demo/wt-r08/x.py ", "citation-strip"),
+            ("file/citation-line-col-carried", "revert/strip-fixpoint-off/file-citation-line-col-carried",
+             "Read tools/plandemo07.md first.\n", "Read tools/plandemo07.md:12:5 first.\n",
+             "CARRY-FILE: plandemo07.md ", "strip-fixpoint"),
+            ("path/citation-line-col-carried", "revert/strip-fixpoint-off/path-citation-line-col-carried",
+             "see /srv/demo/wt-r08/x.py there\n", "see /srv/demo/wt-r08/x.py:12:5 there\n",
+             "CARRY-PATH: /srv/demo/wt-r08/x.py ", "strip-fixpoint"),
             ("file/backticked-citation-carried", "revert/citation-strip-off/file-backticked-citation-carried",
              "see qademo05v-3001.txt there\n", "see `qademo05v-3001.txt:54`\N{EN DASH}`:55` there\n",
              "CARRY-FILE: qademo05v-3001.txt ", "citation-strip"),
@@ -1650,6 +1699,48 @@ def _cases_keep(fx):
                                             lambda: fx.lint(text + "\n", text + "\n", keep=keep)), 2,
                                    "keep file line 2: {!r} is not a {} token in its written key form".format(key, cls),
                                    hard=0, info=0))
+    # A key a HARD line reports is kept by exactly that key, whatever strips its word needed: the first run
+    # reports the keys, and a keep file of those keys, as reported, keeps every occurrence. Each row: the kept
+    # check id, its revert id and the line both briefs hold.
+    def reported(result):
+        """The (class, key) of every HARD line of a run, in order."""
+        return re.findall(r": HARD CARRY-([A-Z]+): ([^ ]+) carried from ", result.out)
+    for kept_id, revert_id, text in (
+            ("keep/reported-key-kept/path-line-col", "revert/strip-fixpoint-off/reported-path-line-col",
+             "See /srv/demo/wt-r08/x1.py:12:5 for it."),
+            ("keep/reported-key-kept/file-serial-citations",
+             "revert/strip-fixpoint-off/reported-file-serial-citations", "Ship a1-123:4-567:8 now.")):
+        def kept_run(text=text):
+            first = fx.lint(text + "\n", text + "\n")
+            keys = reported(first)
+            keep = fx.keep(text + "\n", [(cls, key, "the name is unchanged on purpose", text) for cls, key in keys])
+            return first.code, len(keys), fx.lint(text + "\n", text + "\n", keep=keep)
+        code, count, second = kept_run()
+        got, want = _outcome(second, 0, hard=0, info=count)
+        check(kept_id, (code, count > 0, got), (1, True, want))
+        code, count, second = _without("strip-fixpoint", kept_run)
+        got, want = _outcome(second, 2, "in its written key form", hard=0, info=0)
+        check(revert_id, (code, count > 0, got), (1, True, want))
+    # The same property over generated words: every FILE and PATH key line_tokens reports from a word built
+    # of quotes, brackets, possessives, citations, "=" and file and path parts is in its written key form.
+    pieces = ("(", "`", "*", "'", '"', "x1.py", "a1-123", "/srv/d1", "/", ":12", ":5", "-567", "\N{EN DASH}",
+              "`:7`", "'s", "\N{RIGHT SINGLE QUOTATION MARK}s", "=", ")", ".", "]")
+
+    def unkeepable():
+        import itertools
+        emitted, bad = 0, []
+        for size in range(1, 5):
+            for parts in itertools.product(pieces, repeat=size):
+                for cls, key, _written in line_tokens("".join(parts)):
+                    if cls in ("FILE", "PATH"):
+                        emitted += 1
+                        if not _key_form_ok(cls, key):
+                            bad.append((cls, key))
+        return emitted, bad
+    emitted, bad = unkeepable()
+    check("keep/every-reported-key-keepable", (emitted > 1000, len(bad), bad[:3]), (True, 0, []))
+    emitted, bad = _without("strip-fixpoint", unkeepable)
+    check("revert/strip-fixpoint-off/every-reported-key-keepable", (emitted > 1000, len(bad) > 0), (True, True))
     reuse_old, reuse_new = "OUTPUT: write plandemo08.md\n", "Read plandemo08.md as the input.\n"
     check("reuse/intended-reuse/no-keep", *_outcome(fx.lint(reuse_new, reuse_old), 1))
     keep = fx.keep(reuse_new, [("FILE", "plandemo08.md", "the earlier output is this input",
@@ -1705,6 +1796,8 @@ def _cases_negative(fx):
 
 
 SCAN_PAIR = 1000
+SCAN_MIXED = 500
+KEEP_PAIR = 500
 
 
 def _cases_scan(fx):
@@ -1718,6 +1811,28 @@ def _cases_scan(fx):
     result = _without("scan-index", lambda: fx.lint(new, old))
     check("revert/scan-index-off", (result.code, result.has(summary), _SCAN_WORK[0]),
           (0, True, SCAN_PAIR * SCAN_PAIR))
+    # The same for disjoint HEX and PATH tokens, the classes whose index is more than one exact lookup: an
+    # 8-digit HEX key costs 8 prefix probes and 1 range query, and a new path /n/dNNNN beside old paths
+    # /o/dNNNN costs 1 exact lookup and 2 tree steps; the traversal compares each with every old token.
+    old = " ".join("cd{:05d}e /o/d{:04d}".format(index, index) for index in range(SCAN_MIXED)) + "\n"
+    new = " ".join("ab{:05d}c /n/d{:04d}".format(index, index) for index in range(SCAN_MIXED)) + "\n"
+    summary = "OK: {} old-brief tokens, 0 kept".format(2 * SCAN_MIXED)
+    result = fx.lint(new, old)
+    check("scan/indexed-work/hex-and-path", (result.code, result.has(summary), _SCAN_WORK[0]),
+          (0, True, 12 * SCAN_MIXED))
+    result = _without("scan-index", lambda: fx.lint(new, old))
+    check("revert/scan-index-off/hex-and-path", (result.code, result.has(summary), _SCAN_WORK[0]),
+          (0, True, 2 * SCAN_MIXED * SCAN_MIXED))
+    # Keep lookups: one per kept occurrence with the keep index, where the walk of the keep entries in file
+    # order costs 1 + 2 + ... + n for n entries each kept once, in order.
+    sizes = "".join("SIZES: {} lines\n".format(index) for index in range(1, KEEP_PAIR + 1))
+    keep = fx.keep(sizes, [("LINES", str(index), "the size is unchanged", "SIZES: {} lines".format(index))
+                           for index in range(1, KEEP_PAIR + 1)])
+    result = fx.lint(sizes, sizes, keep=keep)
+    check("scan/keep-indexed-work", (result.code, result.info(), _KEEP_WORK[0]), (0, KEEP_PAIR, KEEP_PAIR))
+    result = _without("keep-index", lambda: fx.lint(sizes, sizes, keep=keep))
+    check("revert/keep-index-off", (result.code, result.info(), _KEEP_WORK[0]),
+          (0, KEEP_PAIR, KEEP_PAIR * (KEEP_PAIR + 1) // 2))
     # The index gives every verdict and origin line the traversal gives: each class, a HEX key and an old key
     # that each extend the other, a path below an old one and one above it, and a token whose first old line is
     # not its only one, with the hex prefix rule on and off.
@@ -1739,7 +1854,7 @@ def _cases_scan(fx):
 
 
 def _cases_cannot(fx):
-    pin_c ="BRIEF-PIN: {}\n".format(fx.c)
+    pin_c = "BRIEF-PIN: {}\n".format(fx.c)
     fifo = str(fx.base / "fifo-input")
     os.mkfifo(fifo)
     over = fx.file(b"a" * (MAX_BYTES + 1), "over.txt")
@@ -1849,6 +1964,18 @@ def _cases_cannot(fx):
     check("precedence/p9-raise-plus-carry", *_outcome(result, 2, "CANNOT_EVALUATE: line 2:", hard=1))
     check("revert/p9-raise-at-once",
           *_outcome(_without("p9-raise-caught", lambda: fx.lint(p9, carried, checkout=fx.repo)), 2, hard=0))
+
+    def later_pin_failures():
+        """The lines of the recorded failures that name an unresolved pin, read after P9 refused line 2."""
+        failures = _Failures()
+        check_pins(_decode_brief(p9.encode("utf-8")), p9, str(fx.repo), False, failures)
+        return [line for line, _order, message in failures.items if "does not resolve" in message]
+    check("precedence/p9-raise-plus-carry/later-pin-recorded", later_pin_failures(), [3])
+    try:
+        flipped = _without("p9-raise-caught", later_pin_failures)
+    except CannotEvaluate:
+        flipped = "raised before line 3 was read"
+    check("revert/p9-raise-at-once/later-pin-recorded", flipped, "raised before line 3 was read")
     stale = fx.keep("other", [])
     check("precedence/bad-keep-stops-early",
           *_outcome(fx.lint(carried, carried, keep=stale), 2, "bound to another render", hard=0))
@@ -1885,6 +2012,28 @@ def _cases_cli(fx, tool):
     check("cli/broken-stdout-exit-2", (child.returncode, child.stderr),
           (2, "check_brief_carryover: CANNOT_EVALUATE: the summary could not be written to stdout "
               "(BrokenPipeError)\n"))
+    # A usage error with stderr refusing the message: exit 2, not an exception (in process) and not the
+    # interpreter's own exit 120 (as a child, stderr a pipe whose reader is already closed).
+
+    class Refusing(io.StringIO):
+        def write(self, _text):
+            raise BrokenPipeError("injected: the reader is gone")
+
+    def usage_run():
+        try:
+            return run(["--bogus"], io.StringIO(), Refusing())
+        except BrokenPipeError:
+            return "raised BrokenPipeError"
+    check("cli/usage-broken-stderr-exit-2", usage_run(), 2)
+    check("revert/usage-write-guard-off", _without("usage-write-guard", usage_run), "raised BrokenPipeError")
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        child = subprocess.run([sys.executable, "-I", "-B", str(tool), "--bogus"], cwd=str(work),
+                               stdout=subprocess.PIPE, stderr=writer, timeout=120)
+    finally:
+        os.close(writer)
+    check("cli/usage-broken-stderr-exit-2/child", (child.returncode, child.stdout), (2, b""))
     stub = fx.base / "stub"
     stub.mkdir()
     shutil.copyfile(tool, stub / "check_brief_carryover.py")
