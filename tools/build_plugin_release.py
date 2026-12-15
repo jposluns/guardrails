@@ -18,22 +18,57 @@ aiqt-hooks-plugin-<V>.zip, the same <plugin>-plugin-<V> rule, as the maintainer 
 layout (the standard names one plugin per project): each archive has its own SHA256SUMS line and its own
 latest alias. The versioned skill archive is aiqt-skill-<V>.zip for every skill version (skill_archive_name,
 the one spelling this tool and check_artifact_checksums use, with no change of name at 1.1.1);
-tools/gen_skill.py writes it and the 1.1.1 freeze owns its
-/downloads/aiqt-latest.zip 302 line in site/_redirects. That line sits outside the generated block, so this
-tool keeps it byte for byte and never lists the alias in SHA256SUMS.
+tools/gen_skill.py writes the zip. No tool writes its
+/downloads/aiqt-latest.zip /downloads/aiqt-skill-N.zip 302 line in site/_redirects: the maintainer sets that one line by
+hand in RELEASING.md step 3, above the generated block. render_redirects keeps every line outside the block in its
+order and puts the block at the end of the file, so a line set after the block is moved above it in the render and,
+once the record carries the plugin archives, --check reports site/_redirects out of date with the render (exit 1;
+self-test row D9). This tool never lists the alias in SHA256SUMS.
 
 The archive (deterministic_zip). Members are every regular file under the plugin root, sorted by their
 ASCII path relative to that root, so the root sits at the top of the zip (.claude-plugin/plugin.json has no
 prefix directory). Each member has the date 1980-01-01 00:00:00, STORED (no compression, so the bytes never
 depend on the zlib version), create_system 3, mode 0644 and no extra field or comment; there are no
 directory entries. These are the settings gen_skill.render_zip pins for the skill zip, and the self-test
-compares the bytes with gen_skill._contract_zip, the byte-level oracle. The member walk reads with lstat and
-refuses (exit 2, writing nothing) a symlink, a hard link (st_nlink other than 1), a FIFO or other non-regular
-entry, a name that is not ASCII or holds a backslash, a colon or a `..` component, a file that no target in
-.aiqt/gensrc.json covers (a stray such as __pycache__), and any member named marketplace.json (the digest
-cycle guard below). Each file is then opened with O_NOFOLLOW and O_NONBLOCK and refused when fstat does not
-show a regular file, so an entry swapped after the lstat neither follows a link nor blocks on a FIFO. The
-self-test T4 asserts each refusal by its own reason, not by the exit code alone.
+compares the bytes with gen_skill._contract_zip, the byte-level oracle. The member walk runs beneath directory
+handles (collect_members): it judges each entry by fstatat without following it and refuses (exit 2, writing
+nothing) a symlink, a hard link (st_nlink other than 1), a FIFO or other non-regular entry, a name that is not
+ASCII or holds a NUL byte or another control character, a backslash, a colon or a `..` component, a file that no
+target in .aiqt/gensrc.json covers (a stray such as __pycache__), and any member named marketplace.json (the digest
+cycle guard below). Each subdirectory is opened with O_DIRECTORY and O_NOFOLLOW beneath its parent's handle, and
+each file with O_NOFOLLOW and O_NONBLOCK beneath its directory's handle and refused when fstat does not show a
+regular file, so an entry swapped after the fstatat neither follows a link nor blocks on a FIFO. The self-test T4
+asserts each refusal by its own reason, not by the exit code alone.
+
+Confinement. Every file this tool opens for reading or writing under the repository root, in every run
+mode, is reached one component at a time beneath the handle of the directory above it (_open_dir, _open_beneath):
+each directory is opened with O_DIRECTORY and O_NOFOLLOW relative to its parent's descriptor and the last component
+with O_NOFOLLOW, so a symlink at any component below the root (site/, site/downloads, a release file, changelog.toml,
+a plugin root or its .claude-plugin, among others) is exit 2 and is never followed out of the repository. --out
+writes the same way beneath the handle of the new directory it creates. The root itself is opened as given and not
+judged. The --out path is made absolute lexically, never resolved through a link: one inside the repository
+is created and written beneath the root's handle, so a symlinked component there is exit 2. So is one whose
+parent directories reach the repository through a symlink (an alias of the root, or a link to site/ or
+site/downloads): the parent is resolved one component and one link hop at a time (never os.path.realpath,
+which followed the repository's own symlinked site/), the first point that reaches the real root maps the rest of the
+path below the root unresolved, and that rest is created and written beneath the root's handle (out_inside_root).
+Any other --out path is the operator's own and is opened as
+given, its last component made with mkdir. Disclosed race: the walk judges each parent component
+by path (os.path.islink, os.readlink) and that verdict decides where the files go, so a link outside the repository
+swapped between the walk and the mkdir of an --out path judged outside can redirect that mkdir and the writes below it
+(write_set opens that directory as given) into the repository; nothing here prevents it.
+A platform without O_DIRECTORY, O_NOFOLLOW and dir_fd support refuses every such
+path (exit 2). Some checks still classify an entry with a path-textual lstat before the open beneath a handle (the
+hooks manifest and its parent directories, the plugin-root components in plugin_root_link_problem, the bridge-root
+walk of preflight leg (e), which also lists directories by path, and skill_dir_problems; site/marketplace.json is
+classified by fstatat beneath the site/ handle instead). That
+lstat decides which finding to report and, for an entry it shows absent or present, whether there is one: an
+absent skills entry (skill_dir_problems) and an absent hooks manifest the gensrc registry does not name
+(bridge_declaration) pass on it alone, and a bridge-root entry it lists is a stray on it alone; none of those
+entries is ever read, and every byte of the repository's release inputs and outputs this tool
+reads or writes goes through a handle. Outside that scope: Python's import of tools/gen_skill
+(--check and --self-test), its imports of tools/_gen_common and tools/_plugin_release_model at startup in every
+mode and the self-test's reads of its sibling tools' sources go by path.
 
 Identity and dependency gate, read from the plugin.json inside each built archive (never from disk): name
 equals the marketplace entry name and the plugin directory name; version equals the release version <V> and
@@ -45,6 +80,32 @@ Skill placement, read from the same built archives: only the skill plugin aiqt (
 member under skills/. The hooks plugin declares a dependency on it instead of carrying a copy, and plugin skills
 are namespaced, so a skills/ member in any other archive would load the chat skill twice: refused (exit 2, T15).
 
+Bridge plugins and the preflight. The hooks manifest's optional [bridge] table (plugins = [<name>, ...]) declares
+the bridge plugins (bridge_declaration; parse_bridge is the one parser, which gen_hooks load_manifest also calls). An
+absent table, or a tree with no hooks manifest whose gensrc registry names none as a source (a source equal to it
+or a directory source ending in / above it), declares none; a hooks manifest the registry names that is missing, a
+registry entry whose sources is not an array of strings, one that is not a regular file by lstat (a symlink,
+dangling or not, a directory or a FIFO), a directory above it that lstat shows is not a directory (a symlink or a
+file), a top-level key gen_hooks load_manifest does not accept (a misspelled [bridges] is never read as no table), a
+malformed table, a table naming the skill plugin or the enforcement plugin (the [plugin] name) as a bridge, or a
+declared table with no [plugin] name of gen_hooks' form ([a-z][a-z0-9-]*) is exit 2. tools/gen_hooks.py renders the
+two-plugin marketplace only, so it
+refuses (exit 2) a [bridge] table in the authoring tree rather than render a marketplace this preflight fails.
+Every marketplace plugin is archived, a bridge plugin included: the declaration filters nothing. preflight_problems
+judges each declared bridge plugin: the repository marketplace must list it; from its working-tree plugin.json,
+(leg a) the name equals the marketplace entry name and the directory name, (leg b) its dependencies pass the
+dependency gate with the release version (in a development tree, the build version: the working-tree plugin.json
+version of the first plugin the repository marketplace lists, which --out reads and builds every plugin at; a
+missing one or one that is not X.Y.Z is a finding, so a range or other non-X.Y.Z pin never passes), (leg c) they
+are exactly the enforcement plugin and the skill plugin, (leg d) its version equals the enforcement plugin's
+plugin.json version and the release or build version (an unreadable or malformed plugin.json is exit 2); and
+(leg e) its root must hold exactly .claude-plugin/plugin.json, LICENSE and NOTICE, judged by lstat, any other entry
+being a stray, each of the three a regular file with one link (st_nlink 1, as the member walk requires) that opens
+with O_NOFOLLOW and O_NONBLOCK as a regular file (one that cannot be read or walked is exit 2).
+--check runs it in every state, a development tree included (a finding is exit 1); the default run and --out run
+it before building the release archives and refuse (exit 2, nothing written) on a finding (--out first builds the
+first plugin's archive in memory, only to read the build version from its plugin.json).
+
 The hosted marketplace (render_catalog) copies the repository marketplace, key order kept, and replaces only
 each plugin entry's source with {"source": "archive", "url": "https://aiqt.ai/downloads/<plugin>-plugin-
 <V>.zip", "sha256": "<64 lowercase hex>"}. The URL prefix is the literal SITE_ORIGIN, never the
@@ -53,18 +114,24 @@ from the release record (changelog.toml [release.artifacts] for <V>), never type
 working tree alone; the check also compares it with the archive bytes. The spelling of the archive source
 discriminator key is undocumented in the consumer facts (plan U1).
 
-Digest cycle. The archives are built first; the maintainer records their digests in changelog.toml
-(RELEASING.md step 2); a second run renders the marketplace, SHA256SUMS and the alias block from that
+Digest cycle. The archives are built first; the maintainer computes their digests (RELEASING.md step 2) and
+records them in changelog.toml (step 3); a second run renders the marketplace, SHA256SUMS and the alias block from that
 record. The marketplace sits outside every plugin root and no member may be named marketplace.json, so no
 file holds a hash of something that holds it (self-test T9).
 
-Lifecycle. The release files are a frozen record, written at the cut and never rebuilt after it.
+Lifecycle. The release files are written at the cut, and a rerun rewrites a recorded archive only with identical bytes.
   VERSION X.Y.Z-dev, or below PACKAGING_FIRST_VERSION: the default run writes nothing (NOT APPLICABLE).
   VERSION X.Y.Z at or above PACKAGING_FIRST_VERSION (from the freeze to the reopening): the default run
   writes the archives, refusing (exit 2) bytes that differ from a digest already recorded for <V>; once the
-  record carries both archive digests it also writes the marketplace, SHA256SUMS and the alias block.
-  Every write goes through one write set (write_set): each file is first written to an exclusive temporary
-  beside it, then all are renamed into place. A write error (an OSError: a stale temporary, a full disk) is
+  record carries every plugin archive digest it also writes the marketplace, SHA256SUMS and the alias block.
+  Every write goes through one write set (write_set): each directory is opened beneath the handle of the one
+  above it (a symlinked or non-directory site/ or site/downloads is exit 2 before any temporary exists), each file
+  is first written to an exclusive temporary beside it beneath its directory's handle, its earlier bytes are read
+  beneath the same handle (a symlink or a non-regular file there is refused, exit 2, and rolled back), then all
+  are renamed into place beneath the handle. --check and the next default run read each release file back through
+  the MAX_READ_BYTES bound, so an archive (in every mode that builds one, --check and --out included) or another
+  output larger than that bound (the hosted marketplace included: --out judges every rendered output before it
+  makes its directory) is exit 2 before anything is written (size_problem, row D11). A write error (an OSError: a stale temporary, a full disk) is
   exit 2 and the rollback is attempted, not guaranteed: every temporary this run created is removed, and
   each file already renamed into place is removed when it did not exist before, or else gets its earlier
   bytes back through a second write (its earlier bytes only; its inode, mode and times are not kept). A
@@ -72,16 +139,105 @@ Lifecycle. The release files are a frozen record, written at the cut and never r
   write, a removal or a temporary's removal itself fails, the rollback is incomplete: the error names each
   such file, that file may hold this run's bytes or a truncated copy of its earlier bytes, and the set on
   disk may be partial. Only an OSError starts the rollback; a run killed or interrupted during the renames
-  rolls nothing back and can leave a partial set and its temporaries.
+  rolls nothing back and can leave a partial set and its temporaries. An --out run that fails after making its
+  directory removes that directory again when it is empty, and otherwise names it for removal (row D11 (e)); one
+  removed before the close of its parent's descriptor failed is named as removed, with that close error.
+  What each run reads, and where it fails closed (exit 2) on an unreadable or malformed input. Each input below is
+  read beneath directory handles (Confinement above), so a symlink at any of its components is exit 2 too.
+  - The default run on an X.Y.Z-dev VERSION, or one below PACKAGING_FIRST_VERSION, reads VERSION only (an
+    unreadable or malformed VERSION is exit 2) and then exits 0 writing nothing: it reads no manifest, registry or
+    changelog.toml, so it judges none of them.
+  - The default run in the release state, --check in every state and --out read the repository marketplace and
+    refuse a plugin source that is not ./ and then non-empty components, none `.` or `..`, holding no NUL byte or
+    other control character (parse_repo_marketplace, name_problem), and a plugin root with a symlink at any
+    component (load_repo_marketplace); and they read the gensrc registry whether or not the hooks manifest exists
+    and refuse one that cannot be read or is malformed (load_gensrc: a kind outside GENSRC_KINDS, a file or tree
+    target of any kind (block included) or a sources entry that does not name a path inside the
+    repository, a tree target without a trailing / or a file or block target with one, and a registry nested
+    too deeply to parse included). Every JSON input (the repository marketplace, the registry, each plugin.json and the
+    hosted marketplace) refuses NaN, Infinity and -Infinity (strict_json), so no non-RFC-8259 constant
+    reaches site/marketplace.json, and refuses an object that repeats a key (strict_json, so a repeated
+    plugins or source key is never read as whichever came last).
+  - The default run in the release state and --check read changelog.toml and refuse a [[release]] whose version is
+    missing or not X.Y.Z, or whose version an earlier [[release]] already has (parse_releases), and a
+    recorded plugin archive of a release's own version whose value is
+    not sha256 and 64 lowercase hex (recorded_archives). --out reads neither VERSION nor changelog.toml.
+  - A recorded skill zip value other than sha256 and 64 lowercase hex is refused (recorded_archives, and
+    sums_entries, so it is never written into SHA256SUMS) for the release's own versioned skill zip in every armed
+    release at or above PACKAGING_FIRST_VERSION: by --check in every state and by the default run in the release
+    state (an X.Y.Z-dev default run reads no changelog.toml, above).
+  Every run that builds archives, and --check on a development tree when the build version can be told, also
+  passes each repository marketplace entry's own dependencies through the dependency gate
+  (marketplace_entry_problems), since render_catalog copies them into the hosted marketplace: a range there is
+  exit 2 at the build and exit 1 under --check on a development tree (when the build version cannot be told,
+  dev_build_problems skips that gate for every plugin, as below). In every armed release at or above PACKAGING_FIRST_VERSION (recorded_archives reads no
+  release below it), a plugin archive key under site/downloads/ that names another version is exit 2, and so is
+  a versioned skill zip key under site/downloads/ that is not the release's own aiqt-skill-X.Y.Z.zip (another
+  version's in either spelling, or the earlier spelling aiqt-X.Y.Z.zip of its own); a key outside
+  site/downloads/ is not judged here (check_artifact_checksums A1 refuses it, exit 2, in the latest armed release
+  only: armed passes that release's table alone to validate_table).
+  --check on a development tree, which builds no archive, runs the identity and dependency gates on every plugin's
+  working-tree plugin.json at the build version (dev_build_problems), so it reports --out's identity and dependency
+  refusals (T5, T6) whether or not a [bridge] table is declared (exit 1), but not the member-walk refusals (T4, T9)
+  or the archive size bound (D11), which --out can still raise after a clean development check; when the build
+  version cannot be told (plugin 0's plugin.json missing or its version not X.Y.Z) that is itself the finding
+  (exit 1) and none of those T5/T6 gates runs for any plugin
+  (the name, directory and dependency-shape checks included), a later plugin's missing plugin.json still being
+  named, while the bridge preflight still judges each declared bridge plugin (preflight_problems); a plugin.json that is a symlink or is reached through a symlinked
+  plugin root or .claude-plugin is exit 2 there, as --out refuses it, and stays exit 2 when the build version
+  cannot be told. --check opens site/downloads/SHA256SUMS beneath the handles in every state, so a
+  symlinked or non-regular one is exit 2 on a development tree too, and so is every plugin
+  archive listed in site/downloads or recorded by an armed release, an earlier retained one included, and
+  site/_redirects, whose generated alias block's structure is judged in every state (a symlinked, non-UTF-8 or
+  malformed one, that is two begin or two end markers, unpaired markers or an end before its begin, and one holding
+  a carriage return, a NUL byte or another control character but tab and LF, is exit 2; a missing site/_redirects,
+  or one with no generated block, passes this structure check). Before VERSION's own record carries its plugin
+  archives, and only when newest_hosted_release names a release whose record carries at least one plugin archive
+  (recorded_plugins not empty), the block's rules must be that release's 302 aliases compared as sorted lists (rule
+  order is not judged, but a repeated rule is an extra rule; a missing block is a finding), else exit 1, redirect_block_problems, and SHA256SUMS must equal the
+  render from that release's record, so a deleted or corrupted one is exit 1. When newest_hosted_release is None
+  neither is compared; when it names a release whose table records no plugin archive neither is compared either,
+  and that state is exit 1 through the hosted marketplace checks below instead (a missing site/marketplace.json, a
+  T7 finding, or the T8 finding for that release). Once VERSION's own record carries its plugin archives, the
+  hosted marketplace, SHA256SUMS and site/_redirects must equal the render from that record (derived_files; a
+  missing one is exit 1 under --check, and the default run refuses a missing site/_redirects, exit 2).
+  Before VERSION's own record carries its plugin archives
+  (a development tree or the step 1 freeze), --check also applies N4 (hosted_entry_problems) to the hosted
+  marketplace once T7 accepts the release it names: the hosted marketplace needs a non-empty string name and lists
+  no plugin twice, and each hosted entry needs a plugin name, a version (when
+  present) equal to that release, and dependencies (when present) with no range, foreign marketplace or unknown
+  plugin (exit 1).
   --check, in every state: an archive on disk that no armed release records (and that is not the current
-  release's) is an orphan (exit 1); a recorded archive missing on disk is drift (exit 1); every archive on
+  release's) is an orphan (exit 1); a recorded archive missing on disk is drift (exit 1); a recorded archive on
+  disk whose bytes do not hash to the digest its release records, an earlier retained one included, is drift
+  (exit 1, retained_digest_problems); every archive on
   disk or recorded must be in the ownership [checkout] binary list and in check_portability BINARY_ALLOW
-  (both read statically: tomllib, and ast without importing the gate) (exit 1); the hosted marketplace on
+  (both read statically: tomllib, and ast without importing the gate) (exit 1); a missing site/marketplace.json is
+  a finding (exit 1) once a release records plugin archives or newest_hosted_release is not None, and is not
+  judged before that (no T7 runs then); the hosted marketplace on
   disk must name archive sources of its release with the recorded digests, equal to the archive bytes
-  (exit 1); an entry named skills at the root of any plugin other than the skill plugin (skill_dir_problems,
+  (exit 1), and when that release is not VERSION its plugins are the ones its own record carries
+  (recorded_plugins, C3'), so a repository marketplace that moved on after the cut is not held against an
+  earlier release (a record carrying no plugin archive is a T8 finding); until VERSION's own record carries its
+  plugin archives the hosted marketplace must name the newest packaging release other than VERSION that has a
+  [release.artifacts] table, or the newest that records plugin archives when that is newer (newest_hosted_release:
+  a packaging release always records its plugin archives, so one that records none is not skipped; when VERSION's
+  own table records some but not all of its plugin archives, that newest is VERSION itself, and in the release
+  state the incomplete table is also its own finding, exit 1), so one left at
+  or rolled back to an older retained release is a T7 finding (exit 1), as is one that names no single release
+  version (these two T7 findings arise only before VERSION's own record carries its plugin archives; after that the
+  hosted marketplace is judged against VERSION and byte-compared with the render instead, while the T7 source
+  checks of catalog_source_problems, each plugin source an https archive object of the judged release with a
+  well-formed digest, run in every state once neither of those two findings holds); a site/marketplace.json that
+  lstat shows is
+  not a regular file (a symlink, dangling or not, a directory or a FIFO) or that cannot be examined or read is
+  exit 2, never read as absent, and so is a plugin archive of its own release that a record carries with a value
+  other than sha256 and 64 lowercase hex (check_artifact_checksums R2 refuses the same);
+  an entry named skills at the root of any plugin other than the skill plugin (skill_dir_problems,
   T15), which --out refuses, is a finding (exit 1); the versioned skill archive name must be one name across
   its producers and RELEASING.md (skill_name_problems, S0): gen_skill.versioned_zip_basename, skill_archive_name
-  and the N form of RELEASING.md step 2's four-file sha256sum command must agree at PACKAGING_FIRST_VERSION and
+  and the N form of RELEASING.md step 2's four-file sha256sum command (matched whole, the hooks plugin archive
+  included, and only inside step 2, which must end at the step 3 marker) must agree at PACKAGING_FIRST_VERSION and
   at a release VERSION, RELEASING.md must not spell a bare placeholder name (aiqt-<old>.zip and the like), and
   its checklist section must name no bare skill zip (aiqt-<x>.zip with x a placeholder, N or a version) (exit 1; an
   unreadable RELEASING.md is exit 2). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
@@ -111,7 +267,7 @@ Not implemented here (stated, not guessed), and this is the one place each resid
 
   build_plugin_release.py              write the release files for the current release (release state only)
   build_plugin_release.py --check      verify the release files (exit 1 on drift)
-  build_plugin_release.py --out DIR    build both archives, marketplace.json and SHA256SUMS into a new
+  build_plugin_release.py --out DIR    build every plugin archive, marketplace.json and SHA256SUMS into a new
                                        directory DIR at the plugins' own version (any state; pre-cut checks)
   build_plugin_release.py --self-test  temp-root fixtures; an unavailable temp directory is a NOT RUN failure
 
@@ -133,7 +289,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
     os._exit(2)
 
 import ast
-import hashlib
+import errno
 import io
 import json
 import os
@@ -146,68 +302,68 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _gen_common import repo_root, load_toml  # noqa: E402
 
-# The first pack release that ships the plugin archives; equal to gen_skill.PACK_ALIGN_FIRST_VERSION (the
-# self-test pins the two together) and to check_artifact_checksums.PACKAGING_FIRST_VERSION.
-PACKAGING_FIRST_VERSION = "1.1.1"
-# The public origin, a literal: the hosted marketplace bytes never depend on the environment (T12).
-SITE_ORIGIN = "https://aiqt.ai"
-DOWNLOADS_PARTS = ("site", "downloads")
-CATALOG_PARTS = ("site", "marketplace.json")
-SUMS_PARTS = ("site", "downloads", "SHA256SUMS")
-REDIRECTS_PARTS = ("site", "_redirects")
-REPO_MARKETPLACE_PARTS = (".claude-plugin", "marketplace.json")
+# The shared names, versions, confined reads, strict JSON, repository-marketplace model, [bridge] parser and
+# release-record parser (split plan component A) come from tools/_plugin_release_model.py; nothing here redefines
+# them. The reads this tool makes through its own handles (collect_members, bridge_declaration, working_manifest,
+# read_catalog_bytes and the write set's _existing_bytes) hold to the same MAX_READ_BYTES bound (_read_bounded,
+# or fstat for the descriptor load_toml reads). CHANGELOG_PARTS and REPO_MARKETPLACE_PARTS are not used here: tools/gen_skill.py reads them through this
+# module (build_plugin_release.CHANGELOG_PARTS), so they stay importable from it. Nor are site_origin, VERSION_PARTS,
+# _PLAIN_VERSION_RE and _TREE_VERSION_RE: tools/selftest_plugin_release_contract.py reads them through this module
+# (its names and grammar rows), so they stay importable from it too.
+from _plugin_release_model import (  # noqa: E402
+    PACKAGING_FIRST_VERSION, SITE_ORIGIN, DOWNLOADS_PARTS, CATALOG_PARTS, SUMS_PARTS, REDIRECTS_PARTS,
+    REPO_MARKETPLACE_PARTS, CHANGELOG_PARTS, VERSION_PARTS, SKILL_PLUGIN_NAME, SKILL_LATEST_NAME, _SEMVER, ARCHIVE_RE,
+    _PLAIN_VERSION_RE, _TREE_VERSION_RE, _PLUGIN_NAME_RE, _DIGEST_RE, BuildError, site_origin, archive_name,
+    latest_name, skill_archive_name, archive_rel, archive_url, version_tuple, sha256_hex, _O_CLOEXEC, _O_DIRECTORY,
+    _O_NOFOLLOW, _FILE_FLAGS, _component_problem, _open_dir,
+    _open_beneath, _read_confined, _open_toml_confined, _read_bytes, release_state, load_repo_marketplace,
+    name_problem, strict_json, parse_repo_marketplace, plugin_roots, parse_bridge, ROLE_SKILL, ROLE_ENFORCEMENT,
+    bridge_reserved, load_releases, parse_releases, parse_archive, recorded_plugins, recorded_archives,
+    MAX_READ_BYTES, _close_fd_propagating, _close_fd_yielding,
+)
+
 GENSRC_PARTS = (".aiqt", "gensrc.json")
 OWNERSHIP_PARTS = (".aiqt", "core", "ownership.toml")
 PORTABILITY_PARTS = ("tools", "check_portability.py")
-CHANGELOG_PARTS = ("changelog.toml",)
-VERSION_PARTS = ("VERSION",)
 RELEASING_PARTS = ("RELEASING.md",)
+# The hooks manifest, whose optional [bridge] table declares the bridge plugins (bridge_plugins; gen_hooks
+# load_manifest parses the same table through parse_bridge, so there is one parser).
+HOOKS_MANIFEST_PARTS = (".aiqt", "core", "hooks", "manifest.toml")
 MANIFEST_MEMBER = ".claude-plugin/plugin.json"
+# Preflight leg (e): a bridge plugin root holds exactly these entries, judged by lstat (no link is followed).
+BRIDGE_ROOT_DIRS = (".claude-plugin",)
+BRIDGE_ROOT_FILES = (MANIFEST_MEMBER, "LICENSE", "NOTICE")
 CYCLE_MEMBER = "marketplace.json"
-# The one plugin whose archive may carry a skills/ member (T15): the skill plugin carries the chat skill, and the
-# hooks plugin depends on it rather than carrying a copy.
-SKILL_PLUGIN_NAME = "aiqt"
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 REDIRECT_BEGIN = "# BEGIN plugin latest aliases (generated by tools/build_plugin_release.py; do not edit)"
 REDIRECT_END = "# END plugin latest aliases"
 
-_SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-_PLAIN_VERSION_RE = re.compile(_SEMVER, re.ASCII)
-_TREE_VERSION_RE = re.compile(r"(" + _SEMVER + r")(-dev)?\n", re.ASCII)
-ARCHIVE_RE = re.compile(r"([a-z0-9][a-z0-9-]*)-plugin-(" + _SEMVER + r")\.zip", re.ASCII)
 _HEX64_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
-_PLUGIN_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
+# The hooks manifest's [plugin] name as gen_hooks load_manifest accepts it (its ID_RE, ^[a-z][a-z0-9-]*$): a bridge
+# declaration names its enforcement plugin by that name, so the builder accepts no wider form than the generator.
+# Each bridge plugin name the declaration lists is held to the same form here (parse_bridge alone also takes a
+# leading digit), as gen_hooks _check_bridge holds it.
+_HOOKS_PLUGIN_NAME_RE = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
+# gen_hooks' RESERVED_NAME_PREFIXES (the fleet distribution standard, section 1): its load_manifest refuses a [plugin]
+# name, and its _check_bridge a bridge plugin name, starting with one, so the builder refuses both too. The self-test
+# pins this tuple to gen_hooks' own (read statically, never imported here).
+RESERVED_NAME_PREFIXES = ("claude-", "anthropic-", "anthropics-", "cc-plugin-")
+# The hooks manifest's top-level keys as gen_hooks load_manifest accepts them; any other key is exit 2 here too, so a
+# misspelled table (such as [bridges]) is never read as "no [bridge] table". The self-test pins it to gen_hooks.
+HOOKS_MANIFEST_KEYS = frozenset({"plugin", "hook", "skill-plugin", "marketplace", "bridge"})
 
-
-class BuildError(Exception):
-    """An input the tool cannot read, parse or accept: reported as exit 2, writing nothing (its subclass
-    WriteSetError instead states what the write set's rollback left)."""
-
-
-def site_origin():
-    return SITE_ORIGIN
-
-
-def archive_name(plugin, version):
-    return "{}-plugin-{}.zip".format(plugin, version)
-
-
-def latest_name(plugin):
-    return "{}-plugin-latest.zip".format(plugin)
-
-
-def skill_archive_name(version):
-    """The versioned skill archive, one spelling for every skill version: aiqt-skill-<V>.zip."""
-    return "aiqt-skill-{}.zip".format(version)
-
-
-# The skill's latest alias (the 1.1.1 freeze writes its 302 line; no bytes of its own, never in SHA256SUMS).
-SKILL_LATEST_NAME = "aiqt-latest.zip"
 
 # The documented skill archive name: RELEASING.md step 2's four-file sha256sum command names it first, in its N
-# form (N the release version), before the instruction file and the two plugin archives.
+# form (N the release version), before the instruction file and the two plugin archives. The whole command is
+# matched, ending at the hooks plugin archive and then a backtick, whitespace or the end of the text, and only
+# inside step 2 (_DOC_STEP2_START up to _DOC_STEP2_END), so a command that drops the hooks archive, or one
+# elsewhere in the document, is no match. A step 2 with no _DOC_STEP2_END after it (the step 3 marker absent,
+# reworded or indented) is a finding of its own, never searched on to the end of the text.
 _DOC_SKILL_ARCHIVE_RE = re.compile(
-    r"sha256sum\s+site/downloads/(\S+)\s+site/downloads/aiqt-instructions\.md\s+site/downloads/aiqt-plugin-N\.zip")
+    r"sha256sum\s+site/downloads/(\S+)\s+site/downloads/aiqt-instructions\.md\s+site/downloads/aiqt-plugin-N\.zip"
+    r"\s+site/downloads/aiqt-hooks-plugin-N\.zip(?=`|\s|$)")
+_DOC_STEP2_START = "2. Compute."
+_DOC_STEP2_END = "\n3. Record."
 # The placeholder spellings of the bare skill zip name, a finding anywhere in RELEASING.md: the producers write
 # aiqt-skill-<V>.zip for every skill version, so the bare aiqt-<placeholder>.zip names no file they write. A name
 # right after a letter, a digit, _, . or - is part of a longer name (other-aiqt-<old>.zip) and is not read.
@@ -232,16 +388,18 @@ def skill_name_problems(root, versions):
     version in `versions` (each at or above PACKAGING_FIRST_VERSION), gen_skill.versioned_zip_basename (which
     names the zip gen_skill.py writes), skill_archive_name (SHA256SUMS, the skill alias line and, through it,
     check_artifact_checksums) and the N form of RELEASING.md step 2's four-file sha256sum command must give one
-    name. A RELEASING.md without that command is a finding too, and so is one that spells a bare placeholder
+    name. A RELEASING.md without that command is a finding too, and so is one whose step 2 has no step 3 marker
+    (_DOC_STEP2_END) after it to end it, one that spells a bare placeholder
     name anywhere (aiqt-<skill version>.zip, aiqt-<old>.zip or aiqt-<new>.zip), one without the checklist section
     (_DOC_CHECKLIST_START up to _DOC_CHECKLIST_END), and one whose checklist section names any bare skill zip
     (_DOC_BARE_SKILL_NAME_RE: aiqt-<placeholder>.zip, aiqt-N.zip or aiqt-<version>.zip, the version X.Y.Z or
-    X.Y.Z-dev). Step 2's command is the first match of _DOC_SKILL_ARCHIVE_RE anywhere in the text, and only its
-    first three file arguments (the skill archive, aiqt-instructions.md and aiqt-plugin-N.zip) are read.
+    X.Y.Z-dev). Step 2's command is the first match of _DOC_SKILL_ARCHIVE_RE inside step 2 (_DOC_STEP2_START up
+    to _DOC_STEP2_END), matched whole up to its fourth file argument aiqt-hooks-plugin-N.zip, and only its first
+    file argument (the skill archive) is compared with the producers.
     Residue, not judged: no aiqt-skill-<x>.zip anywhere in the text is judged, whatever x is (a stale
     aiqt-skill-1.0.9.zip in the checklist passes; only the step 2 name is compared with the producers); an
-    earlier text matching the command shadows the real step 2, whose bare name then goes unread; a fourth file
-    argument missing or other than aiqt-hooks-plugin-N.zip; a name broken across a line or split by a backtick; a
+    earlier text inside step 2 matching the command shadows the real one, whose bare name then goes unread; a
+    name broken across a line or split by a backtick; a
     case variant of the prefix (AIQT-); a bare name right after a letter, a digit, _, . or - (other-aiqt-1.1.1.zip);
     a bare name whose part after aiqt- is no placeholder, N or version (aiqt-X.Y.Z.zip, aiqt-v1.1.1.zip,
     aiqt-1.1.zip); and a bare name outside the checklist section other than the three placeholders. The patterns
@@ -254,11 +412,21 @@ def skill_name_problems(root, versions):
     except UnicodeDecodeError:
         raise BuildError("RELEASING.md is not UTF-8")
     findings = []
-    m = _DOC_SKILL_ARCHIVE_RE.search(text)
+    step2 = text.find(_DOC_STEP2_START)
+    step2_end = text.find(_DOC_STEP2_END, step2 + 1) if step2 != -1 else -1
+    unbounded = step2 != -1 and step2_end == -1
+    if unbounded:
+        # Step 2 has no end without the step 3 marker at a line start (absent, reworded or indented): the search
+        # never runs on to the end of the text, where a command in step 3 or later would pass as step 2's.
+        findings.append("S0 RELEASING.md has {!r} but no step 3 marker {!r} at a line start after it, so step 2's "
+                        "end cannot be found and its four-file sha256sum command cannot be judged".format(
+                            _DOC_STEP2_START, _DOC_STEP2_END.lstrip("\n")))
+    m = _DOC_SKILL_ARCHIVE_RE.search(text, step2, step2_end) if step2 != -1 and not unbounded else None
     template = m.group(1).strip("`") if m is not None else None
-    if template is None or template.count("N") != 1:
+    if not unbounded and (template is None or template.count("N") != 1):
         findings.append("S0 RELEASING.md step 2 gives no four-file sha256sum command naming the skill archive as "
-                        "site/downloads/<name with N>, so the documented skill archive name cannot be compared")
+                        "site/downloads/<name with N>, then the instruction file and the aiqt and aiqt-hooks plugin "
+                        "archives, so the documented skill archive name cannot be compared")
         template = None
     bare_names = set(_DOC_BARE_SKILL_PLACEHOLDER_RE.findall(text))
     start = text.find(_DOC_CHECKLIST_START)
@@ -283,101 +451,74 @@ def skill_name_problems(root, versions):
     return findings
 
 
-def archive_rel(plugin, version):
-    return "/".join(DOWNLOADS_PARTS + (archive_name(plugin, version),))
+def source_problem(source):
+    """Why a gensrc registry source string does not name a path inside the repository, or None: one trailing / marks
+    a directory source; the rest must be non-empty and pass name_problem (ASCII, no backslash or colon, no leading
+    /, no empty, `.` or `..` component)."""
+    body = source[:-1] if source.endswith("/") else source
+    if not body:
+        return "is empty"
+    return name_problem(body)
 
 
-def archive_url(plugin, version):
-    return site_origin() + "/downloads/" + archive_name(plugin, version)
+# The registry entry kinds tools/gen_gensrc.py writes (its KINDS); the self-test pins the two together.
+GENSRC_KINDS = frozenset({"file", "tree", "block"})
 
 
-def version_tuple(text):
-    if not isinstance(text, str) or _PLAIN_VERSION_RE.fullmatch(text) is None:
-        return None
-    return tuple(int(p) for p in text.split("."))
-
-
-def sha256_hex(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-# --- inputs -------------------------------------------------------------------------------------------
-
-def _read_bytes(root, parts, what):
+def load_gensrc(root):
+    """The generated entries of .aiqt/gensrc.json, validated: the one reader gensrc_coverage and
+    hooks_manifest_required share, so every run that reads the registry judges it whole. BuildError (exit 2), never a
+    pass: an unreadable registry (read beneath directory handles, _read_confined: a symlink at any component
+    included); one that is not UTF-8 JSON or nests too deeply to parse (RecursionError); generated not an array of
+    objects; an entry whose kind is not one of GENSRC_KINDS; an entry of any kind (block included) whose target is not
+    a non-empty string naming a path inside the repository (source_problem); a tree target not ending with / or a file
+    or block target ending with /; NaN or Infinity (strict_json); and an entry whose sources is present
+    but not an array of strings, or names a path outside the repository or holds a control character
+    (source_problem)."""
+    raw = _read_bytes(root, GENSRC_PARTS, "the gensrc registry")
     try:
-        return root.joinpath(*parts).read_bytes()
-    except OSError as exc:
-        raise BuildError("cannot read {} ({}): {}".format(what, "/".join(parts), exc))
-
-
-def read_tree_version(root):
-    """(plain X.Y.Z, is_dev) from VERSION; exit 2 on anything else."""
-    raw = _read_bytes(root, VERSION_PARTS, "the pack version")
-    try:
-        text = raw.decode("ascii")
-    except UnicodeDecodeError:
-        raise BuildError("VERSION is not ASCII")
-    m = _TREE_VERSION_RE.fullmatch(text)
-    if m is None:
-        raise BuildError("VERSION {!r} is not X.Y.Z or X.Y.Z-dev followed by one newline".format(text[:40]))
-    return m.group(1), m.group(2) is not None
-
-
-def release_state(root):
-    """The release version when the tree is between the freeze and the reopening of a packaging release,
-    else None (development state, or a pack version below PACKAGING_FIRST_VERSION)."""
-    plain, is_dev = read_tree_version(root)
-    if is_dev or version_tuple(plain) < version_tuple(PACKAGING_FIRST_VERSION):
-        return None
-    return plain
-
-
-def load_repo_marketplace(root):
-    return parse_repo_marketplace(_read_bytes(root, REPO_MARKETPLACE_PARTS, "the repository marketplace"))
-
-
-def parse_repo_marketplace(raw):
-    """The repository marketplace from its bytes (load_repo_marketplace reads them from the tree); raises
-    BuildError on anything it does not accept."""
-    try:
-        mp = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise BuildError("the repository marketplace is not UTF-8 JSON: {}".format(exc))
-    if not isinstance(mp, dict) or not isinstance(mp.get("name"), str) or not mp["name"]:
-        raise BuildError("the repository marketplace has no string name")
-    plugins = mp.get("plugins")
-    if not isinstance(plugins, list) or not plugins:
-        raise BuildError("the repository marketplace lists no plugins")
-    seen = set()
-    for entry in plugins:
-        if not isinstance(entry, dict):
-            raise BuildError("a repository marketplace plugin entry is not an object")
-        name, source = entry.get("name"), entry.get("source")
-        if not isinstance(name, str) or _PLUGIN_NAME_RE.fullmatch(name) is None or name in seen:
-            raise BuildError("plugin entry name {!r} is missing, malformed or repeated".format(name))
-        seen.add(name)
-        if not isinstance(source, str) or not source.startswith("./") or ".." in source.split("/") \
-                or "\\" in source or source.rstrip("/") == ".":
-            raise BuildError("plugin {} source {!r} is not a relative ./ path inside the repository".format(
-                name, source))
-    return mp
-
-
-def plugin_roots(mp):
-    """[(plugin name, repository-relative plugin root)] in marketplace order."""
-    return [(e["name"], e["source"][2:].rstrip("/")) for e in mp["plugins"]]
+        entries = strict_json(raw.decode("utf-8"))["generated"]
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            raise TypeError("generated is not an array of objects")
+        for e in entries:
+            if not isinstance(e.get("kind"), str):
+                raise TypeError("an entry has no string kind (target {!r})".format(e.get("target")))
+            if e["kind"] not in GENSRC_KINDS:
+                raise TypeError("an entry has kind {!r}, not one of {} (target {!r})".format(
+                    e["kind"], ", ".join(sorted(GENSRC_KINDS)), e.get("target")))
+            # A block entry's target is judged as a file or tree target is, although only
+            # file and tree targets feed the coverage; a malformed registry is exit 2 whatever the kind.
+            if not isinstance(e.get("target"), str) or not e["target"]:
+                raise TypeError("a {} entry has no non-empty string target".format(e["kind"]))
+            problem = source_problem(e["target"])
+            if problem is not None:
+                raise TypeError("target {!r} {}; a target names a path inside the repository".format(
+                    e["target"], problem))
+            # A tree target ends with / (is_covered reads only such a prefix) and a file or
+            # block target does not, so neither is accepted and then silently ignored by the coverage.
+            if (e["kind"] == "tree") != e["target"].endswith("/"):
+                raise TypeError("a {} entry has target {!r}; a tree target ends with / and a file or block target "
+                                "does not".format(e["kind"], e["target"]))
+            if "sources" not in e:
+                continue
+            sources = e["sources"]
+            if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+                raise TypeError("the sources of target {!r} is not an array of strings".format(e.get("target")))
+            for s in sources:
+                problem = source_problem(s)
+                if problem is not None:
+                    raise TypeError("source {!r} of target {!r} {}; a source names a path inside the "
+                                    "repository".format(s, e.get("target"), problem))
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise BuildError("the gensrc registry is malformed: {}".format(exc))
+    return entries
 
 
 def gensrc_coverage(root):
-    """(file targets, tree prefixes) of .aiqt/gensrc.json: what counts as a generated, owned file."""
-    raw = _read_bytes(root, GENSRC_PARTS, "the gensrc registry")
-    try:
-        data = json.loads(raw.decode("utf-8"))
-        entries = data["generated"]
-        files = {e["target"] for e in entries if e["kind"] == "file"}
-        trees = tuple(e["target"] for e in entries if e["kind"] == "tree")
-    except (UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
-        raise BuildError("the gensrc registry is malformed: {}".format(exc))
+    """(file targets, tree prefixes) of .aiqt/gensrc.json (load_gensrc): what counts as a generated, owned file."""
+    entries = load_gensrc(root)
+    files = {e["target"] for e in entries if e["kind"] == "file"}
+    trees = tuple(e["target"] for e in entries if e["kind"] == "tree")
     return files, trees
 
 
@@ -387,20 +528,6 @@ def is_covered(repo_rel, coverage):
 
 
 # --- the member walk and the archive -------------------------------------------------------------------
-
-def name_problem(rel):
-    """Why a member name is unsafe, or None."""
-    try:
-        rel.encode("ascii")
-    except UnicodeEncodeError:
-        return "is not ASCII"
-    if "\\" in rel or ":" in rel:
-        return "holds a backslash or a colon"
-    parts = rel.split("/")
-    if rel.startswith("/") or any(p in ("", ".", "..") for p in parts):
-        return "has an empty, `.` or `..` component"
-    return None
-
 
 def member_problem(repo_rel, rel, st, coverage):
     """T4: why an entry may not be an archive member, or None."""
@@ -425,46 +552,61 @@ def cycle_problem(rel):
     return None
 
 
+def _read_bounded(fh, shown):
+    """The bytes of the open regular file fh, held to the confined-read bound of tools/_plugin_release_model.py
+    (MAX_READ_BYTES, by a read that stops one byte past it, so a file that grows after its fstat is refused too). A
+    larger file is OSError (EFBIG), which each caller turns into its own exit 2 (BuildError) or, in the write set,
+    into a refusal and a rollback, so no read through this tool's own handles takes more than _read_confined
+    accepts."""
+    data = fh.read(MAX_READ_BYTES + 1)
+    if len(data) > MAX_READ_BYTES:
+        raise OSError(errno.EFBIG, "it is larger than {} bytes (MAX_READ_BYTES)".format(MAX_READ_BYTES), str(shown))
+    return data
+
+
 def collect_members(root, plugin_rel, coverage):
-    """{member name: bytes} for every regular file under root/plugin_rel. Raises BuildError (exit 2)."""
-    base = root / plugin_rel
+    """{member name: bytes} for every regular file under root/plugin_rel. Raises BuildError (exit 2). The walk runs
+    beneath directory handles: the plugin root is opened component by component (_open_dir, so a linked or
+    non-directory component is refused), each entry is judged by fstatat without following it (member_problem), each
+    subdirectory is opened with O_DIRECTORY and O_NOFOLLOW beneath its parent's handle, and each file with O_NOFOLLOW
+    and O_NONBLOCK beneath its directory's handle, refused unless fstat shows a regular file."""
     try:
-        bst = os.lstat(base)
-    except OSError as exc:
+        bfd = _open_dir(root, tuple(plugin_rel.split("/")))
+    except BuildError as exc:
         raise BuildError("plugin root {} cannot be read: {}".format(plugin_rel, exc))
-    if not stat.S_ISDIR(bst.st_mode):
-        raise BuildError("plugin root {} is not a directory (or is a symlink)".format(plugin_rel))
+    if bfd is None:
+        raise BuildError("plugin root {} cannot be read: it is missing".format(plugin_rel))
     members = {}
-    errors = []
+    dir_flags = os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW | _O_CLOEXEC
 
-    def onerror(exc):
-        errors.append(exc)
+    def walk(dfd, prefix):
+        for name in sorted(os.listdir(dfd)):
+            rel = prefix + name
+            repo_rel = plugin_rel + "/" + rel
+            st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            if stat.S_ISDIR(st.st_mode):
+                sub = os.open(name, dir_flags, dir_fd=dfd)
+                try:
+                    walk(sub, rel + "/")
+                finally:
+                    os.close(sub)
+                continue
+            problem = member_problem(repo_rel, rel, st, coverage) or cycle_problem(rel)
+            if problem:
+                raise BuildError("{} {}; refused, nothing written".format(repo_rel, problem))
+            fd = os.open(name, _FILE_FLAGS, dir_fd=dfd)
+            with os.fdopen(fd, "rb") as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    raise BuildError("{} changed type after its lstat (not a regular file when opened); "
+                                     "refused, nothing written".format(repo_rel))
+                members[rel] = _read_bounded(fh, repo_rel)
 
     try:
-        for dirpath, dirnames, filenames in os.walk(base, onerror=onerror, followlinks=False):
-            for d in list(dirnames):
-                full = Path(dirpath) / d
-                if stat.S_ISLNK(os.lstat(full).st_mode):
-                    filenames.append(d)
-                    dirnames.remove(d)
-            for f in filenames:
-                full = Path(dirpath) / f
-                rel = full.relative_to(base).as_posix()
-                repo_rel = plugin_rel + "/" + rel
-                st = os.lstat(full)
-                problem = member_problem(repo_rel, rel, st, coverage) or cycle_problem(rel)
-                if problem:
-                    raise BuildError("{} {}; refused, nothing written".format(repo_rel, problem))
-                fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                with os.fdopen(fd, "rb") as fh:
-                    if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-                        raise BuildError("{} changed type after its lstat (not a regular file when opened); "
-                                         "refused, nothing written".format(repo_rel))
-                    members[rel] = fh.read()
+        walk(bfd, "")
     except OSError as exc:
         raise BuildError("cannot read plugin root {}: {}".format(plugin_rel, exc))
-    if errors:
-        raise BuildError("cannot walk plugin root {}: {}".format(plugin_rel, errors[0]))
+    finally:
+        os.close(bfd)
     if MANIFEST_MEMBER not in members:
         raise BuildError("plugin root {} has no {}".format(plugin_rel, MANIFEST_MEMBER))
     return members
@@ -491,8 +633,8 @@ def build_archive(root, plugin_rel, coverage):
 def manifest_from_archive(blob, plugin):
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as zf:
-            data = json.loads(zf.read(MANIFEST_MEMBER).decode("utf-8"))
-    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, ValueError) as exc:
+            data = strict_json(zf.read(MANIFEST_MEMBER).decode("utf-8"))
+    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise BuildError("plugin {}: {} cannot be read from the built archive: {}".format(
             plugin, MANIFEST_MEMBER, exc))
     if not isinstance(data, dict):
@@ -517,30 +659,48 @@ def identity_problems(manifest, entry, plugin_rel, version):
 
 
 def dependency_problems(manifest, plugin, mp_name, plugin_names, version):
-    """T6: each dependency names another plugin of this marketplace, pinned to nothing but <V>."""
-    deps = manifest.get("dependencies")
-    if deps is None:
+    """T6: each dependency names another plugin of this marketplace, pinned to nothing but <V>. The
+    dependencies key is judged by presence, as its object keys are, so an explicit JSON null
+    is "not an array" (refused) instead of being read as an absent key. A plugin named by
+    two entries (in any of the three forms) is refused, so a repeat never passes, and preflight leg (c) can no longer
+    be met by the skill plugin named twice when the [plugin] name is the skill plugin."""
+    if "dependencies" not in manifest:
         return []
+    deps = manifest["dependencies"]
     if not isinstance(deps, list):
         return ["plugin {}: dependencies is not an array".format(plugin)]
     out = []
+    seen = set()
     for dep in deps:
         name, market, want = None, None, None
+        has_market = has_want = False
         if isinstance(dep, str):
-            name, _sep, market = dep.partition("@")
-            market = market or None
+            name, sep, market = dep.partition("@")
+            if sep and not market:
+                # A trailing @ names an empty marketplace; it is not the bare "<name>" form.
+                out.append("plugin {}: dependency {!r} names an empty marketplace after @".format(plugin, dep))
+                continue
+            market = market if sep else None
+            has_market = bool(sep)
         elif isinstance(dep, dict) and set(dep) <= {"name", "marketplace", "version"}:
             name, market, want = dep.get("name"), dep.get("marketplace"), dep.get("version")
+            # A key that is present is judged whatever its value, so an explicit JSON null
+            # marketplace or version is refused instead of being read as an absent key.
+            has_market, has_want = "marketplace" in dep, "version" in dep
         else:
             out.append("plugin {}: dependency {!r} has an unknown shape".format(plugin, dep))
             continue
+        if isinstance(name, str) and name in seen:
+            out.append("plugin {}: dependency {!r} names plugin {!r} more than once".format(plugin, dep, name))
+        if isinstance(name, str):
+            seen.add(name)
         if name not in plugin_names or name == plugin:
             out.append("plugin {}: dependency {!r} names no other plugin of marketplace {}".format(
                 plugin, dep, mp_name))
-        if market is not None and market != mp_name:
+        if has_market and market != mp_name:
             out.append("plugin {}: dependency {!r} names marketplace {!r}, which escapes the release pin".format(
                 plugin, dep, market))
-        if want is not None and want != version:
+        if has_want and (version is None or want != version):
             out.append("plugin {}: dependency {!r} carries version {!r}; only absent or exactly {} is accepted "
                        "until the range grammar is settled (U4)".format(plugin, dep, want, version))
     return out
@@ -587,17 +747,457 @@ def skill_dir_problems(root, mp):
     return out
 
 
+def hooks_manifest_required(root):
+    """True when the gensrc registry (.aiqt/gensrc.json) names the hooks manifest as a source of a generated file:
+    the tree authors its hooks from that manifest, so the preflight needs it and its absence is never read as "no
+    [bridge] table". A source names it when it equals the manifest path or is a directory source (ending in /) above
+    it; an entry with no sources key names nothing. An unreadable or malformed registry (load_gensrc: an entry's
+    sources that is present but not an array of repository-relative path strings included) is BuildError (exit 2):
+    whether the manifest is needed cannot then be told, so the caller fails closed."""
+    rel = "/".join(HOOKS_MANIFEST_PARTS)
+    return any(s == rel or (s.endswith("/") and rel.startswith(s))
+               for e in load_gensrc(root) for s in e.get("sources", ()))
+
+
+def bridge_declaration(root):
+    """(bridge plugins, enforcement plugin name) from the hooks manifest: the [bridge] table's plugins (parse_bridge,
+    sorted) and the [plugin] name, the enforcement plugin each bridge plugin depends on (preflight legs (c) and
+    (d)). ((), None) when the table is absent, or when lstat shows no hooks manifest and the gensrc registry names
+    none as a source (hooks_manifest_required: a fixture or adopter tree that authors no hooks). Fail-closed
+    (BuildError, exit 2), never read as "no bridge declared": a manifest the registry names that is missing; an
+    entry there that lstat shows is not a regular file (a symlink, dangling or not, a directory or a FIFO); a file
+    that changed type before it was opened (O_NOFOLLOW and O_NONBLOCK, then fstat); a directory above it (.aiqt,
+    .aiqt/core, .aiqt/core/hooks) that lstat shows is not a directory (a symlink or a file), so no link above the
+    manifest is followed; an unreadable or malformed manifest or table; a top-level key outside HOOKS_MANIFEST_KEYS;
+    a declared table with no [plugin] name of gen_hooks' form ([a-z][a-z0-9-]*), or with a bridge plugin name not of
+    that form; and a [plugin] or bridge plugin name starting with one of RESERVED_NAME_PREFIXES. The gensrc registry
+    is read and judged first on every run (hooks_manifest_required, load_gensrc), whether or not the hooks manifest
+    exists, so an unreadable or malformed registry is exit 2 on a development tree too. The root itself is not
+    judged."""
+    path = root.joinpath(*HOOKS_MANIFEST_PARTS)
+    rel = "/".join(HOOKS_MANIFEST_PARTS)
+    required = hooks_manifest_required(root)
+    missing = False
+    for depth in range(1, len(HOOKS_MANIFEST_PARTS)):
+        parent = root.joinpath(*HOOKS_MANIFEST_PARTS[:depth])
+        try:
+            pst = os.lstat(parent)
+        except FileNotFoundError:
+            missing = True
+            break
+        except OSError as exc:
+            raise BuildError("{} cannot be examined: {}".format("/".join(HOOKS_MANIFEST_PARTS[:depth]), exc))
+        if not stat.S_ISDIR(pst.st_mode):
+            raise BuildError("{} is not a directory (a symlink or a file); the preflight reads the hooks manifest only "
+                             "through real directories, never through a link".format(
+                                 "/".join(HOOKS_MANIFEST_PARTS[:depth])))
+    st = None
+    if not missing:
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            missing = True
+        except OSError as exc:
+            raise BuildError("{} cannot be examined: {}".format(rel, exc))
+    if missing:
+        if required:
+            raise BuildError("{} is missing, but .aiqt/gensrc.json names it as a source, so this tree authors its "
+                             "hooks from it and the preflight needs it; a missing hooks manifest is never read as "
+                             "no [bridge] table".format(rel))
+        return (), None
+    if not stat.S_ISREG(st.st_mode):
+        raise BuildError("{} is not a regular file (a symlink, dangling or not, a directory or a FIFO); the preflight "
+                         "reads the hooks manifest only as a regular file, never through a link".format(rel))
+    try:
+        fd = _open_beneath(root, HOOKS_MANIFEST_PARTS)
+    except (BuildError, OSError) as exc:
+        raise BuildError("cannot read {}: {}".format(rel, exc))
+    try:
+        fst = os.fstat(fd)
+        regular = stat.S_ISREG(fst.st_mode)
+    except OSError as exc:
+        _close_fd_yielding(fd)                    # P1, #378: a close error never replaces the OSError handled here
+        raise BuildError("cannot read {}: {}".format(rel, exc))
+    except BaseException:
+        _close_fd_yielding(fd)                    # P1, #378: closed once, and the exception in flight propagates
+        raise
+    if not regular:
+        _close_fd_propagating(fd)
+        raise BuildError("{} changed type after its lstat (not a regular file when opened)".format(rel))
+    if fst.st_size > MAX_READ_BYTES:
+        # The confined-read bound, judged by fstat since load_toml reads the descriptor itself (as
+        # _open_toml_confined does).
+        _close_fd_propagating(fd)
+        raise BuildError("cannot read {}: it is larger than {} bytes (MAX_READ_BYTES)".format(rel, MAX_READ_BYTES))
+    try:
+        # load_toml opens the descriptor (open() takes an int) and closes it when it is done.
+        data = load_toml(fd)
+    except OSError as exc:
+        raise BuildError("cannot read {}: {}".format(rel, exc))
+    except ValueError as exc:
+        raise BuildError("{} is not valid TOML: {}".format(rel, exc))
+    extra = set(data) - HOOKS_MANIFEST_KEYS
+    if extra:
+        raise BuildError("{}: unknown top-level key(s): {}; gen_hooks load_manifest refuses them, and a misspelled "
+                         "table is never read as no [bridge] table".format(rel, ", ".join(sorted(extra))))
+    if "bridge" not in data:
+        return (), None
+    try:
+        bridges = parse_bridge(data["bridge"], bridge_reserved(data))
+    except BuildError as exc:
+        raise BuildError("{}: {}".format(rel, exc))
+    plugin = data.get("plugin")
+    enforcement = plugin.get("name") if isinstance(plugin, dict) else None
+    if not isinstance(enforcement, str) or _HOOKS_PLUGIN_NAME_RE.fullmatch(enforcement) is None:
+        raise BuildError("{}: a [bridge] table needs a [plugin] name of the form [a-z][a-z0-9-]* (gen_hooks' own), the "
+                         "enforcement plugin a bridge plugin depends on (got {!r})".format(rel, enforcement))
+    for name in bridges:
+        if _HOOKS_PLUGIN_NAME_RE.fullmatch(name) is None:
+            raise BuildError("{}: [bridge] plugins entry {!r} is not of the form [a-z][a-z0-9-]* (gen_hooks' own "
+                             "plugin name form)".format(rel, name))
+    for role, name in [("[plugin]", enforcement)] + [("[bridge] plugins entry", n) for n in bridges]:
+        prefix = next((p for p in RESERVED_NAME_PREFIXES if name.startswith(p)), None)
+        if prefix is not None:
+            raise BuildError("{}: {} name {!r} must not start with {!r} (a reserved prefix gen_hooks refuses)".format(
+                rel, role, name, prefix))
+    return bridges, enforcement
+
+
+def bridge_plugins(root):
+    """The bridge plugins the hooks manifest's [bridge] table declares (bridge_declaration), sorted; () when the
+    table is absent, or when the tree has no hooks manifest. No plugin is filtered by it: every marketplace plugin
+    is archived, the bridge included (Q17 A); the declaration only selects the roots the preflight judges."""
+    return bridge_declaration(root)[0]
+
+
+def _lstat_tree(base):
+    """{path relative to base: lstat result} of every entry under the directory base; a directory is descended
+    only when lstat shows a directory, so no link is followed."""
+    found = {}
+    pending = [""]
+    while pending:
+        sub = pending.pop()
+        here = base / sub if sub else base
+        for name in sorted(os.listdir(here)):
+            rel = sub + "/" + name if sub else name
+            st = os.lstat(here / name)
+            found[rel] = st
+            if stat.S_ISDIR(st.st_mode):
+                pending.append(rel)
+    return found
+
+
+def _opens_regular(root, parts):
+    """True when root/parts opens beneath directory handles (_open_beneath: O_NOFOLLOW and O_NONBLOCK, so no link at
+    any component is followed and no FIFO blocks) and fstat shows a regular file; False when it changed type since its
+    lstat. An open or fstat that fails, a missing file and a linked component are BuildError (exit 2): an unreadable
+    file is never read as present and fine."""
+    path = root.joinpath(*parts)
+    try:
+        fd = _open_beneath(root, parts)
+    except (BuildError, OSError) as exc:
+        raise BuildError("cannot read {}: {}".format(path, exc))
+    try:
+        return stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError as exc:
+        raise BuildError("cannot read {}: {}".format(path, exc))
+    finally:
+        os.close(fd)
+
+
+def bridge_root_problems(root, name, rel):
+    """Preflight leg (e) for one bridge plugin: its root holds exactly .claude-plugin/plugin.json, LICENSE and
+    NOTICE (BRIDGE_ROOT_FILES) under the one directory .claude-plugin; any other entry is a stray, and a missing
+    one, a non-regular one by lstat, a hard link (st_nlink other than 1, which the member walk refuses) and one that
+    fstat does not show as a regular file once opened is named. A root that is absent is named; a root or file that
+    cannot be examined, walked or opened is BuildError (exit 2), never a pass."""
+    where = "preflight (e) bridge plugin {}".format(name)
+    try:
+        bst = os.lstat(root / rel)
+    except FileNotFoundError:
+        return ["{}: plugin root {} is missing".format(where, rel)]
+    except OSError as exc:
+        raise BuildError("{}: plugin root {} cannot be examined ({})".format(where, rel, exc))
+    if not stat.S_ISDIR(bst.st_mode):
+        return ["{}: plugin root {} is not a directory (or is a symlink)".format(where, rel)]
+    try:
+        found = _lstat_tree(root / rel)
+    except OSError as exc:
+        raise BuildError("{}: plugin root {} cannot be walked ({})".format(where, rel, exc))
+    rule = "a bridge plugin root holds exactly {}".format(", ".join(BRIDGE_ROOT_FILES))
+    out = []
+    for entry in sorted(found):
+        mode = found[entry].st_mode
+        if entry in BRIDGE_ROOT_DIRS:
+            if not stat.S_ISDIR(mode):
+                out.append("{}: {}/{} is not a directory (or is a symlink); {}".format(where, rel, entry, rule))
+        elif entry in BRIDGE_ROOT_FILES:
+            if not stat.S_ISREG(mode):
+                out.append("{}: {}/{} is not a regular file (or is a symlink); {}".format(where, rel, entry, rule))
+            elif found[entry].st_nlink != 1:
+                out.append("{}: {}/{} is a hard link (st_nlink {}); {}".format(
+                    where, rel, entry, found[entry].st_nlink, rule))
+            elif not _opens_regular(root, tuple(rel.split("/")) + tuple(entry.split("/"))):
+                out.append("{}: {}/{} changed type after its lstat (not a regular file when opened); {}".format(
+                    where, rel, entry, rule))
+        else:
+            out.append("{}: {}/{} is a stray; {}".format(where, rel, entry, rule))
+    for entry in BRIDGE_ROOT_FILES:
+        if entry not in found:
+            out.append("{}: {}/{} is missing; {}".format(where, rel, entry, rule))
+    return out
+
+
+def working_manifest(root, rel):
+    """The plugin.json of the plugin root rel as the working tree holds it (never an archive), or None when the plugin
+    root, its .claude-plugin directory or a regular plugin.json is missing (fstatat without following; leg (e) names
+    that for a bridge root); a plugin.json that is a symlink is BuildError (exit 2). The directories are opened beneath directory handles (_open_dir), so a symlink at the
+    plugin root, at .claude-plugin or above is BuildError (exit 2), never followed out of the repository; plugin.json
+    is opened beneath the .claude-plugin handle with O_NOFOLLOW and O_NONBLOCK and refused when fstat does not show a
+    regular file. Unreadable, not UTF-8 JSON (or nested too deeply to parse) or not an object is BuildError (exit 2)."""
+    shown = "{}/{}".format(rel, MANIFEST_MEMBER)
+    parts = tuple(rel.split("/")) + tuple(MANIFEST_MEMBER.split("/"))
+    try:
+        dfd = _open_dir(root, parts[:-1])
+    except BuildError as exc:
+        raise BuildError("{} cannot be examined: {}".format(shown, exc))
+    if dfd is None:
+        return None
+    try:
+        try:
+            st = os.stat(parts[-1], dir_fd=dfd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise BuildError("{} cannot be examined: {}".format(shown, exc))
+        if stat.S_ISLNK(st.st_mode):
+            # A symlinked plugin.json is exit 2, as --out refuses it (T4), never a missing
+            # file (exit 1).
+            raise BuildError("{} is a symlink; a plugin.json is never read through a link".format(shown))
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        try:
+            fd = os.open(parts[-1], _FILE_FLAGS, dir_fd=dfd)
+            with os.fdopen(fd, "rb") as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    raise BuildError("{} changed type after its lstat (not a regular file when opened)".format(shown))
+                raw = _read_bounded(fh, shown)
+        except OSError as exc:
+            raise BuildError("{} cannot be read: {}".format(shown, exc))
+    finally:
+        os.close(dfd)
+    try:
+        data = strict_json(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise BuildError("{} is not UTF-8 JSON: {}".format(shown, exc))
+    if not isinstance(data, dict):
+        raise BuildError("{} is not an object".format(shown))
+    return data
+
+
+def _dependency_names(deps):
+    """The plugin names a dependencies value names, sorted by repr (None for a shape with no name), or None when
+    deps is present and not an array; leg (c) compares them as a multiset, so a repeat is a difference."""
+    if deps is None:
+        return []
+    if not isinstance(deps, list):
+        return None
+    names = []
+    for dep in deps:
+        if isinstance(dep, str):
+            names.append(dep.partition("@")[0])
+        elif isinstance(dep, dict):
+            names.append(dep.get("name"))
+        else:
+            names.append(None)
+    return sorted(names, key=repr)
+
+
+def bridge_manifest_problems(root, mp, name, rel, version, enforcement, basis="the release version"):
+    """Preflight legs (a) to (d) for one bridge plugin listed at rel, read from its working-tree plugin.json (never
+    from an archive): (a) the plugin.json name equals the marketplace entry name and the directory name; (b)
+    dependency_problems against every marketplace plugin, with version (the release version, or in a development
+    tree the build version preflight_problems passes, basis naming which; None when that cannot be told, so every
+    pinned dependency is then a finding); (c) the dependencies are exactly the enforcement plugin and the skill
+    plugin; (d) the version equals the enforcement plugin's working-tree plugin.json version, and version when that
+    is not None. A missing or non-regular plugin.json gives nothing here (leg (e) names it)."""
+    manifest = working_manifest(root, rel)
+    if manifest is None:
+        return []
+    roots = dict(plugin_roots(mp))
+    out = []
+    directory = rel.split("/")[-1]
+    if manifest.get("name") != name or directory != name:
+        out.append("preflight (a) bridge plugin {}: plugin.json name {!r} and directory {!r} must both equal the "
+                   "marketplace entry name".format(name, manifest.get("name"), directory))
+    have = manifest.get("version")
+    # Leg (b)'s <V>: the release version, or in a development tree the build version (preflight_problems: the first
+    # marketplace plugin's plugin.json version, which --out reads and builds every plugin at, held to X.Y.Z), so an
+    # exact-version dependency object an honest shim carries is judged against what --out and the cut use; never the
+    # shim's own unchecked version, which would let a range or a non-X.Y.Z pin agree with itself.
+    out += ["preflight (b) bridge " + p for p in dependency_problems(manifest, name, mp["name"], list(roots), version)]
+    want = sorted([enforcement, SKILL_PLUGIN_NAME], key=repr)
+    got = _dependency_names(manifest.get("dependencies"))
+    if got != want:
+        out.append("preflight (c) bridge plugin {}: dependencies name {}; a bridge plugin depends on exactly the "
+                   "enforcement plugin {} and the skill plugin {}".format(
+                       name, "a non-array value" if got is None else got, enforcement, SKILL_PLUGIN_NAME))
+    if not isinstance(have, str):
+        out.append("preflight (d) bridge plugin {}: plugin.json version {!r} is not a string (a plugin.json with no "
+                   "version satisfies no constraint)".format(name, have))
+    else:
+        ent_rel = roots.get(enforcement)
+        ent = working_manifest(root, ent_rel) if ent_rel is not None else None
+        if ent_rel is None:
+            out.append("preflight (d) bridge plugin {}: the repository marketplace lists no enforcement plugin {} to "
+                       "compare its version with".format(name, enforcement))
+        elif ent is None:
+            out.append("preflight (d) bridge plugin {}: the enforcement plugin's {}/{} is missing or not a regular "
+                       "file, so its version cannot be compared".format(name, ent_rel, MANIFEST_MEMBER))
+        elif have != ent.get("version"):
+            out.append("preflight (d) bridge plugin {}: plugin.json version {!r} is not the enforcement plugin {} "
+                       "version {!r}".format(name, have, enforcement, ent.get("version")))
+        if version is not None and have != version:
+            out.append("preflight (d) bridge plugin {}: plugin.json version {!r} is not {} {}".format(
+                name, have, basis, version))
+    return out
+
+
+def build_version(root, mp):
+    """(version, problem) for a development tree: the working-tree plugin.json version of the first plugin the
+    repository marketplace lists, the version run_out reads and builds every plugin at. problem names a missing or
+    non-regular plugin.json, or a version that is not X.Y.Z (version is then None); an unreadable or malformed
+    plugin.json is BuildError (exit 2, working_manifest)."""
+    first, rel = plugin_roots(mp)[0]
+    manifest = working_manifest(root, rel)
+    if manifest is None:
+        return None, "{}/{} is missing or not a regular file".format(rel, MANIFEST_MEMBER)
+    have = manifest.get("version")
+    if version_tuple(have) is None:
+        return None, "plugin {} plugin.json version {!r} is not X.Y.Z".format(first, have)
+    return have, None
+
+
+def preflight_problems(root, mp, version, bridges, enforcement):
+    """The preflight findings for the declared bridge plugins (bridges and enforcement, from bridge_declaration;
+    version is the release or build version, None in a development tree): a declared bridge plugin the repository
+    marketplace does not list, then legs (a) to (d) (bridge_manifest_problems) and leg (e) (bridge_root_problems)
+    on each listed one. With no bridge declared it finds nothing. run_check calls it in every state, a development
+    tree included (where no archive is built); run_write and run_out call it before build_archives and refuse
+    (exit 2) on a finding."""
+    roots = dict(plugin_roots(mp))
+    out = []
+    basis = "the release version"
+    if bridges and version is None:
+        # A development tree builds no archive under --check: judge legs (b) and (d) at the build version --out
+        # would use (build_version), so --check reports the preflight refusals --out makes; it runs no member walk
+        # (T4, T9) and no archive size bound (D11), which --out can still refuse after a clean development check.
+        first = plugin_roots(mp)[0][0]
+        basis = "the build version (plugin {}'s plugin.json version, which --out builds every plugin at)".format(first)
+        version, problem = build_version(root, mp)
+        if problem is not None:
+            out.append("preflight (b) the development build version cannot be told: {}; --out builds every plugin at "
+                       "plugin {}'s plugin.json version, so no bridge pin can be judged against it".format(problem, first))
+    for name in bridges:
+        if name not in roots:
+            out.append("preflight (e) bridge plugin {} is declared in the hooks manifest [bridge] table but the "
+                       "repository marketplace lists no such plugin".format(name))
+            continue
+        out += bridge_manifest_problems(root, mp, name, roots[name], version, enforcement, basis)
+        out += bridge_root_problems(root, name, roots[name])
+    return out
+
+
+def dev_build_problems(root, mp, bridges):
+    """--check on a development tree, which builds no archive: the identity (T5) and dependency (T6) gates
+    build_archives applies, run on every marketplace plugin's working-tree plugin.json (working_manifest, never an
+    archive) at the build version (build_version: the version --out reads and builds every plugin at), so --check
+    reports --out's identity and dependency refusals (T5, T6) whether or not a [bridge] table is declared: a
+    plugin.json version or marketplace entry version other than the build version, and a range or other pin than
+    exactly that version; it does not report the member-walk refusals (T4, T9) or the archive size bound (D11),
+    which --out can still raise after a clean development check. A build version
+    that cannot be told is a finding (preflight_problems already names it when bridges is declared, so it is not
+    named twice), and so is a missing or non-regular plugin.json; an unreadable, malformed or symlinked one is
+    BuildError (exit 2). When the build version cannot be told, every plugin's plugin.json
+    is still opened (working_manifest), so a later plugin's symlinked .claude-plugin or malformed plugin.json stays
+    exit 2 instead of hiding behind that one finding, and a later plugin's missing plugin.json is still a finding;
+    every T5 and T6 gate is then skipped, the name and directory check and the dependency-shape checks included,
+    not only the version-bound ones (preflight_problems still judges the declared bridge plugins). The marketplace
+    entry's own dependencies (render_catalog copies them into the hosted marketplace) pass the same T6 gate
+    (marketplace_entry_problems)."""
+    version, problem = build_version(root, mp)
+    out = []
+    if problem is not None and not bridges:
+        out.append("T5 the development build version cannot be told: {}; --out builds every plugin at plugin {}'s "
+                   "plugin.json version".format(problem, plugin_roots(mp)[0][0]))
+    names = [n for n, _r in plugin_roots(mp)]
+    for index, (entry, (name, rel)) in enumerate(zip(mp["plugins"], plugin_roots(mp))):
+        manifest = working_manifest(root, rel)
+        if version is None:
+            # build_version's problem (plugin 0's plugin.json missing, or its version not X.Y.Z) is named above, or by
+            # preflight_problems when bridges is declared; the gates below need the build version.
+            if manifest is None and index > 0:
+                out.append("T5 plugin {}: {}/{} is missing or not a regular file".format(name, rel, MANIFEST_MEMBER))
+            continue
+        out += ["T6 (at the build version {}) ".format(version) + p
+                for p in marketplace_entry_problems(entry, name, mp, names, version)]
+        if manifest is None:
+            out.append("T5 plugin {}: {}/{} is missing or not a regular file".format(name, rel, MANIFEST_MEMBER))
+            continue
+        # identity_problems words its findings for an archive at a release; here the file is the working tree's and
+        # the version is the build version.
+        for p in identity_problems(manifest, entry, rel, version):
+            out.append("T5 " + p.replace("archive plugin.json", "working-tree plugin.json").replace(
+                "the release version " + version, "the build version " + version))
+        out += ["T6 (at the build version {}) ".format(version) + p
+                for p in dependency_problems(manifest, name, mp["name"], names, version)]
+    return out
+
+
+def marketplace_entry_problems(entry, name, mp, names, version):
+    """T6 on the repository marketplace entry itself: render_catalog copies
+    every field but source into the hosted marketplace, so the entry's own dependencies pass dependency_problems at
+    version (no range, no foreign marketplace, no unknown plugin) before any archive or hosted file is written. Each
+    problem is worded for the marketplace entry, not the archive plugin.json."""
+    return ["marketplace entry " + p for p in dependency_problems(entry, name, mp["name"], names, version)]
+
+
+def size_problem(rel, data):
+    """The refusal for an output of more than MAX_READ_BYTES bytes, or None. Every release file this tool writes is
+    read back through a bounded read (--check through _read_confined, a later default run through _existing_bytes),
+    and each member is bounded but the archive that combines them is not, so an archive this tool wrote could be one
+    that --check and the next run refuse to read (row D11). Each output is judged before anything is written."""
+    if len(data) > MAX_READ_BYTES:
+        return ("{} would be {} bytes, larger than {} bytes (MAX_READ_BYTES), the bound --check and a later run read "
+                "it back with".format(rel, len(data), MAX_READ_BYTES))
+    return None
+
+
+def refuse_oversized(files):
+    """BuildError (exit 2) for the first output of files ({name: bytes}) larger than MAX_READ_BYTES (size_problem).
+    write_set calls it before opening any directory, and run_out before creating the --out directory, so a size
+    refusal leaves nothing behind (row D11)."""
+    for rel, data in files.items():
+        too_big = size_problem(rel, data)
+        if too_big:
+            raise BuildError(too_big)
+
+
 def build_archives(root, mp, version):
     """{plugin name: archive bytes} for every plugin, after the identity, dependency and skill-placement gate
-    (exit 2)."""
+    (exit 2). An archive larger than MAX_READ_BYTES is exit 2 too (size_problem), in every mode that builds one."""
     coverage = gensrc_coverage(root)
     names = [n for n, _r in plugin_roots(mp)]
     out, problems = {}, []
     for entry, (name, rel) in zip(mp["plugins"], plugin_roots(mp)):
         blob = build_archive(root, rel, coverage)
+        too_big = size_problem("the archive of plugin {}".format(name), blob)
+        if too_big:
+            raise BuildError(too_big)
         manifest = manifest_from_archive(blob, name)
         problems += identity_problems(manifest, entry, rel, version)
         problems += dependency_problems(manifest, name, mp["name"], names, version)
+        problems += marketplace_entry_problems(entry, name, mp, names, version)
         problems += skill_member_problems(blob, name)
         out[name] = blob
     if problems:
@@ -623,13 +1223,14 @@ def render_catalog(mp, version, digests):
                           "sha256": digests[entry["name"]]} if k == "source" else v
             entries.append(new)
         obj[key] = entries
-    return (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    # allow_nan=False: a non-finite float is ValueError (exit 2), never written as Infinity.
+    return (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
 
 
 def parse_catalog(raw):
     try:
-        obj = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+        obj = strict_json(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise BuildError("the hosted marketplace is not UTF-8 JSON: {}".format(exc))
     if not isinstance(obj, dict) or not isinstance(obj.get("plugins"), list):
         raise BuildError("the hosted marketplace has no plugins array")
@@ -672,6 +1273,11 @@ def catalog_digest_problems(catalog, digests, label):
     names = []
     for entry in catalog["plugins"]:
         name = entry.get("name") if isinstance(entry, dict) else None
+        # A non-string name (a list or an object) is never a dict key or set
+        # member, so it is a finding here, not a TypeError.
+        if not isinstance(name, str):
+            out.append("T8 hosted plugin entry name {!r} is not a string".format(name))
+            continue
         names.append(name)
         src = entry.get("source") if isinstance(entry, dict) else None
         got = src.get("sha256") if isinstance(src, dict) else None
@@ -734,13 +1340,48 @@ def hosted_alignment_problems(catalog, version):
     return out
 
 
+def hosted_entry_problems(catalog, release):
+    """N4: before VERSION's own record carries its plugin archives (a development tree, or the step 1 freeze), when
+    the hosted marketplace names one release that --check accepts (T7 passed that far), the hosted marketplace must
+    have a non-empty string name and list no plugin twice, and each hosted entry must be an
+    object with a plugin name ([a-z0-9][a-z0-9-]*), a version (when present) equal to that release exactly (so a
+    non-X.Y.Z version is a finding), and dependencies (when present) that pass dependency_problems at that release
+    (no range, no foreign marketplace, no unknown plugin). A finding is exit 1. Once the record carries the plugin
+    archives, N3 and T10 judge the hosted entries instead: T10 holds them equal to the repository marketplace
+    entries, whose dependencies the build gate judges (marketplace_entry_problems, exit 2)."""
+    out = []
+    mp_name = catalog.get("name")
+    names = [e.get("name") for e in catalog["plugins"] if isinstance(e, dict)]
+    # The hosted marketplace needs a non-empty string name, and no plugin is listed twice.
+    if not isinstance(mp_name, str) or not mp_name:
+        out.append("N4 the hosted marketplace name {!r} is missing or not a non-empty string".format(mp_name))
+    strings = [n for n in names if isinstance(n, str)]
+    for name in sorted({n for n in strings if strings.count(n) > 1}):
+        out.append("N4 hosted plugin {!r} is listed more than once".format(name))
+    for entry in catalog["plugins"]:
+        if not isinstance(entry, dict):
+            out.append("N4 a hosted plugin entry is not an object")
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or _PLUGIN_NAME_RE.fullmatch(name) is None:
+            out.append("N4 hosted plugin entry name {!r} is missing or malformed".format(name))
+        if "version" in entry and entry["version"] != release:
+            out.append("N4 hosted plugin {!r}: entry version {!r} is not release {}, the release the hosted "
+                       "marketplace names".format(name, entry["version"], release))
+        out += ["N4 hosted " + p for p in dependency_problems(entry, name, mp_name, names, release)]
+    return out
+
+
 def render_sums(entries):
     """SHA256SUMS bytes for [(basename, hex)]: sha256sum format, sorted, versioned files only."""
     return "".join("{}  {}\n".format(h, n) for n, h in sorted(entries)).encode("ascii")
 
 
 def render_redirects(existing, plugins, version):
-    """site/_redirects with its generated alias block replaced (or appended): one 302 per plugin."""
+    """site/_redirects with its generated alias block (one 302 per plugin) removed from where it stood and put at the
+    end of the file, every other line kept in its order. A hand-set line after the block (the skill's latest alias,
+    which RELEASING.md step 3 sets above it) therefore renders above it, and --check's byte comparison in the release
+    state reports the file out of date (row D9)."""
     lines = existing.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -755,49 +1396,86 @@ def render_redirects(existing, plugins, version):
     return "\n".join(lines + block) + "\n"
 
 
+def redirect_block_problems(existing, plugins, version):
+    """Before VERSION's own record carries its plugin archives (a development tree or the
+    step 1 freeze), --check holds the generated alias block of site/_redirects to the 302 aliases of the release the
+    hosted marketplace must name (newest_hosted_release), with that release's recorded plugins: a missing block, a 301,
+    a stale target or an extra rule is a finding (exit 1). Rule order is not judged, since the release-state byte
+    comparison renders the repository marketplace's order. existing has passed render_redirects' structure check."""
+    lines = existing.split("\n")
+    begins = [i for i, line in enumerate(lines) if line == REDIRECT_BEGIN]
+    ends = [i for i, line in enumerate(lines) if line == REDIRECT_END]
+    if not begins or not ends:
+        return ["site/_redirects has no generated alias block, while release {} records plugin archives".format(
+            version)]
+    rules = lines[begins[0] + 1:ends[0]]
+    want = ["/downloads/{} /downloads/{} 302".format(latest_name(p), archive_name(p, version)) for p in plugins]
+    if sorted(rules) != sorted(want):
+        return ["site/_redirects' generated alias block is not the 302 latest aliases of release {}, the newest "
+                "packaging release (a 301, a stale target, or a missing or extra rule)".format(version)]
+    return []
+
+
 # --- the release record and the binary lists ----------------------------------------------------------
 
-def load_releases(root):
+def newest_recorded_release(recorded):
+    """The newest release version that recorded_archives' map holds a plugin archive of, or None."""
+    versions = {rel_version for rel_version, _hx in recorded.values()}
+    return max(versions, key=version_tuple, default=None)
+
+
+def newest_hosted_release(releases, recorded, current):
+    """The release the hosted marketplace must name before current's own record carries its plugin archives: the
+    newest of newest_recorded_release and every packaging release (at or above the threshold) with a
+    [release.artifacts] table other than current (the release being cut, whose record step 3 fills). A packaging
+    release always records its plugin archives, so one with a table that records none is not skipped: the hosted
+    marketplace must name it and then meets the T8 finding. None when there is neither."""
+    first = version_tuple(PACKAGING_FIRST_VERSION)
+    versions = {v for v, arts in releases
+                if arts is not None and v != current and version_tuple(v) is not None and version_tuple(v) >= first}
+    newest = newest_recorded_release(recorded)
+    if newest is not None:
+        versions.add(newest)
+    return max(versions, key=version_tuple, default=None)
+
+
+def read_catalog_bytes(root):
+    """The hosted marketplace's bytes, or None when fstatat beneath the site/ handle shows nothing there (or there is
+    no site/). Fail-closed (BuildError, exit 2), never read as absent: an entry that cannot be examined (EACCES,
+    ELOOP, a file in place of site/), one that fstatat shows is not a regular file (a symlink, dangling or not, a directory or a FIFO), one that changed type before it
+    was opened (O_NOFOLLOW and O_NONBLOCK beneath the site/ handle, then fstat), one that cannot be read, and a site/
+    that is not a directory (a symlink, which could lead outside the repository, or a file): site/ is opened with
+    O_DIRECTORY and O_NOFOLLOW beneath the root's handle (_open_dir) and the file is opened beneath that handle, so a
+    site/ swapped for a link after it was opened is never followed. The entry is classified by fstatat beneath that
+    handle without following it, never by a path lstat, so a site/ swapped after the open cannot make the file read
+    as absent (row D8); the open beneath the handle is what reads."""
+    rel = "/".join(CATALOG_PARTS)
     try:
-        data = load_toml(root.joinpath(*CHANGELOG_PARTS))
-    except (OSError, ValueError) as exc:
-        raise BuildError("cannot read changelog.toml: {}".format(exc))
-    return parse_releases(data)
-
-
-def parse_releases(data):
-    """[(version, artifacts table or None)] for every [[release]] of a parsed changelog.toml (load_releases
-    reads and parses it from the tree); raises BuildError on a malformed record."""
-    if not isinstance(data, dict):
-        raise BuildError("changelog.toml is not a table")
-    releases = data.get("release")
-    if not isinstance(releases, list):
-        raise BuildError("changelog.toml has no [[release]] array")
-    out = []
-    for rel in releases:
-        if not isinstance(rel, dict):
-            raise BuildError("a changelog release is not a table")
-        arts = rel.get("artifacts")
-        if arts is not None and not isinstance(arts, dict):
-            raise BuildError("release {} has a non-table artifacts value".format(rel.get("version")))
-        out.append((rel.get("version"), arts))
-    return out
-
-
-def recorded_archives(releases):
-    """{archive basename: (release version, hex)} over every armed release at or above the threshold."""
-    out = {}
-    prefix = "/".join(DOWNLOADS_PARTS) + "/"
-    for version, arts in releases:
-        vt = version_tuple(version)
-        if arts is None or vt is None or vt < version_tuple(PACKAGING_FIRST_VERSION):
-            continue
-        for path, value in arts.items():
-            base = path[len(prefix):] if path.startswith(prefix) else None
-            m = ARCHIVE_RE.fullmatch(base or "")
-            if m and m.group(2) == version and isinstance(value, str) and value.startswith("sha256:"):
-                out[base] = (version, value[len("sha256:"):])
-    return out
+        dfd = _open_dir(root, CATALOG_PARTS[:-1])
+    except BuildError as exc:
+        raise BuildError("{}; {} is read only through a real directory, never through a link".format(exc, rel))
+    if dfd is None:
+        return None
+    try:
+        try:
+            st = os.stat(CATALOG_PARTS[-1], dir_fd=dfd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise BuildError("{} cannot be examined: {}".format(rel, exc))
+        if not stat.S_ISREG(st.st_mode):
+            raise BuildError("{} is not a regular file (a symlink, dangling or not, a directory or a FIFO); it is never "
+                             "read through a link nor read as absent".format(rel))
+        try:
+            fd = os.open(CATALOG_PARTS[-1], _FILE_FLAGS, dir_fd=dfd)
+            with os.fdopen(fd, "rb") as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    raise BuildError("{} changed type after its fstatat (not a regular file when opened)".format(rel))
+                return _read_bounded(fh, rel)
+        except OSError as exc:
+            raise BuildError("cannot read {}: {}".format(rel, exc))
+    finally:
+        os.close(dfd)
 
 
 def record_digests(releases, version, plugins):
@@ -815,20 +1493,33 @@ def record_digests(releases, version, plugins):
 def release_downloads(releases, mp):
     """The top-level site/downloads basenames this tool writes for the releases changelog.toml records, by the
     rules run_write and run_check use: the archive of every plugin the repository marketplace lists, at the
-    newest [[release]] version when that is at or above PACKAGING_FIRST_VERSION (the release the cut folds in;
-    run_write writes these once VERSION is that plain version, before their digests are recorded); every
-    archive an armed release records (recorded_archives: earlier releases' archives stay published, and
-    lifecycle_problems requires each on disk); and SHA256SUMS once a release records archive digests
-    (derived_files renders it from that record). Empty while no release at or above the threshold is recorded
-    (the development state before the first packaging cut, when run_write writes nothing). tools/gen_skill.py
-    admits exactly these names beside its own outputs, so its site/downloads allow-list cannot drift from
-    this tool."""
+    newest [[release]] version when that is at or above PACKAGING_FIRST_VERSION and its record carries no plugin
+    archive yet (the release the cut folds in; run_write writes these once VERSION is that plain version, before
+    their digests are recorded); every archive an armed release records (recorded_archives: earlier releases'
+    archives stay published, and lifecycle_problems requires each on disk); and SHA256SUMS once a release records
+    archive digests (derived_files renders it from that record). Once the newest release records its plugin
+    archives, its names come from that record alone, so a plugin added to the repository marketplace after the cut
+    (development reopened) has no archive admitted, as lifecycle_problems admits none. Empty while no release at or
+    above the threshold is recorded (the development state before the first packaging cut, when run_write writes
+    nothing). tools/gen_skill.py admits exactly these names beside its own outputs. The rule reads only the release
+    record and the repository marketplace (the two inputs gen_skill passes), never VERSION, so its names equal what
+    run_write leaves in the development state before the first cut, the freeze, the release state with a complete
+    record and the next cut's freeze (row T16), and match what lifecycle_problems admits after the cut (row D7);
+    without VERSION it cannot tell two transient states from those, and there the names differ (row D10), each
+    with a finding that fails the builder's own --check (exit 1): the freeze with a partial record of VERSION's
+    plugin archives, whose record and marketplace have the shape development reopened with an added plugin has,
+    where an unrecorded archive run_write wrote is not admitted and SHA256SUMS is admitted though at the first cut
+    no run has written it (finding: the record is incomplete); and VERSION still N-dev after the fold made N the newest [[release]]
+    (RELEASING.md step 1, before gen_changelog runs), whose record and marketplace equal the freeze's, where N's
+    archives are admitted though run_write writes none (finding: T11 names each one on disk an orphan). An exact
+    rule needs the tree's VERSION from the caller, a change to tools/gen_skill.py."""
     names = set()
     versions = [version_tuple(v) for v, _arts in releases]
     newest = max((vt for vt in versions if vt is not None), default=None)
     if newest is not None and newest >= version_tuple(PACKAGING_FIRST_VERSION):
         version = ".".join(str(n) for n in newest)
-        names.update(archive_name(p, version) for p, _r in plugin_roots(mp))
+        if not recorded_plugins(releases, version):
+            names.update(archive_name(p, version) for p, _r in plugin_roots(mp))
     recorded = recorded_archives(releases)
     names.update(recorded)
     if recorded:
@@ -837,9 +1528,11 @@ def release_downloads(releases, mp):
 
 
 def binary_lists(root):
-    """(ownership [checkout] binary, check_portability BINARY_ALLOW), both read statically."""
+    """(ownership [checkout] binary, check_portability BINARY_ALLOW), both read statically and beneath directory
+    handles (a symlink at any component is BuildError, exit 2). A list holding anything but strings is BuildError
+    (exit 2), never a crash."""
     try:
-        own = load_toml(root.joinpath(*OWNERSHIP_PARTS))["checkout"]["binary"]
+        own = load_toml(_open_toml_confined(root, OWNERSHIP_PARTS, "the ownership list"))["checkout"]["binary"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise BuildError("cannot read the ownership [checkout] binary list: {}".format(exc))
     src = _read_bytes(root, PORTABILITY_PARTS, "the portability gate")
@@ -849,10 +1542,16 @@ def binary_lists(root):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "BINARY_ALLOW"
                                                     for t in node.targets):
                 allow = ast.literal_eval(node.value)
-    except (SyntaxError, ValueError) as exc:
+    except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError) as exc:
+        # TypeError: a set literal holding an unhashable element ({[1]}).
+        # RecursionError and MemoryError: ast.parse raises MemoryError ("Parser stack
+        # overflowed") on a deeply nested expression such as a long run of unary minus signs, and the compiler or
+        # literal_eval can raise RecursionError on deep nesting; neither is a ValueError.
         raise BuildError("cannot read BINARY_ALLOW: {}".format(exc))
     if not isinstance(own, list) or not isinstance(allow, (set, frozenset, list, tuple)):
         raise BuildError("the ownership binary list or BINARY_ALLOW is missing or not a literal collection")
+    if not all(isinstance(x, str) for x in own) or not all(isinstance(x, str) for x in allow):
+        raise BuildError("the ownership binary list or BINARY_ALLOW holds an entry that is not a string")
     return set(own), set(allow)
 
 
@@ -868,14 +1567,28 @@ def list_problems(rels, own, allow):
 
 
 def archives_on_disk(root):
-    d = root.joinpath(*DOWNLOADS_PARTS)
+    """The plugin archive names listed in site/downloads, opened beneath directory handles (_open_dir): a symlinked or
+    non-directory site/ or site/downloads is BuildError (exit 2), never listed through; a missing one is empty."""
     try:
-        names = os.listdir(d)
-    except FileNotFoundError:
+        dfd = _open_dir(root, DOWNLOADS_PARTS)
+    except BuildError as exc:
+        raise BuildError("cannot list site/downloads: {}".format(exc))
+    if dfd is None:
         return set()
+    try:
+        names = os.listdir(dfd)
     except OSError as exc:
         raise BuildError("cannot list site/downloads: {}".format(exc))
+    finally:
+        os.close(dfd)
     return {n for n in names if ARCHIVE_RE.fullmatch(n)}
+
+
+def read_release_file(root, rel):
+    """The bytes of the repository-relative release file rel (an archive, the marketplace, SHA256SUMS or
+    site/_redirects) read beneath directory handles, or None when it is missing; a symlink at any component, a
+    non-regular file and an unreadable one are BuildError (exit 2)."""
+    return _read_confined(root, tuple(rel.split("/")), "release file {}".format(rel), missing_ok=True)
 
 
 def lifecycle_problems(on_disk, recorded, current, plugins):
@@ -890,6 +1603,24 @@ def lifecycle_problems(on_disk, recorded, current, plugins):
     return out
 
 
+def retained_digest_problems(held, recorded):
+    """T11, in every state: each plugin archive an armed release records (recorded_archives) that is on disk must
+    hash to the digest its release records, an earlier retained release's archive included, so one changed byte in
+    a published archive is a finding (exit 1) and not only an archive of VERSION or of the hosted release. held is
+    {basename: sha256 hex or None}, the digest of the bytes run_check read beneath the handles (None when missing);
+    a recorded archive missing on disk is lifecycle_problems' finding, not repeated here."""
+    out = []
+    for name in sorted(recorded):
+        got = held.get(name)
+        if got is None:
+            continue
+        rel_version, want = recorded[name]
+        if got != want:
+            out.append("T11 site/downloads/{} is recorded by release {} as sha256:{} but its bytes on disk give "
+                       "sha256:{}; a released archive is never rewritten".format(name, rel_version, want, got))
+    return out
+
+
 def overwrite_problem(rel, data, recorded_hex):
     """T11: a recorded release's archive is never rewritten with other bytes."""
     if recorded_hex is not None and sha256_hex(data) != recorded_hex:
@@ -900,14 +1631,21 @@ def overwrite_problem(rel, data, recorded_hex):
 
 def sums_entries(releases, version, plugins, record):
     """The versioned files SHA256SUMS lists: every retained recorded plugin archive, plus the current
-    release's versioned skill zip when its record carries one."""
+    release's versioned skill zip when its record carries one. A recorded skill zip value other than sha256 and 64
+    lowercase hex is BuildError (exit 2), as recorded_archives refuses it for a plugin archive: it is never written
+    into SHA256SUMS, nor dropped as though not recorded."""
     entries = {name: hx for name, (_v, hx) in recorded_archives(releases).items()}
     for v, arts in releases:
         if v == version and arts:
             skill = "/".join(DOWNLOADS_PARTS + (skill_archive_name(version),))
-            value = arts.get(skill)
-            if isinstance(value, str) and value.startswith("sha256:"):
-                entries[skill.rsplit("/", 1)[-1]] = value[len("sha256:"):]
+            if skill not in arts:
+                continue
+            value = arts[skill]
+            d = _DIGEST_RE.fullmatch(value) if isinstance(value, str) else None
+            if d is None:
+                raise BuildError("release {} records {} as {!r}, not sha256 and 64 lowercase hex".format(
+                    version, skill, value))
+            entries[skill.rsplit("/", 1)[-1]] = d.group(1)
     for p in plugins:
         entries[archive_name(p, version)] = record[p]
     return sorted(entries.items())
@@ -916,11 +1654,26 @@ def sums_entries(releases, version, plugins, record):
 # --- writing ------------------------------------------------------------------------------------------
 
 TMP_SUFFIX = ".tmp-build-plugin-release"
-# The rename the write set uses; a module seam so the self-test can inject a rename failure (T11).
-_REPLACE = os.replace
-# The write that puts a renamed file's earlier bytes back; a module seam so the self-test can inject a
-# restore failure (T11).
-_RESTORE = Path.write_bytes
+
+
+def _replace_beneath(src, dst, dir_fd):
+    """Rename src over dst, both names in the directory dir_fd (renameat: neither name is resolved through a link)."""
+    os.replace(src, dst, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+
+
+def _restore_beneath(name, data, dir_fd):
+    """Write data over the existing file name in the directory dir_fd, opened with O_NOFOLLOW (never through a link)."""
+    fd = os.open(name, os.O_WRONLY | os.O_TRUNC | _O_NOFOLLOW | _O_CLOEXEC, dir_fd=dir_fd)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+
+
+# The rename the write set uses, called as (temporary name, name, directory descriptor); a module seam so the
+# self-test can inject a rename failure (T11).
+_REPLACE = _replace_beneath
+# The write that puts a renamed file's earlier bytes back, called as (name, bytes, directory descriptor); a module
+# seam so the self-test can inject a restore failure (T11).
+_RESTORE = _restore_beneath
 
 
 class WriteSetError(BuildError):
@@ -928,51 +1681,113 @@ class WriteSetError(BuildError):
     adds "nothing written" to it."""
 
 
-def write_set(files):
-    """Write {Path: bytes} as one set, rolling back on an OSError. Phase 1 writes every file to an exclusive
-    temporary beside it (a stale temporary is refused, never reused or removed); phase 2 renames each into
-    place. On an OSError the rollback is attempted: the temporaries this call created are removed, and each
-    file already renamed is removed when it did not exist before, or else gets its earlier bytes back
-    through _RESTORE, a second write (bytes only: the inode, mode and times are the new file's). Then
-    WriteSetError (exit 2) is raised. Its message says the rollback completed, or names every file whose
-    restore or removal failed: such a file may hold this run's bytes or a truncated copy of its earlier
-    bytes, so the set may be partial. Any other exception (an interrupt) skips the rollback."""
+def _existing_bytes(dfd, name, shown):
+    """The bytes of name in the directory dfd before this run, or None when it does not exist. It is opened with
+    O_NOFOLLOW and O_NONBLOCK beneath the handle; a symlink there (ELOOP) or an entry that fstat does not show as a
+    regular file is an OSError, so the write set refuses it and rolls back instead of reading or writing through it."""
+    try:
+        fd = os.open(name, _FILE_FLAGS, dir_fd=dfd)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "is not a regular file; a release file is written only as a regular file",
+                          str(shown))
+        return _read_bounded(fh, shown)
+
+
+def write_set(base, files):
+    """Write {path relative to the directory base: bytes} as one set, rolling back on an OSError. Every directory
+    is opened beneath the handle of the one above it (_open_dir with create, so a missing one is made with mkdir
+    beneath its parent's handle), before any temporary is created: a symlinked or non-directory component (site/,
+    site/downloads) is BuildError (exit 2) with no temporary written. Phase 1 writes every file to an exclusive
+    temporary beside it (O_CREAT, O_EXCL and O_NOFOLLOW beneath the directory handle; a stale temporary is refused,
+    never reused or removed) and reads the file's earlier bytes beneath the same handle (_existing_bytes: a symlink
+    or non-regular file there is refused); phase 2 renames each into place (renameat beneath the handle, _REPLACE).
+    On an OSError the rollback is attempted: the temporaries this call created are removed, and each file already
+    renamed is removed when it did not exist before, or else gets its earlier bytes back through _RESTORE, a second
+    write beneath the handle (bytes only: the inode, mode and times are the new file's). Then WriteSetError (exit 2)
+    is raised. Its message says the rollback completed, or names every file whose restore or removal failed: such a
+    file may hold this run's bytes or a truncated copy of its earlier bytes, so the set may be partial. Any other
+    exception (an interrupt) skips the rollback. Every descriptor this call opened is closed once, each directory
+    descriptor even when an earlier one's close fails (_close_dir_fds): a close error never replaces the exception in
+    flight, and after every rename succeeded the first one is WriteSetError saying so. Before any directory is
+    opened or made, a file larger than MAX_READ_BYTES (refuse_oversized) is BuildError (exit 2), nothing written."""
+    refuse_oversized(files)
+    dirs = {}
+    try:
+        targets = {}
+        for rel in files:
+            parts = tuple(rel.split("/"))
+            problem = _component_problem(parts)
+            if problem is not None:
+                raise BuildError(problem)
+            if parts[:-1] not in dirs:
+                dirs[parts[:-1]] = _open_dir(base, parts[:-1], create=True)
+            targets[rel] = (dirs[parts[:-1]], parts[-1], base.joinpath(*parts))
+        _write_set_phases(files, targets)
+    except BaseException:
+        _close_dir_fds(dirs.values())             # every one closed; the exception in flight is kept
+        raise
+    err = _close_dir_fds(dirs.values())
+    if err is not None:
+        raise WriteSetError("every file was renamed into place, but closing a directory descriptor failed ({}); the "
+                            "set on disk is this run's".format(err)) from err
+
+
+def _close_dir_fds(fds):
+    """Close each descriptor in fds exactly once, every one even when a close raises (P1, #378: a close that raises
+    has still released its number, so it is never closed again), and return the first close error, or None."""
+    first = None
+    for fd in fds:
+        try:
+            os.close(fd)
+        except OSError as exc:
+            if first is None:
+                first = exc
+    return first
+
+
+def _write_set_phases(files, targets):
+    """write_set's two phases and rollback over targets ({rel: (directory descriptor, name, shown path)})."""
     made, done, before = [], [], {}
     try:
-        for path, data in files.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + TMP_SUFFIX)
-            with open(tmp, "xb") as fh:
-                made.append(tmp)
+        for rel, data in files.items():
+            dfd, name, shown = targets[rel]
+            fd = os.open(name + TMP_SUFFIX, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_CLOEXEC, 0o666,
+                         dir_fd=dfd)
+            made.append(rel)
+            with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
-            try:
-                before[path] = path.read_bytes()
-            except FileNotFoundError:
-                before[path] = None
-        for path in files:
-            _REPLACE(path.with_name(path.name + TMP_SUFFIX), path)
-            done.append(path)
+            before[rel] = _existing_bytes(dfd, name, shown)
+        for rel in files:
+            dfd, name, _shown = targets[rel]
+            _REPLACE(name + TMP_SUFFIX, name, dfd)
+            done.append(rel)
     except OSError as exc:
         problems = []
-        for path in done:
-            if before[path] is None:
+        for rel in done:
+            dfd, name, path = targets[rel]
+            if before[rel] is None:
                 try:
-                    path.unlink()
+                    os.unlink(name, dir_fd=dfd)
                 except OSError as undo:
                     problems.append("{} could not be removed ({}); it holds this run's bytes".format(path, undo))
             else:
                 try:
-                    _RESTORE(path, before[path])
+                    _RESTORE(name, before[rel], dfd)
                 except OSError as undo:
                     problems.append("{} could not be restored ({}); it may hold this run's bytes or a truncated "
                                     "copy of its earlier bytes".format(path, undo))
-        for tmp in made:
+        for rel in made:
+            dfd, name, path = targets[rel]
             try:
-                tmp.unlink()
+                os.unlink(name + TMP_SUFFIX, dir_fd=dfd)
             except FileNotFoundError:
                 pass
             except OSError as undo:
-                problems.append("{} could not be removed ({}); remove it before a rerun".format(tmp, undo))
+                problems.append("{} could not be removed ({}); remove it before a rerun".format(
+                    str(path) + TMP_SUFFIX, undo))
         if problems:
             raise WriteSetError("write failed ({}); rollback incomplete, so the set on disk may be partial: "
                                 "{}".format(exc, "; ".join(problems)))
@@ -992,15 +1807,40 @@ def failure_text(exc):
     return "error: {}; fail-closed, nothing written".format(exc)
 
 
+def _printable(text):
+    """text with every character UTF-8 cannot encode (a surrogateescape byte of a non-UTF-8 POSIX name) written as a
+    backslash escape, so printing it on a strict UTF-8 stdout never raises UnicodeEncodeError."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def redirects_text(root):
+    """The text of site/_redirects ("" when it is missing; run_write refuses a missing one before it renders the
+    derived files, so only --check reads a missing one as empty), read beneath directory handles: a symlinked, non-regular
+    or unreadable one, and one that is not UTF-8, is BuildError (exit 2). So is one holding
+    a carriage return, a NUL byte or another control character but tab and LF. render_redirects splits on LF only,
+    so a CRLF marker line never matched the generated block's markers: the default run appended a second block after
+    the stale one, and --check judged the stale CRLF block as no block."""
+    raw = read_release_file(root, "/".join(REDIRECTS_PARTS))
+    try:
+        text = raw.decode("utf-8") if raw is not None else ""
+    except ValueError as exc:
+        raise BuildError("cannot read site/_redirects: {}".format(exc))
+    bad = _REDIRECTS_CONTROL_RE.search(text)
+    if bad is not None:
+        raise BuildError("site/_redirects holds the control character {!r} at offset {} (a carriage return, a NUL "
+                         "byte or another control character but tab and LF); only LF line ends are read".format(
+                             bad.group(0), bad.start()))
+    return text
+
+
+# Every C0 control character but tab and LF, and DEL.
+_REDIRECTS_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
 def derived_files(root, mp, version, releases, record):
     """{repo-relative path: bytes} of the marketplace, SHA256SUMS and the alias block for version."""
     plugins = [n for n, _r in plugin_roots(mp)]
-    try:
-        existing = root.joinpath(*REDIRECTS_PARTS).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        existing = ""
-    except (OSError, ValueError) as exc:
-        raise BuildError("cannot read site/_redirects: {}".format(exc))
+    existing = redirects_text(root)
     return {
         "/".join(CATALOG_PARTS): render_catalog(mp, version, record),
         "/".join(SUMS_PARTS): render_sums(sums_entries(releases, version, plugins, record)),
@@ -1018,6 +1858,9 @@ def run_write(root):
         mp = load_repo_marketplace(root)
         plugins = [n for n, _r in plugin_roots(mp)]
         releases = load_releases(root)
+        preflight = preflight_problems(root, mp, version, *bridge_declaration(root))
+        if preflight:
+            raise BuildError("; ".join(preflight))
         archives = build_archives(root, mp, version)
         recorded = recorded_archives(releases)
         problems = []
@@ -1029,19 +1872,31 @@ def run_write(root):
         if problems:
             raise BuildError("; ".join(problems))
         record = record_digests(releases, version, plugins)
+        if record and read_release_file(root, "/".join(REDIRECTS_PARTS)) is None:
+            # derived_files keeps every rule outside the generated block from the existing file, so writing one
+            # in place of a missing file would silently drop those rules (such as the skill's latest alias).
+            raise BuildError("site/_redirects is missing; the default run renders it from its existing rules plus "
+                             "the generated alias block, so it cannot write it without them; restore it and rerun")
         derived = derived_files(root, mp, version, releases, record) if record else {}
-        files = {root / archive_rel(p, version): archives[p] for p in plugins}
-        files.update({root / rel: data for rel, data in derived.items()})
-        write_set(files)
+        files = {archive_rel(p, version): archives[p] for p in plugins}
+        files.update(derived)
+        write_set(root, files)
     except BuildError as exc:
         print(failure_text(exc), file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as exc:
+        # A backstop: an os call given a path with a NUL byte raises ValueError. name_problem refuses a NUL in every
+        # manifest path first, so this is never the expected route; it keeps the run fail-closed (exit 2). An OSError
+        # that reaches here (a failing directory close in _open_dir propagates as itself) is exit 2 too, as run_check
+        # reports it, never an uncaught traceback.
+        print("error: {}; fail-closed".format(exc), file=sys.stderr)
         return 2
     if record:
         print("plugin-release: wrote release {}: {} archive(s), the hosted marketplace, SHA256SUMS and the "
               "latest aliases".format(version, len(plugins)))
     else:
         print("plugin-release: wrote release {}: {} archive(s); record their digests in changelog.toml "
-              "[release.artifacts] (RELEASING.md step 2), then rerun to write the hosted marketplace, "
+              "[release.artifacts] (RELEASING.md step 3), then rerun to write the hosted marketplace, "
               "SHA256SUMS and the latest aliases".format(version, len(plugins)))
     return 0
 
@@ -1055,99 +1910,345 @@ def run_check(root):
         releases = load_releases(root)
         recorded = recorded_archives(releases)
         on_disk = archives_on_disk(root)
+        # SHA256SUMS is opened beneath the handles in every state, so a symlinked or
+        # non-regular retained one is exit 2 on a development tree and in the step 1 freeze too (its bytes are compared
+        # below: with VERSION's render once the record carries its plugin archives, and before that with
+        # the render of newest_hosted_release's record).
+        read_release_file(root, "/".join(SUMS_PARTS))
+        # Every plugin archive listed on disk or recorded by any armed release is opened
+        # beneath the handles too, so an earlier retained archive replaced by a symlink (dangling or not), a directory
+        # or a FIFO is exit 2 in every state, not only the archives of VERSION and of the hosted release.
+        # site/_redirects is read in every state as well and its generated alias block judged (render_redirects
+        # refuses a malformed one), so a symlinked, non-UTF-8 or malformed one is exit 2 on a development tree and in
+        # the step 1 freeze. Each archive is hashed as it is read and only its digest is kept, so at most one archive
+        # read from site/downloads is held at a time, not the whole release history: every recorded archive on disk is
+        # judged against the digest its release records (retained_digest_problems), an earlier retained one included,
+        # and the release-state build comparison and the hosted marketplace's archive digests below reuse these, so
+        # each archive listed or recorded is read once. In the release state VERSION's archives are also built in
+        # memory below, every plugin's at once (build_archives).
+        held = {}
+        for name in sorted(on_disk | set(recorded)):
+            data = read_release_file(root, "/".join(DOWNLOADS_PARTS + (name,)))
+            held[name] = None if data is None else sha256_hex(data)
+            del data
+        render_redirects(redirects_text(root), plugins, version or PACKAGING_FIRST_VERSION)
         findings += lifecycle_problems(on_disk, recorded, version, plugins)
+        findings += retained_digest_problems(held, recorded)
         findings += skill_dir_problems(root, mp)
+        # The preflight runs in every state, before the version branch, so a development tree (which builds no
+        # archive under --check) is judged too.
+        bridges, enforcement = bridge_declaration(root)
+        findings += preflight_problems(root, mp, version, bridges, enforcement)
+        if version is None:
+            # No archive is built below, so the identity and dependency gates run on the working tree (T5, T6).
+            findings += dev_build_problems(root, mp, bridges)
         findings += skill_name_problems(root, sorted({PACKAGING_FIRST_VERSION} | ({version} if version else set()),
                                                      key=version_tuple))
         own, allow = binary_lists(root)
         findings += list_problems({"site/downloads/" + n for n in on_disk | set(recorded)}, own, allow)
         record = None
         if version is not None:
+            # VERSION's archives are built in memory, every plugin's at once, and each is compared by digest with the
+            # bytes on disk: an archive hashed above (held) is not read again; one that is neither listed nor
+            # recorded is read here, and is then missing (None) or refused.
             archives = build_archives(root, mp, version)
             for p in plugins:
                 rel = archive_rel(p, version)
-                try:
-                    disk = (root / rel).read_bytes()
-                except FileNotFoundError:
-                    disk = None
-                if disk != archives[p]:
+                name = archive_name(p, version)
+                if name in held:
+                    disk = held[name]
+                else:
+                    data = read_release_file(root, rel)
+                    disk = None if data is None else sha256_hex(data)
+                    del data
+                if disk != sha256_hex(archives[p]):
                     findings.append("{} is {} the build; run tools/build_plugin_release.py".format(
                         rel, "missing from" if disk is None else "out of date with"))
             record = record_digests(releases, version, plugins)
+            missing = [p for p in plugins if archive_name(p, version) not in recorded]
+            if missing and recorded_plugins(releases, version):
+                # A partial record of VERSION's own plugin archives: newest_hosted_release then names VERSION
+                # (newest_recorded_release), so the checks below judge the hosted files against an incomplete
+                # record; this finding names the incomplete table itself.
+                findings.append("release {} records a plugin archive but not one for every plugin of the repository "
+                                "marketplace (missing: {}); its [release.artifacts] table must record every plugin "
+                                "archive of the release".format(version, ", ".join(missing)))
             if record:
                 for rel, data in derived_files(root, mp, version, releases, record).items():
-                    try:
-                        disk = (root / rel).read_bytes()
-                    except FileNotFoundError:
-                        disk = None
+                    disk = read_release_file(root, rel)
                     if disk != data:
                         findings.append("{} is {} the render from the release record".format(
                             rel, "missing from" if disk is None else "out of date with"))
-        catalog_path = root.joinpath(*CATALOG_PARTS)
-        if catalog_path.exists():
-            catalog = parse_catalog(catalog_path.read_bytes())
+        if not record:
+            # The alias block's rules are judged before VERSION's record too.
+            hosted = newest_hosted_release(releases, recorded, version)
+            hosted_plugins = recorded_plugins(releases, hosted) if hosted is not None else ()
+            if hosted_plugins:
+                findings += redirect_block_problems(redirects_text(root), hosted_plugins, hosted)
+                # So is SHA256SUMS, byte for byte against the render from that release's
+                # record, so a deleted, corrupted or stale one is a finding on a development tree and in the freeze.
+                want_sums = render_sums(sums_entries(releases, hosted, hosted_plugins,
+                                                     record_digests(releases, hosted, hosted_plugins)))
+                disk = read_release_file(root, "/".join(SUMS_PARTS))
+                if disk != want_sums:
+                    findings.append("{} is {} the render from the record of release {}, the newest packaging "
+                                    "release".format("/".join(SUMS_PARTS),
+                                                     "missing from" if disk is None else "out of date with", hosted))
+        catalog_raw = read_catalog_bytes(root)
+        if catalog_raw is not None:
+            catalog = parse_catalog(catalog_raw)
             cv = version if record else catalog_version(catalog)
+            # Before this release's record (the development state, or the step 1 freeze) the hosted catalogue must
+            # name the newest packaging release (newest_hosted_release): one left at, or rolled back to, an older
+            # retained release would otherwise be judged against that release's own record and pass.
+            newest = newest_hosted_release(releases, recorded, version)
             if cv is None:
                 findings.append("T7 the hosted marketplace names no single release version")
+            elif not record and newest is not None and cv != newest:
+                findings.append("T7 the hosted marketplace names release {}, not {}, the newest packaging release "
+                                "(newest_hosted_release; a stale or rolled-back hosted marketplace)".format(cv, newest))
             else:
                 findings += catalog_source_problems(catalog, cv)
-                rec = record_digests(releases, cv, plugins)
-                if rec is None:
+                # C3': a hosted catalogue of another release than VERSION (the development state, or a freeze
+                # before its record) is judged against the plugin set that release recorded, since the
+                # repository marketplace may have moved on since that cut.
+                cat_plugins = plugins if cv == version else recorded_plugins(releases, cv)
+                rec = record_digests(releases, cv, cat_plugins) if cat_plugins else None
+                if not cat_plugins:
+                    findings.append("T8 release {} records no plugin archive".format(cv))
+                elif rec is None:
                     findings.append("T8 release {} records no digest for every plugin archive".format(cv))
                 else:
                     findings += catalog_digest_problems(catalog, rec, "the release record")
                 disk = {}
-                for p in plugins:
-                    try:
-                        disk[p] = sha256_hex((root / archive_rel(p, cv)).read_bytes())
-                    except FileNotFoundError:
-                        pass
+                for p in cat_plugins:
+                    # Every archive listed in site/downloads or recorded was hashed above (held); one that is neither
+                    # is read here, and is then missing (None) or refused.
+                    name = archive_name(p, cv)
+                    if name in held:
+                        digest = held[name]
+                    else:
+                        data = read_release_file(root, archive_rel(p, cv))
+                        digest = None if data is None else sha256_hex(data)
+                    if digest is not None:
+                        disk[p] = digest
                 findings += catalog_digest_problems(catalog, disk, "the archive bytes")
                 if record:
                     findings += catalog_shape_problems(catalog, mp)
+                else:
+                    findings += hosted_entry_problems(catalog, cv)
             if record:
                 findings += hosted_alignment_problems(catalog, version)
-        elif recorded:
-            findings.append("site/marketplace.json is missing while a release records plugin archives")
-    except (BuildError, OSError) as exc:
+        elif recorded or newest_hosted_release(releases, recorded, version) is not None:
+            findings.append("site/marketplace.json is missing while a release records plugin archives (or a "
+                            "packaging release other than VERSION has a [release.artifacts] table)")
+    except (BuildError, OSError, ValueError) as exc:
+        # ValueError is a backstop for an os call given a path with a NUL byte; name_problem refuses a NUL in every
+        # manifest path first.
         print("error: {}; fail-closed".format(exc), file=sys.stderr)
         return 2
     if findings:
         print("FAIL: {} plugin-release finding(s)".format(len(findings)))
         for f in findings:
-            print("  " + f)
+            # A finding can name an entry listed from disk (a bridge-root stray), which
+            # may carry surrogateescape characters; _printable keeps a strict UTF-8 stdout from raising.
+            print(_printable("  " + f))
         return 1
     print("PASS: plugin release files hold ({})".format(
-        "release {}".format(version) if version else "development state: retained releases only"))
+        "release {}".format(version) if version
+        else "development state: retained release files and the working tree; no archive built"))
     return 0
 
 
-def run_out(root, out_dir):
-    """Build the release set into a new directory at the plugins' own version (pre-cut validation)."""
+def _below(path, bases):
+    """The components of path below the first of bases it lies under lexically, () for a base itself, else None."""
+    for base in bases:
+        rel = os.path.relpath(path, base)
+        if rel == ".":
+            return ()
+        if rel != ".." and not rel.startswith(".." + os.sep) and not os.path.isabs(rel):
+            return tuple(rel.split(os.sep))
+    return None
+
+
+def out_inside_root(root, out_dir):
+    """The components of the absolute --out path out_dir below the repository root, else None; () is the root itself.
+    out_dir lies below the root when it does lexically (below root as given or below its resolved path), or
+    when one of its parent prefixes resolves, one component and one link hop at a time (_walk_to_root), to the root
+    or a path below it: an alias of the root or a link to site/ then maps that prefix to its place below the root and keeps the
+    rest of out_dir lexically, so the caller opens every component of that rest beneath the root's handle and a
+    symlinked component there (site/, site/downloads) is exit 2 instead of being followed. The last component is
+    never resolved, so a link there is still refused as existing.
+
+    The parent is resolved one component and one link hop at a time (_walk_to_root), never
+    with os.path.realpath, which followed the repository's own symlinked site/ or site/downloads when an --out parent
+    linked to that component itself and so judged the path outside. The walk stops as soon as the path it has
+    resolved so far is the real root or below it, and hands every remaining component (the rest of a link target
+    included) to the caller unresolved, so a symlink below the root is never followed."""
+    hit = _below(out_dir, (os.path.abspath(root), os.path.realpath(root)))
+    if hit is not None:
+        return hit
+    out_dir = Path(out_dir)
+    hit = _walk_to_root(out_dir.parent, os.path.realpath(root))
+    return None if hit is None else hit + (out_dir.name,)
+
+
+_MAX_LINK_HOPS = 40
+
+
+def _walk_to_root(path, real_root):
+    """The components below real_root at which a component-by-component resolution of the absolute path first reaches
+    real_root or a path below it, followed by every component still unresolved there; None when it never does. Each
+    component is examined with lstat semantics (os.path.islink); a symlink outside the root is followed one hop at a
+    time (its target's components are put in front of the rest, an absolute target restarting at /). A `..` left in
+    the unresolved rest, or more than _MAX_LINK_HOPS hops, is BuildError (exit 2): the rest is opened beneath the root's
+    handle, where `..` is never followed."""
+    pending = [p for p in str(path).split(os.sep) if p]
+    resolved = os.sep
+    hops = 0
+    while True:
+        hit = _below(resolved, (real_root,))
+        if hit is not None:
+            rest = tuple(p for p in pending if p != ".")
+            if ".." in rest:
+                raise BuildError("--out path {} reaches the repository through a link whose target holds `..`; give a "
+                                 "path without links".format(path))
+            return hit + rest
+        if not pending:
+            return None
+        name = pending.pop(0)
+        if name == ".":
+            continue
+        if name == "..":
+            resolved = os.path.dirname(resolved)
+            continue
+        candidate = os.path.join(resolved, name)
+        if not os.path.islink(candidate):
+            resolved = candidate
+            continue
+        hops += 1
+        if hops > _MAX_LINK_HOPS:
+            raise BuildError("--out path {} has more than {} symlink hops".format(path, _MAX_LINK_HOPS))
+        target = os.readlink(candidate)
+        if os.path.isabs(target):
+            resolved = os.sep
+        pending = [p for p in target.split(os.sep) if p] + pending
+
+
+def _remove_out_dir(root, inside, out_dir):
+    """Remove the --out directory this run made, after the run failed, so it never refuses the retry as existing.
+    Returns None when it is gone, else the clause the failure message adds: the directory named for removal before a
+    retry with why it remains, or, when the rmdir removed it and only the close of its parent's descriptor then
+    failed, the directory named as removed with that close error, never as one to remove. Inside the repository it
+    is removed beneath its parent's handle (_open_dir, then rmdir with dir_fd); any other path is removed as given.
+    rmdir removes only an empty directory and never follows a link, so a directory still holding a file (a rollback
+    that could not remove one) is kept and reported, never emptied here."""
     try:
-        if out_dir.exists():
+        if inside is None:
+            os.rmdir(out_dir)
+            return None
+        pfd = _open_dir(root, inside[:-1])
+        if pfd is None:
+            return None
+        try:
+            os.rmdir(inside[-1], dir_fd=pfd)
+        except BaseException:
+            _close_fd_yielding(pfd)               # P1, #378: a close error never replaces the rmdir error in flight
+            raise
+        try:
+            _close_fd_propagating(pfd)
+        except OSError as exc:
+            return ("the --out directory {} this run made was removed, but closing its parent's descriptor then "
+                    "failed ({})".format(out_dir, exc))
+    except FileNotFoundError:
+        return None
+    except (BuildError, OSError) as exc:
+        return "the --out directory {} this run made could not be removed ({}), so remove it before a retry".format(
+            out_dir, exc)
+    return None
+
+
+def run_out(root, out_dir):
+    """Build the release set into a new directory at the plugins' own version (pre-cut validation). out_dir is made
+    absolute lexically (os.path.abspath, never resolved through a link), inside
+    the try, so a NUL byte or an OSError there is exit 2. An --out path inside the repository is created and written
+    beneath the root's handle one component at a time (_open_dir, write_set), so a symlinked component (site/, a
+    dangling site/downloads) is exit 2 and never followed out of the repository; an existing entry there is refused.
+    A path whose parent prefix reaches the repository through a symlink counts as inside it
+    (out_inside_root: resolved one link hop at a time, and the new directory made with an exclusive mkdir
+    beneath its parent's handle). Any other --out path is the operator's own and is opened as given: its missing parents are made
+    with mkdir (which resolves the existing ones as given) and its last component with mkdir, which never follows a
+    link (a dangling link there is refused as existing). Once this run has made the --out directory, every refusal
+    after that (a write error the write set rolled back, or any other exit 2) removes it again before returning
+    (_remove_out_dir), so the retry at the same path is not refused as existing (row D11 (e)); a directory that cannot
+    be removed (a file the rollback could not remove is still in it) is named in the message, with the instruction to
+    remove it before a retry, and the message never says nothing written; one the cleanup removed before the close of
+    its parent's descriptor failed is named as removed, with that close error. Missing parents this run made are left: they
+    do not refuse a retry. The closing line shows the path
+    through _printable, so a non-UTF-8 name decoded with surrogateescape is no traceback on a strict UTF-8 stdout."""
+    made = False
+    try:
+        out_dir = Path(os.path.abspath(out_dir))
+        inside = out_inside_root(root, out_dir)
+        if inside == ():
+            raise BuildError("--out directory {} is the repository root; give a new path".format(out_dir))
+        if inside is not None:
+            fd = _open_dir(root, inside)
+            if fd is not None:
+                os.close(fd)
+                raise BuildError("--out directory {} already exists; give a new path".format(out_dir))
+        elif os.path.lexists(out_dir):
             raise BuildError("--out directory {} already exists; give a new path".format(out_dir))
         mp = load_repo_marketplace(root)
         plugins = [n for n, _r in plugin_roots(mp)]
         coverage = gensrc_coverage(root)
         first = collect_members(root, plugin_roots(mp)[0][1], coverage)
-        version = json.loads(first[MANIFEST_MEMBER].decode("utf-8")).get("version")
+        first_manifest = manifest_from_archive(deterministic_zip(first), plugins[0])
+        version = first_manifest.get("version")
         if version_tuple(version) is None:
             raise BuildError("plugin {} version {!r} is not X.Y.Z".format(plugins[0], version))
+        preflight = preflight_problems(root, mp, version, *bridge_declaration(root))
+        if preflight:
+            raise BuildError("; ".join(preflight))
         archives = build_archives(root, mp, version)
         digests = {p: sha256_hex(b) for p, b in archives.items()}
-        files = {out_dir / archive_name(p, version): archives[p] for p in plugins}
-        files[out_dir / "marketplace.json"] = render_catalog(mp, version, digests)
-        files[out_dir / "SHA256SUMS"] = render_sums([(archive_name(p, version), digests[p]) for p in plugins])
-        try:
-            out_dir.mkdir(parents=True)
-        except OSError as exc:
-            raise BuildError("cannot create --out directory {}: {}".format(out_dir, exc))
-        write_set(files)
-    except (BuildError, ValueError) as exc:
-        print(failure_text(exc), file=sys.stderr)
+        files = {archive_name(p, version): archives[p] for p in plugins}
+        files["marketplace.json"] = render_catalog(mp, version, digests)
+        files["SHA256SUMS"] = render_sums([(archive_name(p, version), digests[p]) for p in plugins])
+        if inside is not None:
+            files = {"/".join(inside + (name,)): data for name, data in files.items()}
+        # Every rendered output, the catalog included, is held to the bound before the --out directory exists, so a
+        # size refusal leaves no directory that would refuse the retry (row D11 (d)).
+        refuse_oversized(files)
+        if inside is not None:
+            # The new directory is made with an exclusive mkdir beneath its parent's handle, so
+            # one another process made after the check above is refused (exit 2) instead of written into.
+            pfd = _open_dir(root, inside[:-1], create=True)
+            try:
+                os.mkdir(inside[-1], 0o777, dir_fd=pfd)
+                made = True                       # before the close, so a close error still removes it
+            except FileExistsError:
+                raise BuildError("--out directory {} already exists; give a new path".format(out_dir))
+            finally:
+                _close_fd_yielding(pfd)           # P1, #378: a close error never replaces an exception in flight
+            write_set(root, files)
+        else:
+            try:
+                out_dir.parent.mkdir(parents=True, exist_ok=True)
+                os.mkdir(out_dir)
+            except OSError as exc:
+                raise BuildError("cannot create --out directory {}: {}".format(out_dir, exc))
+            made = True
+            write_set(out_dir, files)
+    except (BuildError, ValueError, OSError) as exc:
+        text = failure_text(exc)
+        if made:
+            left = _remove_out_dir(root, inside, out_dir)
+            if left is not None:
+                text = "error: {}; {}; fail-closed".format(exc, left)
+        print(text, file=sys.stderr)
         return 2
-    print("plugin-release: built version {} into {}".format(version, out_dir))
+    print(_printable("plugin-release: built version {} into {}".format(version, out_dir)))
     return 0
 
 
@@ -1192,14 +2293,15 @@ def _fx_lists(names):
 
 
 # The fixture release protocol: the checklist section naming a published zip and the placeholders, and step 2's
-# four-file command, in the shape RELEASING.md gives them (S0).
+# four-file command, then the step 3 marker that ends step 2, in the shape RELEASING.md gives them (S0).
 _FX_RELEASING = ("   Version bump checklist. Remove the stale zip with `git rm site/downloads/aiqt-skill-<old>.zip` (at\n"
                  "   the 1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.6.zip`), then stage `aiqt-skill-<new>.zip`.\n"
                  "   OPF declaration checklist.\n"
                  "2. Compute. From the 1.1.1 pack\n   release on, compute over four files: "
                  "`sha256sum site/downloads/aiqt-skill-N.zip\n"
                  "   site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip\n"
-                 "   site/downloads/aiqt-hooks-plugin-N.zip`.\n")
+                 "   site/downloads/aiqt-hooks-plugin-N.zip`.\n"
+                 "3. Record. Record the digests.\n")
 
 
 def _fx_tree(base, tree_version="1.1.1\n", plugin_version=_FX_V, deps=("aiqt",), records=(), listed=()):
@@ -1255,7 +2357,76 @@ def _released_tree_from(base, names):
     return base
 
 
-def self_test_main(_mkdtemp=None):
+_FX_BRIDGE = '[bridge]\nplugins = ["aiqt-hooks"]\n'
+_FX_BRIDGE_PLUGINS = ("aiqt", "aiqt-enforcement", "aiqt-hooks")
+# The hooks manifest's [plugin] table in the bridge fixture, after the [bridge] text: the enforcement plugin.
+_FX_HOOKS_PLUGIN = '\n[plugin]\nname = "aiqt-enforcement"\n'
+
+
+def _fx_bridge_tree(base, tree_version="1.1.1\n", listed=(), bridge=_FX_BRIDGE, plugin_table=_FX_HOOKS_PLUGIN):
+    """The three-plugin bridge layout: the skill plugin aiqt, the enforcement plugin aiqt-enforcement (the hooks,
+    depending on aiqt) and the bridge plugin aiqt-hooks (only its manifest, LICENSE and NOTICE, depending on
+    aiqt-enforcement and aiqt, preflight leg (c)), with the hooks manifest holding bridge (the [bridge] table text;
+    empty for none) and then plugin_table (the [plugin] table naming the enforcement plugin). The registry also
+    covers three paths a bridge root must not hold (README.md, .claude-plugin/extra.json and a hooks/ tree), so
+    preflight leg (e), not the T4 stray rule, is what refuses them there."""
+    _fx_tree(base, tree_version=tree_version, listed=listed)
+    os.unlink(base / "plugin/aiqt-hooks/hooks/hooks.json")
+    os.rmdir(base / "plugin/aiqt-hooks/hooks")
+    v = _FX_V
+    files = {
+        ".claude-plugin/marketplace.json": json.dumps({"name": "mk", "owner": {"name": "o"}, "plugins": [
+            {"name": n, "source": "./plugin/" + n, "description": "d", "version": v}
+            for n in _FX_BRIDGE_PLUGINS]}, indent=2) + "\n",
+        "plugin/aiqt-enforcement/.claude-plugin/plugin.json": _fx_manifest("aiqt-enforcement", v, ["aiqt"]),
+        "plugin/aiqt-enforcement/LICENSE": "licence\n",
+        "plugin/aiqt-enforcement/hooks/hooks.json": "{}\n",
+        "plugin/aiqt-hooks/.claude-plugin/plugin.json": _fx_manifest("aiqt-hooks", v, ["aiqt-enforcement", "aiqt"]),
+        "plugin/aiqt-hooks/NOTICE": "notice\n",
+        ".aiqt/core/hooks/manifest.toml": bridge + plugin_table,
+        ".aiqt/gensrc.json": json.dumps({"version": 1, "generated": [
+            {"kind": "file", "target": t} for t in (
+                "plugin/aiqt/.claude-plugin/plugin.json", "plugin/aiqt/LICENSE",
+                "plugin/aiqt-enforcement/.claude-plugin/plugin.json", "plugin/aiqt-enforcement/LICENSE",
+                "plugin/aiqt-hooks/.claude-plugin/plugin.json", "plugin/aiqt-hooks/LICENSE",
+                "plugin/aiqt-hooks/NOTICE", "plugin/aiqt-hooks/README.md",
+                "plugin/aiqt-hooks/.claude-plugin/extra.json")] + [
+            {"kind": "tree", "target": t} for t in (
+                "plugin/aiqt/skills/", "plugin/aiqt-enforcement/hooks/", "plugin/aiqt-hooks/hooks/")]}),
+    }
+    for rel, text in files.items():
+        p = base / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    return base
+
+
+# Self-test rows that could not run as this user (a mode-000 fixture this user can still read, as root can): each
+# is named in the self-test's own output, never passed silently.
+_SELF_TEST_NOT_RUN = []
+
+
+def _fx_unreadable(path, label):
+    """True when path (chmod 0 by the caller) really is unreadable to this user, so a fail-closed row can run;
+    otherwise False, recording label in _SELF_TEST_NOT_RUN so the self-test names the row it did not run."""
+    if not os.access(path, os.R_OK):
+        return True
+    _SELF_TEST_NOT_RUN.append("{} (a mode-000 fixture is still readable by this user, euid {})".format(
+        label, os.geteuid()))
+    return False
+
+
+def _captured(fn, *args):
+    """(exit, stdout, stderr) of fn(*args)."""
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = fn(*args)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def self_test_main(_mkdtemp=None, _cases=None):
+    """The self-test. _mkdtemp and _cases are self-test seams: _cases stands for _self_test_cases, so row D2 can run
+    this function with a case set that only records a NOT RUN row and judge the exit it returns."""
     import shutil
     import tempfile
     failures = []
@@ -1274,23 +2445,100 @@ def self_test_main(_mkdtemp=None):
         failures.append("NOT RUN: the temp-root cases T1..T13: no writable temp directory ({}); coverage that "
                         "did not run FAILS the self-test".format(exc))
         tmp = None
+    del _SELF_TEST_NOT_RUN[:]
     if tmp is not None:
         try:
-            _self_test_cases(tmp, expect, gen_skill)
+            (_cases or _self_test_cases)(tmp, expect, gen_skill)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-    if failures:
-        print("SELF-TEST FAIL:")
-        for f in failures:
-            print("  - " + f)
-        return 1
+    # A row that could not run is coverage that did not run, so it fails the self-test as an
+    # unavailable temp directory does; row D2 (in _self_test_d) runs this function with a NOT RUN row and pins
+    # the exit it returns.
+    rc = _self_test_verdict(failures, _SELF_TEST_NOT_RUN)
+    if rc != 0:
+        return rc
     print("SELF-TEST PASS: T1 determinism, T2 byte layout, T3 root layout, T4 members, T5 identity, "
-          "T6 dependency, T7 sources, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle, "
+          "T6 dependency, T7 sources, T8 digest coupling, T9 no cycle, T10 single source, T11 lifecycle (and "
+          "run_write's backstop: an OSError or a ValueError reaching it exit 2, fail-closed), "
           "T12 environment, T13 lists, T14 skill archive and alias, T15 skill placement (no skills/ in the hooks "
           "archive or, under --check, the hooks plugin root), S0 one skill archive name across gen_skill, this tool "
-          "and RELEASING.md, N3 hosted version alignment, T16 the site/downloads names it writes, and the threshold "
-          "constant all hold")
+          "and RELEASING.md, N3 hosted version alignment, T16 the site/downloads names it writes, C3' the hosted "
+          "catalogue's plugin set read from its release record (each of two armed releases its own set, a hosted "
+          "catalogue rolled back to a retained release refused, a later armed release recording no plugin archive "
+          "not skipped, and a malformed archive digest exit 2), B1 a three-plugin bridge layout, B2 the "
+          "preflight on a development tree, B3 preflight leg (e) strays, B4 a malformed [bridge] table (or one naming "
+          "the skill or enforcement plugin), B5 preflight legs (a) to (d), B6 a hooks manifest the preflight needs "
+          "failing closed (missing, a symlink, a directory or a FIFO, a linked or file parent directory, a registry "
+          "directory source or malformed sources, and a FIFO swapped in after the lstat), and its descriptor closed "
+          "once when its fstat fails (the close failing too) or raises another exception, B7 an exact-version shim "
+          "pin judged at the build version on a development tree, B8 that build version held to X.Y.Z and read "
+          "fail-closed, B9 a symlinked hosted marketplace, a hard-linked or unreadable bridge NOTICE and a misspelled "
+          "hooks manifest table or [plugin] name each failing closed, B10 a plugin source or plugin root that escapes "
+          "the repository, a malformed or unreadable gensrc registry with the hooks manifest present, a malformed "
+          "release version or skill archive digest, development-tree identity and pins with no [bridge] table, a "
+          "bridge root file or hosted marketplace swapped after its lstat and a symlinked site/ each failing closed, "
+          "B11 a symlinked site/, site/downloads, SHA256SUMS, changelog.toml or .claude-plugin refused under the "
+          "default run and --check (and .claude-plugin under --out), a NUL byte in a plugin source exit 2 in all three "
+          "modes, malformed registry entries, a non-object plugin.json under --out and a non-string ownership entry "
+          "exit 2, and hosted entry versions and pins judged on a development tree, "
+          "B12 a range in a repository marketplace entry refused in every mode, a non-string hosted entry name, an "
+          "unhashable BINARY_ALLOW element and a NUL byte in --out failing closed, an --out path through a symlinked "
+          "site/ or a dangling site/downloads refused, later plugins still read when the build version cannot be "
+          "told, a symlinked SHA256SUMS or plugin.json exit 2 on a development tree, malformed block targets, a "
+          "nameless or repeated hosted marketplace entry and a plugin archive key of another release refused, and a "
+          "symlinked site/ on the first default run, "
+          "B13 an --out path reaching the repository through an aliased root or a link to site/ confined to its "
+          "handles, a trailing-@ dependency refused in every mode, a deeply nested BINARY_ALLOW failing closed, a "
+          "non-UTF-8 --out name and bridge-root stray printed escaped on a strict UTF-8 stdout with the run's own "
+          "exit (0 for --out, 1 for the stray under --check), an earlier retained archive and site/_redirects "
+          "judged in every state, a "
+          "malformed skill zip digest refused on development and retained releases, and NaN or a slash-mismatched "
+          "registry target refused, "
+          "B14 an --out parent linking to a symlinked site/ or site/downloads confined, an infinite number literal, "
+          "a null dependency marketplace or version, a lone surrogate, another version's skill zip key, a 301 or "
+          "missing alias block on a development tree and a raced --out directory each refused, and a later missing "
+          "plugin.json named without a build version, "
+          "B15 an explicit null dependencies value, a carriage return or NUL byte in site/_redirects and a release "
+          "recorded twice in changelog.toml each refused, "
+          "B16 a deleted or corrupted SHA256SUMS on a development tree and in the step 1 freeze, and a repeated "
+          "dependency (in every mode, and on a bridge plugin under [plugin] name aiqt) each refused, "
+          "D1 one changed byte in an earlier retained archive, D2 a self-test with a NOT RUN row failing (the "
+          "verdict helper and the exit self_test_main returns), D3 this tool's own handle reads held to "
+          "MAX_READ_BYTES (a file of exactly the bound returned whole), D4 a repeated alias rule an extra rule, D5 "
+          "each archive under site/downloads read, and read once, under --check on a development tree after two "
+          "cuts and on a release tree, "
+          "D6 a reserved name prefix in the [plugin] name or a bridge plugin name, and a digit-leading bridge plugin "
+          "name, refused as gen_hooks refuses them, D7 no archive admitted for a plugin added after the newest "
+          "release recorded its archives, "
+          "D8 the hosted marketplace still read beneath the site/ handle when site/ is swapped for a link after "
+          "the open, D9 the skill's hand-set latest alias passing --check above the generated alias block and "
+          "failing it after the block, "
+          "D10 the two transient states where the site/downloads names gen_skill admits differ from run_write's "
+          "each failing --check, "
+          "D11 an archive at MAX_READ_BYTES written and read back by --check and a second run, one byte over it "
+          "refused before any write by the default run and --check, an oversized write-set file refused, and an "
+          "oversized hosted marketplace under --out refused before its directory is made, and an --out write "
+          "failure removing the directory it made so the retry succeeds (also when the close of its parent's "
+          "descriptor fails after the mkdir), or naming one it cannot remove, and naming one the cleanup removed "
+          "before its parent's close failed as removed, "
+          "M-R1 a stray passing --check on a development tree and refused by --out, "
+          "and the threshold constant all hold")
     return 0
+
+
+def _self_test_verdict(failures, not_run):
+    """The self-test's exit for its failures and its NOT RUN rows (not_run, the labels _fx_unreadable recorded),
+    printing each: 1 when either is non-empty, else 0. A NOT RUN row is never a pass (row D2)."""
+    for label in not_run:
+        print("NOT RUN: B9 {}".format(label))
+    if not failures and not not_run:
+        return 0
+    print("SELF-TEST FAIL:")
+    for f in failures:
+        print("  - " + f)
+    for label in not_run:
+        print("  - NOT RUN: B9 {}; coverage that did not run FAILS the self-test".format(label))
+    return 1
 
 
 def _self_test_cases(tmp, expect, gen_skill):
@@ -1359,6 +2607,18 @@ def _self_test_cases(tmp, expect, gen_skill):
                "member name {!r} must be refused as an empty, `.` or `..` component".format(bad))
     expect("T4", name_problem("skills/aiqt/SKILL.md") is None, "a plain member name must be accepted")
 
+    # M-R1: --check on a development tree builds no archive, so it runs no member walk and passes a T4 stray
+    # that --out, which walks every plugin root, refuses (exit 2).
+    r = _fx_tree(tmp / "m-r1", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt/stray.txt").write_text("x\n", encoding="utf-8")
+    rc, out, err = _captured(run_check, r)
+    expect("M-R1", rc == 0, "--check on a development tree must pass a stray it does not walk (exit {}: {!r})".format(
+        rc, (out + err)[-300:]))
+    rc, out, err = _captured(run_out, r, tmp / "m-r1-out")
+    expect("M-R1", rc == 2 and "a stray" in out + err,
+           "--out on a development tree must refuse a stray (exit 2) naming 'a stray' (exit {}: {!r})".format(
+               rc, (out + err)[-300:]))
+
     # T5 identity.
     r = _fx_tree(tmp / "t5-version", plugin_version="1.1.0")
     (r / ".claude-plugin/marketplace.json").write_text(_fx_marketplace(v))
@@ -1374,9 +2634,10 @@ def _self_test_cases(tmp, expect, gen_skill):
                         ("range", [{"name": "aiqt", "version": ">=1.0.0"}])):
         r = _fx_tree(tmp / ("t6-" + label), deps=deps)
         expect("T6", _quiet(run_write, r) == 2, "a {} dependency must be exit 2".format(label))
-    expect("T6", dependency_problems({"dependencies": ["aiqt", {"name": "aiqt", "version": v}]},
-                                     "aiqt-hooks", "mk", ["aiqt", "aiqt-hooks"], v) == [],
-           "a bare or exactly pinned dependency on the sibling plugin must pass")
+    # One call per form, since one list naming the sibling twice is a repeat (B16).
+    for form in ("aiqt", {"name": "aiqt", "version": v}):
+        expect("T6", dependency_problems({"dependencies": [form]}, "aiqt-hooks", "mk", ["aiqt", "aiqt-hooks"], v) == [],
+               "a bare or exactly pinned dependency on the sibling plugin must pass ({!r})".format(form))
 
     # T15 skill placement: in a clean tree the hooks archive carries no skills/ member while the skill plugin's
     # carries skills/aiqt/SKILL.md; a hooks plugin that still carries skills/aiqt/SKILL.md (a gensrc tree target
@@ -1456,6 +2717,126 @@ def _self_test_cases(tmp, expect, gen_skill):
     (r / "VERSION").write_text("1.1.2-dev\n")
     expect("T8", _quiet(run_check, r) == 1, "a flipped archive byte must fail --check after the reopening")
 
+    # C3' record-derived plugin set for the hosted catalogue legs: after the reopening the repository marketplace
+    # drops aiqt-hooks while the hosted catalogue still names the 1.1.1 release of both plugins; that release's
+    # own record decides its plugin set, so --check passes.
+    r = _released_tree(tmp / "c3-dropped")
+    (r / "VERSION").write_text("1.1.2-dev\n")
+    one = json.loads(_fx_marketplace(v))
+    one["plugins"] = one["plugins"][:1]
+    (r / ".claude-plugin/marketplace.json").write_text(json.dumps(one, indent=2) + "\n")
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(out):
+        rc = run_check(r)
+    expect("C3'", rc == 0, "a -dev tree whose marketplace dropped a plugin the hosted 1.1.1 catalogue and record "
+           "name must pass --check (got exit {}: {})".format(rc, " ".join(out.getvalue().split())[:300]))
+    # A hosted catalogue whose release records no plugin archive is a T8 finding naming that.
+    r = _released_tree(tmp / "c3-empty")
+    (r / "VERSION").write_text("1.1.2-dev\n")
+    (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (v, {skill_archive_name(v): "a" * 64})]),
+                                      encoding="utf-8")
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(out):
+        rc = run_check(r)
+    expect("C3'", rc == 1 and "T8 release {} records no plugin archive".format(v) in out.getvalue(),
+           "a hosted catalogue whose release records no plugin archive must be the T8 finding 'records no plugin "
+           "archive' (got exit {}: {})".format(rc, " ".join(out.getvalue().split())[:300]))
+    # recorded_plugins reads parse_releases' (version, artifacts) pairs; check_artifact_checksums' dict entries
+    # would unpack to their two key names and give an empty set, so they are refused (exit 2), never empty.
+    pairs = load_releases(_released_tree(tmp / "c3-shape"))
+    expect("C3'", recorded_plugins(pairs, v) == ("aiqt", "aiqt-hooks"),
+           "recorded_plugins must read both plugins from the 1.1.1 record (got {})".format(recorded_plugins(pairs, v)))
+    try:
+        got = recorded_plugins([{"version": ver, "artifacts": arts} for ver, arts in pairs], v)
+    except BuildError:
+        got = "refused"
+    expect("C3'", got == "refused", "recorded_plugins given dict entries must raise BuildError (got {!r})".format(got))
+    # parse_archive is the one parse recorded_plugins uses; it must round-trip archive_name for every plugin
+    # name and refuse every other download name.
+    for p in ("aiqt", "aiqt-hooks", "aiqt-enforcement"):
+        expect("C3'", parse_archive(archive_name(p, v)) == (p, v),
+               "parse_archive must round-trip archive_name({!r}, {!r})".format(p, v))
+    for name in (skill_archive_name(v), SKILL_LATEST_NAME, latest_name("aiqt"), "aiqt-instructions.md",
+                 "SHA256SUMS", "aiqt-skill-1.0.6.zip"):
+        expect("C3'", parse_archive(name) is None, "parse_archive must refuse {!r}".format(name))
+    # A published release is judged against its own record, never another's: two armed releases whose plugin sets
+    # differ (1.1.1 records aiqt-old, 1.1.2 drops it) each give back exactly their own set.
+    two = [("1.0.5", None)] + [
+        (rv, {"site/downloads/" + archive_name(p, rv): "sha256:" + "a" * 64 for p in ps})
+        for rv, ps in (("1.1.1", ("aiqt", "aiqt-hooks", "aiqt-old")), ("1.1.2", ("aiqt", "aiqt-hooks")))]
+    for rv, want in (("1.1.1", ("aiqt", "aiqt-hooks", "aiqt-old")), ("1.1.2", ("aiqt", "aiqt-hooks"))):
+        expect("C3'", recorded_plugins(two, rv) == want,
+               "recorded_plugins must read release {}'s own set {} from two armed releases (got {})".format(
+                   rv, want, recorded_plugins(two, rv)))
+    expect("C3'", newest_recorded_release(recorded_archives(two)) == "1.1.2",
+           "newest_recorded_release must be 1.1.2 (got {!r})".format(newest_recorded_release(recorded_archives(two))))
+
+    # C3' rollback: with two armed releases on disk (1.1.1, then 1.1.2) the development tree's hosted marketplace
+    # must name 1.1.2; left at or rolled back to the retained 1.1.1 it is a T7 finding (exit 1), not judged against
+    # 1.1.1's own record and passed.
+    r = _released_tree(tmp / "c3-rollback")
+    hosted_old = (r / "site/marketplace.json").read_bytes() if r is not None else b""
+    v2 = "1.1.2"
+    names_all = [archive_name(p, rv) for rv in (v, v2) for p in ("aiqt", "aiqt-hooks")]
+    rolled = None
+    if r is not None:
+        old_digests = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in names_all[:2]}
+        own2, allow2 = _fx_lists(names_all)
+        (r / ".aiqt/core/ownership.toml").write_text(own2, encoding="utf-8")
+        (r / "tools/check_portability.py").write_text(allow2, encoding="utf-8")
+        (r / "VERSION").write_text(v2 + "\n", encoding="utf-8")
+        (r / ".claude-plugin/marketplace.json").write_text(_fx_marketplace(v2), encoding="utf-8")
+        (r / "plugin/aiqt/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt", v2), encoding="utf-8")
+        (r / "plugin/aiqt-hooks/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt-hooks", v2, ["aiqt"]),
+                                                                        encoding="utf-8")
+        if _quiet(run_write, r) == 0:
+            new_digests = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in names_all[2:]}
+            (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (v, old_digests), (v2, new_digests)]),
+                                              encoding="utf-8")
+            if _quiet(run_write, r) == 0:
+                (r / "VERSION").write_text("1.1.3-dev\n", encoding="utf-8")
+                rolled = r
+    expect("C3'", rolled is not None and _quiet(run_check, rolled) == 0,
+           "a development tree after two packaging releases, its hosted marketplace at the newest, must pass --check")
+    if rolled is not None:
+        (rolled / "site/marketplace.json").write_bytes(hosted_old)
+        rc, out, err = _captured(run_check, rolled)
+        want = "T7 the hosted marketplace names release {}, not {}".format(v, v2)
+        expect("C3'", rc == 1 and want in out,
+               "a hosted marketplace rolled back to the retained release {} must be the finding {!r} (exit {}: "
+               "{!r})".format(v, want, rc, (out + err)[-300:]))
+        # A later packaging release whose [release.artifacts] table records no plugin archive is not skipped
+        # (a packaging release always records them), so a hosted marketplace still at the earlier release is T7; and
+        # a plugin archive of its own release recorded with a value that is not sha256 and 64 hex is exit 2.
+        (rolled / "changelog.toml").write_text(
+            _fx_changelog([("1.0.5", None), (v, old_digests), (v2, {})]), encoding="utf-8")
+        rc, out, err = _captured(run_check, rolled)
+        expect("C3'", rc == 1 and want in out,
+               "a later armed release recording no plugin archive must leave the hosted marketplace at {} the finding "
+               "{!r} (exit {}: {!r})".format(v, want, rc, (out + err)[-300:]))
+        bad = {archive_name(p, v2): "not-hex" for p in ("aiqt", "aiqt-hooks")}
+        (rolled / "changelog.toml").write_text(
+            _fx_changelog([("1.0.5", None), (v, old_digests), (v2, bad)]), encoding="utf-8")
+        rc, out, err = _captured(run_check, rolled)
+        want_bad = "release {} records site/downloads/{} as 'sha256:not-hex', not sha256 and 64 lowercase hex".format(
+            v2, archive_name("aiqt-hooks", v2))
+        expect("C3'", rc == 2 and want_bad in err,
+               "a malformed plugin archive digest must be exit 2 naming {!r} (exit {}: {!r})".format(
+                   want_bad, rc, (out + err)[-300:]))
+        # Red without the partial-record finding (the state then fails only through T7 against VERSION's own
+        # incomplete record): in the release state of 1.1.2, a table recording 1.1.2's aiqt archive but not its
+        # aiqt-hooks archive is named as the incomplete record (exit 1).
+        (rolled / "VERSION").write_text(v2 + "\n", encoding="utf-8")
+        part = {n: d for n, d in new_digests.items() if n == archive_name("aiqt", v2)}
+        (rolled / "changelog.toml").write_text(
+            _fx_changelog([("1.0.5", None), (v, old_digests), (v2, part)]), encoding="utf-8")
+        rc, out, err = _captured(run_check, rolled)
+        want_part = ("release {} records a plugin archive but not one for every plugin of the repository marketplace "
+                     "(missing: aiqt-hooks)".format(v2))
+        expect("C3'", rc == 1 and want_part in out,
+               "a partial plugin archive record of VERSION must be the finding {!r} (exit {}: {!r})".format(
+                   want_part, rc, (out + err)[-300:]))
+
     # T9 no cycle: rebuilding after writing the catalog gives identical bytes; a marketplace.json member
     # is refused.
     expect("T9", build_archive(rel, "plugin/aiqt", gensrc_coverage(rel)) == (rel / a_rel).read_bytes(),
@@ -1504,12 +2885,17 @@ def _self_test_cases(tmp, expect, gen_skill):
                "{})".format(label, reason, rc, lines))
     rc, lines = n3_check(rel)
     expect("N3", rc == 0 and lines == [], "a clean released tree must give no N3 finding (got {})".format(lines))
-    # The dev skip: the same stale entry under VERSION 1.1.2-dev gives no N3 finding.
+    # The dev skip: the same stale entry under VERSION 1.1.2-dev gives no N3 finding. The entry version
+    # 1.1.0 disagrees with the release 1.1.1 the hosted URLs name, so N4 (hosted_entry_problems) names it instead
+    # (exit 1).
     r = _released_tree(tmp / "n3-dev")
     n3_mutate(r, lambda e: e.__setitem__("version", "1.1.0"))
     (r / "VERSION").write_text("1.1.2-dev\n")
-    rc, lines = n3_check(r)
-    expect("N3", rc == 0 and lines == [], "N3 must skip on an X.Y.Z-dev VERSION (got exit {}: {})".format(rc, lines))
+    rc, out, _err = _captured(run_check, r)
+    lines = [line.strip() for line in out.split("\n") if line.strip().startswith("N3 ")]
+    want = "N4 hosted plugin 'aiqt': entry version '1.1.0' is not release 1.1.1"
+    expect("N3", rc == 1 and lines == [] and want in out, "N3 must skip on an X.Y.Z-dev VERSION while N4 names the "
+           "stale entry {!r} (got exit {}: {})".format(want, rc, out[-300:]))
     # Before the record (the step 1 freeze of 1.1.2): the archives are written, the hosted file still names
     # 1.1.1, and N3 does not refuse that state.
     names2 = [archive_name(p, ver) for ver in (v, "1.1.2") for p in ("aiqt", "aiqt-hooks")]
@@ -1570,11 +2956,11 @@ def _self_test_cases(tmp, expect, gen_skill):
     global _REPLACE
     calls = []
 
-    def failing_replace(src, dst):
+    def failing_replace(src, dst, dir_fd):
         calls.append(dst)
         if len(calls) == 2:
             raise OSError("injected rename failure")
-        os.replace(src, dst)
+        _replace_beneath(src, dst, dir_fd)
 
     r = _fx_tree(tmp / "t11-rename", listed=names)
     saved_replace = _REPLACE
@@ -1604,7 +2990,7 @@ def _self_test_cases(tmp, expect, gen_skill):
         _REPLACE, _RESTORE = failing_replace, restore
         try:
             try:
-                write_set({old: b"this run", new: b"n"})
+                write_set(d, {old.name: b"this run", new.name: b"n"})
                 err = None
             except WriteSetError as exc:
                 err = exc
@@ -1621,7 +3007,7 @@ def _self_test_cases(tmp, expect, gen_skill):
            "a failed rename after an existing file must restore its earlier bytes, remove the new file and "
            "every temporary, and say rolled back (got {!r})".format(err))
 
-    def failing_restore(path, data):
+    def failing_restore(name, data, dir_fd):
         raise OSError("injected restore failure")
 
     d, old, new, err = ws_case("restore-fails", failing_restore)
@@ -1630,6 +3016,61 @@ def _self_test_cases(tmp, expect, gen_skill):
            and "nothing written" not in failure_text(err),
            "a failed restore write must be named as an incomplete rollback, never as nothing written "
            "(got {!r})".format(err))
+
+    # The write set's close-out of its directory descriptors: with two directories (a/ and b/), the first
+    # directory's close fails the way close(2) documents (the number released, then EIO). Every directory
+    # descriptor must still be closed exactly once, and the first error kept: the WriteSetError of a failed rename
+    # (its rollback message intact), or, when every rename succeeded, a WriteSetError that says the files were
+    # renamed into place. Red when write_set closes them in a loop of raw closes (the first failing close aborts it).
+    def ws_close_case(label, replace):
+        global _REPLACE
+        d = tmp / ("t11-close-" + label)
+        (d / "a").mkdir(parents=True)
+        (d / "b").mkdir()
+        opened, closes = [], []
+        real_open_dir, real_close = globals()["_open_dir"], os.close
+
+        def open_dir_spy(*args, **kwargs):
+            fd = real_open_dir(*args, **kwargs)
+            opened.append(fd)
+            return fd
+
+        def close_spy(fd):
+            if fd in opened:
+                closes.append(fd)
+                real_close(fd)
+                if fd == opened[0]:
+                    raise OSError(errno.EIO, "self-test injected close failure")
+                return
+            real_close(fd)
+        saved = _REPLACE
+        globals()["_open_dir"], os.close, _REPLACE = open_dir_spy, close_spy, replace
+        try:
+            try:
+                write_set(d, {"a/x.txt": b"x", "b/y.txt": b"y"})
+                got = None
+            except Exception as exc:  # noqa: BLE001  every outcome is judged below
+                got = exc
+        finally:
+            globals()["_open_dir"], os.close, _REPLACE = real_open_dir, real_close, saved
+        return d, opened, closes, got
+
+    def ws_fail_second(src, dst, dir_fd):
+        if dst == "y.txt":
+            raise OSError("injected rename failure")
+        _replace_beneath(src, dst, dir_fd)
+
+    d, opened, closes, got = ws_close_case("in-flight", ws_fail_second)
+    expect("T11", len(opened) == 2 and sorted(closes) == sorted(opened) and type(got) is WriteSetError
+           and "rolled back" in str(got) and not (d / "a" / "x.txt").exists(),
+           "a failing directory close while a WriteSetError is in flight must close every directory descriptor "
+           "once and keep the WriteSetError (opened {}, closed {}, got {!r})".format(opened, closes, got))
+    d, opened, closes, got = ws_close_case("normal", _replace_beneath)
+    expect("T11", len(opened) == 2 and sorted(closes) == sorted(opened) and type(got) is WriteSetError
+           and "renamed into place" in str(got) and (d / "a" / "x.txt").read_bytes() == b"x"
+           and (d / "b" / "y.txt").read_bytes() == b"y",
+           "a failing directory close after every rename must close every directory descriptor once and say the "
+           "files were renamed into place (opened {}, closed {}, got {!r})".format(opened, closes, got))
 
     # The derived run of a release (the second run): the archives and site/_redirects already exist. A
     # failure at the last rename leaves the archives and site/_redirects with their earlier bytes, removes the
@@ -1642,11 +3083,11 @@ def _self_test_cases(tmp, expect, gen_skill):
     earlier = {rel_: (r / rel_).read_bytes() for rel_ in kept if (r / rel_).is_file()}
     calls.clear()
 
-    def failing_last_replace(src, dst):
+    def failing_last_replace(src, dst, dir_fd):
         calls.append(dst)
-        if dst.name == "_redirects":
+        if dst == "_redirects":
             raise OSError("injected rename failure")
-        os.replace(src, dst)
+        _replace_beneath(src, dst, dir_fd)
 
     err = io.StringIO()
     saved_replace = _REPLACE
@@ -1668,14 +3109,21 @@ def _self_test_cases(tmp, expect, gen_skill):
            "(got {}, {} renames, temporaries {}: {!r})".format(rc, len(calls), temps, err.getvalue()[-200:]))
 
     # T14 skill archive and alias: SHA256SUMS lists aiqt-skill-<V>.zip (never the bare aiqt-<V>.zip, never the
-    # alias), and the freeze's skill latest line outside the generated block is kept.
+    # alias), and the skill latest line set by hand outside the generated block is kept. A recorded bare
+    # aiqt-<V>.zip is never listed: recorded_archives (the shared model) refuses it, so sums_entries raises
+    # BuildError (exit 2) naming the earlier spelling.
     plug = {"aiqt": "a" * 64, "aiqt-hooks": "b" * 64}
     for spelling, listed_ok in ((skill_archive_name(v), True), ("aiqt-{}.zip".format(v), False)):
         arts = {"site/downloads/" + spelling: "sha256:" + "c" * 64}
         arts.update({"site/downloads/" + archive_name(p, v): "sha256:" + hx for p, hx in plug.items()})
-        got = dict(sums_entries([(v, arts)], v, ["aiqt", "aiqt-hooks"], plug))
-        expect("T14", (got.get(spelling) == "c" * 64) == listed_ok and SKILL_LATEST_NAME not in got,
-               "SHA256SUMS must {}list a recorded {}".format("" if listed_ok else "not ", spelling))
+        try:
+            got, refused = dict(sums_entries([(v, arts)], v, ["aiqt", "aiqt-hooks"], plug)), ""
+        except BuildError as exc:
+            got, refused = {}, str(exc)
+        expect("T14", (got.get(spelling) == "c" * 64) == listed_ok and SKILL_LATEST_NAME not in got
+               and (listed_ok or "earlier spelling" in refused),
+               "SHA256SUMS must {}list a recorded {} (got {}, refusal {!r})".format(
+                   "" if listed_ok else "not ", spelling, got, refused))
     skill_line = "/downloads/{} /downloads/{} 302".format(SKILL_LATEST_NAME, skill_archive_name(v))
     r = _fx_tree(tmp / "t14-alias", listed=names)
     (r / "site/_redirects").write_text("/rule1 /rules/#rule1 301\n" + skill_line + "\n", encoding="utf-8")
@@ -1690,6 +3138,32 @@ def _self_test_cases(tmp, expect, gen_skill):
     got = skill_name_problems(r, [PACKAGING_FIRST_VERSION, "1.2.0"])
     expect("S0", got == [] and _quiet(run_check, r) == 0,
            "the producers and RELEASING.md must agree on aiqt-skill-<V>.zip (got {})".format(got))
+    # (The fixture's step 3 marker follows the command, so the row above also covers the search ending at
+    # _DOC_STEP2_END and still finding it.)
+    # changed (each red with the search running on to the end of the text when _DOC_STEP2_END is not found): step 2
+    # with no command of its own, and the whole command after it, past a step 3 marker that is absent, reworded or
+    # indented, passed S0. Now each is one finding naming the missing step 3 marker.
+    s0_command = ("`sha256sum site/downloads/aiqt-skill-N.zip site/downloads/aiqt-instructions.md "
+                  "site/downloads/aiqt-plugin-N.zip site/downloads/aiqt-hooks-plugin-N.zip`\n")
+    s0_head = _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute. Compute the digests.\n"
+    for label, doc in (("the step 3 marker absent", s0_head + "Then record them. " + s0_command),
+                       ("the step 3 marker reworded", s0_head + "3. Write down. " + s0_command),
+                       ("the step 3 marker indented", s0_head + "   3. Record. " + s0_command)):
+        (r / "RELEASING.md").write_text(doc, encoding="utf-8")
+        got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
+        expect("S0", len(got) == 1 and "no step 3 marker" in got[0] and _quiet(run_check, r) == 1,
+               "{} after a step 2 with no command must be one S0 finding naming the missing step 3 marker and "
+               "fail --check (got {})".format(label, got))
+    # changed (red with the search running on to the end of the text when _DOC_STEP2_END is not found, the marker
+    # finding kept): after a reworded step 3 marker, a command naming a skill archive other than the producers'
+    # (the bare aiqt-N.zip) was read as step 2's and added a second finding, "the skill archive name disagrees". Now
+    # the unbounded step 2 is never searched, so the marker finding is the only one.
+    (r / "RELEASING.md").write_text(s0_head + "3. Write down. " + s0_command.replace("aiqt-skill-N.zip", "aiqt-N.zip"),
+                                    encoding="utf-8")
+    got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
+    expect("S0", len(got) == 1 and "no step 3 marker" in got[0] and _quiet(run_check, r) == 1,
+           "a mismatched skill archive name after a reworded step 3 marker must be the one S0 finding naming the "
+           "missing step 3 marker, never searched (got {})".format(got))
     # Clean checklists: aiqt-skill-<V>.zip, aiqt-skill-N.zip and aiqt-skill-latest.zip are no bare skill zip name
     # (each a finding under the pre-1.1.1 prefix rule), and by shape neither are the plugin archives and aliases.
     for label, doc in (("aiqt-skill-<V>.zip in the checklist", _FX_RELEASING.replace(
@@ -1716,8 +3190,29 @@ def _self_test_cases(tmp, expect, gen_skill):
     for label, doc, named in (
             ("the bare name in step 2", _FX_RELEASING.replace("aiqt-skill-N.zip", "aiqt-N.zip"),
              "RELEASING.md step 2 gives aiqt-1.1.1.zip"),
-            ("no step 2 command", _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n",
+            ("no step 2 command", _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n3. Record.\n",
              "no four-file sha256sum command"),
+            # changed (red with the command matched up to aiqt-plugin-N.zip anywhere in the document):
+            # step 2's command without the hooks plugin archive, and the whole command only outside
+            # step 2, each passed S0.
+            ("the hooks plugin archive dropped from step 2", _FX_RELEASING.replace(
+                "\n   site/downloads/aiqt-hooks-plugin-N.zip`", "`"), "no four-file sha256sum command"),
+            ("the four-file command only outside step 2",
+             "`sha256sum site/downloads/aiqt-skill-N.zip site/downloads/aiqt-instructions.md "
+             "site/downloads/aiqt-plugin-N.zip site/downloads/aiqt-hooks-plugin-N.zip`\n"
+             + _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n3. Record.\n",
+             "no four-file sha256sum command"),
+            # changed (red with the search running to the end of the text, not to _DOC_STEP2_END): the
+            # whole command only in step 3, after step 2's end, passed S0.
+            ("the four-file command only after step 2's end",
+             _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n3. Record. "
+             "`sha256sum site/downloads/aiqt-skill-N.zip site/downloads/aiqt-instructions.md "
+             "site/downloads/aiqt-plugin-N.zip site/downloads/aiqt-hooks-plugin-N.zip`\n",
+             "no four-file sha256sum command"),
+            # changed (red without the lookahead after the hooks plugin archive): a command whose last
+            # name only starts with aiqt-hooks-plugin-N.zip (its .sig) passed S0.
+            ("the hooks plugin archive name followed by more", _FX_RELEASING.replace(
+                "aiqt-hooks-plugin-N.zip`", "aiqt-hooks-plugin-N.zip.sig`"), "no four-file sha256sum command"),
             ("a bare placeholder outside the checklist",
              _FX_RELEASING + "git add site/downloads/aiqt-<skill version>.zip\n", "aiqt-<skill version>.zip"),
             ("a bare <old> placeholder in the checklist", _FX_RELEASING.replace(
@@ -1818,6 +3313,2143 @@ def _self_test_cases(tmp, expect, gen_skill):
         (r / "tools/check_portability.py").write_text(allow if which == 1 else full_allow)
         expect("T13", _quiet(run_check, r) == 1, "an archive missing from {} must fail --check".format(label))
 
+    # B1 three-plugin bridge layout (packaging PR 2, Q17 A): the [bridge] table declares aiqt-hooks, and every
+    # marketplace plugin is archived, the bridge plugin included; the default run, --check and --out all pass.
+    b_names = [archive_name(p, v) for p in _FX_BRIDGE_PLUGINS]
+    r = _fx_bridge_tree(tmp / "b1-release", listed=b_names)
+    declared = bridge_plugins(r)
+    expect("B1", declared == ("aiqt-hooks",), "the [bridge] table must declare ('aiqt-hooks',) (got {!r})".format(
+        declared))
+    r = _released_tree_from(r, b_names)
+    expect("B1", r is not None and _quiet(run_check, r) == 0,
+           "a three-plugin bridge layout must write all three archives and the derived files, and --check must pass")
+    if r is not None:
+        hosted = json.loads((r / "site/marketplace.json").read_text(encoding="utf-8"))
+        expect("B1", [e["name"] for e in hosted["plugins"]] == list(_FX_BRIDGE_PLUGINS),
+               "the hosted marketplace must list all three plugins, the bridge plugin included (got {})".format(
+                   [e["name"] for e in hosted["plugins"]]))
+        out_dir = tmp / "b1-out"
+        rc = _quiet(run_out, r, out_dir)
+        got = sorted(os.listdir(out_dir)) if out_dir.is_dir() else []
+        expect("B1", rc == 0 and got == sorted(b_names + ["SHA256SUMS", "marketplace.json"]),
+               "--out on the bridge layout must build all three archives (exit {}, wrote {})".format(rc, got))
+
+    # B2 the preflight on a development tree: --check builds no archive there, so the preflight is what judges the
+    # bridge root. Clean passes; a stray covered by the registry is a leg (e) finding (exit 1); with no [bridge]
+    # table declared the same root is not judged, and a table naming a plugin the marketplace lacks is a finding.
+    r = _fx_bridge_tree(tmp / "b2-dev", tree_version="1.1.1-dev\n")
+    rc, out, err = _captured(run_check, r)
+    expect("B2", rc == 0, "a clean three-plugin development tree must pass --check (exit {}: {!r})".format(
+        rc, (out + err)[-300:]))
+    (r / "plugin/aiqt-hooks/README.md").write_text("x\n", encoding="utf-8")
+    rc, out, _err = _captured(run_check, r)
+    expect("B2", rc == 1 and "preflight (e) bridge plugin aiqt-hooks: plugin/aiqt-hooks/README.md is a stray" in out,
+           "a stray in the bridge root of a development tree must be a --check leg (e) finding (exit {}: {!r})".format(
+               rc, out[-300:]))
+    r = _fx_bridge_tree(tmp / "b2-undeclared", tree_version="1.1.1-dev\n", bridge="")
+    (r / "plugin/aiqt-hooks/README.md").write_text("x\n", encoding="utf-8")
+    expect("B2", bridge_plugins(r) == () and _quiet(run_check, r) == 0,
+           "with no [bridge] table no root is judged by leg (e) and --check passes")
+    r = _fx_bridge_tree(tmp / "b2-unlisted", tree_version="1.1.1-dev\n", bridge='[bridge]\nplugins = ["aiqt-shim"]\n')
+    rc, out, _err = _captured(run_check, r)
+    expect("B2", rc == 1 and "bridge plugin aiqt-shim is declared" in out and "lists no such plugin" in out,
+           "a declared bridge plugin the marketplace does not list must be a finding (exit {}: {!r})".format(
+               rc, out[-300:]))
+
+    # B3 leg (e) strays: each is refused by the default run and by --out (exit 2, nothing written) and is a --check
+    # finding on a development tree, naming the leg and the entry. The registry covers each stray, so without the
+    # preflight the archives would be built.
+    def b3_stray_file(t):
+        (t / "plugin/aiqt-hooks/README.md").write_text("x\n", encoding="utf-8")
+
+    def b3_stray_dir(t):
+        (t / "plugin/aiqt-hooks/hooks").mkdir()
+        (t / "plugin/aiqt-hooks/hooks/hooks.json").write_text("{}\n", encoding="utf-8")
+
+    def b3_manifest_dir(t):
+        (t / "plugin/aiqt-hooks/.claude-plugin/extra.json").write_text("{}\n", encoding="utf-8")
+
+    def b3_missing(t):
+        os.unlink(t / "plugin/aiqt-hooks/NOTICE")
+
+    def b3_symlink(t):
+        os.unlink(t / "plugin/aiqt-hooks/NOTICE")
+        os.symlink("LICENSE", t / "plugin/aiqt-hooks/NOTICE")
+
+    def b3_notice_dir(t):
+        os.unlink(t / "plugin/aiqt-hooks/NOTICE")
+        (t / "plugin/aiqt-hooks/NOTICE").mkdir()
+
+    for label, mutate, reason in (
+            ("stray-file", b3_stray_file, "plugin/aiqt-hooks/README.md is a stray"),
+            ("stray-dir", b3_stray_dir, "plugin/aiqt-hooks/hooks/hooks.json is a stray"),
+            ("stray-in-manifest-dir", b3_manifest_dir, "plugin/aiqt-hooks/.claude-plugin/extra.json is a stray"),
+            ("missing-notice", b3_missing, "plugin/aiqt-hooks/NOTICE is missing"),
+            ("symlink-notice", b3_symlink, "plugin/aiqt-hooks/NOTICE is not a regular file"),
+            ("notice-dir", b3_notice_dir, "plugin/aiqt-hooks/NOTICE is not a regular file")):
+        want = "preflight (e) bridge plugin aiqt-hooks: " + reason
+        r = _fx_bridge_tree(tmp / ("b3-write-" + label), listed=b_names)
+        mutate(r)
+        rc, _out, err = _captured(run_write, r)
+        written = [n for n in b_names if (r / "site/downloads" / n).exists()]
+        expect("B3", rc == 2 and want in err and not written,
+               "{}: the default run must refuse with {!r}, writing nothing (exit {}, wrote {}: {!r})".format(
+                   label, want, rc, written, err[-300:]))
+        out_dir = tmp / ("b3-out-" + label)
+        rc, _out, err = _captured(run_out, r, out_dir)
+        expect("B3", rc == 2 and want in err and not out_dir.exists(),
+               "{}: --out must refuse with {!r}, creating nothing (exit {}: {!r})".format(label, want, rc, err[-300:]))
+        r = _fx_bridge_tree(tmp / ("b3-dev-" + label), tree_version="1.1.1-dev\n")
+        mutate(r)
+        rc, out, _err = _captured(run_check, r)
+        expect("B3", rc == 1 and want in out,
+               "{}: --check on a development tree must report {!r} (exit {}: {!r})".format(label, want, rc, out[-300:]))
+
+    # B4 a malformed [bridge] table (or hooks manifest) is exit 2 under --check and the default run, naming why. So
+    # is a table naming the skill plugin or the enforcement plugin (the [plugin] name) as a bridge (a bridge plugin
+    # depends on both, preflight leg (c)), and a declared table with no [plugin] name to take the enforcement
+    # plugin from.
+    for label, text, plugin_table, reason in (
+            ("not-a-table", 'bridge = "aiqt-hooks"\n', _FX_HOOKS_PLUGIN, "[bridge] is not a table"),
+            ("no-plugins", "[bridge]\n", _FX_HOOKS_PLUGIN, "[bridge] plugins must be a non-empty array"),
+            ("empty-plugins", "[bridge]\nplugins = []\n", _FX_HOOKS_PLUGIN, "[bridge] plugins must be a non-empty array"),
+            ("not-a-name", '[bridge]\nplugins = ["Aiqt_Hooks"]\n', _FX_HOOKS_PLUGIN, "is not a bridge plugin name"),
+            ("repeated", '[bridge]\nplugins = ["aiqt-hooks", "aiqt-hooks"]\n', _FX_HOOKS_PLUGIN, "more than once"),
+            ("unknown-key", '[bridge]\nplugins = ["aiqt-hooks"]\nfilter = true\n', _FX_HOOKS_PLUGIN,
+             "[bridge] has unknown key(s): filter"),
+            ("not-toml", "[bridge\n", _FX_HOOKS_PLUGIN, "is not valid TOML"),
+            ("names-skill-plugin", '[bridge]\nplugins = ["aiqt"]\n', _FX_HOOKS_PLUGIN,
+             "[bridge] plugins entry 'aiqt' is the skill plugin"),
+            ("names-enforcement-plugin", '[bridge]\nplugins = ["aiqt-hooks", "aiqt-enforcement"]\n', _FX_HOOKS_PLUGIN,
+             "[bridge] plugins entry 'aiqt-enforcement' is the enforcement plugin ([plugin] name)"),
+            ("no-plugin-name", _FX_BRIDGE, "", "a [bridge] table needs a [plugin] name")):
+        r = _fx_bridge_tree(tmp / ("b4-" + label), listed=b_names, bridge=text, plugin_table=plugin_table)
+        for name, fn in (("--check", run_check), ("the default run", run_write)):
+            rc, _out, err = _captured(fn, r)
+            expect("B4", rc == 2 and reason in err,
+                   "{}: {} must be exit 2 naming {!r} (exit {}: {!r})".format(label, name, reason, rc, err[-300:]))
+        expect("B4", not any((r / "site/downloads" / n).exists() for n in b_names),
+               "{}: a malformed [bridge] table must write nothing".format(label))
+    try:
+        parse_bridge({"plugins": ["aiqt-hooks"]}, {"aiqt": ROLE_SKILL, "aiqt-enforcement": ROLE_ENFORCEMENT})
+        reserved_ok = True
+    except BuildError:
+        reserved_ok = False
+    expect("B4", reserved_ok, "parse_bridge must accept a bridge plugin that is neither reserved plugin")
+
+    # B5 preflight legs (a) to (d) (packaging PR 2), read from the bridge plugin's working-tree plugin.json. Each
+    # fault is refused by the default run and by --out (exit 2, nothing written) and, where it does not depend on a
+    # release version, is a --check finding on a development tree (exit 1), naming the leg. Without the preflight the
+    # development-tree --check passes, and the default run either builds or refuses for another reason.
+    shim_json = "plugin/aiqt-hooks/.claude-plugin/plugin.json"
+
+    def b5_shim(**fields):
+        def mutate(t):
+            obj = json.loads((t / shim_json).read_text(encoding="utf-8"))
+            obj.update(fields)
+            (t / shim_json).write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+        return mutate
+
+    def b5_directory(t):
+        os.rename(t / "plugin/aiqt-hooks", t / "plugin/aiqt-shim")
+        mp_path = t / ".claude-plugin/marketplace.json"
+        mp_obj = json.loads(mp_path.read_text(encoding="utf-8"))
+        for e in mp_obj["plugins"]:
+            if e["name"] == "aiqt-hooks":
+                e["source"] = "./plugin/aiqt-shim"
+        mp_path.write_text(json.dumps(mp_obj, indent=2) + "\n", encoding="utf-8")
+
+    def b5_enforcement_unlisted(t):
+        manifest = t / ".aiqt/core/hooks/manifest.toml"
+        manifest.write_text(_FX_BRIDGE + '\n[plugin]\nname = "aiqt-guard"\n', encoding="utf-8")
+
+    def b5_enforcement_version(t):
+        b5_shim(version="1.1.0")(t)
+        path = t / "plugin/aiqt-enforcement/.claude-plugin/plugin.json"
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        obj["version"] = "1.1.0"
+        path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+
+    pre = "preflight ({}) bridge plugin aiqt-hooks: "
+    for label, mutate, want, on_dev in (
+            ("a-name", b5_shim(name="aiqt-shim"), pre.format("a") + "plugin.json name 'aiqt-shim'", True),
+            ("a-directory", b5_directory, pre.format("a") + "plugin.json name 'aiqt-hooks' and directory 'aiqt-shim'",
+             True),
+            ("b-foreign-marketplace", b5_shim(dependencies=["aiqt-enforcement@other", "aiqt"]),
+             pre.format("b") + "dependency 'aiqt-enforcement@other' names marketplace 'other'", True),
+            ("b-pinned-version", b5_shim(dependencies=["aiqt-enforcement", {"name": "aiqt", "version": "9.9.9"}]),
+             pre.format("b") + "dependency {'name': 'aiqt', 'version': '9.9.9'} carries version '9.9.9'", True),
+            ("c-missing-skill", b5_shim(dependencies=["aiqt-enforcement"]),
+             pre.format("c") + "dependencies name ['aiqt-enforcement']", True),
+            ("c-repeated", b5_shim(dependencies=["aiqt-enforcement", "aiqt", "aiqt-enforcement"]),
+             pre.format("c") + "dependencies name ['aiqt', 'aiqt-enforcement', 'aiqt-enforcement']", True),
+            ("c-none", b5_shim(dependencies=None), pre.format("c") + "dependencies name []", True),
+            ("d-enforcement-version", b5_shim(version="1.1.0"),
+             pre.format("d") + "plugin.json version '1.1.0' is not the enforcement plugin aiqt-enforcement version "
+             "'1.1.1'", True),
+            ("d-no-version", b5_shim(version=None), pre.format("d") + "plugin.json version None is not a string", True),
+            ("d-enforcement-unlisted", b5_enforcement_unlisted,
+             pre.format("d") + "the repository marketplace lists no enforcement plugin aiqt-guard", True),
+            ("d-release-version", b5_enforcement_version,
+             pre.format("d") + "plugin.json version '1.1.0' is not the release version 1.1.1", False)):
+        r = _fx_bridge_tree(tmp / ("b5-write-" + label), listed=b_names)
+        mutate(r)
+        rc, _out, err = _captured(run_write, r)
+        written = [n for n in b_names if (r / "site/downloads" / n).exists()]
+        expect("B5", rc == 2 and want in err and not written,
+               "{}: the default run must refuse with {!r}, writing nothing (exit {}, wrote {}: {!r})".format(
+                   label, want, rc, written, err[-300:]))
+        out_dir = tmp / ("b5-out-" + label)
+        rc, _out, err = _captured(run_out, r, out_dir)
+        expect("B5", rc == 2 and want in err and not out_dir.exists(),
+               "{}: --out must refuse with {!r}, creating nothing (exit {}: {!r})".format(label, want, rc, err[-300:]))
+        if on_dev:
+            r = _fx_bridge_tree(tmp / ("b5-dev-" + label), tree_version="1.1.1-dev\n")
+            mutate(r)
+            rc, out, _err = _captured(run_check, r)
+            expect("B5", rc == 1 and want in out,
+                   "{}: --check on a development tree must report {!r} (exit {}: {!r})".format(
+                       label, want, rc, out[-300:]))
+    # A development tree whose bridge and enforcement plugins agree at 1.1.0 while the first marketplace plugin (aiqt,
+    # whose plugin.json version --out builds every plugin at) is at 1.1.1: --out refuses it, so --check judges leg (d)
+    # against that build version and reports it.
+    r = _fx_bridge_tree(tmp / "b5-dev-own-version", tree_version="1.1.1-dev\n")
+    b5_enforcement_version(r)
+    rc, out, err = _captured(run_check, r)
+    want = pre.format("d") + "plugin.json version '1.1.0' is not the build version (plugin aiqt's plugin.json version"
+    expect("B5", rc == 1 and want in out, "a development tree whose bridge plugin is not at the build version must be "
+           "the leg (d) finding {!r} under --check (exit {}: {!r})".format(want, rc, (out + err)[-300:]))
+    rc = _quiet(run_out, r, tmp / "b5-out-own-version")
+    expect("B5", rc == 2, "--out on that tree must refuse it, which is why --check reports it (exit {})".format(rc))
+
+    # B8 the development build version: --check on a development tree judges legs (b) and (d) at the version
+    # --out builds at (the first marketplace plugin's plugin.json version, held to X.Y.Z), never at the shim's own
+    # unchecked version, so a range or a non-X.Y.Z version pinned against itself is a finding, and a missing first
+    # plugin.json is a finding while an unreadable or malformed one is exit 2.
+    def b8_all_at(ver):
+        def mutate(t):
+            (t / "plugin/aiqt/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt", ver), encoding="utf-8")
+            (t / "plugin/aiqt-enforcement/.claude-plugin/plugin.json").write_text(
+                _fx_manifest("aiqt-enforcement", ver, ["aiqt"]), encoding="utf-8")
+            (t / shim_json).write_text(_fx_manifest("aiqt-hooks", ver, [
+                {"name": "aiqt-enforcement", "version": ver}, {"name": "aiqt", "version": ver}]), encoding="utf-8")
+        return mutate
+
+    def b8_first_missing(t):
+        os.unlink(t / "plugin/aiqt/.claude-plugin/plugin.json")
+
+    def b8_first_not_json(t):
+        (t / "plugin/aiqt/.claude-plugin/plugin.json").write_text("{\n", encoding="utf-8")
+
+    told = "preflight (b) the development build version cannot be told: "
+    for label, mutate, want_rc, want in (
+            ("latest", b8_all_at("latest"), 1, told + "plugin aiqt plugin.json version 'latest' is not X.Y.Z"),
+            ("range", b8_all_at(">=1.0.0"), 1, told + "plugin aiqt plugin.json version '>=1.0.0' is not X.Y.Z"),
+            ("first-missing", b8_first_missing, 1,
+             told + "plugin/aiqt/.claude-plugin/plugin.json is missing or not a regular file"),
+            ("first-not-json", b8_first_not_json, 2, "plugin/aiqt/.claude-plugin/plugin.json is not UTF-8 JSON")):
+        r = _fx_bridge_tree(tmp / ("b8-dev-" + label), tree_version="1.1.1-dev\n")
+        mutate(r)
+        rc, out, err = _captured(run_check, r)
+        expect("B8", rc == want_rc and want in (out + err),
+               "{}: --check on a development tree must be exit {} naming {!r} (exit {}: {!r})".format(
+                   label, want_rc, want, rc, (out + err)[-300:]))
+    # A bridge plugin.json that is not JSON is fail-closed (exit 2) under --check on a development tree.
+    r = _fx_bridge_tree(tmp / "b5-dev-not-json", tree_version="1.1.1-dev\n")
+    (r / shim_json).write_text("{\n", encoding="utf-8")
+    rc, _out, err = _captured(run_check, r)
+    expect("B5", rc == 2 and "plugin/aiqt-hooks/.claude-plugin/plugin.json is not UTF-8 JSON" in err,
+           "a bridge plugin.json that is not JSON must be exit 2 under --check (exit {}: {!r})".format(rc, err[-300:]))
+
+    # B6 the hooks manifest the preflight needs fails closed, never read as "no [bridge] table": a dangling symlink, a
+    # live symlink and a directory in its place, and a missing manifest the gensrc registry names as a source, are
+    # each exit 2 under --check on a development tree, the default run and --out (nothing written). A tree whose
+    # registry names no hooks manifest (a fixture or adopter tree) still declares no bridge when it has none.
+    hooks_rel = ".aiqt/core/hooks/manifest.toml"
+
+    def b6_dangling(t):
+        os.unlink(t / hooks_rel)
+        os.symlink("absent.toml", t / hooks_rel)
+
+    def b6_live_link(t):
+        os.rename(t / hooks_rel, t / ".aiqt/core/hooks/real.toml")
+        os.symlink("real.toml", t / hooks_rel)
+
+    def b6_directory(t):
+        os.unlink(t / hooks_rel)
+        (t / hooks_rel).mkdir()
+
+    def b6_missing_named(t):
+        os.unlink(t / hooks_rel)
+        gensrc_path = t / ".aiqt/gensrc.json"
+        reg = json.loads(gensrc_path.read_text(encoding="utf-8"))
+        reg["generated"][0]["sources"] = [hooks_rel]
+        gensrc_path.write_text(json.dumps(reg), encoding="utf-8")
+
+    def b6_fifo(t):
+        os.unlink(t / hooks_rel)
+        os.mkfifo(t / hooks_rel)
+
+    def b6_linked_parent(t):
+        os.rename(t / ".aiqt/core/hooks", t / ".aiqt/core/real-hooks")
+        os.symlink("real-hooks", t / ".aiqt/core/hooks")
+
+    def b6_file_parent(t):
+        os.unlink(t / hooks_rel)
+        os.rmdir(t / ".aiqt/core/hooks")
+        (t / ".aiqt/core/hooks").write_text("not a directory\n", encoding="utf-8")
+
+    def b6_directory_source(t):
+        os.unlink(t / hooks_rel)
+        gensrc_path = t / ".aiqt/gensrc.json"
+        reg = json.loads(gensrc_path.read_text(encoding="utf-8"))
+        reg["generated"][0]["sources"] = [".aiqt/core/hooks/"]
+        gensrc_path.write_text(json.dumps(reg), encoding="utf-8")
+
+    def b6_sources_not_array(t):
+        os.unlink(t / hooks_rel)
+        gensrc_path = t / ".aiqt/gensrc.json"
+        reg = json.loads(gensrc_path.read_text(encoding="utf-8"))
+        reg["generated"][0]["sources"] = hooks_rel
+        gensrc_path.write_text(json.dumps(reg), encoding="utf-8")
+
+    not_regular = hooks_rel + " is not a regular file"
+    parent_not_dir = ".aiqt/core/hooks is not a directory (a symlink or a file)"
+    for label, mutate, reason in (
+            ("dangling-symlink", b6_dangling, not_regular),
+            ("live-symlink", b6_live_link, not_regular),
+            ("directory", b6_directory, not_regular),
+            ("fifo", b6_fifo, not_regular),
+            ("linked-parent", b6_linked_parent, parent_not_dir),
+            ("file-parent", b6_file_parent, parent_not_dir),
+            ("directory-source", b6_directory_source, hooks_rel + " is missing, but .aiqt/gensrc.json names it"),
+            ("sources-not-array", b6_sources_not_array, "the gensrc registry is malformed: the sources of target"),
+            ("missing-but-named", b6_missing_named, hooks_rel + " is missing, but .aiqt/gensrc.json names it")):
+        r = _fx_bridge_tree(tmp / ("b6-dev-" + label), tree_version="1.1.1-dev\n")
+        mutate(r)
+        rc, _out, err = _captured(run_check, r)
+        expect("B6", rc == 2 and reason in err,
+               "{}: --check on a development tree must be exit 2 naming {!r} (exit {}: {!r})".format(
+                   label, reason, rc, err[-300:]))
+        r = _fx_bridge_tree(tmp / ("b6-write-" + label), listed=b_names)
+        mutate(r)
+        rc, _out, err = _captured(run_write, r)
+        written = [n for n in b_names if (r / "site/downloads" / n).exists()]
+        expect("B6", rc == 2 and reason in err and not written,
+               "{}: the default run must be exit 2 naming {!r}, writing nothing (exit {}, wrote {}: {!r})".format(
+                   label, reason, rc, written, err[-300:]))
+        out_dir = tmp / ("b6-out-" + label)
+        rc, _out, err = _captured(run_out, r, out_dir)
+        expect("B6", rc == 2 and reason in err and not out_dir.exists(),
+               "{}: --out must be exit 2 naming {!r}, creating nothing (exit {}: {!r})".format(
+                   label, reason, rc, err[-300:]))
+    # The post-open branch: lstat reports a regular file (os.lstat patched for that one path, the swap a race would
+    # make) while a FIFO is what opens, so only the O_NONBLOCK open and fstat refuse it; without them the empty read
+    # would parse as a manifest with no [bridge] table and --check would pass.
+    r = _fx_bridge_tree(tmp / "b6-dev-swapped", tree_version="1.1.1-dev\n")
+    b6_fifo(r)
+    real_lstat, swapped, regular_st = os.lstat, str(r / hooks_rel), os.lstat(r / "VERSION")
+
+    def swapped_lstat(p, *args, **kwargs):
+        return regular_st if str(p) == swapped else real_lstat(p, *args, **kwargs)
+
+    os.lstat = swapped_lstat
+    try:
+        rc, _out, err = _captured(run_check, r)
+    finally:
+        os.lstat = real_lstat
+    want = hooks_rel + " changed type after its lstat"
+    expect("B6", rc == 2 and want in err, "a hooks manifest swapped for a FIFO after its lstat must be exit 2 naming "
+           "{!r} (exit {}: {!r})".format(want, rc, err[-300:]))
+    r = _fx_tree(tmp / "b6-no-hooks")
+    expect("B6", bridge_declaration(r) == ((), None) and not hooks_manifest_required(r),
+           "a tree with no hooks manifest whose registry names none must declare no bridge")
+    # With no hooks manifest and no readable registry, whether the preflight needs the manifest cannot be told:
+    # exit 2 under --check, never "no bridge declared".
+    r = _fx_tree(tmp / "b6-no-registry", tree_version="1.1.1-dev\n")
+    os.unlink(r / ".aiqt/gensrc.json")
+    rc, _out, err = _captured(run_check, r)
+    expect("B6", rc == 2 and "cannot read the gensrc registry (.aiqt/gensrc.json)" in err,
+           "no hooks manifest and no gensrc registry must be exit 2 under --check (exit {}: {!r})".format(
+               rc, err[-300:]))
+
+    # B7 an honest bridge shim pinning its dependencies with exact-version objects at its own version passes --check
+    # on a development tree (leg (b) judges the pin against the build version there, plugin 0's plugin.json version,
+    # never the shim's own; a build version that cannot be told is itself a preflight (b) finding), and
+    # the default run and --out at the release; a pin at another version is still a leg (b) finding.
+    pinned = b5_shim(dependencies=[{"name": "aiqt-enforcement", "version": v}, {"name": "aiqt", "version": v}])
+    r = _fx_bridge_tree(tmp / "b7-dev", tree_version="1.1.1-dev\n")
+    pinned(r)
+    rc, out, err = _captured(run_check, r)
+    expect("B7", rc == 0, "a development tree whose bridge shim pins exact-version dependency objects at its own "
+           "version must pass --check (exit {}: {!r})".format(rc, (out + err)[-300:]))
+    r = _fx_bridge_tree(tmp / "b7-write", listed=b_names)
+    pinned(r)
+    rc = _quiet(run_write, r)
+    expect("B7", rc == 0 and all((r / "site/downloads" / n).is_file() for n in b_names),
+           "the default run must build a bridge shim pinning exact-version dependency objects (exit {})".format(rc))
+    rc = _quiet(run_out, r, tmp / "b7-out")
+    expect("B7", rc == 0, "--out must build a bridge shim pinning exact-version dependency objects (exit {})".format(rc))
+    r = _fx_bridge_tree(tmp / "b7-dev-other", tree_version="1.1.1-dev\n")
+    b5_shim(dependencies=[{"name": "aiqt-enforcement", "version": "1.1.0"}, "aiqt"])(r)
+    rc, out, _err = _captured(run_check, r)
+    expect("B7", rc == 1 and pre.format("b") + "dependency {'name': 'aiqt-enforcement', 'version': '1.1.0'} carries "
+           "version '1.1.0'; only absent or exactly 1.1.1" in out,
+           "a development-tree pin at another version than the bridge plugin's own must be a leg (b) finding (exit "
+           "{}: {!r})".format(rc, out[-300:]))
+
+    # B9: every unreadable input fails closed. Non-root only where a mode bit is what makes a file unreadable
+    # (root reads through mode 000), so those two rows run when the fixture really is unreadable.
+    r = _fx_tree(tmp / "b9-baseline", tree_version="1.1.1-dev\n")
+    rc, out, err = _captured(run_check, r)
+    expect("B9", rc == 0, "the development fixture tree must pass --check (exit {}: {!r})".format(rc, (out + err)[-300:]))
+    # The hosted marketplace: a dangling symlink or a symlink loop at site/marketplace.json is exit 2, never absent.
+    for label, target in (("dangling", "absent.json"), ("loop", "marketplace.json")):
+        r = _fx_tree(tmp / ("b9-catalog-" + label), tree_version="1.1.1-dev\n")
+        os.symlink(target, r / "site/marketplace.json")
+        rc, _out, err = _captured(run_check, r)
+        want = "site/marketplace.json is not a regular file"
+        expect("B9", rc == 2 and want in err, "{}: a symlink at site/marketplace.json must be exit 2 naming {!r} (exit "
+               "{}: {!r})".format(label, want, rc, err[-300:]))
+    # No hosted marketplace while a packaging release has a [release.artifacts] table (recording no plugin archive):
+    # a finding, as it is once a release records plugin archives.
+    r = _fx_tree(tmp / "b9-catalog-missing-armed", tree_version="1.1.2-dev\n", records=[("1.0.5", None), (v, {})])
+    rc, out, err = _captured(run_check, r)
+    want = "site/marketplace.json is missing while a release records plugin archives"
+    expect("B9", rc == 1 and want in out, "a missing hosted marketplace after an armed packaging release must be the "
+           "finding {!r} (exit {}: {!r})".format(want, rc, (out + err)[-300:]))
+    # A bridge root holding a subdirectory that cannot be listed is exit 2 (it was a finding), never walked past.
+    r = _fx_bridge_tree(tmp / "b9-root-unwalkable", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt-hooks/extra").mkdir()
+    os.chmod(r / "plugin/aiqt-hooks/extra", 0)
+    try:
+        if _fx_unreadable(r / "plugin/aiqt-hooks/extra", "b9-root-unwalkable"):
+            rc, _out, err = _captured(run_check, r)
+            want = "preflight (e) bridge plugin aiqt-hooks: plugin root plugin/aiqt-hooks cannot be walked"
+            expect("B9", rc == 2 and want in err, "an unlistable bridge root subdirectory must be exit 2 naming {!r} "
+                   "(exit {}: {!r})".format(want, rc, err[-300:]))
+    finally:
+        os.chmod(r / "plugin/aiqt-hooks/extra", 0o700)
+    # Bridge root files (leg (e)): a hard-linked NOTICE is a finding, an unreadable one is exit 2.
+    r = _fx_bridge_tree(tmp / "b9-notice-link", tree_version="1.1.1-dev\n")
+    os.link(r / "plugin/aiqt-hooks/NOTICE", r / "notice-link")
+    rc, out, _err = _captured(run_check, r)
+    want = "preflight (e) bridge plugin aiqt-hooks: plugin/aiqt-hooks/NOTICE is a hard link (st_nlink 2)"
+    expect("B9", rc == 1 and want in out, "a hard-linked bridge NOTICE must be the finding {!r} (exit {}: {!r})".format(
+        want, rc, out[-300:]))
+    r = _fx_bridge_tree(tmp / "b9-notice-unreadable", tree_version="1.1.1-dev\n")
+    os.chmod(r / "plugin/aiqt-hooks/NOTICE", 0)
+    try:
+        if _fx_unreadable(r / "plugin/aiqt-hooks/NOTICE", "b9-notice-unreadable"):
+            rc, _out, err = _captured(run_check, r)
+            want = "cannot read {}".format(r / "plugin/aiqt-hooks/NOTICE")
+            expect("B9", rc == 2 and want in err, "an unreadable bridge NOTICE must be exit 2 naming {!r} (exit {}: "
+                   "{!r})".format(want, rc, err[-300:]))
+    finally:
+        os.chmod(r / "plugin/aiqt-hooks/NOTICE", 0o644)
+    # The hooks manifest's fields (the item left last round): a misspelled table and a [plugin] name gen_hooks refuses.
+    for label, kwargs, want in (
+            ("misspelled-table", {"bridge": '[bridges]\nplugins = ["aiqt-hooks"]\n'},
+             hooks_rel + ": unknown top-level key(s): bridges"),
+            ("digit-plugin-name", {"plugin_table": '\n[plugin]\nname = "9enf"\n'},
+             hooks_rel + ": a [bridge] table needs a [plugin] name of the form [a-z][a-z0-9-]*")):
+        r = _fx_bridge_tree(tmp / ("b9-" + label), tree_version="1.1.1-dev\n", **kwargs)
+        rc, _out, err = _captured(run_check, r)
+        expect("B9", rc == 2 and want in err, "{}: --check must be exit 2 naming {!r} (exit {}: {!r})".format(
+            label, want, rc, err[-300:]))
+    # HOOKS_MANIFEST_KEYS is gen_hooks load_manifest's own top-level key set (read statically, never imported here).
+    gen_keys = None
+    gh_src = (Path(__file__).resolve().parent / "gen_hooks.py").read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(gh_src)):
+        if isinstance(node, ast.FunctionDef) and node.name == "load_manifest":
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.Sub) and isinstance(sub.right, ast.Set):
+                    gen_keys = ast.literal_eval(sub.right)
+                    break
+            break
+    expect("B9", gen_keys == set(HOOKS_MANIFEST_KEYS), "HOOKS_MANIFEST_KEYS {} must equal gen_hooks load_manifest's "
+           "top-level keys {}".format(sorted(HOOKS_MANIFEST_KEYS), gen_keys))
+    # The skip helper: a readable "unreadable" fixture is named NOT RUN, never passed silently.
+    probe = tmp / "b9-skip-probe"
+    probe.write_text("readable\n", encoding="utf-8")
+    before = len(_SELF_TEST_NOT_RUN)
+    expect("B9", _fx_unreadable(probe, "b9-skip-probe") is False and len(_SELF_TEST_NOT_RUN) == before + 1,
+           "a fixture this user can read must not run its row and must be recorded NOT RUN")
+    del _SELF_TEST_NOT_RUN[before:]
+
+    _self_test_b10(tmp, expect)
+
+
+def _self_test_b10(tmp, expect):
+    """B10: every path read from a manifest stays inside the repository, and every unreadable or malformed
+    input fails closed. Each row for a changed outcome fails at b5cca16, where it passed or
+    crashed; the post-lstat swap rows cover branches that existed there with no test, so they are
+    coverage, not a changed outcome."""
+    v = _FX_V
+    names = [archive_name("aiqt", v), archive_name("aiqt-hooks", v)]
+    # Plugin sources: an absolute path behind ./, the root itself, a doubled slash and a `.` component are refused;
+    # a trailing slash is still accepted.
+    for src, ok in ((".//tmp/ext/aiqt", False), ("./.", False), ("./", False), ("./plugin//aiqt", False),
+                    ("./plugin/./aiqt", False), ("./plugin/aiqt/", True)):
+        raw = json.dumps({"name": "mk", "plugins": [{"name": "aiqt", "source": src}]}).encode("utf-8")
+        try:
+            got = plugin_roots(parse_repo_marketplace(raw))
+        except BuildError as exc:
+            got = str(exc)
+        expect("B10", (got == [("aiqt", "plugin/aiqt")]) if ok else
+               (isinstance(got, str) and "is not a relative ./ path inside the repository" in got),
+               "plugin source {!r} must be {} (got {!r})".format(src, "accepted" if ok else "refused", got))
+    # A development tree whose hooks plugin source escapes the root (.//<absolute path>) is exit 2 under --check, so
+    # no host path outside the repository is examined; and --out creates nothing.
+    outside = tmp / "b10-outside" / "aiqt-hooks"
+    (outside / ".claude-plugin").mkdir(parents=True)
+    (outside / ".claude-plugin/plugin.json").write_text(_fx_manifest("aiqt-hooks", v, ["aiqt"]), encoding="utf-8")
+    r = _fx_tree(tmp / "b10-escape", tree_version="1.1.1-dev\n")
+    mp_obj = json.loads((r / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    mp_obj["plugins"][1]["source"] = "./" + str(outside)
+    (r / ".claude-plugin/marketplace.json").write_text(json.dumps(mp_obj), encoding="utf-8")
+    rc, _out, err = _captured(run_check, r)
+    want = "plugin aiqt-hooks source {!r} is not a relative ./ path inside the repository".format("./" + str(outside))
+    expect("B10", rc == 2 and want in err, "an escaping plugin source must be exit 2 under --check naming {!r} (exit "
+           "{}: {!r})".format(want, rc, err[-300:]))
+    rc, _out, err = _captured(run_out, r, tmp / "b10-escape-out")
+    expect("B10", rc == 2 and want in err and not (tmp / "b10-escape-out").exists(),
+           "--out must refuse an escaping plugin source naming {!r} (exit {}: {!r})".format(want, rc, err[-300:]))
+    # A plugin root reached through a symlink (its parent plugin/, or the root itself) is exit 2 under --check on a
+    # development tree, where no archive walk would refuse it.
+    def b10_linked_parent(t):
+        os.rename(t / "plugin", t / "real-plugin")
+        os.symlink("real-plugin", t / "plugin")
+
+    def b10_linked_root(t):
+        os.rename(t / "plugin/aiqt-hooks", t / "real-hooks")
+        os.symlink("../real-hooks", t / "plugin/aiqt-hooks")
+
+    for label, mutate, want in (
+            ("linked-parent", b10_linked_parent, "plugin aiqt root plugin/aiqt: plugin is a symlink"),
+            ("linked-root", b10_linked_root, "plugin aiqt-hooks root plugin/aiqt-hooks: plugin/aiqt-hooks is a symlink")):
+        r = _fx_tree(tmp / ("b10-" + label), tree_version="1.1.1-dev\n")
+        mutate(r)
+        rc, _out, err = _captured(run_check, r)
+        expect("B10", rc == 2 and want in err, "{}: --check must be exit 2 naming {!r} (exit {}: {!r})".format(
+            label, want, rc, err[-300:]))
+    # The gensrc registry is judged on every run, the hooks manifest present: malformed sources, an unreadable or
+    # non-JSON registry, and a source naming a path outside the repository are each exit 2 under --check on a
+    # development tree (they passed while the manifest existed).
+    def b10_sources(value):
+        def mutate(t):
+            path = t / ".aiqt/gensrc.json"
+            reg = json.loads(path.read_text(encoding="utf-8"))
+            reg["generated"][0]["sources"] = value
+            path.write_text(json.dumps(reg), encoding="utf-8")
+        return mutate
+
+    malformed = "the gensrc registry is malformed: "
+    for label, mutate, want in (
+            ("sources-int", b10_sources(5), malformed + "the sources of target"),
+            ("sources-int-item", b10_sources([5]), malformed + "the sources of target"),
+            ("sources-string", b10_sources(".aiqt/core/hooks/manifest.toml"), malformed + "the sources of target"),
+            ("sources-absolute", b10_sources(["/etc/passwd"]), malformed + "source '/etc/passwd' of target"),
+            ("sources-dotdot", b10_sources(["../outside.toml"]), malformed + "source '../outside.toml' of target"),
+            ("sources-empty", b10_sources([""]), malformed + "source '' of target"),
+            ("registry-missing", lambda t: os.unlink(t / ".aiqt/gensrc.json"),
+             "cannot read the gensrc registry (.aiqt/gensrc.json)"),
+            ("registry-not-json", lambda t: (t / ".aiqt/gensrc.json").write_text("{", encoding="utf-8"),
+             malformed)):
+        r = _fx_bridge_tree(tmp / ("b10-dev-" + label), tree_version="1.1.1-dev\n")
+        mutate(r)
+        rc, _out, err = _captured(run_check, r)
+        expect("B10", rc == 2 and want in err, "{}: --check on a development tree with the hooks manifest present "
+               "must be exit 2 naming {!r} (exit {}: {!r})".format(label, want, rc, err[-300:]))
+    r = _fx_bridge_tree(tmp / "b10-write-sources", listed=names + [archive_name("aiqt-enforcement", v)])
+    b10_sources(5)(r)
+    rc, _out, err = _captured(run_write, r)
+    expect("B10", rc == 2 and malformed in err and not (r / "site/downloads").exists(),
+           "malformed sources must be exit 2 under the default run, writing nothing (exit {}: {!r})".format(
+               rc, err[-300:]))
+    # The release record: a [[release]] version that is missing or not X.Y.Z is exit 2, never skipped.
+    for label, rel in (("missing", {"title": "r"}), ("short", {"version": "1.1"}), ("int", {"version": 3})):
+        try:
+            parse_releases({"release": [rel]})
+            got = None
+        except BuildError as exc:
+            got = str(exc)
+        expect("B10", got is not None and "not X.Y.Z" in got,
+               "a [[release]] version {} must be refused (got {!r})".format(label, got))
+    # The skill archive digest SHA256SUMS lists: a value other than sha256 and 64 lowercase hex is exit 2 (it was
+    # written into SHA256SUMS, dropped, or crashed render_sums with UnicodeEncodeError).
+    plug = {"aiqt": "a" * 64, "aiqt-hooks": "b" * 64}
+    skill = "site/downloads/" + skill_archive_name(v)
+    for label, value in (("not-hex", "sha256:not-hex"), ("non-ascii", "sha256:ÿ"), ("md5", "md5:" + "c" * 32),
+                         ("not-string", 5)):
+        arts = {skill: value}
+        arts.update({"site/downloads/" + archive_name(p, v): "sha256:" + hx for p, hx in plug.items()})
+        try:
+            sums_entries([(v, arts)], v, list(plug), plug)
+            got = None
+        except BuildError as exc:
+            got = str(exc)
+        expect("B10", got is not None and "not sha256 and 64 lowercase hex" in got,
+               "a skill archive digest {} must be refused (got {!r})".format(label, got))
+    for label, value in (("not-hex", "sha256:not-hex"), ("non-ascii", "sha256:ÿ")):
+        r = _released_tree(tmp / ("b10-skill-" + label))
+        if r is None:
+            expect("B10", False, "the released fixture for the skill digest row {} could not be built".format(label))
+            continue
+        digests = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in names}
+        text = _fx_changelog([("1.0.5", None), (v, digests)]) + '"{}" = "{}"\n'.format(skill, value)
+        (r / "changelog.toml").write_text(text, encoding="utf-8")
+        sums_before = (r / "site/downloads/SHA256SUMS").read_bytes()
+        for mode, fn in (("--check", run_check), ("the default run", run_write)):
+            try:
+                rc, _out, err = _captured(fn, r)
+            except Exception as exc:
+                rc, err = "raised {}".format(type(exc).__name__), ""
+            expect("B10", rc == 2 and "not sha256 and 64 lowercase hex" in err,
+                   "{}: {} on a recorded skill digest that is not sha256 hex must be exit 2 (exit {}: {!r})".format(
+                       label, mode, rc, err[-300:]))
+        expect("B10", (r / "site/downloads/SHA256SUMS").read_bytes() == sums_before,
+               "{}: SHA256SUMS must not be rewritten from a malformed skill digest".format(label))
+    # A development tree with no [bridge] table: --check applies the identity and dependency gates --out applies, at
+    # the build version, to every plugin's working-tree plugin.json (they passed until --out).
+    r = _fx_tree(tmp / "b10-dev-latest", tree_version="1.1.1-dev\n", plugin_version="latest")
+    rc, out, err = _captured(run_check, r)
+    want = "T5 the development build version cannot be told: plugin aiqt plugin.json version 'latest' is not X.Y.Z"
+    expect("B10", rc == 1 and want in out, "a non-X.Y.Z build version must be the --check finding {!r} (exit {}: "
+           "{!r})".format(want, rc, (out + err)[-300:]))
+    r = _fx_tree(tmp / "b10-dev-range", tree_version="1.1.1-dev\n", deps=[{"name": "aiqt", "version": ">=1.0.0"}])
+    rc, out, err = _captured(run_check, r)
+    want = "T6 (at the build version 1.1.1) plugin aiqt-hooks: dependency {'name': 'aiqt', 'version': '>=1.0.0'}"
+    expect("B10", rc == 1 and want in out, "a range pin must be the --check finding {!r} (exit {}: {!r})".format(
+        want, rc, (out + err)[-300:]))
+    r = _fx_tree(tmp / "b10-dev-hooks-version", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt-hooks/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt-hooks", "1.1.0", ["aiqt"]),
+                                                                     encoding="utf-8")
+    rc, out, err = _captured(run_check, r)
+    want = "T5 plugin aiqt-hooks: working-tree plugin.json version '1.1.0' is not the build version 1.1.1"
+    expect("B10", rc == 1 and want in out, "a plugin at another version than the build version must be the --check "
+           "finding {!r} (exit {}: {!r})".format(want, rc, (out + err)[-300:]))
+    r = _fx_bridge_tree(tmp / "b10-dev-enforcement-range", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt-enforcement/.claude-plugin/plugin.json").write_text(
+        _fx_manifest("aiqt-enforcement", v, [{"name": "aiqt", "version": ">=1.0.0"}]), encoding="utf-8")
+    rc, out, err = _captured(run_check, r)
+    want = "T6 (at the build version 1.1.1) plugin aiqt-enforcement: dependency"
+    expect("B10", rc == 1 and want in out, "an enforcement plugin range pin beside a [bridge] table must be the "
+           "--check finding {!r} (exit {}: {!r})".format(want, rc, (out + err)[-300:]))
+    # Post-lstat swaps (os.lstat patched for one path, and os.stat for its name beneath its own directory's handle, to
+    # report a regular file, the swap a race would make): a bridge NOTICE that opens as a directory is the leg (e)
+    # finding (fstat), and one that is a symlink is exit 2 (O_NOFOLLOW); a hosted marketplace that opens as a FIFO
+    # (O_NONBLOCK, then fstat), or is a symlink, is exit 2.
+    real_lstat, real_stat = os.lstat, os.stat
+
+    def swapped_run(r, rel, fn):
+        target, regular_st = str(r / rel), real_lstat(r / "VERSION")
+        name, parent_st = os.path.basename(target), real_stat(os.path.dirname(target))
+
+        def fake(p, *args, **kwargs):
+            return regular_st if str(p) == target else real_lstat(p, *args, **kwargs)
+
+        def fake_stat(p, *args, **kwargs):
+            dfd = kwargs.get("dir_fd")
+            if dfd is not None and p == name and os.path.samestat(os.fstat(dfd), parent_st):
+                return regular_st
+            return real_stat(p, *args, **kwargs)
+
+        # The stand-in joins the platform sets _confinement_available reads, as os.stat is in them, for this run only.
+        os.lstat, os.stat = fake, fake_stat
+        os.supports_dir_fd.add(fake_stat)
+        os.supports_follow_symlinks.add(fake_stat)
+        try:
+            return _captured(fn, r)
+        finally:
+            os.lstat, os.stat = real_lstat, real_stat
+            os.supports_dir_fd.discard(fake_stat)
+            os.supports_follow_symlinks.discard(fake_stat)
+
+    notice = "plugin/aiqt-hooks/NOTICE"
+    for label, kind, tree, rel, want_rc, want in (
+            ("notice-dir", "dir", "bridge", notice, 1, notice + " changed type after its lstat"),
+            ("notice-link", "link", "bridge", notice, 2, "cannot read "),
+            ("catalog-fifo", "fifo", "plain", "site/marketplace.json", 2,
+             "site/marketplace.json changed type after its fstatat"),
+            ("catalog-link", "link", "plain", "site/marketplace.json", 2, "cannot read site/marketplace.json")):
+        base = tmp / ("b10-swap-" + label)
+        r = (_fx_bridge_tree if tree == "bridge" else _fx_tree)(base, tree_version="1.1.1-dev\n")
+        if (r / rel).exists():
+            os.unlink(r / rel)
+        if kind == "dir":
+            (r / rel).mkdir()
+        elif kind == "fifo":
+            os.mkfifo(r / rel)
+        else:
+            (r / "linked-target").write_text("notice\n", encoding="utf-8")
+            os.symlink(str(r / "linked-target"), r / rel)
+        rc, out, err = swapped_run(r, rel, run_check)
+        expect("B10", rc == want_rc and want in (out + err), "{}: a file swapped after its lstat must be exit {} "
+               "naming {!r} (exit {}: {!r})".format(label, want_rc, want, rc, (out + err)[-300:]))
+    # A symlinked site/ is exit 2 under --check: the hosted marketplace is never read through a link.
+    r = _fx_tree(tmp / "b10-site-link", tree_version="1.1.1-dev\n")
+    os.rename(r / "site", tmp / "b10-real-site")
+    os.symlink(str(tmp / "b10-real-site"), r / "site")
+    rc, _out, err = _captured(run_check, r)
+    want = "site is not a directory (a symlink or a file)"
+    expect("B10", rc == 2 and want in err, "a symlinked site/ must be exit 2 under --check naming {!r} (exit {}: "
+           "{!r})".format(want, rc, err[-300:]))
+    _self_test_b11(tmp, expect)
+    _self_test_b12(tmp, expect)
+
+
+def _run_mode(fn, *args):
+    """(exit, stdout + stderr) of fn(*args); an exception that escapes is reported as its type, never as an exit."""
+    try:
+        rc, out, err = _captured(fn, *args)
+    except Exception as exc:
+        return "raised {}: {}".format(type(exc).__name__, exc), ""
+    return rc, out + err
+
+
+def _self_test_b11(tmp, expect):
+    """B11: every read and write path, in every run mode, refuses a symlinked or escaping component (each is
+    opened beneath a directory handle with O_NOFOLLOW), and a NUL byte in a manifest path is exit 2. Each row named
+    "changed" below failed at 7bf8564: it passed, wrote outside the fixture or raised. The rows
+    named "coverage" held there too and pin the outcome per run mode."""
+    v = _FX_V
+    names = [archive_name("aiqt", v), archive_name("aiqt-hooks", v)]
+    linked = "is not a directory (a symlink or a file)"
+
+    def outside_copy(r, rel, label):
+        """Move r/rel to an outside directory and leave a symlink to it at r/rel; the outside path."""
+        target = tmp / ("b11-outside-" + label)
+        os.rename(r / rel, target)
+        os.symlink(str(target), r / rel)
+        return target
+
+    # changed, default run: a symlinked site/. It wrote SHA256SUMS outside, exit 0.
+    r = _released_tree(tmp / "b11-write-site-link")
+    if r is None:
+        expect("B11", False, "the released fixture for the site/ link rows could not be built")
+        return
+    out_site = outside_copy(r, "site", "write-site")
+    os.unlink(out_site / "downloads/SHA256SUMS")
+    rc, text = _run_mode(run_write, r)
+    expect("B11", rc == 2 and "site " + linked in text and not (out_site / "downloads/SHA256SUMS").exists(),
+           "default run, symlinked site/: must be exit 2 naming {!r} and write nothing outside (exit {}: {!r})".format(
+               "site " + linked, rc, text[-300:]))
+    # changed, default run and --check: a symlinked site/downloads. Both were exit 0.
+    for mode, fn in (("default run", run_write), ("--check", run_check)):
+        r = _released_tree(tmp / ("b11-downloads-link-" + mode.strip("-").replace(" ", "-")))
+        out_dl = outside_copy(r, "site/downloads", "downloads-" + mode.strip("-").replace(" ", "-"))
+        os.unlink(out_dl / "SHA256SUMS")
+        rc, text = _run_mode(fn, r)
+        expect("B11", rc == 2 and "site/downloads " + linked in text and not (out_dl / "SHA256SUMS").exists(),
+               "{}, symlinked site/downloads: must be exit 2 naming {!r}, writing nothing outside (exit {}: "
+               "{!r})".format(mode, "site/downloads " + linked, rc, text[-300:]))
+    # changed, default run and --check: a release file that is itself a symlink (site/downloads/SHA256SUMS to an
+    # outside copy). The default run read its earlier bytes through the link and --check compared them (exit 0).
+    for mode, fn in (("default run", run_write), ("--check", run_check)):
+        r = _released_tree(tmp / ("b11-sums-link-" + mode.strip("-").replace(" ", "-")))
+        outside = tmp / ("b11-outside-sums-" + mode.strip("-").replace(" ", "-"))
+        outside.write_bytes((r / "site/downloads/SHA256SUMS").read_bytes())
+        os.unlink(r / "site/downloads/SHA256SUMS")
+        os.symlink(str(outside), r / "site/downloads/SHA256SUMS")
+        before = outside.read_bytes()
+        rc, text = _run_mode(fn, r)
+        expect("B11", rc == 2 and "SHA256SUMS" in text and outside.read_bytes() == before
+               and os.path.islink(r / "site/downloads/SHA256SUMS"),
+               "{}, symlinked SHA256SUMS: must be exit 2 naming it, never reading or writing through it (exit {}: "
+               "{!r})".format(mode, rc, text[-300:]))
+    # changed, --check and default run: a symlinked changelog.toml (to an honest outside copy) was read through.
+    r = _fx_tree(tmp / "b11-check-changelog-link", tree_version="1.1.1-dev\n")
+    outside_copy(r, "changelog.toml", "check-changelog")
+    rc, text = _run_mode(run_check, r)
+    expect("B11", rc == 2 and "cannot read changelog.toml" in text,
+           "--check, symlinked changelog.toml: must be exit 2 (exit {}: {!r})".format(rc, text[-300:]))
+    r = _released_tree(tmp / "b11-write-changelog-link")
+    outside_copy(r, "changelog.toml", "write-changelog")
+    rc, text = _run_mode(run_write, r)
+    expect("B11", rc == 2 and "cannot read changelog.toml" in text,
+           "default run, symlinked changelog.toml: must be exit 2 (exit {}: {!r})".format(rc, text[-300:]))
+    # changed, --check on a development tree: a static symlink at the plugin root's .claude-plugin
+    # was read through (exit 0 with an honest outside plugin.json). Coverage: the default run and --out
+    # refused it before (the member walk), and still do.
+    claude_link = "plugin/aiqt-hooks/.claude-plugin " + linked
+    r = _fx_tree(tmp / "b11-check-claude-link", tree_version="1.1.1-dev\n")
+    outside_copy(r, "plugin/aiqt-hooks/.claude-plugin", "check-claude")
+    rc, text = _run_mode(run_check, r)
+    expect("B11", rc == 2 and claude_link in text, "--check, symlinked .claude-plugin: must be exit 2 naming {!r} "
+           "(exit {}: {!r})".format(claude_link, rc, text[-300:]))
+    r = _fx_tree(tmp / "b11-write-claude-link", listed=names)
+    outside_copy(r, "plugin/aiqt-hooks/.claude-plugin", "write-claude")
+    rc, text = _run_mode(run_write, r)
+    expect("B11", rc == 2 and not (r / "site/downloads" / names[0]).exists(),
+           "default run, symlinked .claude-plugin (coverage): must be exit 2 writing nothing (exit {}: {!r})".format(
+               rc, text[-300:]))
+    rc, text = _run_mode(run_out, r, tmp / "b11-out-claude-link")
+    expect("B11", rc == 2 and not (tmp / "b11-out-claude-link").exists(),
+           "--out, symlinked .claude-plugin (coverage): must be exit 2 creating nothing (exit {}: {!r})".format(
+               rc, text[-300:]))
+    # changed, every mode: a NUL byte in a plugin source raised ValueError under --check and the default
+    # run, and --out gave exit 2 for another reason; each is now exit 2 naming the NUL.
+    nul = "holds a NUL byte or another control character"
+    for mode, tree_version in (("--check", "1.1.1-dev\n"), ("default run", "1.1.1\n"), ("--out", "1.1.1\n")):
+        label = mode.strip("-").replace(" ", "-")
+        r = _fx_tree(tmp / ("b11-nul-" + label), tree_version=tree_version, listed=names)
+        mp_obj = json.loads((r / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+        mp_obj["plugins"][1]["source"] = "./plugin/aiqt-ho\u0000oks"
+        (r / ".claude-plugin/marketplace.json").write_text(json.dumps(mp_obj), encoding="utf-8")
+        args = (r, tmp / ("b11-nul-out-" + label)) if mode == "--out" else (r,)
+        rc, text = _run_mode({"--check": run_check, "default run": run_write, "--out": run_out}[mode], *args)
+        expect("B11", rc == 2 and nul in text, "{}, a NUL byte in a plugin source: must be exit 2 naming {!r} (exit "
+               "{}: {!r})".format(mode, nul, rc, text[-300:]))
+    # changed, --check: registry entries. A NUL in a source, a kind outside GENSRC_KINDS
+    # and a file target outside the repository passed; a deeply nested registry raised RecursionError. Coverage: a
+    # missing kind and a file entry with no target (branches that no earlier row pinned).
+    def registry(mutate):
+        def apply(t):
+            path = t / ".aiqt/gensrc.json"
+            reg = json.loads(path.read_text(encoding="utf-8"))
+            mutate(reg["generated"])
+            path.write_text(json.dumps(reg), encoding="utf-8")
+        return apply
+
+    malformed = "the gensrc registry is malformed: "
+    for label, mutate, want in (
+            ("nul-source", registry(lambda g: g[0].__setitem__("sources", ["a\u0000b"])), malformed + "source 'a\\x00b'"),
+            ("unknown-kind", registry(lambda g: g.append({"kind": "weird", "target": "x"})),
+             malformed + "an entry has kind 'weird', not one of block, file, tree"),
+            ("target-escape", registry(lambda g: g.append({"kind": "file", "target": "../x"})),
+             malformed + "target '../x' has an empty"),
+            ("nested", lambda t: (t / ".aiqt/gensrc.json").write_text('{"generated": ' + "[" * 200000,
+                                                                     encoding="utf-8"), malformed),
+            ("no-kind", registry(lambda g: g.append({"target": "x"})), malformed + "an entry has no string kind"),
+            ("no-target", registry(lambda g: g.append({"kind": "file"})),
+             malformed + "a file entry has no non-empty string target")):
+        r = _fx_tree(tmp / ("b11-registry-" + label), tree_version="1.1.1-dev\n")
+        mutate(r)
+        rc, text = _run_mode(run_check, r)
+        expect("B11", rc == 2 and want in text, "--check, registry {}: must be exit 2 naming {!r} (exit {}: "
+               "{!r})".format(label, want, rc, text[-300:]))
+    # GENSRC_KINDS is tools/gen_gensrc.py's KINDS (read statically, never imported here).
+    gen_kinds = None
+    src = (Path(__file__).resolve().parent / "gen_gensrc.py").read_text(encoding="utf-8")
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "KINDS" for t in node.targets):
+            gen_kinds = ast.literal_eval(node.value)
+    expect("B11", gen_kinds == set(GENSRC_KINDS), "GENSRC_KINDS {} must equal gen_gensrc KINDS {}".format(
+        sorted(GENSRC_KINDS), gen_kinds))
+    # changed, --out: a plugin.json that is JSON but not an object raised AttributeError.
+    r = _fx_tree(tmp / "b11-out-not-object", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt/.claude-plugin/plugin.json").write_text("[1]\n", encoding="utf-8")
+    rc, text = _run_mode(run_out, r, tmp / "b11-out-not-object-dir")
+    want = "plugin aiqt: .claude-plugin/plugin.json is not an object"
+    expect("B11", rc == 2 and want in text, "--out, a non-object plugin.json: must be exit 2 naming {!r} (exit {}: "
+           "{!r})".format(want, rc, text[-300:]))
+    # changed, --check: an ownership [checkout] binary entry that is not a string raised TypeError.
+    r = _fx_tree(tmp / "b11-check-ownership", tree_version="1.1.1-dev\n")
+    (r / ".aiqt/core/ownership.toml").write_text("[checkout]\nbinary = [{a = 1}]\n", encoding="utf-8")
+    rc, text = _run_mode(run_check, r)
+    want = "the ownership binary list or BINARY_ALLOW holds an entry that is not a string"
+    expect("B11", rc == 2 and want in text, "--check, a non-string ownership entry: must be exit 2 naming {!r} (exit "
+           "{}: {!r})".format(want, rc, text[-300:]))
+    # changed, --check on a development tree: a hosted entry version that is not X.Y.Z, or a range pin in a hosted
+    # entry, passed; N4 names each (exit 1). The unmutated development tree passes.
+    for label, index, mutate, want in (
+            ("clean", None, None, None),
+            ("version", 0, lambda e: e.__setitem__("version", "latest"),
+             "N4 hosted plugin 'aiqt': entry version 'latest' is not release 1.1.1"),
+            ("range", 1, lambda e: e.__setitem__("dependencies", [{"name": "aiqt", "version": ">=1.0.0"}]),
+             "N4 hosted plugin aiqt-hooks: dependency {'name': 'aiqt', 'version': '>=1.0.0'} carries version")):
+        r = _released_tree(tmp / ("b11-hosted-" + label))
+        (r / "VERSION").write_text("1.1.2-dev\n", encoding="utf-8")
+        if mutate is not None:
+            hosted = json.loads((r / "site/marketplace.json").read_text(encoding="utf-8"))
+            mutate(hosted["plugins"][index])
+            (r / "site/marketplace.json").write_text(json.dumps(hosted, indent=2) + "\n", encoding="utf-8")
+        rc, text = _run_mode(run_check, r)
+        expect("B11", (rc == 0) if want is None else (rc == 1 and want in text),
+               "--check on a development tree, hosted {}: must be {} (exit {}: {!r})".format(
+                   label, "exit 0" if want is None else "exit 1 naming {!r}".format(want), rc, text[-300:]))
+
+
+def _self_test_b12(tmp, expect):
+    """B12. Each row named "changed" failed at 2360dce: it passed, followed a link out of
+    the repository or raised. The row named "coverage" held there too and pins the write side of confinement."""
+    v = _FX_V
+    names = [archive_name("aiqt", v), archive_name("aiqt-hooks", v)]
+
+    def edit_json(path, fn):
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        fn(obj)
+        path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+
+    def dev_released(label):
+        r = _released_tree(tmp / ("b12-" + label))
+        if r is not None:
+            (r / "VERSION").write_text("1.1.2-dev\n", encoding="utf-8")
+        return r
+
+    def check(label, rc, text, want_rc, want):
+        expect("B12", rc == want_rc and want in text, "{}: must be exit {} naming {!r} (exit {}: {!r})".format(
+            label, want_rc, want, rc, text[-300:]))
+
+    def with_argv(argv, fn, *args):
+        saved = sys.argv
+        sys.argv = argv
+        try:
+            return _run_mode(fn, *args)
+        finally:
+            sys.argv = saved
+
+    def range_entry(obj):
+        obj["plugins"][1]["dependencies"] = [{"name": "aiqt", "version": ">=1.0.0"}]
+
+    # changed: a range pin in a repository marketplace entry reached the hosted marketplace
+    # (default run exit 0, release --check exit 0, --out exit 0, development --check exit 0).
+    want = "marketplace entry plugin aiqt-hooks: dependency {'name': 'aiqt', 'version': '>=1.0.0'} carries version"
+    r = _fx_tree(tmp / "b12-entry-range", listed=names)
+    edit_json(r / ".claude-plugin/marketplace.json", range_entry)
+    for label, fn, args in (("default run", run_write, (r,)), ("--check, release state", run_check, (r,)),
+                            ("--out", run_out, (r, tmp / "b12-entry-range-out"))):
+        rc, text = _run_mode(fn, *args)
+        check(label + ", a range in a repository marketplace entry", rc, text, 2, want)
+    expect("B12", not (r / "site/marketplace.json").exists() and not (tmp / "b12-entry-range-out").exists(),
+           "a range in a repository marketplace entry: nothing may be written")
+    r = _fx_tree(tmp / "b12-entry-range-dev", tree_version="1.1.2-dev\n")
+    edit_json(r / ".claude-plugin/marketplace.json", range_entry)
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a range in a repository marketplace entry", rc, text, 1,
+          "T6 (at the build version 1.1.1) " + want)
+
+    # changed: a list as a hosted entry name raised TypeError.
+    r = dev_released("hosted-list-name")
+    edit_json(r / "site/marketplace.json", lambda o: o["plugins"][1].__setitem__("name", ["aiqt-hooks"]))
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a list as a hosted entry name", rc, text, 1,
+          "T8 hosted plugin entry name ['aiqt-hooks'] is not a string")
+
+    # changed: an unhashable BINARY_ALLOW element raised TypeError.
+    r = _fx_tree(tmp / "b12-allow-unhashable", tree_version="1.1.2-dev\n")
+    (r / "tools/check_portability.py").write_text("BINARY_ALLOW = {[1]}\n", encoding="utf-8")
+    rc, text = _run_mode(run_check, r)
+    check("--check, an unhashable BINARY_ALLOW element", rc, text, 2, "cannot read BINARY_ALLOW")
+
+    # changed: a NUL byte in the --out argument raised ValueError in main (Path.resolve).
+    r = _fx_tree(tmp / "b12-out-nul", tree_version="1.1.2-dev\n")
+    rc, text = with_argv(["build_plugin_release.py", "--out", str(tmp / "b12-out\0nul")], main, r)
+    check("--out with a NUL byte", rc, text, 2, "fail-closed")
+
+    # changed: an --out path inside the repository through a symlinked site/ wrote outside it, and
+    # main resolved a dangling site/downloads link and created its outside target.
+    r = _fx_tree(tmp / "b12-out-site-link", tree_version="1.1.2-dev\n")
+    outside = tmp / "b12-out-site-outside"
+    os.rename(r / "site", outside)
+    os.symlink(str(outside), r / "site")
+    rc, text = _run_mode(run_out, r, r / "site" / "newdir")
+    check("--out inside the repository through a symlinked site/", rc, text, 2,
+          "site is not a directory (a symlink or a file)")
+    expect("B12", not (outside / "newdir").exists(), "--out through a symlinked site/ must write nothing outside")
+    r = _fx_tree(tmp / "b12-out-dangling", tree_version="1.1.2-dev\n")
+    dangling = tmp / "b12-out-dangling-target"
+    os.symlink(str(dangling), r / "site/downloads")
+    rc, text = with_argv(["build_plugin_release.py", "--out", str(r / "site/downloads")], main, r)
+    check("--out at a dangling site/downloads link", rc, text, 2, "site/downloads is not a directory")
+    expect("B12", not os.path.lexists(dangling), "--out at a dangling link must not create its target")
+
+    # changed: when plugin 0's build version cannot be told, a later plugin's symlinked
+    # .claude-plugin or non-object plugin.json was exit 1 behind the single T5 finding.
+    r = _fx_tree(tmp / "b12-early-link", tree_version="1.1.2-dev\n")
+    (r / "plugin/aiqt/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt", "1.1.1-dev"), encoding="utf-8")
+    os.rename(r / "plugin/aiqt-hooks/.claude-plugin", tmp / "b12-early-link-outside")
+    os.symlink(str(tmp / "b12-early-link-outside"), r / "plugin/aiqt-hooks/.claude-plugin")
+    rc, text = _run_mode(run_check, r)
+    check("--check, no build version and a symlinked later .claude-plugin", rc, text, 2,
+          "plugin/aiqt-hooks/.claude-plugin is not a directory")
+    r = _fx_tree(tmp / "b12-early-object", tree_version="1.1.2-dev\n")
+    (r / "plugin/aiqt/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt", "1.1.1-dev"), encoding="utf-8")
+    (r / "plugin/aiqt-hooks/.claude-plugin/plugin.json").write_text("[1]\n", encoding="utf-8")
+    rc, text = _run_mode(run_check, r)
+    check("--check, no build version and a non-object later plugin.json", rc, text, 2,
+          "plugin/aiqt-hooks/.claude-plugin/plugin.json is not an object")
+
+    # changed: a symlinked retained SHA256SUMS passed on a development tree (exit 0), and a
+    # symlinked plugin.json was exit 1 under --check while --out refuses it (exit 2).
+    r = dev_released("sums-link")
+    sums_outside = tmp / "b12-sums-outside"
+    sums_outside.write_bytes((r / "site/downloads/SHA256SUMS").read_bytes())
+    os.unlink(r / "site/downloads/SHA256SUMS")
+    os.symlink(str(sums_outside), r / "site/downloads/SHA256SUMS")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a symlinked SHA256SUMS", rc, text, 2, "site/downloads/SHA256SUMS")
+    r = _fx_tree(tmp / "b12-manifest-link", tree_version="1.1.2-dev\n")
+    os.rename(r / "plugin/aiqt-hooks/.claude-plugin/plugin.json", tmp / "b12-manifest-link-outside")
+    os.symlink(str(tmp / "b12-manifest-link-outside"), r / "plugin/aiqt-hooks/.claude-plugin/plugin.json")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a symlinked plugin.json", rc, text, 2,
+          "plugin/aiqt-hooks/.claude-plugin/plugin.json is a symlink")
+
+    # changed: a block registry target that escapes, holds a NUL or is missing; a hosted marketplace
+    # with no name or a repeated entry on a development tree; a plugin archive key of another release (all exit 0).
+    for label, target in (("escaping", "../outside/x"), ("NUL", "a\0b"), ("missing", None)):
+        r = _fx_tree(tmp / ("b12-block-" + label.lower()), tree_version="1.1.2-dev\n")
+        entry = {"kind": "block", "sources": ["tools/check_portability.py"]}
+        if target is not None:
+            entry["target"] = target
+        edit_json(r / ".aiqt/gensrc.json", lambda o, e=entry: o["generated"].append(e))
+        rc, text = _run_mode(run_check, r)
+        check("--check, a block registry entry with a {} target".format(label), rc, text, 2,
+              "the gensrc registry is malformed")
+    r = dev_released("hosted-no-name")
+    edit_json(r / "site/marketplace.json", lambda o: o.pop("name"))
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a hosted marketplace with no name", rc, text, 1,
+          "N4 the hosted marketplace name None is missing")
+    r = dev_released("hosted-repeat")
+    edit_json(r / "site/marketplace.json", lambda o: o["plugins"].append(dict(o["plugins"][1])))
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a repeated hosted entry", rc, text, 1,
+          "N4 hosted plugin 'aiqt-hooks' is listed more than once")
+    r = dev_released("cross-version")
+    text = (r / "changelog.toml").read_text(encoding="utf-8").replace(
+        "[release.artifacts]\n", '[release.artifacts]\n"site/downloads/aiqt-plugin-1.0.9.zip" = "nothex"\n')
+    (r / "changelog.toml").write_text(text, encoding="utf-8")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a plugin archive key of another release", rc, text, 2,
+          "a plugin archive of release 1.0.9")
+
+    # coverage: the first default run (no record yet), which writes the archives only, with a symlinked
+    # site/: write_set is the only gate on that path, so this row pins the write side of confinement.
+    r = _fx_tree(tmp / "b12-first-site-link", listed=names)
+    first_outside = tmp / "b12-first-site-outside"
+    os.rename(r / "site", first_outside)
+    os.symlink(str(first_outside), r / "site")
+    rc, text = _run_mode(run_write, r)
+    check("default run before the record, a symlinked site/", rc, text, 2, "site is not a directory")
+    expect("B12", not (first_outside / "downloads").exists(),
+           "default run before the record, a symlinked site/: nothing may be written outside")
+    _self_test_b13(tmp, expect)
+    _self_test_b14(tmp, expect)
+    _self_test_b15(tmp, expect)
+    _self_test_b16(tmp, expect)
+
+
+def _captured_strict(fn, *args):
+    """(exit, stdout + stderr) of fn(*args) with stdout a strict UTF-8 stream, as a C.UTF-8 or UTF-8 locale gives;
+    an exception that escapes (UnicodeEncodeError on a surrogateescape character) is reported as its type."""
+    buf, err = io.BytesIO(), io.StringIO()
+    out = io.TextIOWrapper(buf, encoding="utf-8", errors="strict")
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = fn(*args)
+            out.flush()
+    except Exception as exc:
+        return "raised {}: {}".format(type(exc).__name__, exc), ""
+    return rc, buf.getvalue().decode("utf-8") + err.getvalue()
+
+
+def _two_release_tree(base):
+    """A development tree (VERSION 1.1.3-dev) after two packaging cuts, 1.1.1 and 1.1.2: both releases' archives are
+    on disk and recorded, the hosted marketplace names 1.1.2, and the 1.1.1 archives are earlier retained ones. None
+    when a step of the two cuts fails."""
+    v1, v2 = _FX_V, "1.1.2"
+    first = [archive_name(p, v1) for p in ("aiqt", "aiqt-hooks")]
+    second = [archive_name(p, v2) for p in ("aiqt", "aiqt-hooks")]
+    r = _released_tree(base)
+    if r is None:
+        return None
+    own, allow = _fx_lists(first + second)
+    files = {".aiqt/core/ownership.toml": own, "tools/check_portability.py": allow, "VERSION": v2 + "\n",
+             ".claude-plugin/marketplace.json": _fx_marketplace(v2),
+             "plugin/aiqt/.claude-plugin/plugin.json": _fx_manifest("aiqt", v2),
+             "plugin/aiqt-hooks/.claude-plugin/plugin.json": _fx_manifest("aiqt-hooks", v2, ["aiqt"])}
+    for rel, text in files.items():
+        (r / rel).write_text(text, encoding="utf-8")
+    d1 = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in first}
+    (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (v1, d1), (v2, None)]), encoding="utf-8")
+    if _quiet(run_write, r) != 0 or not all((r / "site/downloads" / n).is_file() for n in second):
+        return None
+    d2 = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in second}
+    (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (v1, d1), (v2, d2)]), encoding="utf-8")
+    if _quiet(run_write, r) != 0:
+        return None
+    (r / "VERSION").write_text("1.1.3-dev\n", encoding="utf-8")
+    return r
+
+
+def _self_test_b13(tmp, expect):
+    """B13. Each row named "changed" failed at a9faea7: it passed (exit 0), wrote through a
+    link or raised. The row named "coverage" held there too."""
+    v = _FX_V
+    names = [archive_name("aiqt", v), archive_name("aiqt-hooks", v)]
+
+    def check(label, rc, text, want_rc, want):
+        expect("B13", rc == want_rc and want in text, "{}: must be exit {} naming {!r} (exit {}: {!r})".format(
+            label, want_rc, want, rc, text[-300:]))
+
+    def dev_released(label):
+        r = _released_tree(tmp / ("b13-" + label))
+        if r is not None:
+            (r / "VERSION").write_text("1.1.2-dev\n", encoding="utf-8")
+        return r
+
+    def replace_in(path, old, new):
+        text = path.read_text(encoding="utf-8")
+        expect("B13", old in text, "fixture text {!r} missing from {}".format(old, path))
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    # changed: an --out path through an alias of the root followed a symlinked site/ out of the
+    # repository (exit 0, written outside).
+    r = _fx_tree(tmp / "b13-alias", tree_version="1.1.2-dev\n")
+    outside = tmp / "b13-alias-site-outside"
+    os.rename(r / "site", outside)
+    os.symlink(str(outside), r / "site")
+    os.symlink(str(r), tmp / "b13-alias-link")
+    rc, text = _run_mode(run_out, r, tmp / "b13-alias-link" / "site" / "newdir")
+    check("--out through an alias of the root and a symlinked site/", rc, text, 2, "site is not a directory")
+    expect("B13", not (outside / "newdir").exists(), "--out through an alias of the root must write nothing outside")
+    # changed: an --out path whose parent is a link to site/ followed a symlinked site/downloads.
+    r = _fx_tree(tmp / "b13-parent-link", tree_version="1.1.2-dev\n")
+    dl_outside = tmp / "b13-parent-link-downloads"
+    dl_outside.mkdir()
+    os.symlink(str(dl_outside), r / "site/downloads")
+    os.symlink(str(r / "site"), tmp / "b13-parent-link-site")
+    rc, text = _run_mode(run_out, r, tmp / "b13-parent-link-site" / "downloads" / "new")
+    check("--out whose parent links to site/, over a symlinked site/downloads", rc, text, 2,
+          "site/downloads is not a directory")
+    expect("B13", not (dl_outside / "new").exists(), "--out through a parent link must write nothing outside")
+    # coverage: an --out path through an alias of the root with a real site/ is written beneath the root's handle.
+    r = _fx_tree(tmp / "b13-alias-real", tree_version="1.1.2-dev\n")
+    os.symlink(str(r), tmp / "b13-alias-real-link")
+    rc, text = _run_mode(run_out, r, tmp / "b13-alias-real-link" / "site" / "newdir")
+    expect("B13", rc == 0 and (r / "site/newdir/SHA256SUMS").is_file(),
+           "--out through an alias of the root with a real site/ must build there (exit {}: {!r})".format(
+               rc, text[-300:]))
+
+    # changed: a dependency with a trailing @ (an empty marketplace) passed in every mode.
+    want = "dependency 'aiqt@' names an empty marketplace after @"
+    r = _fx_tree(tmp / "b13-at", tree_version="1.1.2-dev\n", deps=("aiqt@",))
+    rc, text = _run_mode(run_out, r, tmp / "b13-at-out")
+    check("--out, a trailing @ dependency", rc, text, 2, want)
+    expect("B13", not (tmp / "b13-at-out").exists(), "--out, a trailing @ dependency: nothing may be written")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a trailing @ dependency", rc, text, 1, want)
+    r = _fx_tree(tmp / "b13-at-release", listed=names, deps=("aiqt@",))
+    rc, text = _run_mode(run_write, r)
+    check("default run, a trailing @ dependency", rc, text, 2, want)
+
+    # changed: a deeply nested BINARY_ALLOW raised MemoryError (a traceback, not exit 2).
+    r = _fx_tree(tmp / "b13-allow-deep", tree_version="1.1.2-dev\n")
+    (r / "tools/check_portability.py").write_text("BINARY_ALLOW = " + "-" * 100000 + "1\n", encoding="utf-8")
+    rc, text = _run_mode(run_check, r)
+    check("--check, a deeply nested BINARY_ALLOW", rc, text, 2, "cannot read BINARY_ALLOW")
+
+    # changed: a non-UTF-8 --out name or bridge-root stray raised UnicodeEncodeError on a strict
+    # UTF-8 stdout.
+    r = _fx_tree(tmp / "b13-out-name", tree_version="1.1.2-dev\n")
+    rc, text = _captured_strict(run_out, r, Path(str(tmp / "b13-out-name-out") + "-\udcff"))
+    check("--out with a non-UTF-8 name, strict UTF-8 stdout", rc, text, 0, "built version 1.1.1 into")
+    r = _fx_bridge_tree(tmp / "b13-stray-name", tree_version="1.1.1-dev\n")
+    (r / "plugin/aiqt-hooks/x\udcff").write_text("x\n", encoding="utf-8")
+    rc, text = _captured_strict(run_check, r)
+    check("--check, a non-UTF-8 bridge-root stray, strict UTF-8 stdout", rc, text, 1,
+          "plugin/aiqt-hooks/x\\udcff is a stray")
+
+    # changed: an earlier retained archive replaced by a dangling symlink, and a symlinked,
+    # malformed-block or non-UTF-8 site/_redirects on a development tree, passed --check (exit 0).
+    r = _two_release_tree(tmp / "b13-retained")
+    if r is None:
+        expect("B13", False, "the two-release fixture could not be built")
+    else:
+        rc, text = _run_mode(run_check, r)
+        check("--check, the clean two-release development tree", rc, text, 0, "PASS")
+        os.unlink(r / "site/downloads" / names[0])
+        os.symlink(str(tmp / "b13-retained-missing.zip"), r / "site/downloads" / names[0])
+        rc, text = _run_mode(run_check, r)
+        check("--check, an earlier retained archive replaced by a dangling symlink", rc, text, 2,
+              "site/downloads/" + names[0])
+    for label, setup, want in (
+            ("symlink", "link", "site/_redirects"),
+            ("block", (REDIRECT_BEGIN + "\n" + REDIRECT_BEGIN + "\n").encode("utf-8"),
+             "malformed generated alias block"),
+            ("utf8", b"\xff\xfe\n", "cannot read site/_redirects")):
+        r = dev_released("redirects-" + label)
+        if r is None:
+            expect("B13", False, "the released fixture for _redirects {} could not be built".format(label))
+            continue
+        if setup == "link":
+            (tmp / "b13-redirects-outside").write_bytes((r / "site/_redirects").read_bytes())
+            os.unlink(r / "site/_redirects")
+            os.symlink(str(tmp / "b13-redirects-outside"), r / "site/_redirects")
+        else:
+            (r / "site/_redirects").write_bytes(setup)
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, site/_redirects " + label, rc, text, 2, want)
+
+    # changed: a malformed recorded skill zip digest passed --check on a development
+    # tree and for an earlier retained release (exit 0).
+    skill_value = '"site/downloads/{}" = "nothex"\n'.format(skill_archive_name(v))
+    r = dev_released("skill-digest")
+    if r is not None:
+        replace_in(r / "changelog.toml", "[release.artifacts]\n", "[release.artifacts]\n" + skill_value)
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, a malformed skill zip digest", rc, text, 2, skill_archive_name(v))
+    r = _two_release_tree(tmp / "b13-retained-skill")
+    if r is not None:
+        text = (r / "changelog.toml").read_text(encoding="utf-8")
+        at = text.index('version = "{}"'.format(v))
+        at = text.index("[release.artifacts]\n", at) + len("[release.artifacts]\n")
+        (r / "changelog.toml").write_text(text[:at] + skill_value + text[at:], encoding="utf-8")
+        rc, text = _run_mode(run_check, r)
+        check("--check, a malformed skill zip digest of an earlier retained release", rc, text, 2,
+              skill_archive_name(v))
+
+    # changed: NaN or Infinity in a JSON input, and a slash-mismatched registry target, passed.
+    r = _fx_tree(tmp / "b13-nan-mp", tree_version="1.1.2-dev\n")
+    replace_in(r / ".claude-plugin/marketplace.json", '"description": "skill"', '"description": NaN')
+    rc, text = _run_mode(run_check, r)
+    check("--check, NaN in the repository marketplace", rc, text, 2, "non-standard JSON constant NaN")
+    r = _fx_tree(tmp / "b13-inf-manifest", tree_version="1.1.2-dev\n")
+    replace_in(r / "plugin/aiqt-hooks/.claude-plugin/plugin.json", '"description": "d"', '"description": Infinity')
+    rc, text = _run_mode(run_out, r, tmp / "b13-inf-manifest-out")
+    check("--out, Infinity in a plugin.json", rc, text, 2, "non-standard JSON constant Infinity")
+    for label, old, new in (("a file target ending with /", '"plugin/aiqt/LICENSE"', '"plugin/aiqt/LICENSE/"'),
+                            ("a tree target without /", '"plugin/aiqt/skills/"', '"plugin/aiqt/skills"')):
+        r = _fx_tree(tmp / ("b13-gensrc-" + label.replace(" ", "-").replace("/", "s")), tree_version="1.1.2-dev\n")
+        replace_in(r / ".aiqt/gensrc.json", old, new)
+        rc, text = _run_mode(run_check, r)
+        check("--check, " + label, rc, text, 2, "a tree target ends with / and a file or block target does not")
+
+
+def _self_test_b14(tmp, expect):
+    """B14. Each row named "changed" failed at dd0ed55: it passed (exit 0), wrote outside
+    the repository or into an existing directory. The row named "coverage" held there too."""
+    v = _FX_V
+    dev = "1.1.2-dev\n"
+
+    def check(label, rc, text, want_rc, want):
+        expect("B14", rc == want_rc and want in text, "{}: must be exit {} naming {!r} (exit {}: {!r})".format(
+            label, want_rc, want, rc, text[-300:]))
+
+    def replace_in(path, old, new):
+        text = path.read_text(encoding="utf-8")
+        expect("B14", old in text, "fixture text {!r} missing from {}".format(old, path))
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    # changed: an --out parent linking to the repository's symlinked site/ itself, or to its
+    # symlinked site/downloads, was judged outside the repository (os.path.realpath followed the inner link) and
+    # written outside (exit 0).
+    r = _fx_tree(tmp / "b14-site-link", tree_version=dev)
+    outside = tmp / "b14-site-outside"
+    os.rename(r / "site", outside)
+    os.symlink(str(outside), r / "site")
+    os.symlink(str(r / "site"), tmp / "b14-site-link-to-site")
+    rc, text = _run_mode(run_out, r, tmp / "b14-site-link-to-site" / "newdir")
+    check("--out whose parent links to a symlinked site/", rc, text, 2, "site is not a directory")
+    expect("B14", not (outside / "newdir").exists(), "--out through a link to a symlinked site/ wrote outside")
+    r = _fx_tree(tmp / "b14-dl-link", tree_version=dev)
+    dl_outside = tmp / "b14-dl-outside"
+    dl_outside.mkdir()
+    os.symlink(str(dl_outside), r / "site/downloads")
+    os.symlink(str(r / "site/downloads"), tmp / "b14-dl-link-to-dl")
+    rc, text = _run_mode(run_out, r, tmp / "b14-dl-link-to-dl" / "new")
+    check("--out whose parent links to a symlinked site/downloads", rc, text, 2, "site/downloads is not a directory")
+    expect("B14", not (dl_outside / "new").exists(), "--out through a link to a symlinked site/downloads wrote outside")
+    # coverage: a link to a real site/ is written beneath the root's handle, and a plain outside path as given.
+    r = _fx_tree(tmp / "b14-real-site", tree_version=dev)
+    os.symlink(str(r / "site"), tmp / "b14-real-site-link")
+    rc, text = _run_mode(run_out, r, tmp / "b14-real-site-link" / "new")
+    expect("B14", rc == 0 and (r / "site/new/SHA256SUMS").is_file(),
+           "--out through a link to a real site/ must build there (exit {}: {!r})".format(rc, text[-300:]))
+    rc, text = _run_mode(run_out, r, tmp / "b14-plain-out")
+    expect("B14", rc == 0 and (tmp / "b14-plain-out/SHA256SUMS").is_file(),
+           "--out to a plain outside path must build there (exit {}: {!r})".format(rc, text[-300:]))
+
+    # changed: a number literal overflowing to infinity (1e999) passed and was written into the
+    # hosted marketplace as Infinity.
+    want = "outside the finite double range"
+    r = _fx_tree(tmp / "b14-inf-number", tree_version=dev)
+    replace_in(r / ".claude-plugin/marketplace.json", '"description": "skill"', '"description": 1e999')
+    rc, text = _run_mode(run_out, r, tmp / "b14-inf-number-out")
+    check("--out, 1e999 in the repository marketplace", rc, text, 2, want)
+    expect("B14", not (tmp / "b14-inf-number-out").exists(), "--out, 1e999: nothing may be written")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, 1e999 in the repository marketplace", rc, text, 2, want)
+    r = _fx_tree(tmp / "b14-inf-release", listed=[archive_name("aiqt", v), archive_name("aiqt-hooks", v)])
+    replace_in(r / "plugin/aiqt-hooks/.claude-plugin/plugin.json", '"description": "d"', '"description": -1e999')
+    rc, text = _run_mode(run_write, r)
+    check("default run, -1e999 in a plugin.json", rc, text, 2, want)
+    try:
+        render_catalog({"name": "mk", "x": float("inf"), "plugins": []}, v, {})
+        expect("B14", False, "render_catalog must refuse a non-finite float (allow_nan=False)")
+    except ValueError:
+        pass
+
+    # changed: an object dependency with an explicit null marketplace or version passed.
+    for label, dep, want in (("version", {"name": "aiqt", "version": None}, "carries version None"),
+                             ("marketplace", {"name": "aiqt", "marketplace": None}, "names marketplace None")):
+        r = _fx_tree(tmp / ("b14-null-" + label), tree_version=dev, deps=(dep,))
+        rc, text = _run_mode(run_out, r, tmp / ("b14-null-" + label + "-out"))
+        check("--out, a null dependency " + label, rc, text, 2, want)
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, a null dependency " + label, rc, text, 1, want)
+
+    # changed: a lone UTF-16 surrogate passed --check on a development tree (exit 0) while --out
+    # refused it.
+    r = _fx_tree(tmp / "b14-surrogate", tree_version=dev)
+    replace_in(r / ".claude-plugin/marketplace.json", '"description": "skill"', '"description": "\\ud800"')
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a lone surrogate", rc, text, 2, "lone UTF-16 surrogate")
+
+    # changed: an armed release recording another version's skill zip passed (exit 0).
+    r = _released_tree(tmp / "b14-skill-key")
+    if r is None:
+        expect("B14", False, "the released fixture for the skill key row could not be built")
+    else:
+        (r / "VERSION").write_text(dev, encoding="utf-8")
+        replace_in(r / "changelog.toml", "[release.artifacts]\n",
+                   '[release.artifacts]\n"site/downloads/{}" = "nothex"\n'.format(skill_archive_name("1.0.9")))
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, another version's skill zip key", rc, text, 2,
+              "the skill zip of release 1.0.9")
+
+    # changed: a 301, or a deleted generated alias block, in site/_redirects passed --check on a
+    # development tree (exit 0). coverage: the clean released tree on a development VERSION passes.
+    for label, old, new in (("clean", None, None), ("a 301", " 302\n", " 301\n"),
+                            ("a deleted block", "", "")):
+        r = _released_tree(tmp / ("b14-redirects-" + label.replace(" ", "-")))
+        if r is None:
+            expect("B14", False, "the released fixture for _redirects {} could not be built".format(label))
+            continue
+        (r / "VERSION").write_text(dev, encoding="utf-8")
+        if label == "a deleted block":
+            text = (r / "site/_redirects").read_text(encoding="utf-8")
+            (r / "site/_redirects").write_text(text[:text.index(REDIRECT_BEGIN)], encoding="utf-8")
+        elif old:
+            replace_in(r / "site/_redirects", old, new)
+        rc, text = _run_mode(run_check, r)
+        if old is None:
+            check("--check on a clean released development tree", rc, text, 0, "PASS")
+        else:
+            check("--check on a development tree, site/_redirects with " + label, rc, text, 1,
+                  "site/_redirects")
+
+    # changed: an --out directory inside the repository made by another process after the existence
+    # check was written into (exit 0). The race is simulated by a seam on load_repo_marketplace, which run_out calls
+    # after that check.
+    r = _fx_tree(tmp / "b14-race", tree_version=dev)
+    real_load = globals()["load_repo_marketplace"]
+
+    def racing_load(root):
+        (r / "site" / "raced").mkdir()
+        return real_load(root)
+
+    globals()["load_repo_marketplace"] = racing_load
+    try:
+        rc, text = _run_mode(run_out, r, r / "site" / "raced")
+    finally:
+        globals()["load_repo_marketplace"] = real_load
+    check("--out inside the repository, directory made after the check", rc, text, 2, "already exists")
+    expect("B14", not (r / "site/raced/SHA256SUMS").exists(), "--out wrote into a directory made after its check")
+
+    # coverage: when the build version cannot be told, a later plugin's missing plugin.json is still
+    # named (dev_build_problems, the index > 0 branch).
+    r = _fx_tree(tmp / "b14-later-missing", tree_version=dev)
+    replace_in(r / "plugin/aiqt/.claude-plugin/plugin.json", '"version": "{}"'.format(v), '"version": "x"')
+    os.unlink(r / "plugin/aiqt-hooks/.claude-plugin/plugin.json")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, no build version and a later plugin.json missing", rc, text, 1,
+          "T5 plugin aiqt-hooks: plugin/aiqt-hooks/.claude-plugin/plugin.json is missing")
+
+
+def _self_test_b15(tmp, expect):
+    """B15. Each row named "changed" failed at 7bc2c31: it passed (exit 0), or wrote a
+    second alias block, or was judged a finding (exit 1) instead of refused. The rows named "coverage" held there."""
+    v = _FX_V
+    dev = "1.1.2-dev\n"
+
+    def check(label, rc, text, want_rc, want):
+        expect("B15", rc == want_rc and want in text, "{}: must be exit {} naming {!r} (exit {}: {!r})".format(
+            label, want_rc, want, rc, text[-300:]))
+
+    def replace_in(path, old, new):
+        text = path.read_text(encoding="utf-8")
+        expect("B15", old in text, "fixture text {!r} missing from {}".format(old, path))
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    # changed: an explicit "dependencies": null in a plugin.json, or in a repository marketplace
+    # entry, was read as an absent key and passed (exit 0).
+    want = "dependencies is not an array"
+    r = _fx_tree(tmp / "b15-deps-null", tree_version=dev, deps=None)
+    replace_in(r / "plugin/aiqt-hooks/.claude-plugin/plugin.json", '"license": "Apache-2.0"',
+               '"license": "Apache-2.0",\n  "dependencies": null')
+    rc, text = _run_mode(run_out, r, tmp / "b15-deps-null-out")
+    check("--out, a null dependencies value in a plugin.json", rc, text, 2, want)
+    expect("B15", not (tmp / "b15-deps-null-out").exists(), "--out, a null dependencies value: nothing may be written")
+    rc, text = _run_mode(run_check, r)
+    check("--check on a development tree, a null dependencies value in a plugin.json", rc, text, 1, want)
+    r = _fx_tree(tmp / "b15-entry-deps-null", tree_version=dev)
+    replace_in(r / ".claude-plugin/marketplace.json", '"description": "hooks"',
+               '"description": "hooks", "dependencies": null')
+    rc, text = _run_mode(run_out, r, tmp / "b15-entry-deps-null-out")
+    check("--out, a null dependencies value in a repository marketplace entry", rc, text, 2, want)
+
+    # changed: a CRLF site/_redirects got a second generated block from the default run (exit 0),
+    # and was a finding (exit 1) under --check on a development tree; a NUL byte passed --check (exit 0).
+    r = _released_tree(tmp / "b15-crlf-write")
+    if r is None:
+        expect("B15", False, "the released fixture for the CRLF default-run row could not be built")
+    else:
+        crlf = (r / "site/_redirects").read_bytes().replace(b"\n", b"\r\n")
+        (r / "site/_redirects").write_bytes(crlf)
+        rc, text = _run_mode(run_write, r)
+        check("default run, a CRLF site/_redirects", rc, text, 2, "holds the control character")
+        expect("B15", (r / "site/_redirects").read_bytes() == crlf,
+               "default run, a CRLF site/_redirects: the file must be left as it was")
+    # changed: a missing site/_redirects was read as empty text by the default run of a released
+    # tree, which wrote a new one holding only the generated block (exit 0), dropping every other rule.
+    r = _released_tree(tmp / "b15-redirects-missing-write")
+    if r is None:
+        expect("B15", False, "the released fixture for the missing _redirects default-run row could not be built")
+    else:
+        os.unlink(r / "site/_redirects")
+        rc, text = _run_mode(run_write, r)
+        check("default run, a missing site/_redirects", rc, text, 2, "site/_redirects is missing")
+        expect("B15", not os.path.lexists(r / "site/_redirects"),
+               "default run, a missing site/_redirects: no new file may be written")
+    for label, old, new, want_rc, want in (
+            ("a CRLF", b"\n", b"\r\n", 2, "holds the control character '\\r'"),
+            ("a NUL byte", b"#rule1 301\n", b"#rule1 301\x00\n", 2, "holds the control character '\\x00'"),
+            ("a tab (coverage)", b"/rule1 /rules/#rule1", b"/rule1\t/rules/#rule1", 0, "PASS")):
+        r = _released_tree(tmp / ("b15-redirects-" + label.split()[1]))
+        if r is None:
+            expect("B15", False, "the released fixture for _redirects with {} could not be built".format(label))
+            continue
+        (r / "VERSION").write_text(dev, encoding="utf-8")
+        raw = (r / "site/_redirects").read_bytes()
+        expect("B15", old in raw, "fixture bytes {!r} missing from site/_redirects".format(old))
+        (r / "site/_redirects").write_bytes(raw.replace(old, new))
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, site/_redirects with " + label, rc, text, want_rc, want)
+
+    # changed: a second [[release]] of one version silently replaced the first one's recorded
+    # digests (exit 0).
+    r = _released_tree(tmp / "b15-twice")
+    if r is None:
+        expect("B15", False, "the released fixture for the release-recorded-twice row could not be built")
+    else:
+        names = [archive_name("aiqt", v), archive_name("aiqt-hooks", v)]
+        digests = {n: sha256_hex((r / "site/downloads" / n).read_bytes()) for n in names}
+        (r / "VERSION").write_text(dev, encoding="utf-8")
+        (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (v, {n: "0" * 64 for n in names}),
+                                                         (v, digests)]), encoding="utf-8")
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, a release recorded twice", rc, text, 2,
+              "records release {} more than once".format(v))
+
+
+def _self_test_b16(tmp, expect):
+    """B16. Each row named "changed" failed at 5d3eb7f: it passed (exit 0). The rows named
+    "coverage" held there."""
+    v = _FX_V
+    dev = "1.1.2-dev\n"
+    sums = "/".join(SUMS_PARTS)
+
+    def check(label, rc, text, want_rc, want):
+        expect("B16", rc == want_rc and want in text, "{}: must be exit {} naming {!r} (exit {}: {!r})".format(
+            label, want_rc, want, rc, text[-300:]))
+
+    def to_freeze(r):
+        """The step 1 freeze of 1.1.2 over a released 1.1.1 tree: its archives written, no record for it yet."""
+        (r / "VERSION").write_text("1.1.2\n", encoding="utf-8")
+        (r / ".claude-plugin/marketplace.json").write_text(_fx_marketplace("1.1.2"), encoding="utf-8")
+        (r / "plugin/aiqt/.claude-plugin/plugin.json").write_text(_fx_manifest("aiqt", "1.1.2"), encoding="utf-8")
+        (r / "plugin/aiqt-hooks/.claude-plugin/plugin.json").write_text(
+            _fx_manifest("aiqt-hooks", "1.1.2", ["aiqt"]), encoding="utf-8")
+        own, allow = _fx_lists([archive_name(p, ver) for ver in (v, "1.1.2") for p in ("aiqt", "aiqt-hooks")])
+        (r / ".aiqt/core/ownership.toml").write_text(own, encoding="utf-8")
+        (r / "tools/check_portability.py").write_text(allow, encoding="utf-8")
+        return _quiet(run_write, r) == 0
+
+    def wrong_digest(path):
+        raw = path.read_bytes()
+        path.write_bytes(("0" if raw[:1] != b"0" else "1").encode("ascii") * 64 + raw[64:])
+
+    # changed: a deleted site/downloads/SHA256SUMS, or one holding NUL bytes, non-UTF-8 bytes or a
+    # wrong digest, passed --check on a development tree and in the step 1 freeze (exit 0): its bytes were read but
+    # compared only once VERSION's own record carried its plugin archives. coverage: the intact file passes.
+    for state in ("development", "freeze"):
+        for i, (label, mutate, want_rc, want) in enumerate((
+                ("intact (coverage)", None, 0, "PASS"),
+                ("deleted", lambda p: os.unlink(p), 1, sums + " is missing from"),
+                ("NUL bytes", lambda p: p.write_bytes(b"\x00" * 80), 1, sums + " is out of date with"),
+                ("non-UTF-8 bytes", lambda p: p.write_bytes(b"\xff\xfe\x80\n"), 1, sums + " is out of date with"),
+                ("a wrong digest", wrong_digest, 1, sums + " is out of date with"))):
+            r = _released_tree(tmp / "b16-sums-{}-{}".format(state, i))
+            if r is None:
+                expect("B16", False, "the released fixture for SHA256SUMS {} could not be built".format(label))
+                continue
+            if state == "development":
+                (r / "VERSION").write_text(dev, encoding="utf-8")
+            elif not to_freeze(r):
+                expect("B16", False, "the freeze fixture for SHA256SUMS {} could not be built".format(label))
+                continue
+            if mutate is not None:
+                mutate(r / sums)
+            rc, text = _run_mode(run_check, r)
+            check("--check in the {} state, SHA256SUMS {}".format(state, label), rc, text, want_rc, want)
+
+    # changed: a plugin.json listing one plugin twice as a dependency passed every mode (exit 0):
+    # the default run and --out wrote it into the archives, and --check on a development tree accepted it.
+    want = "more than once"
+    for i, deps in enumerate((["aiqt", "aiqt"], ["aiqt", {"name": "aiqt", "version": v}], ["aiqt@mk", "aiqt"])):
+        r = _fx_tree(tmp / "b16-dup-write-{}".format(i), deps=deps)
+        rc, text = _run_mode(run_write, r)
+        check("default run, dependencies {!r}".format(deps), rc, text, 2, want)
+        expect("B16", not (r / "site/downloads").exists(),
+               "default run, dependencies {!r}: nothing may be written".format(deps))
+        r = _fx_tree(tmp / "b16-dup-dev-{}".format(i), tree_version=dev, deps=deps)
+        rc, text = _run_mode(run_out, r, tmp / "b16-dup-out-{}".format(i))
+        check("--out, dependencies {!r}".format(deps), rc, text, 2, want)
+        expect("B16", not (tmp / "b16-dup-out-{}".format(i)).exists(),
+               "--out, dependencies {!r}: nothing may be written".format(deps))
+        rc, text = _run_mode(run_check, r)
+        check("--check on a development tree, dependencies {!r}".format(deps), rc, text, 1, want)
+    # coverage: one dependency on each of two other plugins is no repeat.
+    expect("B16", dependency_problems({"dependencies": ["aiqt-enforcement", "aiqt"]}, "aiqt-hooks", "mk",
+                                      list(_FX_BRIDGE_PLUGINS), v) == [],
+           "a dependency on each of two other plugins must pass")
+
+    # changed: with the hooks manifest's [plugin] name the skill plugin aiqt, a bridge plugin
+    # depending on aiqt twice met preflight leg (c) (exactly the enforcement plugin and the skill plugin), so the
+    # bridge passed --check with no separate enforcement plugin (exit 0), and the default run wrote it.
+    for state, tree_version, fn, want_rc in (("development", dev, run_check, 1), ("release", "1.1.1\n", run_write, 2)):
+        r = _fx_bridge_tree(tmp / "b16-bridge-aiqt-{}".format(state), tree_version=tree_version,
+                            plugin_table='\n[plugin]\nname = "aiqt"\n')
+        (r / "plugin/aiqt-hooks/.claude-plugin/plugin.json").write_text(
+            _fx_manifest("aiqt-hooks", v, ["aiqt", "aiqt"]), encoding="utf-8")
+        rc, text = _run_mode(fn, r)
+        check("{}, a bridge plugin depending on aiqt twice under [plugin] name aiqt".format(
+            "--check on a development tree" if fn is run_check else "default run"), rc, text, want_rc, want)
+    _self_test_d(tmp, expect)
+
+
+def _self_test_d(tmp, expect):
+    """Split plan component D acceptance rows. Each row named "changed" failed before the fix it names; the rows
+    named "coverage" held there."""
+
+    def check(label, rc, text, want_rc, want):
+        expect("D1", rc == want_rc and want in text, "{}: must be exit {} naming {!r} (exit {}: {!r})".format(
+            label, want_rc, want, rc, text[-300:]))
+
+    # D1, changed: one changed byte in an earlier retained archive passed --check (exit 0). run_check
+    # read every recorded archive beneath the handles but discarded the bytes, and hashed only the archives of the
+    # release the hosted marketplace names. Now each recorded archive on disk is hashed against its recorded digest
+    # (retained_digest_problems). coverage: the intact tree passes. Both a development tree (1.1.3-dev) and the
+    # release state of 1.1.2 are judged; the changed archive is 1.1.1's, an earlier retained one in both.
+    old = "site/downloads/" + archive_name("aiqt", _FX_V)
+    for state, tree_version in (("development", "1.1.3-dev\n"), ("release 1.1.2", "1.1.2\n")):
+        for tamper in (False, True):
+            r = _two_release_tree(tmp / "d1-{}-{}".format(state.replace(" ", "-"), int(tamper)))
+            if r is None:
+                expect("D1", False, "the two-release fixture ({}) could not be built".format(state))
+                continue
+            (r / "VERSION").write_text(tree_version, encoding="utf-8")
+            if tamper:
+                raw = bytearray((r / old).read_bytes())
+                raw[len(raw) // 2] ^= 0x01
+                (r / old).write_bytes(bytes(raw))
+            rc, text = _run_mode(run_check, r)
+            if tamper:
+                check("--check in the {} state, one changed byte in the retained {}".format(state, old), rc, text, 1,
+                      "T11 {} is recorded by release {} as sha256:".format(old, _FX_V))
+            else:
+                check("--check in the {} state, the intact retained archives (coverage)".format(state), rc, text, 0,
+                      "PASS")
+
+    # D2, changed: a self-test whose only shortfall was a NOT RUN row (a mode-000 fixture this user
+    # can still read) printed the row and returned 0. coverage: no failure and no NOT RUN row is exit 0, and a
+    # failure alone is exit 1.
+    for failures, not_run, want_rc in (([], ["d2-probe (a fixture this user can still read)"], 1), ([], [], 0),
+                                       (["x"], [], 1)):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = _self_test_verdict(list(failures), list(not_run))
+        expect("D2", rc == want_rc, "the self-test verdict for {} failure(s) and {} NOT RUN row(s) must be exit {} "
+               "(got {}: {!r})".format(len(failures), len(not_run), want_rc, rc, out.getvalue()[-200:]))
+    # D2 also judges the exit self_test_main itself returns (changed: red with self_test_main deciding its exit
+    # without _SELF_TEST_NOT_RUN, which still passed the helper rows above): a case set that records only a NOT RUN
+    # row must make it exit 1 naming the row and never print SELF-TEST PASS. coverage: a case set that records
+    # nothing is exit 0 with SELF-TEST PASS. The outer run's own NOT RUN rows are put back afterwards.
+    saved_not_run = list(_SELF_TEST_NOT_RUN)
+    try:
+        for label, cases, want_rc in (
+                ("a NOT RUN row only",
+                 lambda _t, _e, _g: _SELF_TEST_NOT_RUN.append("d2-inner-probe (a fixture this user can still read)"),
+                 1),
+                ("no row at all (coverage)", lambda _t, _e, _g: None, 0)):
+            inner = tmp / "d2-inner-{}".format(want_rc)
+
+            def make_inner(prefix, inner=inner):
+                inner.mkdir()
+                return str(inner)
+            rc, out_text, err_text = _captured(self_test_main, make_inner, cases)
+            text = out_text + err_text
+            if want_rc:
+                ok = rc == 1 and "d2-inner-probe" in text and "SELF-TEST PASS" not in text
+            else:
+                ok = rc == 0 and "SELF-TEST PASS" in text
+            expect("D2", ok, "self_test_main with {} must be exit {} (got {}: {!r})".format(
+                label, want_rc, rc, text[-300:]))
+    finally:
+        _SELF_TEST_NOT_RUN[:] = saved_not_run
+
+    # D3, changed (red with each read below unbounded, fh.read() or no fstat bound): the reads this tool makes through
+    # its own handles took a file of any size, while _read_confined refuses one larger than MAX_READ_BYTES. Now each
+    # holds to that bound. The bound is lowered to 64 bytes for these rows only (D's MAX_READ_BYTES; A's own bound is
+    # not changed). coverage: a file of exactly the bound is read, and each call returns what that file holds.
+    bound = 64
+    saved_bound = globals()["MAX_READ_BYTES"]
+
+    def json_of(size):
+        return ('{"a": "' + "x" * (size - 10) + '"}\n').encode("ascii")
+
+    def toml_of(size):
+        head = '[bridge]\nplugins = ["b"]\n[plugin]\nname = "e"\n#'
+        return (head + "x" * (size - len(head) - 1) + "\n").encode("ascii")
+
+    def call_catalog(r, size):
+        (r / "site").mkdir(exist_ok=True)
+        (r / "site/marketplace.json").write_bytes(json_of(size))
+        return read_catalog_bytes(r)
+
+    def call_working(r, size):
+        (r / "plugin/p/.claude-plugin").mkdir(parents=True, exist_ok=True)
+        (r / "plugin/p/.claude-plugin/plugin.json").write_bytes(json_of(size))
+        return working_manifest(r, "plugin/p")
+
+    def call_members(r, size):
+        (r / "plugin/m/.claude-plugin").mkdir(parents=True, exist_ok=True)
+        (r / "plugin/m/.claude-plugin/plugin.json").write_bytes(b"{}\n")
+        (r / "plugin/m/f.txt").write_bytes(b"x" * size)
+        return collect_members(r, "plugin/m", ((), ("plugin/m/",)))
+
+    def call_existing(r, size):
+        (r / "e").mkdir(exist_ok=True)
+        (r / "e/f.bin").write_bytes(b"x" * size)
+        dfd = os.open(str(r / "e"), os.O_RDONLY | _O_DIRECTORY)
+        try:
+            return _existing_bytes(dfd, "f.bin", "e/f.bin")
+        finally:
+            os.close(dfd)
+
+    def call_bridge(r, size):
+        (r / ".aiqt/core/hooks").mkdir(parents=True, exist_ok=True)
+        (r / ".aiqt/core/hooks/manifest.toml").write_bytes(toml_of(size))
+        return bridge_declaration(r)
+
+    globals()["MAX_READ_BYTES"] = bound
+    try:
+        # Each read at exactly the bound must return what the file holds, not only raise nothing.
+        for label, fn, holds in (
+                ("read_catalog_bytes (site/marketplace.json)", call_catalog, lambda got: got == json_of(bound)),
+                ("working_manifest (a plugin.json)", call_working, lambda got: got == {"a": "x" * (bound - 10)}),
+                ("collect_members (a plugin member)", call_members,
+                 lambda got: isinstance(got, dict) and b"x" * bound in got.values()),
+                ("_existing_bytes (a write-set file's earlier bytes)", call_existing, lambda got: got == b"x" * bound),
+                ("bridge_declaration (the hooks manifest)", call_bridge,
+                 lambda got: tuple(got[0]) == ("b",) and got[1] == "e")):
+            r = _fx_tree(tmp / "d3-{}".format(fn.__name__), tree_version="1.1.1-dev\n")
+            try:
+                got = fn(r, bound)
+                fit = None if holds(got) else "returned {!r}, not the file's content".format(got)
+            except (BuildError, OSError) as exc:
+                fit = str(exc)
+            expect("D3", fit is None, "{}: a file of exactly the bound must be read (got {!r})".format(label, fit))
+            try:
+                fn(r, bound + 1)
+                over = None
+            except (BuildError, OSError) as exc:
+                over = str(exc)
+            expect("D3", over is not None and "larger than {} bytes".format(bound) in over,
+                   "{}: a file one byte over the bound must be refused naming the bound (got {!r})".format(label, over))
+    finally:
+        globals()["MAX_READ_BYTES"] = saved_bound
+
+    # D4, changed (red with the rules compared as sets): the alias block's rules are compared as sorted lists, so a
+    # repeated rule is an extra rule, as the module docstring and the residue state. coverage: the same rules in
+    # another order pass.
+    want_rules = ["/downloads/{} /downloads/{} 302".format(latest_name(p), archive_name(p, _FX_V))
+                  for p in ("aiqt", "aiqt-hooks")]
+    for label, rules, want_n in (("the rules in another order (coverage)", list(reversed(want_rules)), 0),
+                                 ("a repeated rule", want_rules + want_rules[:1], 1)):
+        block = "\n".join(["/a /b 301", REDIRECT_BEGIN] + rules + [REDIRECT_END, ""])
+        got = redirect_block_problems(block, ["aiqt", "aiqt-hooks"], _FX_V)
+        expect("D4", len(got) == want_n, "the alias block with {} must give {} finding(s) (got {!r})".format(
+            label, want_n, got))
+
+    # D5, changed (red with the hosted marketplace's archives read again for their digests, on the development
+    # tree; red with VERSION's archives read again for the build comparison, on the release tree): --check reads
+    # each archive under site/downloads once, hashing it as it is read and keeping only its digest, and both
+    # comparisons reuse the digest, so at most one archive read from site/downloads is held at a time (the release
+    # state's in-memory build of VERSION's archives aside). coverage: the intact development tree after two cuts,
+    # and the intact release tree, still pass, and each reads every archive its fixture holds (red with one archive
+    # left unread).
+    for label, r, versions in (("two-release development", _two_release_tree(tmp / "d5"), (_FX_V, "1.1.2")),
+                               ("release-state", _released_tree(tmp / "d5-release"), (_FX_V,))):
+        if r is None:
+            expect("D5", False, "the {} fixture could not be built".format(label))
+            continue
+        reads = {}
+        real_read = globals()["read_release_file"]
+
+        def counting_read(root, rel):
+            if rel.startswith("/".join(DOWNLOADS_PARTS) + "/") and rel.endswith(".zip"):
+                reads[rel] = reads.get(rel, 0) + 1
+            return real_read(root, rel)
+        globals()["read_release_file"] = counting_read
+        try:
+            rc, text = _run_mode(run_check, r)
+        finally:
+            globals()["read_release_file"] = real_read
+        twice = sorted(rel for rel, n in reads.items() if n != 1)
+        want = sorted(archive_rel(p, ver) for ver in versions for p in ("aiqt", "aiqt-hooks"))
+        expect("D5", rc == 0 and sorted(reads) == want and not twice,
+               "--check on the intact {} tree must pass reading each of its archives once (exit {}, read {}, want {}, "
+               "read more than once: {}; {!r})".format(label, rc, sorted(reads), want, twice, text[-200:]))
+    # coverage: the release-state build comparison still names an archive that differs from the build.
+    r = _released_tree(tmp / "d5-release-stale")
+    if r is None:
+        expect("D5", False, "the release-state fixture for the stale archive could not be built")
+    else:
+        stale = r / "site/downloads" / archive_name("aiqt", _FX_V)
+        stale.write_bytes(stale.read_bytes() + b"\0")
+        rc, text = _run_mode(run_check, r)
+        want = "{} is out of date with the build".format(archive_rel("aiqt", _FX_V))
+        expect("D5", rc == 1 and want in text, "a changed {} in the release state must be the finding {!r} (exit {}; "
+               "{!r})".format(archive_rel("aiqt", _FX_V), want, rc, text[-300:]))
+
+    # D6, changed (red without the matching check in bridge_declaration): a [plugin] name or a bridge plugin name
+    # starting with a reserved prefix, and a digit-leading bridge plugin name, each gave a bridge declaration, while
+    # gen_hooks refuses all three. Now each is exit 2 naming why. coverage: the fixture's own names pass.
+    hooks_rel = "/".join(HOOKS_MANIFEST_PARTS)
+    r = _fx_bridge_tree(tmp / "d6-coverage", tree_version="1.1.1-dev\n")
+    got = _run_mode(bridge_declaration, r)
+    expect("D6", isinstance(got[0], tuple) and got[0][1] == "aiqt-enforcement",
+           "the fixture's bridge declaration must be read (got {!r})".format(got))
+    for label, kwargs, want in (
+            ("reserved-plugin-name", {"plugin_table": '\n[plugin]\nname = "claude-enf"\n'},
+             hooks_rel + ": [plugin] name 'claude-enf' must not start with 'claude-'"),
+            ("reserved-bridge-name", {"bridge": '[bridge]\nplugins = ["anthropic-br"]\n'},
+             hooks_rel + ": [bridge] plugins entry name 'anthropic-br' must not start with 'anthropic-'"),
+            ("digit-bridge-name", {"bridge": '[bridge]\nplugins = ["9br"]\n'},
+             hooks_rel + ": [bridge] plugins entry '9br' must match ^[a-z][a-z0-9-]*$")):
+        r = _fx_bridge_tree(tmp / ("d6-" + label), tree_version="1.1.1-dev\n", **kwargs)
+        rc, _out, err = _captured(run_check, r)
+        expect("D6", rc == 2 and want in err, "{}: --check must be exit 2 naming {!r} (exit {}: {!r})".format(
+            label, want, rc, err[-300:]))
+    # RESERVED_NAME_PREFIXES is gen_hooks' own tuple (read statically, never imported here).
+    gen_prefixes = None
+    gh_src = (Path(__file__).resolve().parent / "gen_hooks.py").read_text(encoding="utf-8")
+    for node in ast.parse(gh_src).body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "RESERVED_NAME_PREFIXES"):
+            gen_prefixes = ast.literal_eval(node.value)
+    expect("D6", gen_prefixes == RESERVED_NAME_PREFIXES, "RESERVED_NAME_PREFIXES {} must equal gen_hooks' {}".format(
+        RESERVED_NAME_PREFIXES, gen_prefixes))
+
+    # D7, changed (red with the newest release's names taken from today's repository marketplace after that release
+    # recorded its archives): once development reopens after a recorded cut, a plugin added to the repository
+    # marketplace had an archive name at the recorded version admitted, which lifecycle_problems calls an orphan.
+    # coverage: the recorded archives and SHA256SUMS stay admitted.
+    r = _released_tree(tmp / "d7")
+    if r is None:
+        expect("D7", False, "the release-state fixture could not be built")
+    else:
+        releases = load_releases(r)
+        grown = {"plugins": list(load_repo_marketplace(r)["plugins"]) + [
+            {"name": "aiqt-extra", "source": "./plugin/aiqt-extra", "description": "d", "version": _FX_V}]}
+        admitted = release_downloads(releases, grown)
+        names = {archive_name(p, _FX_V) for p in ("aiqt", "aiqt-hooks")}
+        orphan = lifecycle_problems(names | {archive_name("aiqt-extra", _FX_V)}, recorded_archives(releases), None,
+                                    ["aiqt", "aiqt-hooks", "aiqt-extra"])
+        expect("D7", admitted == names | {SUMS_PARTS[-1]} and len(orphan) == 1,
+               "after the recorded {} cut, an added plugin's archive must not be admitted (admits {}; the builder: "
+               "{})".format(_FX_V, sorted(admitted), orphan))
+
+    # D8, changed (red with read_catalog_bytes classifying the entry by a path lstat): site/ swapped for a link to a
+    # directory without marketplace.json after _open_dir opened it made the path lstat raise FileNotFoundError, so
+    # the hosted marketplace read as absent (None) and --check skipped its checks. Now the entry is classified beneath
+    # the site/ handle, so the bytes of the directory that was opened are read. coverage: the unswapped read.
+    r = _fx_tree(tmp / "d8", tree_version="1.1.1-dev\n")
+    (r / "site/marketplace.json").write_bytes(b'{"d8": 1}\n')
+    expect("D8", read_catalog_bytes(r) == b'{"d8": 1}\n', "the unswapped hosted marketplace must be read")
+    real_open_dir = globals()["_open_dir"]
+
+    def swapping_open_dir(root, parts):
+        fd = real_open_dir(root, parts)
+        os.rename(root / "site", root / "d8-site-opened")
+        (root / "d8-site-empty").mkdir()
+        os.symlink("d8-site-empty", root / "site")
+        return fd
+    globals()["_open_dir"] = swapping_open_dir
+    try:
+        got = read_catalog_bytes(r)
+    except BuildError as exc:
+        got = "BuildError: {}".format(exc)
+    finally:
+        globals()["_open_dir"] = real_open_dir
+    expect("D8", got == b'{"d8": 1}\n', "site/ swapped for a link after the open must not make the hosted "
+           "marketplace read as absent or through the link (got {!r})".format(got))
+
+    # D9, changed (red with render_redirects replacing the generated block where it stood): the skill's latest alias,
+    # which RELEASING.md step 3 has the maintainer set by hand above the generated block, passes --check there; set
+    # after the block it fails --check in the release state (exit 1, site/_redirects out of date with the render),
+    # because the render moves the block to the end of the file.
+    skill_line = "/downloads/{} /downloads/{} 302".format(SKILL_LATEST_NAME, skill_archive_name(_FX_V))
+    r = _released_tree(tmp / "d9")
+    if r is None:
+        expect("D9", False, "the release-state fixture could not be built")
+    else:
+        text = (r / "site/_redirects").read_text(encoding="utf-8")
+        at = text.index(REDIRECT_BEGIN)
+        for label, body, want_rc in (("above the generated block", text[:at] + skill_line + "\n" + text[at:], 0),
+                                     ("after the generated block", text + skill_line + "\n", 1)):
+            (r / "site/_redirects").write_text(body, encoding="utf-8")
+            rc, out_text, err_text = _captured(run_check, r)
+            expect("D9", rc == want_rc and (want_rc == 0 or "site/_redirects is out of date with the render" in
+                                            out_text + err_text),
+                   "the skill latest alias {} must give --check exit {} (exit {}: {!r})".format(
+                       label, want_rc, rc, (out_text + err_text)[-300:]))
+
+    # D10, coverage (release_downloads unchanged; red with either builder finding below dropped, or with the names
+    # no longer differing as release_downloads' docstring says, which must then change with the rule): the two
+    # transient states where release_downloads, which is not given VERSION, differs from what run_write leaves,
+    # each failing the builder's own --check. (a) The freeze with a partial record of VERSION's plugin archives:
+    # run_write wrote both archives, only the recorded one and SHA256SUMS are admitted, and --check is exit 1
+    # naming the incomplete record. (b) VERSION still N-dev after the fold made N the newest [[release]]: run_write
+    # writes nothing, N's archives are admitted, and --check is exit 1 naming each one on disk an orphan.
+    names = [archive_name("aiqt", _FX_V), archive_name("aiqt-hooks", _FX_V)]
+    dl = "site/downloads"
+    r = _fx_tree(tmp / "d10-partial", listed=names, records=[("1.0.5", None), (_FX_V, None)])
+    wrote = _quiet(run_write, r)
+    part = {names[0]: sha256_hex((r / dl / names[0]).read_bytes())} if (r / dl / names[0]).is_file() else {}
+    (r / "changelog.toml").write_text(_fx_changelog([("1.0.5", None), (_FX_V, part)]), encoding="utf-8")
+    wrote2 = _quiet(run_write, r)
+    listed = sorted(os.listdir(r / dl)) if (r / dl).is_dir() else []
+    admitted = release_downloads(load_releases(r), load_repo_marketplace(r))
+    rc, out_text, err_text = _captured(run_check, r)
+    expect("D10", wrote == wrote2 == 0 and listed == sorted(names) and admitted == {names[0], SUMS_PARTS[-1]}
+           and rc == 1 and "release {} records a plugin archive but not one for every plugin".format(_FX_V) in out_text,
+           "(a) the partial record: run_write exits 0 and 0 writing {}, admits {{{}, SHA256SUMS}}, --check exit 1 "
+           "naming the incomplete record (wrote {}, {}; listed {}; admits {}; exit {}: {!r})".format(
+               names, names[0], wrote, wrote2, listed, sorted(admitted), rc, (out_text + err_text)[-300:]))
+    r = _fx_tree(tmp / "d10-fold", tree_version=_FX_V + "-dev\n", listed=names,
+                 records=[("1.0.5", None), (_FX_V, None)])
+    wrote = _quiet(run_write, r)
+    listed = sorted(os.listdir(r / dl)) if (r / dl).is_dir() else []
+    admitted = release_downloads(load_releases(r), load_repo_marketplace(r))
+    (r / dl).mkdir(parents=True, exist_ok=True)
+    for n in names:
+        (r / dl / n).write_bytes(b"d10\n")
+    rc, out_text, err_text = _captured(run_check, r)
+    expect("D10", wrote == 0 and listed == [] and admitted == set(names) and rc == 1
+           and all("T11 site/downloads/{} is an orphan".format(n) in out_text for n in names),
+           "(b) VERSION {}-dev after the fold: run_write writes nothing, admits {}, --check exit 1 naming each archive "
+           "an orphan (wrote {}; listed {}; admits {}; exit {}: {!r})".format(
+               _FX_V, names, wrote, listed, sorted(admitted), rc, (out_text + err_text)[-300:]))
+
+    # D11, changed (red with size_problem dropped from build_archives and write_set): each member was held to
+    # MAX_READ_BYTES but the archive combining them was not, so the first default run wrote an archive that --check
+    # (_read_confined) and the second default run (_existing_bytes) then refused to read, both exit 2. Rows (a) and
+    # (b) use the real bound, which equals the bound of A's _read_confined. (a) coverage: an archive of exactly the
+    # bound is written, passes --check and is kept by a second run; changed: one byte more is exit 2 naming the bound,
+    # with no archive written. (b) changed (red without the check in build_archives, exit 1 "missing from the
+    # build"): --check on a tree with no archive on disk is exit 2 naming the bound. (c) changed (red without the
+    # check in write_set): with D's bound lowered to 64 bytes for this row only, write_set refuses a 65-byte file
+    # before making its directory; coverage: a 64-byte file is written.
+    names = [archive_name("aiqt", _FX_V), archive_name("aiqt-hooks", _FX_V)]
+    over_text = "larger than {} bytes (MAX_READ_BYTES)".format(MAX_READ_BYTES)
+    for label, extra in (("exactly the bound (coverage)", 0), ("one byte over the bound", 1)):
+        r = _fx_tree(tmp / "d11-{}".format(extra), listed=names)
+        big = r / "plugin/aiqt/skills/aiqt/d11.bin"
+        big.write_bytes(b"")
+        overhead = len(build_archive(r, "plugin/aiqt", gensrc_coverage(r)))
+        big.write_bytes(b"x" * (MAX_READ_BYTES - overhead + extra))
+        arc = r / "site/downloads" / names[0]
+        rc, out_text, err_text = _captured(run_write, r)
+        size = arc.stat().st_size if arc.is_file() else None
+        if not extra:
+            checked = _quiet(run_check, r)
+            wrote2 = _quiet(run_write, r)
+            expect("D11", rc == 0 and size == MAX_READ_BYTES and checked == 0 and wrote2 == 0,
+                   "(a) an archive of {}: the default run, --check and a second run must each exit 0 (got {}, archive "
+                   "{} bytes, {}, {})".format(label, rc, size, checked, wrote2))
+        else:
+            expect("D11", rc == 2 and over_text in err_text and size is None,
+                   "(a) an archive {}: the default run must be exit 2 naming the bound, writing no archive (exit {}, "
+                   "archive {} bytes: {!r})".format(label, rc, size, (out_text + err_text)[-300:]))
+            rc, out_text, err_text = _captured(run_check, r)
+            expect("D11", rc == 2 and "the archive of plugin aiqt would be" in err_text and over_text in err_text,
+                   "(b) --check with an archive {} and none on disk must be exit 2 naming the bound (exit {}: "
+                   "{!r})".format(label, rc, (out_text + err_text)[-300:]))
+    saved_bound = globals()["MAX_READ_BYTES"]
+    globals()["MAX_READ_BYTES"] = 64
+    try:
+        for size, want_ok in ((64, True), (65, False)):
+            base = tmp / "d11-write-set-{}".format(size)
+            base.mkdir()
+            try:
+                write_set(base, {"sub/f.bin": b"x" * size})
+                got = None
+            except BuildError as exc:
+                got = str(exc)
+            if want_ok:
+                ok = got is None and (base / "sub/f.bin").read_bytes() == b"x" * size
+            else:
+                ok = got is not None and "larger than 64 bytes" in got and not (base / "sub").exists()
+            expect("D11", ok, "(c) write_set with a {}-byte file under a 64-byte bound must {} (got {!r})".format(
+                size, "write it" if want_ok else "refuse it before making its directory", got))
+    finally:
+        globals()["MAX_READ_BYTES"] = saved_bound
+
+    # D11 (d), changed (red with refuse_oversized dropped from run_out: write_set still refuses, but only after the
+    # --out directory was made, so it is left behind and a corrected retry at the same path is refused as existing):
+    # a repository marketplace within the bound renders a hosted marketplace above it once the archive URLs and
+    # digests replace the sources, while every archive fits. The first plugin's description is padded to the larger
+    # archive's size, and D's bound is set to the rendered catalog's size for this row only. coverage: at exactly
+    # that bound --out writes the catalog; one byte under it, --out is exit 2 naming marketplace.json and leaves no
+    # directory, for a path outside the repository and one inside it.
+    r = _fx_tree(tmp / "d11-out")
+    mp_file = r / ".claude-plugin/marketplace.json"
+    mp = load_repo_marketplace(r)
+    pad = max(len(blob) for blob in build_archives(r, mp, _FX_V).values())
+    mp_obj = json.loads(mp_file.read_text(encoding="utf-8"))
+    mp_obj["plugins"][0]["description"] = "x" * pad
+    mp_file.write_text(json.dumps(mp_obj, indent=2) + "\n", encoding="utf-8")
+    mp = load_repo_marketplace(r)
+    archives = build_archives(r, mp, _FX_V)
+    catalog_size = len(render_catalog(mp, _FX_V, {p: sha256_hex(b) for p, b in archives.items()}))
+    fits = mp_file.stat().st_size < catalog_size and max(len(b) for b in archives.values()) < catalog_size
+    saved_bound = globals()["MAX_READ_BYTES"]
+    try:
+        globals()["MAX_READ_BYTES"] = catalog_size
+        dest = tmp / "d11-out-at-bound"
+        rc, out_text, err_text = _captured(run_out, r, dest)
+        written = (dest / "marketplace.json").stat().st_size if (dest / "marketplace.json").is_file() else None
+        expect("D11", fits and rc == 0 and written == catalog_size,
+               "(d) --out with a {}-byte hosted marketplace under a bound of exactly that size must write it (fits {}, "
+               "exit {}, written {}: {!r})".format(catalog_size, fits, rc, written, (out_text + err_text)[-300:]))
+        globals()["MAX_READ_BYTES"] = catalog_size - 1
+        for label, dest in (("outside the repository", tmp / "d11-out-over"), ("inside it", r / "d11-out-over")):
+            rc, out_text, err_text = _captured(run_out, r, dest)
+            expect("D11", fits and rc == 2 and "marketplace.json would be {} bytes".format(catalog_size) in err_text
+                   and not os.path.lexists(dest),
+                   "(d) --out {} with a {}-byte hosted marketplace one byte over the bound must be exit 2 naming it and "
+                   "leave no directory (fits {}, exit {}, directory left {}: {!r})".format(
+                       label, catalog_size, fits, rc, os.path.lexists(dest), (out_text + err_text)[-300:]))
+    finally:
+        globals()["MAX_READ_BYTES"] = saved_bound
+
+    # D11 (e), changed (red with the _remove_out_dir call dropped from run_out: the write set rolls its files back
+    # but the --out directory it was writing into stays, empty, and the retry at the same path is refused as
+    # existing): a rename failure injected at the second rename of an --out run, for a path outside the repository
+    # and one inside it, is exit 2 leaving no directory, and the retry at the same path then exits 0 and writes the
+    # catalog. Changed (red without the message for a directory that remains): when the failing rename also leaves
+    # a file of its own in the directory, so it cannot be removed, the exit 2 message names the directory with
+    # "remove it before a retry" and never says nothing written.
+    r = _fx_tree(tmp / "d11-out-fail")
+
+    def out_with_failure(dest, stray):
+        calls = []
+
+        def failing_replace(src, dst, dir_fd):
+            calls.append(dst)
+            if len(calls) == 2:
+                if stray:
+                    os.close(os.open("d11-stray", os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC, 0o666,
+                                     dir_fd=dir_fd))
+                raise OSError("injected rename failure")
+            _replace_beneath(src, dst, dir_fd)
+
+        saved_replace = globals()["_REPLACE"]
+        globals()["_REPLACE"] = failing_replace
+        try:
+            try:
+                return _captured(run_out, r, dest) + (len(calls),)
+            except Exception as exc:  # an escaped error is a failure of this row
+                return "raised {}".format(type(exc).__name__), "", "", len(calls)
+        finally:
+            globals()["_REPLACE"] = saved_replace
+
+    for label, dest in (("outside the repository", tmp / "d11-out-fail-dest"), ("inside it", r / "d11-out-fail")):
+        rc, out_text, err_text, calls = out_with_failure(dest, False)
+        left = os.path.lexists(dest)
+        rc2, out2, err2 = _captured(run_out, r, dest)
+        expect("D11", rc == 2 and calls == 2 and not left and rc2 == 0 and (dest / "marketplace.json").is_file(),
+               "(e) --out {} with a rename failure must be exit 2 leaving no directory, and the retry at the same "
+               "path must exit 0 (exit {}, renames {}, directory left {}, retry exit {}: {!r})".format(
+                   label, rc, calls, left, rc2, (out_text + err_text + out2 + err2)[-400:]))
+    for label, dest in (("outside the repository", tmp / "d11-out-stray-dest"), ("inside it", r / "d11-out-stray")):
+        rc, out_text, err_text, calls = out_with_failure(dest, True)
+        kept = sorted(os.listdir(dest)) if os.path.isdir(dest) else None
+        expect("D11", rc == 2 and kept == ["d11-stray"] and "--out directory {} this run made could not be "
+               "removed".format(dest) in err_text and "remove it before a retry" in err_text
+               and "nothing written" not in err_text,
+               "(e) --out {} whose directory cannot be removed after a write failure must be exit 2 naming it for "
+               "removal, never nothing written (exit {}, left {}: {!r})".format(
+                   label, rc, kept, (out_text + err_text)[-400:]))
+
+    # D11 (e), the cleanup's parent close (P1, #378), changed (red with that close error read as the directory
+    # remaining): an --out run inside the repository whose rename fails, whose cleanup rmdir then removes the
+    # directory and whose close of the parent's descriptor after that rmdir fails the way close(2) documents (the
+    # number released, then EIO), is exit 2 leaving no directory; its message names that close error, never says the
+    # directory could not be removed or asks for its removal, and the retry at the same path exits 0.
+    dest = r / "d11-out-rclose"
+    held, fired = [], []
+    real_open_dir, real_close, real_remove = globals()["_open_dir"], os.close, globals()["_remove_out_dir"]
+
+    def rclose_open_dir(*args, **kwargs):
+        fd = real_open_dir(*args, **kwargs)
+        held.append(fd)
+        return fd
+
+    def rclose_close(fd):
+        real_close(fd)
+        if fd in held and not fired:
+            fired.append(fd)
+            raise OSError(errno.EIO, "self-test injected close failure")
+
+    def rclose_remove(*args):
+        globals()["_open_dir"], os.close = rclose_open_dir, rclose_close
+        try:
+            return real_remove(*args)
+        finally:
+            globals()["_open_dir"], os.close = real_open_dir, real_close
+    globals()["_remove_out_dir"] = rclose_remove
+    try:
+        rc, out_text, err_text, calls = out_with_failure(dest, False)
+    finally:
+        globals()["_remove_out_dir"] = real_remove
+    left = os.path.lexists(dest)
+    rc2, out2, err2 = _captured(run_out, r, dest)
+    expect("D11", rc == 2 and calls == 2 and fired and not left and "self-test injected close failure" in err_text
+           and "could not be removed" not in err_text and "remove it before a retry" not in err_text
+           and rc2 == 0 and (dest / "marketplace.json").is_file(),
+           "(e) --out inside the repository whose cleanup removes the directory and then fails to close its parent "
+           "must be exit 2 naming that close error, never the directory as left for removal, and the retry must "
+           "exit 0 (exit {}, renames {}, close failed {}, directory left {}, retry exit {}: {!r})".format(
+               rc, calls, bool(fired), left, rc2, (out_text + err_text + out2 + err2)[-400:]))
+
+    # D11 (e), the parent's close (P1, #378): an --out run inside the repository whose close of the new directory's
+    # parent descriptor fails the way close(2) documents (the number released, then EIO), after the exclusive mkdir
+    # made the directory, is exit 2 leaving no directory, and the retry at the same path exits 0. Red when run_out
+    # records that it made the directory only after that close (the close error then skips the removal).
+    r = _fx_tree(tmp / "d11-out-pclose")
+    dest = r / "d11-out-pclose"
+    held, fired = [], []
+    real_open_dir, real_close = globals()["_open_dir"], os.close
+
+    def pclose_open_dir(*args, **kwargs):
+        fd = real_open_dir(*args, **kwargs)
+        if kwargs.get("create") and not held:
+            held.append(fd)
+        return fd
+
+    def pclose_close(fd):
+        real_close(fd)
+        if held and fd == held[0] and not fired:
+            fired.append(fd)
+            raise OSError(errno.EIO, "self-test injected close failure")
+    globals()["_open_dir"], os.close = pclose_open_dir, pclose_close
+    try:
+        try:
+            rc, out_text, err_text = _captured(run_out, r, dest)
+        except Exception as exc:  # noqa: BLE001  an escaped error is a failure of this row
+            rc, out_text, err_text = "raised {}".format(type(exc).__name__), "", ""
+    finally:
+        globals()["_open_dir"], os.close = real_open_dir, real_close
+    left = os.path.lexists(dest)
+    rc2, out2, err2 = _captured(run_out, r, dest)
+    expect("D11", rc == 2 and fired and not left and rc2 == 0 and (dest / "marketplace.json").is_file(),
+           "(e) --out inside the repository whose parent close fails after the mkdir must be exit 2 leaving no "
+           "directory, and the retry must exit 0 (exit {}, close failed {}, directory left {}, retry exit {}: "
+           "{!r})".format(rc, bool(fired), left, rc2, (out_text + err_text + out2 + err2)[-400:]))
+
+    # B6, the hooks manifest's descriptor (P1, #378): an fstat of it that fails (EIO, injected once) is BuildError
+    # with the descriptor closed once even when that close fails the way close(2) documents (red by OSError when
+    # the close is a raw os.close: the close error replaces the BuildError); an fstat that raises an exception other
+    # than OSError closes it once, that close failing the same way, and that exception reaches the caller (red by no
+    # close without the handler, and by OSError when that close is a raw os.close).
+    class _HooksSentinel(BaseException):
+        pass
+
+    def hooks_fd_case(label, fstat_exc):
+        r = _fx_tree(tmp / ("b6-fd-" + label), tree_version="1.1.1-dev\n")
+        (r / ".aiqt/core/hooks").mkdir(parents=True, exist_ok=True)
+        (r / ".aiqt/core/hooks/manifest.toml").write_bytes(b"")
+        held, closes = [], []
+        real_beneath, real_fstat, real_close = globals()["_open_beneath"], os.fstat, os.close
+
+        def beneath_spy(*args, **kwargs):
+            fd = real_beneath(*args, **kwargs)
+            held.append(fd)
+            return fd
+
+        def fstat_spy(fd, *args, **kwargs):
+            if held and fd == held[0] and not closes:
+                raise fstat_exc
+            return real_fstat(fd, *args, **kwargs)
+
+        def close_spy(fd):
+            real_close(fd)
+            if held and fd == held[0]:
+                closes.append(fd)
+                raise OSError(errno.EIO, "self-test injected close failure")
+        globals()["_open_beneath"], os.fstat, os.close = beneath_spy, fstat_spy, close_spy
+        try:
+            try:
+                bridge_declaration(r)
+                got = None
+            except BaseException as exc:  # noqa: BLE001  every outcome is judged below
+                got = exc
+        finally:
+            globals()["_open_beneath"], os.fstat, os.close = real_beneath, real_fstat, real_close
+        return held, closes, got
+
+    held, closes, got = hooks_fd_case("fstat-fails", OSError(errno.EIO, "self-test injected fstat failure"))
+    expect("B6", len(held) == 1 and closes == held and type(got) is BuildError,
+           "a hooks manifest whose fstat fails and whose close then fails must close its descriptor once and keep "
+           "the BuildError (opened {}, closed {}, got {!r})".format(held, closes, got))
+    sentinel = _HooksSentinel("in flight from the fstat of the hooks manifest")
+    held, closes, got = hooks_fd_case("fstat-raises", sentinel)
+    expect("B6", len(held) == 1 and closes == held and got is sentinel,
+           "a hooks manifest whose fstat raises other than OSError and whose close then fails must close its "
+           "descriptor once and let that exception through (opened {}, closed {}, got {!r})".format(held, closes, got))
+
+    # T11, run_write's backstop: an OSError or a ValueError that reaches run_write (write_set replaced for the row
+    # by one that raises it) is exit 2 naming it with fail-closed, never an uncaught traceback. Red when that
+    # handler is removed.
+    names = [archive_name("aiqt", _FX_V), archive_name("aiqt-hooks", _FX_V)]
+    for label, raised in (("oserror", OSError(errno.EIO, "self-test injected write failure")),
+                          ("valueerror", ValueError("self-test injected embedded null byte"))):
+        r = _fx_tree(tmp / ("t11-backstop-" + label), listed=names)
+        called = []
+        real_write_set = globals()["write_set"]
+
+        def raising_write_set(base, files, raised=raised):
+            called.append(base)
+            raise raised
+        globals()["write_set"] = raising_write_set
+        try:
+            try:
+                rc, out_text, err_text = _captured(run_write, r)
+            except Exception as exc:  # noqa: BLE001  an escaped error is a failure of this row
+                rc, out_text, err_text = "raised {}".format(type(exc).__name__), "", ""
+        finally:
+            globals()["write_set"] = real_write_set
+        expect("T11", rc == 2 and called and str(raised) in err_text and "fail-closed" in err_text,
+               "run_write reached by {} must be exit 2 naming it, fail-closed (exit {}, write_set called {}: "
+               "{!r})".format(type(raised).__name__, rc, bool(called), (out_text + err_text)[-300:]))
+
 
 def _parse_args(argv):
     if argv == []:
@@ -1831,7 +5463,8 @@ def _parse_args(argv):
     return None
 
 
-def main():
+def main(_root=None):
+    """The command line. _root is a self-test seam (B12) standing for repo_root()."""
     parsed = _parse_args(sys.argv[1:])
     if parsed is None:
         print("usage: build_plugin_release.py [--check | --self-test | --out DIR]; fail-closed", file=sys.stderr)
@@ -1839,11 +5472,11 @@ def main():
     mode, out = parsed
     if mode == "self-test":
         return self_test_main()
-    root = repo_root()
+    root = repo_root() if _root is None else _root
     if mode == "check":
         return run_check(root)
     if mode == "out":
-        return run_out(root, out.resolve())
+        return run_out(root, out)
     return run_write(root)
 
 

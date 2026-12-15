@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "c95b879ee1a432150016d450ead51649cfdd34c47bb1bb0caf89e2e932186000"
+tree-sha256 = "b464b13bf159d8ecc26602a0a61e9193e20cdb06f2c7dc722950a5fe76aa5e4b"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 706016
-sha256 = "36272fc72cba3360ac200b1ce493c56ef4b725e4fe6aeba6fa1f2ea82a7b7422"
+bytes = 709646
+sha256 = "e76cf7fce9aaf68d19bfa2e7c8c61de5baf18e38925f636470fd456f0fc89861"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -162,8 +162,8 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 
 [[sources]]
 path = ".aiqt/core/renderers.toml"
-bytes = 3527
-sha256 = "a7b2d9306035aad17496bea52a47b393d1eeefba2f5c707c0d357069135b713d"
+bytes = 3623
+sha256 = "2fb9394e8452c990343db69a2a1a71596d0eac8472e3dd506e1d07c8f9a20f0a"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -3857,8 +3857,8 @@ sha256 = "41a7916102ba0aa6956259b46da5441f6d623038fe70e3b3aef601725a716804"
 
 [[sources]]
 path = "tools/build_plugin_release.py"
-bytes = 101699
-sha256 = "a98cf10b83706be2c19e4af467c3d1d13171b922b80c003e9c549a81ab449aa0"
+bytes = 349085
+sha256 = "414e4eedeb386610389104ed375de7b6f3da61687c44c9a1e10d1f9bfb5cb252"
 
 [[sources]]
 path = "tools/check_applies.py"
@@ -3867,8 +3867,8 @@ sha256 = "2938f2c7fd0aba7e5a56468771e03f1e75ae5af159f0e01bb5b1aa29607add4d"
 
 [[sources]]
 path = "tools/check_artifact_checksums.py"
-bytes = 101434
-sha256 = "c8bf64626c65fc48fbff414948a4cccea6424a9f199df424d298dd8d956d7e14"
+bytes = 111559
+sha256 = "91682225b0906f0e7ee0c6d31ad3c9cb348d71b5cf61750cf90b155c8bf4d262"
 
 [[sources]]
 path = "tools/check_baseline_pin.py"
@@ -4287,8 +4287,8 @@ sha256 = "e79ace8a6b91503d89f0eff2d64d117b72ea0fdbdc2945bd60008c9296f0f95f"
 
 [[sources]]
 path = "tools/gen_hooks.py"
-bytes = 370865
-sha256 = "c627198175343f24a8723f3ef02bbd22dc7e35525f54d86a400a81c7321ee202"
+bytes = 422556
+sha256 = "99f082c0e0e018b143b5ac71f9b39d1dec40ce57c262f94583ee3db982d344ce"
 
 [[sources]]
 path = "tools/gen_manifest.py"

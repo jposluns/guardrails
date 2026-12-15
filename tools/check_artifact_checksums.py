@@ -75,15 +75,25 @@ repository marketplace runs on release commits only. Below the threshold the che
      unversioned file (aiqt-instructions.md) is never listed. A mismatch is exit 1; an absent file is exit 2.
   L2 site/_redirects carries, for each plugin, /downloads/<plugin>-plugin-latest.zip answering 302 (never 301)
      to /downloads/<plugin>-plugin-<V>.zip of the target release, exactly once; anything else is exit 1. The
-     skill's /downloads/aiqt-latest.zip line belongs to the 1.1.1 freeze (gen_skill), not to this gate's
-     writer: it is accepted, and when present it must be exactly one line answering 302 to
+     skill's /downloads/aiqt-latest.zip line is set by hand (RELEASING.md step 3; no tool writes it) and is not
+     required: it is accepted, and when present it must be exactly one line answering 302 to
      /downloads/aiqt-skill-<V>.zip of the target release (a 301, a second line or a stale target is exit 1).
   P1 each recorded file appears on the evidence page in one <li> as <code>/downloads/<name></code> followed
      by <code>sha256:<64 lowercase hex></code> equal to its recorded digest, matched after HTML comments are
      removed, with the digest bounded by its element (a longer hex run or an uppercase digest does not match);
-     anything else is exit 1. Exactly one pairing per file: the page lists the target release's files only,
-     so a previous release's line for the unversioned aiqt-instructions.md left beside the new one is a
-     finding (RELEASING.md step 4 replaces the list rather than appending to it).
+     anything else is exit 1. Exactly one pairing per recorded file across all <li> elements, so a previous
+     release's line for the unversioned aiqt-instructions.md left beside the new one is a finding (RELEASING.md
+     step 4 replaces the list rather than appending to it). It reads the recorded files' pairings only: several
+     pairs in one <li>, a pair for a file the release does not record (an earlier release's plugin archive) and
+     where the items sit on the page are not judged; RELEASING.md step 4 leaves those to the maintainer.
+  P2 (on release commits and between releases) the evidence page names the target release, after HTML
+     comments are removed: exactly one <h2> heading
+     reading Release <V>, and exactly one Version field (<b ...>Version:</b>) whose value starts with <V>
+     (a trailing ',' or '.' ends it), each also counted in any letter case so a second one in another case is
+     repeated too, and each <h2> counted by its shown text (tags removed, character references decoded) so a
+     second heading holding inline markup is repeated too; a stale, missing or repeated heading or field is
+     exit 1, so the target's checksums never sit under an earlier release's heading. It reads these two only;
+     the rest of the page (the artifact description included) is RELEASING.md step 4's to update.
   B4 a recorded path whose real path (symlinks resolved) leaves site/downloads/ is exit 2, at every version.
 
 RELEASE COMMITS ONLY (maintainer ruling of 2026-12-07, 'Check only at release cuts'). Once armed, the gate
@@ -92,10 +102,11 @@ no top-level [unreleased] key (the cut deletes it, the reopen adds it back). On 
 ARMED and runs every check above. With [unreleased] present the gate first requires it to pass the
 [unreleased] shape check of check_versions and to name a plain X.Y.Z strictly above the latest release, also
 a plain X.Y.Z (anything else is exit 2, tagged "bound": the gate cannot place the tree); it then
-hashes no file and compares no value with a recorded digest: A4, the R2 bytes check and
-A5 do not run, and L1, S1 and P1 check value format only (64 lowercase hex), with their URL, name and pairing
-counts. R1, A1, A2, A3 (presence, without hashing), B4, C2, the R2 record and retained-archive presence, and
-L2 run as on a release commit; C1 and the plugin names of L1, S1 and L2 use the plugin set the record's own
+hashes no file and compares no value with a recorded digest: A4, the R2 bytes check
+and A5 do not run, and L1, S1 and P1 check value format only (64 lowercase hex), with their URL, name and pairing
+counts. R1, A1, A2, A3 (presence, without hashing), B4, C2, the R2 record and retained-archive presence, L2
+and P2 (it reads the page's release heading and Version field, hashing no file and comparing no digest) run
+as on a release commit; C1 and the plugin names of L1, S1 and L2 use the plugin set the record's own
 archive paths name, not the repository marketplace (ruling Q1 (b)). That roster must pass the release
 builder's own refusals (C3: at least one plugin, each name matching build_plugin_release's name rule), and a
 plugin latest alias row in site/_redirects for a plugin the record does not name is a finding (L3). One
@@ -212,6 +223,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
     os._exit(2)
 
 import hashlib
+import html
 import io
 import json
 import os
@@ -235,7 +247,7 @@ DIGEST_RE = re.compile(r"^sha256:([0-9a-f]{64})$")
 # A published full digest token on the evidence page (D1 dormant honesty; A5 raw-text match uses the hex).
 EVIDENCE_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
-# Packaging (C1, C2, R2, L1, S1, L2, P1). Equal to gen_skill.PACK_ALIGN_FIRST_VERSION and to
+# Packaging (C1, C2, R2, L1, S1, L2, P1, P2). Equal to gen_skill.PACK_ALIGN_FIRST_VERSION and to
 # build_plugin_release.PACKAGING_FIRST_VERSION; the self-test pins all three together.
 PACKAGING_FIRST_VERSION = "1.1.1"
 SITE_ORIGIN = "https://aiqt.ai"
@@ -247,6 +259,20 @@ HEX64_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL | re.ASCII)
 _LI_RE = re.compile(r"<li\b[^>]*>(.*?)</li>", re.DOTALL | re.ASCII)
 _PAIR_RE = re.compile(r"<code>/downloads/([^<\s]+)</code>\s*<code>sha256:([^<]*)</code>", re.ASCII)
+# P2: the release heading and the Version field of the evidence page.
+_RELEASE_HEADING_RE = re.compile(r"<h2\b[^>]*>\s*Release\s+([^<]*?)\s*</h2>", re.ASCII)
+_VERSION_FIELD_RE = re.compile(r"<b\b[^>]*>\s*Version:\s*</b>\s*([^\s<,]*)", re.ASCII)
+# P2 counts: the Version field in any letter case (HTML tag names are case-insensitive, so <B> is shown as a field
+# too, as <H2> is shown as a heading, counted below). The one the page carries must still match the form above.
+_VERSION_FIELD_ANY_RE = re.compile(_VERSION_FIELD_RE.pattern, re.ASCII | re.IGNORECASE)
+# The heading count reads each <h2> element in any letter case by its shown text, not by the heading pattern above:
+# the element is read up to the next heading start or end tag (an HTML parser ends an open heading at any heading
+# end tag, and at a heading start tag directly inside it) or the end of the page, its tags are removed and its
+# character references decoded, so inline markup (<h2>Release <em>1.0.5</em></h2>) or an entity space does not hide
+# a second release heading. The one the page carries must still match the heading pattern above.
+_H2_ELEMENT_RE = re.compile(r"<h2\b[^>]*>(.*?)(?=</?h[1-6]\b|\Z)", re.ASCII | re.IGNORECASE | re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]*>", re.ASCII)
+_RELEASE_TEXT_RE = re.compile(r"\s*Release\s+(.*?)\s*", re.IGNORECASE | re.DOTALL)
 
 
 def version_tuple(text):
@@ -651,8 +677,8 @@ _PLUGIN_ALIAS_RE = re.compile(r"/downloads/(\S+)-plugin-latest\.zip", re.ASCII)
 
 def check_latest_alias(root, version, plugins, stale=False):
     """L2. Each plugin's latest alias answers 302 to the target release's archive, exactly once. The skill's
-    alias (the freeze writes it) is accepted; when present it must answer 302 to the target's skill archive,
-    exactly once, in every state and under the Q3 (b) waiver too (X4). stale (between releases) makes a
+    alias (set by hand, RELEASING.md step 3) is accepted; when present it must answer 302 to the target's skill
+    archive, exactly once, in every state and under the Q3 (b) waiver too (X4). stale (between releases) makes a
     plugin latest alias row for a plugin the record does not name a finding (L3)."""
     try:
         lines = (root / REDIRECTS_PATH).read_text(encoding="utf-8").split("\n")
@@ -705,6 +731,31 @@ def check_evidence_pairing(evidence, digests, compare_digests=True):
     return out
 
 
+def check_evidence_release(evidence, version):
+    """P2. The evidence page's one release heading and one Version field name the target release, outside
+    comments. Each is counted in any letter case, and a heading by its shown text, so a second one in another case
+    or holding inline markup is a finding too; the one the page carries must still be the plain form. The operator
+    updates both in docs/evidence.md, the page's source."""
+    visible = _COMMENT_RE.sub("", evidence)
+    out = []
+    headings = _RELEASE_HEADING_RE.findall(visible)
+    any_headings = []
+    for element in _H2_ELEMENT_RE.findall(visible):
+        shown = _RELEASE_TEXT_RE.fullmatch(html.unescape(_TAG_RE.sub("", element)))
+        if shown is not None:
+            any_headings.append(shown.group(1))
+    if headings != [version] or len(any_headings) != 1:
+        out.append("{}: the release heading must read <h2>Release {}</h2> exactly once, got {!r}; update the release "
+                   "heading in docs/evidence.md, its source (P2)".format(
+                       EVIDENCE_PATH, version, ["Release " + h for h in any_headings]))
+    fields = [value.rstrip(".") for value in _VERSION_FIELD_RE.findall(visible)]
+    any_fields = [value.rstrip(".") for value in _VERSION_FIELD_ANY_RE.findall(visible)]
+    if fields != [version] or len(any_fields) != 1:
+        out.append("{}: the Version field must name {} exactly once, got {!r}; update the Version field in "
+                   "docs/evidence.md, its source (P2)".format(EVIDENCE_PATH, version, any_fields))
+    return out
+
+
 def check_evidence_dormant(evidence):
     """D1. While dormant, the evidence page must not assert any published digest. Returns findings."""
     if EVIDENCE_DIGEST_RE.search(evidence):
@@ -741,6 +792,7 @@ def armed(root, releases, evidence):
         findings += check_sums(root, version, digests, retained, plugins)
         findings += check_latest_alias(root, version, plugins)
         findings += check_evidence_pairing(evidence, digests)
+        findings += check_evidence_release(evidence, version)
     for path, expected in sorted(digests.items()):
         got = hash_file(root, path)
         if got != expected:
@@ -760,8 +812,10 @@ def armed_between(root, releases, evidence):
     """A release carries artifacts and changelog.toml carries [unreleased] (between releases). Runs every
     armed check that hashes no file and compares no value with a recorded digest: R1, A1/A2, B4, C2, C1 against
     the plugin set the record names (ruling Q1 (b): the live roster comparison runs on release commits only),
-    the R2 record and retained presence, A3 presence (with the Q3 (b) waiver, X4), L1/S1/P1 format, L2. A4,
-    the R2 bytes check and A5 do not run. Prints its status, returns findings; raises GateError (exit 2) as
+    the R2 record and retained presence, A3 presence (with the Q3 (b) waiver, X4), L1/S1/P1 format, L2, and P2
+    (the evidence page's release heading and Version field name the target release; it hashes no file and
+    compares no digest).
+    A4, the R2 bytes check and A5 do not run. Prints its status, returns findings; raises GateError (exit 2) as
     armed() does."""
     findings = check_ratchet(releases)
     target = latest_armed(releases)
@@ -788,6 +842,7 @@ def armed_between(root, releases, evidence):
         findings += check_sums(root, version, digests, retained, plugins, compare_digests=False)
         findings += check_latest_alias(root, version, plugins, stale=True)
         findings += check_evidence_pairing(evidence, digests, compare_digests=False)
+        findings += check_evidence_release(evidence, version)
     for path in sorted(digests):
         if path != waived:
             check_present(root, path, "A3")
@@ -958,7 +1013,8 @@ def _pkg_layout(target, earlier=None):
                              if n in {plugin_archive(p, v) for p in PLUGINS}})
     table = specs[-1][1]
     hexes = {path[len(ARTIFACT_ROOT):]: value[len("sha256:"):] for path, value in table.items()}
-    files[EVIDENCE_PATH] = ("<ul>\n" + "".join(
+    files[EVIDENCE_PATH] = ("<h2>Release {0}</h2>\n<ul><li><b style=\"color:var(--ink)\">Version:</b> {0}, the "
+                            "pack.</li></ul>\n".format(target) + "<ul>\n" + "".join(
         "<li><code>/downloads/{}</code> <code>sha256:{}</code></li>\n".format(n, h)
         for n, h in sorted(hexes.items())) + "</ul>\n").encode()
     files[CATALOG_PATH] = json.dumps({"name": "aiqt", "plugins": [
@@ -997,7 +1053,7 @@ def _pkg_write(base, files, specs, unreleased=None):
 
 
 def _packaging_vectors(base_tmp, failures):
-    """The packaging checks (C1, C2, R2, L1, S1, L2, P1, B4): each vector names the exit and the check tag
+    """The packaging checks (C1, C2, R2, L1, S1, L2, P1, P2, B4): each vector names the exit and the check tag
     its finding must carry, so a check with its part removed fails here even when another check also fires."""
     v = PACKAGING_FIRST_VERSION
     skill, instr = ARTIFACT_ROOT + skill_archive(v), ARTIFACT_ROOT + "aiqt-instructions.md"
@@ -1029,6 +1085,22 @@ def _packaging_vectors(base_tmp, failures):
     hexes = {p: v2[len("sha256:"):] for p, v2 in _pkg_layout(v)[1][-1][1].items()}
     vector("baseline", 0, None)
     vector("baseline-retained", 0, None, target="1.1.2", earlier=v)
+
+    # The cut after an armed release: a freeze landed apart from its release record is still refused. At 1.1.2's
+    # freeze (folded, not yet recorded) the gate targets the armed 1.1.1 and refuses it three ways: G1 the
+    # unrecorded fold (R1), G2 the 1.1.1 skill zip the bump removed (A3), G3 the instruction file the bump
+    # regenerated (A4). baseline-retained above is the state with the freeze and its record landed together.
+    def split_freeze(skill_removed=False, instructions_changed=False):
+        def apply(files, table, specs):
+            specs.append(("1.1.2", None))
+            if skill_removed:
+                files[skill] = None
+            if instructions_changed:
+                files[instr] = b"instructions 1.1.2"
+        return apply
+    vector("C-R2-split-freeze-unrecorded", 1, "forward ratchet", split_freeze())
+    vector("C-R3-split-freeze-skill-zip-removed", 2, "A3", split_freeze(skill_removed=True))
+    vector("C-R4-split-freeze-instructions-regenerated", 1, "A4", split_freeze(instructions_changed=True))
     vector("C1-aiqt-archive-dropped", 1, "C1", drop(a_zip))
     vector("C1-hooks-archive-dropped", 1, "C1", drop(h_zip))
     vector("C1-instructions-dropped", 1, "C1", drop(instr))
@@ -1108,7 +1180,7 @@ def _packaging_vectors(base_tmp, failures):
     vector("L2-alias-missing", 1, "L2", edit(REDIRECTS_PATH, "/downloads/{} /downloads/{} 302\n".format(
         build_plugin_release.latest_name("aiqt"), plugin_archive("aiqt", v)), ""))
 
-    # The skill latest alias (the freeze writes it; the fixture carries one good line): accepted as the
+    # The skill latest alias (set by hand, RELEASING.md step 3; the fixture carries one good line): accepted as the
     # fixture has it, answering 302 to the target's aiqt-skill-<V>.zip, and accepted when absent. A 301 or a stale
     # target replaces the good line with one bad line; a second good line is appended.
     def skill_line(target_name, code):
@@ -1142,6 +1214,52 @@ def _packaging_vectors(base_tmp, failures):
         files[EVIDENCE_PATH] += "<ul><li><code>/downloads/aiqt-instructions.md</code> <code>sha256:{}</code></li></ul>\n".format(
             hashlib.sha256(b"instructions 1.1.0").hexdigest()).encode()
     vector("P1-previous-release-line-kept", 1, "P1", previous_line_kept)
+
+    # P2: the target's checksums never sit under an earlier release's heading or Version field (RELEASING.md
+    # step 4). The baselines above carry both at the target (coverage, also at 1.1.2); each case below is red
+    # with check_evidence_release dropped from armed().
+    vector("P2-stale-heading", 1, "P2", edit(EVIDENCE_PATH, "Release " + v, "Release 1.0.5"))
+    vector("P2-stale-version-field", 1, "P2", edit(EVIDENCE_PATH, "</b> " + v + ",", "</b> 1.0.5,"))
+    vector("P2-stale-heading-at-1.1.2", 1, "P2", edit(EVIDENCE_PATH, "Release 1.1.2", "Release " + v),
+           target="1.1.2", earlier=v)
+    vector("P2-heading-only-in-comment", 1, "P2", edit(EVIDENCE_PATH, "<h2>Release {}</h2>".format(v),
+                                                       "<!-- <h2>Release {}</h2> -->".format(v)))
+    vector("P2-second-version-field", 1, "P2", edit(EVIDENCE_PATH, "the pack.</li>",
+                                                    "the pack.</li><li><b>Version:</b> 1.0.5</li>"))
+    # HTML tag names are case-insensitive, so a second heading or Version field in another letter case is shown on
+    # the page too and must be counted; each case below is red with the any-case count dropped.
+    vector("P2-second-heading-other-case", 1, "P2", edit(EVIDENCE_PATH, "<h2>Release {}</h2>".format(v),
+                                                         "<h2>Release {}</h2>\n<H2>release 1.0.5</H2>".format(v)))
+    vector("P2-second-version-field-other-case", 1, "P2", edit(EVIDENCE_PATH, "the pack.</li>",
+                                                               "the pack.</li><li><B>version:</B> 1.0.5</li>"))
+    # A heading's shown text is its text with the inline tags removed, so a second release heading whose text holds
+    # inline markup is shown on the page too and must be counted; each of the six red second-heading cases below is
+    # green with the count reverted to the text-only pattern. The canonical page beside a marked-up heading that names
+    # no release stays green, and a target heading that holds markup is still not the canonical form (red with the
+    # canonical match dropped).
+    canonical = "<h2>Release {}</h2>".format(v)
+    vector("P2-second-heading-inline-markup", 1, "P2", edit(EVIDENCE_PATH, canonical,
+                                                            canonical + "\n<h2>Release <em>1.0.5</em></h2>"))
+    vector("P2-second-heading-other-case-markup", 1, "P2", edit(EVIDENCE_PATH, canonical, canonical +
+                                                                "\n<H2 CLASS=\"old\"><SPAN>release</SPAN> <EM>1.0.5</EM></H2>"))
+    vector("P2-second-heading-markup-across-lines", 1, "P2", edit(EVIDENCE_PATH, canonical, canonical +
+                                                                  "\n<h2 id=\"old\">\n<strong>Release</strong>\n1.0.5\n</h2 >"))
+    vector("P2-second-heading-entity-space", 1, "P2", edit(EVIDENCE_PATH, canonical,
+                                                           canonical + "\n<h2>Release&nbsp;<em>1.0.5</em></h2>"))
+    vector("P2-second-heading-closed-by-other-end-tag", 1, "P2", edit(EVIDENCE_PATH, canonical,
+                                                                      canonical + "\n<h2>Release <em>1.0.5</em></h3>"))
+    vector("P2-second-heading-unclosed", 1, "P2", edit(EVIDENCE_PATH, canonical,
+                                                       "<h2>Release <em>1.0.5</em>\n" + canonical))
+    vector("P2-canonical-beside-marked-up-other-heading", 0, None, edit(EVIDENCE_PATH, canonical,
+                                                                        canonical + "\n<h2>The <em>published</em> files</h2>"))
+    vector("P2-target-heading-marked-up", 1, "P2", edit(EVIDENCE_PATH, canonical,
+                                                        "<h2>Release <em>{}</em></h2>".format(v)))
+    # P2 between releases: P2 hashes no file and compares no digest, so it runs with [unreleased] present too; each
+    # case below is green (exit 0, BETWEEN RELEASES) with check_evidence_release dropped from armed_between().
+    p2_dev = '[unreleased]\nversion = "1.1.2"\ntitle = "next"\nitems = ["x"]\n'
+    vector("dev-P2-stale-heading", 1, "P2", edit(EVIDENCE_PATH, "Release " + v, "Release 1.0.5"), unreleased=p2_dev)
+    vector("dev-P2-stale-version-field", 1, "P2", edit(EVIDENCE_PATH, "</b> " + v + ",", "</b> 1.0.5,"),
+           unreleased=p2_dev)
 
     def symlinked(files, table, specs):
         files["outside.zip"] = files[h_zip]
@@ -1669,7 +1787,9 @@ def self_test_main(_mkdtemp=None, _vectors=True):
           "with the aiqt-skill-<V>.zip skill name and the marketplace's plugin list, C2 version shape, R2 retention "
           "from each release's record, L1 catalog link, S1 SHA256SUMS, L2 latest aliases including the skill's, "
           "P1 evidence "
-          "pairing, B4 containment, the threshold constant), the release-commits-only split (BETWEEN RELEASES "
+          "pairing, P2 evidence release heading and Version field, B4 containment, the split freeze after an armed "
+          "release refused by R1, A3 and A4, the threshold constant), the release-commits-only split "
+          "(BETWEEN RELEASES "
           "with no digest compared, the [unreleased] bound, the format keep-guards and the release controls) "
           "and the docstring disclosure all hold; an unavailable temp "
           "directory is a NOT RUN failure (nonzero exit), never a PASS (PARTIAL)")
