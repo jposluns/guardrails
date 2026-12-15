@@ -75,10 +75,14 @@ misses:
   second, an all-digit or all-letter commit id, a token split across a line break, and a shape outside the five
   classes;
 - among those shapes: a plural round noun followed by its number, a round noun joined to its number by a hyphen
-  or a "#", a file name in "_" emphasis, a file name or path glued to a character it does not strip (it strips
-  quotes, backticks, "*", "(", "[" and "<" before, and those and ".,;:)!?]>" after), and a bare worktree name
-  such as a hypothetical wt-demo-r4 that is neither an absolute path nor a file name; a token split across a line
-  break in one brief only is missed too;
+  or a "#", a round noun joined by a hyphen to the word before it (fix-round or QA-gate, then a space and the
+  number), a file name in "_" emphasis, a file name or path glued to a character it does not strip (it strips
+  quotes, backticks, "*", "(", "[" and "<" at the start of a word only, and quotes, backticks, "*" and
+  ".,;:)!?]>" at its end), among them a bare file name as the target of a Markdown inline link, [text](name):
+  "](" is inside the word, so its key, when it is one, is the whole text](name and matches only that same text
+  (a target that holds a "/" is still read by its last path part), and a bare
+  worktree name such as a hypothetical wt-demo-r4 that is neither an absolute path nor a file name; a token split
+  across a line break in one brief only is missed too;
 - a hex id glued to the text around it, so that the run is not bounded: a letter, digit, "_" or "-" right before
   it, or a letter, digit or "_" right after it. Among these are the diff file name shape
   demo-cum-<id>-<head>.diff, which is read only as one whole FILE token, so a stale <id> beside an updated <head>
@@ -194,12 +198,14 @@ import bisect
 import contextlib
 import hashlib
 import io
+import itertools
 import os
 import re
 import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 
@@ -272,7 +278,11 @@ ORDINAL_RE = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(sorted(ORDINAL_WORDS, 
                         + r"|[0-9]+(?:st|nd|rd|th))[ \t]+(round|gate|legs|leg|fix)(?![A-Za-z0-9_])",
                         re.ASCII | re.IGNORECASE)
 SUFFIX_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,5}$", re.ASCII)
+# The serial-stem rule as a pattern: searched unanchored, it retries ".*-" from every digit, so a stem with a
+# long digit run and no hyphen costs time quadratic in its length. It is read only with the serial-stem-linear
+# seam off and by the self-test's equivalence row; _serial_stem gives its verdict in linear time.
 SERIAL_STEM_RE = re.compile(r"[0-9].*-[0-9]{3,}$", re.ASCII)
+SERIAL_TAIL_RE = re.compile(r"[0-9]{3,}", re.ASCII)
 CITATION_RE = re.compile(r":[0-9]+(?:`?[-\N{EN DASH}]`?:?[0-9]+)?$", re.ASCII)
 LEAD_STRIP = "\"'`*\N{LEFT SINGLE QUOTATION MARK}\N{LEFT DOUBLE QUOTATION MARK}"
 TRAIL_STRIP = "\"'`*.,;:)!?\N{RIGHT SINGLE QUOTATION MARK}\N{RIGHT DOUBLE QUOTATION MARK}"
@@ -296,7 +306,8 @@ MUTATIONS = frozenset((
     "review-pin-agreement", "review-pin-form", "review-pin-equality", "result-base-equality", "result-base-p9",
     "label-helper", "pin-fold", "legacy-pin-rule", "pinmode-require-pin", "pinmode-exclusive", "checkout-root",
     "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded", "keep-key-after-equals",
-    "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index",
+    "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index", "serial-stem-linear",
+    "summary-write-guard",
 ))
 _DISABLED = frozenset()
 
@@ -416,7 +427,19 @@ def is_file_key(part):
     stem = part[:suffix.start()] if suffix else part
     if suffix and any("0" <= ch <= "9" for ch in stem):
         return True
-    return bool(SERIAL_STEM_RE.search(stem))
+    return _serial_stem(stem)
+
+
+def _serial_stem(stem):
+    """Whether SERIAL_STEM_RE.search(stem) matches, worked out in a fixed number of linear passes. "$" matches at
+    the end or before one final LF; the digits before it hold no "-", so the hyphen is the last one of the text
+    before that; "." crosses no LF, so the digit before the hyphen is read after the last LF ahead of it."""
+    if not _on("serial-stem-linear"):
+        return bool(SERIAL_STEM_RE.search(stem))
+    body = stem[:-1] if stem.endswith("\n") else stem
+    head, hyphen, tail = body.rpartition("-")
+    return bool(hyphen and SERIAL_TAIL_RE.fullmatch(tail)
+                and any("0" <= ch <= "9" for ch in head.rsplit("\n", 1)[-1]))
 
 
 def is_path_key(path):
@@ -977,6 +1000,8 @@ def run(argv, stdout=None, stderr=None):
     try:
         _write(stdout, "{}: {}".format(NAME, summary))
     except Exception as exc:  # a summary the caller never received is exit 2, whatever the lint found
+        if not _on("summary-write-guard"):
+            raise
         _discard_unwritten(stdout)
         try:
             _write(stderr, "{}: CANNOT_EVALUATE: the summary could not be written to stdout ({})".format(
@@ -1243,7 +1268,8 @@ def _cases_record(fx):
     check("carry/sizes-lines", *_outcome(fx.lint(sizes, sizes), 1, "HARD CARRY-LINES"))
     check("revert/lines-class-off", *_outcome(_without("lines-class", lambda: fx.lint(sizes, sizes)), 0))
     named = "It named plan 07 and gate 03 files.\n"
-    check("carry/sizes-round", *_outcome(fx.lint(named, named), 1, "HARD CARRY-ROUND"))
+    check("carry/sizes-round", *_outcome(fx.lint(named, named), 1, "HARD CARRY-ROUND: plan 7 carried",
+                                         "HARD CARRY-ROUND: gate 3 carried", hard=2))
     check("revert/round-class-off", *_outcome(_without("round-class", lambda: fx.lint(named, named)), 0))
     digest = "The digest was {}.\n".format(DIGEST64)
     check("carry/plan-digest", *_outcome(fx.lint(digest, digest), 1, "HARD CARRY-HEX"))
@@ -1798,6 +1824,8 @@ def _cases_negative(fx):
 SCAN_PAIR = 1000
 SCAN_MIXED = 500
 KEEP_PAIR = 500
+SERIAL_RUN = 1 << 16
+SERIAL_BUDGET = 0.1
 
 
 def _cases_scan(fx):
@@ -1851,6 +1879,27 @@ def _cases_scan(fx):
         walked = _without(flips + ("scan-index",), lambda: fx.lint(new_text, old_text))
         runs.append((indexed.code, indexed.hard(), plain(indexed) == plain(walked), indexed.code == walked.code))
     check("scan/indexed-equals-traversal", runs, [(1, 7, True, True), (1, 5, True, True)])
+    # The serial-stem rule on a stem with a letter and a long digit run and no hyphen: the linear reading
+    # (_serial_stem) makes a fixed number of passes over the stem, where the unanchored SERIAL_STEM_RE retries
+    # ".*-" from every digit. The bound is wall-clock time, so it holds only on a host that does the linear
+    # reading of SERIAL_RUN digits within SERIAL_BUDGET seconds; the verdicts, with and without a "-123" tail,
+    # are asserted with it.
+    def serial_work():
+        stem = "record" + "1" * SERIAL_RUN
+        start = time.perf_counter()
+        got = (is_file_key(stem), is_file_key(stem + "-123"))
+        return got + (time.perf_counter() - start < SERIAL_BUDGET,)
+    check("scan/serial-stem-linear-work", serial_work(), (False, True, True))
+    check("revert/serial-stem-linear-off", _without("serial-stem-linear", serial_work), (False, True, False))
+    # The linear reading gives the pattern's verdict on every stem of up to 7 characters drawn from a letter, a
+    # digit, "-", LF and a non-ASCII digit, and on named stems around the LF, CR and hyphen rules.
+    stems = ["".join(chars) for size in range(8) for chars in itertools.product("a1-\n\N{ARABIC-INDIC DIGIT THREE}",
+                                                                                repeat=size)]
+    stems += ["qademo05s-3001", "D-417", "a1-12", "x1-123\n", "x1\n-123", "x1-123\n\n", "x1\r-123", "1-2-345",
+              "1-234-", "1-234x", "a-1-234", "record" + "1" * 64 + "-123"]
+    check("file/serial-stem-equals-pattern",
+          (len(stems), [stem for stem in stems if _serial_stem(stem) != bool(SERIAL_STEM_RE.search(stem))]),
+          (97668, []))
 
 
 def _cases_cannot(fx):
@@ -2034,6 +2083,40 @@ def _cases_cli(fx, tool):
     finally:
         os.close(writer)
     check("cli/usage-broken-stderr-exit-2/child", (child.returncode, child.stdout), (2, b""))
+    # The same two child runs with each stream guard switched off, so the status is the one the interpreter
+    # gives an unhandled refused write, its own exit 120 when the exit-time flush fails too (an interpreter that
+    # gave another status would make these rows fail, not pass): a launcher, run with -I -B like the tool,
+    # imports this tool from its own
+    # directory, switches the seams named in its first argument off (none for an empty argument, the launcher's
+    # own control) and runs one lint.
+    launcher = fx.base / "seam-off-launcher.py"
+    launcher.write_text("import sys\nsys.path.insert(0, {!r})\nimport check_brief_carryover as tool\n"
+                        "tool._DISABLED = frozenset(sys.argv[1].split(',')) - {{''}}\n"
+                        "sys.exit(tool.run(sys.argv[2:]))\n".format(str(Path(tool).parent)), encoding="utf-8")
+    for check_id, seams, want in (
+            ("cli/broken-stdout-exit-2/launcher", "", (2, False, True)),
+            ("revert/summary-write-guard-off/child", "summary-write-guard", (120, True, False))):
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            child = subprocess.run([sys.executable, "-I", "-B", str(launcher), seams, "--pins-only", "--new", brief,
+                                    "--checkout", str(fx.repo)], cwd=str(work), stdout=writer,
+                                   stderr=subprocess.PIPE, text=True, timeout=120)
+        finally:
+            os.close(writer)
+        check(check_id, (child.returncode, "Traceback" in child.stderr,
+                         "CANNOT_EVALUATE: the summary could not be written" in child.stderr), want)
+    for check_id, seams, want in (
+            ("cli/usage-broken-stderr-exit-2/launcher", "", (2, b"")),
+            ("revert/usage-write-guard-off/child", "usage-write-guard", (120, b""))):
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            child = subprocess.run([sys.executable, "-I", "-B", str(launcher), seams, "--bogus"], cwd=str(work),
+                                   stdout=subprocess.PIPE, stderr=writer, timeout=120)
+        finally:
+            os.close(writer)
+        check(check_id, (child.returncode, child.stdout), want)
     stub = fx.base / "stub"
     stub.mkdir()
     shutil.copyfile(tool, stub / "check_brief_carryover.py")
