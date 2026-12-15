@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "b464b13bf159d8ecc26602a0a61e9193e20cdb06f2c7dc722950a5fe76aa5e4b"
+tree-sha256 = "96f67f88017c63205812d3a571cf43e68cf9cc8f7a75182dad291ee403466a06"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4337,8 +4337,8 @@ sha256 = "da46591c5eb6070ac9cf404c3a0680b8266b003a27ebfe625f5013575e569101"
 
 [[sources]]
 path = "tools/gen_skill.py"
-bytes = 255747
-sha256 = "e542e53cf58517ad329a7efc82671cc7f467dba6a478a3102b729817df8a5a39"
+bytes = 260451
+sha256 = "312c278f0b886a0c2789145321521ae0656db08687f511b79657aabc8817c0ba"
 
 [[sources]]
 path = "tools/gen_worker_pack.py"
