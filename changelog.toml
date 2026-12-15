@@ -14,10 +14,11 @@ note = "The user-facing changes for each public release."
 # instruction file and one archive per plugin of the roster (on a release commit the repository marketplace
 # roster; between releases the plugins the record's own archive paths name, so a plugin dropped from the
 # record together with its dependent lines is not seen while at least one plugin remains, an empty roster
-# being refused), and the gate refuses a missing or extra one; the hosted marketplace, SHA256SUMS and the latest aliases are rendered from it by
-# tools/build_plugin_release.py (the skill archive takes the fleet standard's name, aiqt-<V>.zip, from that
-# release on). With the two plugins aiqt and aiqt-hooks the table is:
-#   "site/downloads/aiqt-<V>.zip" = "sha256:<64 lowercase hex>"
+# being refused), and the gate refuses a missing or extra one; tools/build_plugin_release.py renders the
+# hosted marketplace and SHA256SUMS from it, renders the plugin latest redirects from the plugin names and
+# the release version, and keeps the skill latest redirect separately (the skill archive keeps its name,
+# aiqt-skill-<V>.zip, from that release on). With the two plugins aiqt and aiqt-hooks the table is:
+#   "site/downloads/aiqt-skill-<V>.zip" = "sha256:<64 lowercase hex>"
 #   "site/downloads/aiqt-instructions.md" = "sha256:<64 lowercase hex>"
 #   "site/downloads/aiqt-plugin-<V>.zip" = "sha256:<64 lowercase hex>"
 #   "site/downloads/aiqt-hooks-plugin-<V>.zip" = "sha256:<64 lowercase hex>"

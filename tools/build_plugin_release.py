@@ -16,9 +16,9 @@ distribution standard of 2026-11-15 sets the names and places:
 The skill plugin's archive is aiqt-plugin-<V>.zip as the standard names it. The hooks plugin's archive is
 aiqt-hooks-plugin-<V>.zip, the same <plugin>-plugin-<V> rule, as the maintainer ruled for the two-plugin
 layout (the standard names one plugin per project): each archive has its own SHA256SUMS line and its own
-latest alias. The versioned skill archive is aiqt-<V>.zip, the
-standard's <project>-<version>.zip (skill_archive_name, the one spelling this tool and
-check_artifact_checksums use); tools/gen_skill.py writes it and the 1.1.1 freeze owns its
+latest alias. The versioned skill archive is aiqt-skill-<V>.zip for every skill version (skill_archive_name,
+the one spelling this tool and check_artifact_checksums use, with no change of name at 1.1.1);
+tools/gen_skill.py writes it and the 1.1.1 freeze owns its
 /downloads/aiqt-latest.zip 302 line in site/_redirects. That line sits outside the generated block, so this
 tool keeps it byte for byte and never lists the alias in SHA256SUMS.
 
@@ -82,8 +82,8 @@ Lifecycle. The release files are a frozen record, written at the cut and never r
   T15), which --out refuses, is a finding (exit 1); the versioned skill archive name must be one name across
   its producers and RELEASING.md (skill_name_problems, S0): gen_skill.versioned_zip_basename, skill_archive_name
   and the N form of RELEASING.md step 2's four-file sha256sum command must agree at PACKAGING_FIRST_VERSION and
-  at a release VERSION, RELEASING.md must not spell a pre-1.1.1 placeholder name, and its checklist section
-  must name no aiqt-skill-<x>.zip but a concrete published one (x below PACKAGING_FIRST_VERSION) (exit 1; an
+  at a release VERSION, RELEASING.md must not spell a bare placeholder name (aiqt-<old>.zip and the like), and
+  its checklist section must name no bare skill zip (aiqt-<x>.zip with x a placeholder, N or a version) (exit 1; an
   unreadable RELEASING.md is exit 2). In the release state --check also rebuilds the archives and renders the marketplace, SHA256SUMS
   and alias block, and byte-compares each (drift, exit 1), and compares the hosted marketplace with the
   repository marketplace outside the sources (exit 1). Between cuts the repository marketplace may move on,
@@ -197,8 +197,8 @@ def latest_name(plugin):
 
 
 def skill_archive_name(version):
-    """The versioned skill archive, the standard's <project>-<version>.zip: aiqt-<V>.zip."""
-    return "aiqt-{}.zip".format(version)
+    """The versioned skill archive, one spelling for every skill version: aiqt-skill-<V>.zip."""
+    return "aiqt-skill-{}.zip".format(version)
 
 
 # The skill's latest alias (the 1.1.1 freeze writes its 302 line; no bytes of its own, never in SHA256SUMS).
@@ -208,17 +208,23 @@ SKILL_LATEST_NAME = "aiqt-latest.zip"
 # form (N the release version), before the instruction file and the two plugin archives.
 _DOC_SKILL_ARCHIVE_RE = re.compile(
     r"sha256sum\s+site/downloads/(\S+)\s+site/downloads/aiqt-instructions\.md\s+site/downloads/aiqt-plugin-N\.zip")
-# The bump checklist's placeholder spellings of the pre-1.1.1 skill zip name; the checklist runs with each cut from
-# 1.1.1 on, so it must spell the name the producers write.
-_DOC_OLD_SKILL_PLACEHOLDER_RE = re.compile(r"aiqt-skill-<(?:skill version|old|new)>\.zip")
+# The placeholder spellings of the bare skill zip name, a finding anywhere in RELEASING.md: the producers write
+# aiqt-skill-<V>.zip for every skill version, so the bare aiqt-<placeholder>.zip names no file they write. A name
+# right after a letter, a digit, _, . or - is part of a longer name (other-aiqt-<old>.zip) and is not read.
+_DOC_BARE_SKILL_PLACEHOLDER_RE = re.compile(r"(?<![A-Za-z0-9_.-])aiqt-<(?:skill version|old|new)>\.zip")
 # The checklists that run with each cut: from the version bump checklist up to the next checklist that is not about
-# the skill or plugin archives. Inside it every skill zip written with the pre-1.1.1 prefix is judged: only a
-# concrete published name (a plain version below PACKAGING_FIRST_VERSION, such as the zip the 1.1.1 cut removes)
-# may stay; any other version, a placeholder (<V>, <old>, N) or any other spelling is a finding. The name part
-# stops at a backtick or a line end, so a name broken across a line is not read (stated in skill_name_problems).
+# the skill or plugin archives. Inside it every bare skill zip name is a finding: aiqt- followed directly by a
+# placeholder (<V>, <old>), N or a version in the VERSION shape, X.Y.Z or X.Y.Z-dev (aiqt-1.1.1.zip), and not
+# right after a letter, a digit, _, . or - (other-aiqt-1.1.1.zip is part of a longer name; aiqt-2026-notes.zip
+# names no version). By its shape the pattern does not match the plugin archives (aiqt-plugin-N.zip,
+# aiqt-hooks-plugin-N.zip), the aliases (aiqt-latest.zip, aiqt-skill.zip, aiqt-skill-latest.zip) or any
+# aiqt-skill-<x>.zip. A placeholder is 1 to 40 characters other than >, a backtick or a line end (so it may hold a
+# space or a slash); a version is digits and dots (and -dev). Neither crosses a line end, so a name broken across a
+# line is not read (stated in skill_name_problems).
 _DOC_CHECKLIST_START = "Version bump checklist."
 _DOC_CHECKLIST_END = "OPF declaration checklist"
-_DOC_LEGACY_SKILL_NAME_RE = re.compile(r"aiqt-skill-([^`\n]{0,60}?)\.zip")
+_DOC_BARE_SKILL_NAME_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])aiqt-(<[^>`\n]{1,40}>|N|[0-9]+\.[0-9]+\.[0-9]+(?:-dev)?)\.zip")
 
 
 def skill_name_problems(root, versions):
@@ -226,14 +232,21 @@ def skill_name_problems(root, versions):
     version in `versions` (each at or above PACKAGING_FIRST_VERSION), gen_skill.versioned_zip_basename (which
     names the zip gen_skill.py writes), skill_archive_name (SHA256SUMS, the skill alias line and, through it,
     check_artifact_checksums) and the N form of RELEASING.md step 2's four-file sha256sum command must give one
-    name. A RELEASING.md without that command is a finding too, and so is one that spells a pre-1.1.1 placeholder
-    name anywhere (aiqt-skill-<skill version>.zip, aiqt-skill-<old>.zip or aiqt-skill-<new>.zip), one without the
-    checklist section (_DOC_CHECKLIST_START up to _DOC_CHECKLIST_END), and one whose checklist section names any
-    aiqt-skill-<x>.zip other than a concrete published name (x a plain version below PACKAGING_FIRST_VERSION).
-    Residue, not judged: a name broken across a line or split by a backtick, a case variant of the prefix
-    (AIQT-skill-), a name outside the checklist section other than the three placeholders, and a concrete version
-    below the threshold that was never published. An unreadable or non-UTF-8 RELEASING.md is a BuildError
-    (exit 2)."""
+    name. A RELEASING.md without that command is a finding too, and so is one that spells a bare placeholder
+    name anywhere (aiqt-<skill version>.zip, aiqt-<old>.zip or aiqt-<new>.zip), one without the checklist section
+    (_DOC_CHECKLIST_START up to _DOC_CHECKLIST_END), and one whose checklist section names any bare skill zip
+    (_DOC_BARE_SKILL_NAME_RE: aiqt-<placeholder>.zip, aiqt-N.zip or aiqt-<version>.zip, the version X.Y.Z or
+    X.Y.Z-dev). Step 2's command is the first match of _DOC_SKILL_ARCHIVE_RE anywhere in the text, and only its
+    first three file arguments (the skill archive, aiqt-instructions.md and aiqt-plugin-N.zip) are read.
+    Residue, not judged: no aiqt-skill-<x>.zip anywhere in the text is judged, whatever x is (a stale
+    aiqt-skill-1.0.9.zip in the checklist passes; only the step 2 name is compared with the producers); an
+    earlier text matching the command shadows the real step 2, whose bare name then goes unread; a fourth file
+    argument missing or other than aiqt-hooks-plugin-N.zip; a name broken across a line or split by a backtick; a
+    case variant of the prefix (AIQT-); a bare name right after a letter, a digit, _, . or - (other-aiqt-1.1.1.zip);
+    a bare name whose part after aiqt- is no placeholder, N or version (aiqt-X.Y.Z.zip, aiqt-v1.1.1.zip,
+    aiqt-1.1.zip); and a bare name outside the checklist section other than the three placeholders. The patterns
+    have no right boundary, so a longer name such as aiqt-1.1.1.zipx is read as aiqt-1.1.1.zip. An unreadable or
+    non-UTF-8 RELEASING.md is a BuildError (exit 2)."""
     import gen_skill  # noqa: PLC0415  lazy, as in the self-test: gen_skill is the producer judged here
     raw = _read_bytes(root, RELEASING_PARTS, "the release protocol")
     try:
@@ -247,21 +260,18 @@ def skill_name_problems(root, versions):
         findings.append("S0 RELEASING.md step 2 gives no four-file sha256sum command naming the skill archive as "
                         "site/downloads/<name with N>, so the documented skill archive name cannot be compared")
         template = None
-    old_names = set(_DOC_OLD_SKILL_PLACEHOLDER_RE.findall(text))
+    bare_names = set(_DOC_BARE_SKILL_PLACEHOLDER_RE.findall(text))
     start = text.find(_DOC_CHECKLIST_START)
     end = text.find(_DOC_CHECKLIST_END, start + 1) if start != -1 else -1
     if start == -1 or end == -1:
         findings.append("S0 RELEASING.md has no checklist section from {!r} to {!r}, so the skill zip names the cut "
                         "uses cannot be judged".format(_DOC_CHECKLIST_START, _DOC_CHECKLIST_END))
     else:
-        first = version_tuple(PACKAGING_FIRST_VERSION)
-        for m in _DOC_LEGACY_SKILL_NAME_RE.finditer(text, start, end):
-            published = version_tuple(m.group(1))
-            if published is None or published >= first:
-                old_names.add(m.group(0))
-    for old in sorted(old_names):
-        findings.append("S0 RELEASING.md spells the pre-1.1.1 skill zip name {} where the checklist that runs with "
-                        "each cut needs the producers' name ({})".format(old, skill_archive_name("<V>")))
+        for m in _DOC_BARE_SKILL_NAME_RE.finditer(text, start, end):
+            bare_names.add(m.group(0))
+    for bare in sorted(bare_names):
+        findings.append("S0 RELEASING.md spells the bare skill zip name {} where the checklist needs {}".format(
+            bare, skill_archive_name("<V>")))
     for v in versions:
         names = {"gen_skill.versioned_zip_basename": gen_skill.versioned_zip_basename(v),
                  "skill_archive_name": skill_archive_name(v)}
@@ -1181,12 +1191,13 @@ def _fx_lists(names):
     return own, allow
 
 
-# The fixture release protocol: the checklist section naming the last zip published under the old name, and step
-# 2's four-file command, in the shape RELEASING.md gives them (S0).
-_FX_RELEASING = ("   Version bump checklist. Remove the stale zip with `git rm site/downloads/aiqt-<old>.zip` (at the\n"
-                 "   1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.6.zip`), then stage `aiqt-<new>.zip`.\n"
+# The fixture release protocol: the checklist section naming a published zip and the placeholders, and step 2's
+# four-file command, in the shape RELEASING.md gives them (S0).
+_FX_RELEASING = ("   Version bump checklist. Remove the stale zip with `git rm site/downloads/aiqt-skill-<old>.zip` (at\n"
+                 "   the 1.1.1 cut, `git rm site/downloads/aiqt-skill-1.0.6.zip`), then stage `aiqt-skill-<new>.zip`.\n"
                  "   OPF declaration checklist.\n"
-                 "2. Compute. From the 1.1.1 pack\n   release on, compute over four files: `sha256sum site/downloads/aiqt-N.zip\n"
+                 "2. Compute. From the 1.1.1 pack\n   release on, compute over four files: "
+                 "`sha256sum site/downloads/aiqt-skill-N.zip\n"
                  "   site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip\n"
                  "   site/downloads/aiqt-hooks-plugin-N.zip`.\n")
 
@@ -1656,10 +1667,10 @@ def _self_test_cases(tmp, expect, gen_skill):
            "a failed rename in the derived run must leave the earlier files as they were and report a rollback "
            "(got {}, {} renames, temporaries {}: {!r})".format(rc, len(calls), temps, err.getvalue()[-200:]))
 
-    # T14 skill archive and alias: SHA256SUMS lists the standard's aiqt-<V>.zip (never the old aiqt-skill-<V>.zip
-    # spelling, never the alias), and the freeze's skill latest line outside the generated block is kept.
+    # T14 skill archive and alias: SHA256SUMS lists aiqt-skill-<V>.zip (never the bare aiqt-<V>.zip, never the
+    # alias), and the freeze's skill latest line outside the generated block is kept.
     plug = {"aiqt": "a" * 64, "aiqt-hooks": "b" * 64}
-    for spelling, listed_ok in ((skill_archive_name(v), True), ("aiqt-skill-{}.zip".format(v), False)):
+    for spelling, listed_ok in ((skill_archive_name(v), True), ("aiqt-{}.zip".format(v), False)):
         arts = {"site/downloads/" + spelling: "sha256:" + "c" * 64}
         arts.update({"site/downloads/" + archive_name(p, v): "sha256:" + hx for p, hx in plug.items()})
         got = dict(sums_entries([(v, arts)], v, ["aiqt", "aiqt-hooks"], plug))
@@ -1678,31 +1689,65 @@ def _self_test_cases(tmp, expect, gen_skill):
     r = _fx_tree(tmp / "s0", tree_version="1.1.1-dev\n")
     got = skill_name_problems(r, [PACKAGING_FIRST_VERSION, "1.2.0"])
     expect("S0", got == [] and _quiet(run_check, r) == 0,
-           "the producers and RELEASING.md must agree on aiqt-<V>.zip (got {})".format(got))
-    for label, doc in (("the old name in step 2", _FX_RELEASING.replace("aiqt-N.zip", "aiqt-skill-N.zip")),
-                       ("no step 2 command", _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n"),
-                       ("an old checklist placeholder", _FX_RELEASING + "git add site/downloads/aiqt-skill-<new>.zip\n"),
-                       ("a <V> placeholder in the checklist", _FX_RELEASING.replace(
-                           "stage `aiqt-<new>.zip`", "stage `aiqt-skill-<V>.zip`")),
-                       ("an N placeholder in the checklist", _FX_RELEASING.replace(
-                           "stage `aiqt-<new>.zip`", "stage `aiqt-skill-N.zip`")),
-                       ("a release version in the checklist", _FX_RELEASING.replace(
-                           "stage `aiqt-<new>.zip`", "stage `aiqt-skill-1.1.1.zip`")),
-                       ("no checklist section", _FX_RELEASING.replace("Version bump checklist.", "Bump."))):
+           "the producers and RELEASING.md must agree on aiqt-skill-<V>.zip (got {})".format(got))
+    # Clean checklists: aiqt-skill-<V>.zip, aiqt-skill-N.zip and aiqt-skill-latest.zip are no bare skill zip name
+    # (each a finding under the pre-1.1.1 prefix rule), and by shape neither are the plugin archives and aliases.
+    for label, doc in (("aiqt-skill-<V>.zip in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-skill-<new>.zip`", "stage `aiqt-skill-<V>.zip`")),
+                       ("aiqt-skill-N.zip, aiqt-skill-1.1.1.zip and aiqt-skill-latest.zip in the checklist",
+                        _FX_RELEASING.replace("stage `aiqt-skill-<new>.zip`", "stage `aiqt-skill-N.zip`\n"
+                                              "   (`aiqt-skill-1.1.1.zip`) beside `aiqt-skill-latest.zip`")),
+                       ("plugin archives and aliases in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-skill-<new>.zip`", "stage `aiqt-skill-<new>.zip`, `aiqt-plugin-N.zip`,\n"
+                           "   `aiqt-hooks-plugin-N.zip`, `aiqt-skill.zip` and `aiqt-latest.zip`")),
+                       # A longer name holding a bare one, and a digit-led tail that is no version, are no bare
+                       # skill zip name (each a finding without the left boundary or the version shape).
+                       ("other-aiqt-1.1.1.zip in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-skill-<new>.zip`", "stage `aiqt-skill-<new>.zip` beside `other-aiqt-1.1.1.zip`")),
+                       ("other-aiqt-<old>.zip outside the checklist",
+                        _FX_RELEASING + "keep site/downloads/other-aiqt-<old>.zip\n"),
+                       ("aiqt-2026-notes.zip in the checklist", _FX_RELEASING.replace(
+                           "stage `aiqt-skill-<new>.zip`", "stage `aiqt-skill-<new>.zip` beside `aiqt-2026-notes.zip`"))):
         (r / "RELEASING.md").write_text(doc, encoding="utf-8")
         got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
-        expect("S0", len(got) == 1 and _quiet(run_check, r) == 1,
-               "{} must be one S0 finding and fail --check (got {})".format(label, got))
+        expect("S0", got == [] and _quiet(run_check, r) == 0,
+               "{} must be no S0 finding and pass --check (got {})".format(label, got))
+    # Each break is one finding that names its cause.
+    for label, doc, named in (
+            ("the bare name in step 2", _FX_RELEASING.replace("aiqt-skill-N.zip", "aiqt-N.zip"),
+             "RELEASING.md step 2 gives aiqt-1.1.1.zip"),
+            ("no step 2 command", _FX_RELEASING.partition("2. Compute.")[0] + "2. Compute.\n",
+             "no four-file sha256sum command"),
+            ("a bare placeholder outside the checklist",
+             _FX_RELEASING + "git add site/downloads/aiqt-<skill version>.zip\n", "aiqt-<skill version>.zip"),
+            ("a bare <old> placeholder in the checklist", _FX_RELEASING.replace(
+                "stage `aiqt-skill-<new>.zip`", "stage `aiqt-<old>.zip`"), "aiqt-<old>.zip"),
+            ("a bare <V> placeholder in the checklist", _FX_RELEASING.replace(
+                "stage `aiqt-skill-<new>.zip`", "stage `aiqt-<V>.zip`"), "aiqt-<V>.zip"),
+            ("a bare N placeholder in the checklist", _FX_RELEASING.replace(
+                "stage `aiqt-skill-<new>.zip`", "stage `aiqt-N.zip`"), "aiqt-N.zip"),
+            ("a bare release version in the checklist", _FX_RELEASING.replace(
+                "stage `aiqt-skill-<new>.zip`", "stage `aiqt-1.1.1.zip`"), "aiqt-1.1.1.zip"),
+            ("a bare dev version in the checklist", _FX_RELEASING.replace(
+                "stage `aiqt-skill-<new>.zip`", "stage `aiqt-1.1.1-dev.zip`"), "aiqt-1.1.1-dev.zip"),
+            ("a bare path after a slash in the checklist", _FX_RELEASING.replace(
+                "site/downloads/aiqt-skill-1.0.6.zip", "site/downloads/aiqt-1.0.6.zip"), "aiqt-1.0.6.zip"),
+            ("no checklist section", _FX_RELEASING.replace("Version bump checklist.", "Bump."),
+             "no checklist section")):
+        (r / "RELEASING.md").write_text(doc, encoding="utf-8")
+        got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
+        expect("S0", len(got) == 1 and named in got[0] and _quiet(run_check, r) == 1,
+               "{} must be one S0 finding naming {} and fail --check (got {})".format(label, named, got))
     (r / "RELEASING.md").write_text(_FX_RELEASING, encoding="utf-8")
     saved_basename = gen_skill.versioned_zip_basename
     try:
-        gen_skill.versioned_zip_basename = "aiqt-skill-{}.zip".format
+        gen_skill.versioned_zip_basename = "aiqt-{}.zip".format
         got = skill_name_problems(r, [PACKAGING_FIRST_VERSION])
         rc = _quiet(run_check, r)
     finally:
         gen_skill.versioned_zip_basename = saved_basename
-    expect("S0", len(got) == 1 and "gen_skill.versioned_zip_basename gives aiqt-skill-1.1.1.zip" in got[0] and rc == 1,
-           "a producer writing the old name must be one S0 finding and fail --check (got {}, {})".format(got, rc))
+    expect("S0", len(got) == 1 and "gen_skill.versioned_zip_basename gives aiqt-1.1.1.zip" in got[0] and rc == 1,
+           "a producer writing the bare name must be one S0 finding and fail --check (got {}, {})".format(got, rc))
     (r / "RELEASING.md").unlink()
     expect("S0", _quiet(run_check, r) == 2, "an absent RELEASING.md must fail closed (exit 2)")
 
