@@ -307,7 +307,7 @@ MUTATIONS = frozenset((
     "label-helper", "pin-fold", "legacy-pin-rule", "pinmode-require-pin", "pinmode-exclusive", "checkout-root",
     "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded", "keep-key-after-equals",
     "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index", "serial-stem-linear",
-    "summary-write-guard",
+    "summary-write-guard", "strip-linear",
 ))
 _DISABLED = frozenset()
 
@@ -392,7 +392,71 @@ def _strip_sets():
 
 def _stripped(word):
     """A word with its quotes, backticks, emphasis, attached brackets, possessive and line citation stripped,
-    the strips repeated until none applies, so that the result is its own stripped form."""
+    the strips repeated until none applies, so that the result is its own stripped form. It is written to give
+    the result of _stripped_rounds (the self-test's equivalence row compares the two) by moving one end index:
+    every strip after the first round's leading strip keeps a prefix, whose first character the leading strip
+    already kept, and every change ends on a trailing strip, so a round reads the characters it removes and the
+    citation it tries, not the whole word."""
+    if not _on("strip-linear"):
+        return _stripped_rounds(word)
+    lead, trail = _strip_sets()
+    text = word.lstrip(lead).rstrip(trail)
+    before, end = len(word), len(text)
+    while True:
+        if _on("possessive-strip") and text.endswith(("'s", "\N{RIGHT SINGLE QUOTATION MARK}s"), 0, end):
+            end = _trail_end(text, end - 2, trail)
+        if _on("citation-strip"):
+            start = _citation_start(text, end)
+            if start is not None:
+                end = _trail_end(text, start, trail)
+        if end == before or not _on("strip-fixpoint"):
+            return text[:end]
+        before = end
+
+
+def _trail_end(text, end, trail):
+    """len(text[:end].rstrip(trail)), read back from end."""
+    while end and text[end - 1] in trail:
+        end -= 1
+    return end
+
+
+def _digits_start(text, end):
+    """Where the run of ASCII digits that ends at end starts (end itself when there is none)."""
+    while end and "0" <= text[end - 1] <= "9":
+        end -= 1
+    return end
+
+
+def _citation_start(text, end):
+    """Where CITATION_RE.search(text[:end]) starts its match, or None, read back from the end. "$" matches at the
+    end or before one final LF. Each digit run of a match is a whole run, as the character before it is not a
+    digit, and each optional mark is taken when present, as no later item can match it, so the only candidates
+    are the two-part citation and the one-part citation, and the leftmost of those that matches is the one."""
+    stop = end - 1 if end and text[end - 1] == "\n" else end
+    run = _digits_start(text, stop)
+    if run == stop:
+        return None
+    single = run - 1 if run and text[run - 1] == ":" else None
+    pos = run
+    if pos and text[pos - 1] == ":":
+        pos -= 1
+    if pos and text[pos - 1] == "`":
+        pos -= 1
+    if pos and text[pos - 1] in "-\N{EN DASH}":
+        pos -= 1
+        if pos and text[pos - 1] == "`":
+            pos -= 1
+        first = _digits_start(text, pos)
+        if first < pos and first and text[first - 1] == ":":
+            return first - 1
+    return single
+
+
+def _stripped_rounds(word):
+    """_stripped as rounds over the whole word: each round searches CITATION_RE over the whole word, so a word of
+    many citations costs time quadratic in its length. It is read only with the strip-linear seam off and by the
+    self-test's equivalence row."""
     lead, trail = _strip_sets()
     while True:
         before = word
@@ -1826,6 +1890,8 @@ SCAN_MIXED = 500
 KEEP_PAIR = 500
 SERIAL_RUN = 1 << 16
 SERIAL_BUDGET = 0.1
+STRIP_RUN = 1 << 11
+STRIP_BUDGET = 0.1
 
 
 def _cases_scan(fx):
@@ -1900,6 +1966,51 @@ def _cases_scan(fx):
     check("file/serial-stem-equals-pattern",
           (len(stems), [stem for stem in stems if _serial_stem(stem) != bool(SERIAL_STEM_RE.search(stem))]),
           (97668, []))
+    # The strip loop on words of STRIP_RUN repeated citations: _stripped moves one end index, where
+    # _stripped_rounds searches the whole word once per citation. The bound is wall-clock time, so it holds only
+    # on a host that does the linear strip of these words within STRIP_BUDGET seconds; the stripped words are
+    # asserted with it.
+    def strip_work():
+        start = time.perf_counter()
+        got = tuple(_stripped(word) for word in ("x" + ":1" * STRIP_RUN, "x" + ":1-2" * STRIP_RUN,
+                                                 "a1-123" + ":4-567:8" * STRIP_RUN))
+        return got + (time.perf_counter() - start < STRIP_BUDGET,)
+    check("scan/strip-linear-work", strip_work(), ("x", "x", "a1-123", True))
+    check("revert/strip-linear-off", _without("strip-linear", strip_work), ("x", "x", "a1-123", False))
+    check("file/strip-linear-equals-rounds", _strip_equivalence(), (272907, 0, []))
+
+
+def _strip_equivalence():
+    """(words, differing count, first differing (seams, word)) of _stripped against _stripped_rounds: the words
+    of the strip rows, the generated words of keep/every-reported-key-keepable of up to 3 pieces, each with the
+    strip seams on and with each switched off; every word of up to 5 characters drawn from the citation, quote,
+    possessive and LF characters, with the seams on and with strip-fixpoint off; and long repeated words."""
+    named = ["qademo05v-3001.txt:72", "qademo05v-3001.txt:102\N{EN DASH}:104", "/srv/demo/wt-r08/x.py:72",
+             "/srv/demo/wt-r08/x.py:9", "tools/plandemo07.md:12:5", "/srv/demo/wt-r08/x.py:12:5",
+             "`qademo05v-3001.txt:54`\N{EN DASH}`:55`", "qademo05v-3001.txt's",
+             "qademo05v-3001.txt\N{RIGHT SINGLE QUOTATION MARK}s", "**plandemo07.md**", "(plandemo07.md)",
+             "[plandemo07.md]", "<plandemo07.md>", "--out=plandemo07.md", '"/srv/demo/wt-r08",',
+             "(/srv/demo/wt-r08)", "/srv/demo/wt-r08/x1.py:12:5", "a1-123:4-567:8", "--out=archive=notes2026.md",
+             "--from=/srv/demo/a=/srv/demo/wt-r08", "plandemo07.md:", "x:1\n", "x:1-2\n\n", ":1", "`:7`"]
+    pieces = ("(", "`", "*", "'", '"', "x1.py", "a1-123", "/srv/d1", "/", ":12", ":5", "-567", "\N{EN DASH}",
+              "`:7`", "'s", "\N{RIGHT SINGLE QUOTATION MARK}s", "=", ")", ".", "]")
+    generated = ["".join(parts) for size in range(1, 4) for parts in itertools.product(pieces, repeat=size)]
+    small = ["".join(chars) for size in range(6) for chars in itertools.product(
+        ":1-\N{EN DASH}`'s\na\N{RIGHT SINGLE QUOTATION MARK}", repeat=size)]
+    run = 1000
+    repeated = ["x" + ":1" * run, "x" + ":1-2" * run, "a1-123" + ":4-567:8" * run, "x" + "'s" * run,
+                "x" + ":1's" * run, "x" + "`:7`" * run, "x" + "." * run, "1" * run, ":1" * run, "x:" + "1" * run,
+                "x" + "\N{EN DASH}:1" * run, "x" + ":1\N{RIGHT SINGLE QUOTATION MARK}s." * run,
+                "**(x" + ":12`-`:3" * run + ")**", "x" + "-:1" * run, "x:" + "1-" * run + "2"]
+    seams = ("strip-fixpoint", "possessive-strip", "citation-strip", "emphasis-strip", "attached-strip")
+    plan = [(flips, named + generated) for flips in [()] + [(seam,) for seam in seams]]
+    plan += [((), small + repeated), (("strip-fixpoint",), small)]
+    count, bad = 0, []
+    for flips, words in plan:
+        count += len(words)
+        bad += _without(flips, lambda: [(flips, word) for word in words
+                                        if _stripped(word) != _stripped_rounds(word)])
+    return count, len(bad), bad[:1]
 
 
 def _cases_cannot(fx):

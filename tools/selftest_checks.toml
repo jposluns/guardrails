@@ -6725,6 +6725,9 @@ expected-check-ids = [
   "scan/serial-stem-linear-work",
   "revert/serial-stem-linear-off",
   "file/serial-stem-equals-pattern",
+  "scan/strip-linear-work",
+  "revert/strip-linear-off",
+  "file/strip-linear-equals-rounds",
   # ---------- cannot evaluate ----------
   "cannot/missing/old",
   "cannot/missing/new",
