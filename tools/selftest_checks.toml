@@ -9431,3 +9431,151 @@ expected-check-ids = [
   "fc/followup-own-item-other-case",
   "flip/followup-own-item-other-case",
 ]
+
+[[suite]]
+# The shared plugin-release definitions (split plan component A): strict JSON, confined reads, the release record,
+# the archive name parse, the [bridge] plugin names and the version grammar. Three changed outcomes have a flip
+# leg of their own (a separate row) that runs their row again with the change switched off (the module's function
+# replaced) and requires it to fail: a repeated JSON key (strict_json), an oversized file (read_confined only; the
+# leg returns before it reaches open_toml_confined), and a version component too long for int() (version_tuple
+# without its guard, so the ValueError escapes parse_releases, load_releases, recorded_archives, recorded_plugins
+# and read_tree_version). One row is itself a flip of the parse_archive comparison:
+# archive/parse-refuses-name-archive-name-does-not-give runs parse_archive under an archive_name that no longer gives
+# back the names ARCHIVE_RE matches, and requires it to refuse a name it accepts under the live archive_name. Two
+# more rows carry flips inside the row rather than as a leg of their own: read/close-vectors-open-dir-and-open-beneath
+# and read/close-vectors-read-confined-and-open-toml-confined run the #378 close vectors (of open_dir and
+# _open_beneath, and of read_confined and open_toml_confined) through tools/_close_selftest.py, each vector also
+# under the harness's flips, which must turn it red. The other rows have no flip of their own. The fstat and
+# the post-read size bounds each have a row of their own. cli/bare-launch-usage-exit-2 pins the bare launch's usage
+# exit 2, the reason tools/selftest_git_fixture_env.py's CONFIG_EXCLUSIONS gives for excluding it.
+id = "plugin-release-model-selftest"
+runner = "tools/_plugin_release_model.py"
+args = ["--self-test"]
+expected-check-ids = [
+  # each completed leg of _plugin_release_model.py --self-test, in run order (hand-authored from its source)
+  "json/duplicate-key-refused",
+  "json/duplicate-key-flip-fails-without-change",
+  "json/nan-refused",
+  "json/infinity-refused",
+  "json/overflow-refused",
+  "json/lone-surrogate-refused",
+  "json/deep-nesting-is-valueerror",
+  "read/symlink-final-cannot-evaluate",
+  "read/symlink-parent-cannot-evaluate",
+  "read/fifo-cannot-evaluate",
+  "read/malformed-final-component-cannot-evaluate",
+  "read/open-dir-refuses-non-tuple-parts",
+  "read/unencodable-component-cannot-evaluate",
+  "read/invalid-base-cannot-evaluate",
+  "read/directory-final-cannot-evaluate",
+  "read/missing-ok-none-and-create-makes",
+  "read/close-vectors-open-dir-and-open-beneath",
+  "read/close-vectors-read-confined-and-open-toml-confined",
+  "read/oversized-cannot-evaluate",
+  "read/oversized-fstat-bound-reads-nothing",
+  "read/oversized-growth-bound-cannot-evaluate",
+  "read/oversized-flip-fails-without-change",
+  "read/no-nonblock-platform-cannot-evaluate",
+  "link/plugin-root-name-problem-first",
+  "link/plugin-root-bytes-root-same-as-str",
+  "read/open-toml-confined-returns-regular-file",
+  "record/load-releases-reads-changelog",
+  "version/tree-version-and-release-state",
+  "record/archives-refuse-non-pair",
+  "record/archives-refuse-non-semver",
+  "record/archives-refuse-one-pass-iterator",
+  "record/archives-refuse-repeated-release",
+  "record/archives-refuse-bad-digest-and-foreign-release",
+  "record/non-string-keys-cannot-evaluate",
+  "record/plugins-refuse-non-semver-version",
+  "record/malformed-threshold-cannot-evaluate",
+  "version/oversized-component-cannot-evaluate",
+  "version/oversized-component-flip-fails-without-change",
+  "record/releases-refuse-empty-array",
+  "record/releases-refuse-malformed",
+  "archive/parse-round-trip",
+  "archive/parse-refuses-name-archive-name-does-not-give",
+  "bridge/digit-leading-name-cannot-evaluate",
+  "bridge/reserved-prefix-cannot-evaluate",
+  "bridge/reserved-from-manifest",
+  "read/public-names-keep-private-aliases",
+  "version/rejects-dev",
+  "version/rejects-leading-zero",
+  "version/rejects-trailing-newline",
+  "cli/bare-launch-usage-exit-2",
+]
+
+[[suite]]
+# The shared plugin-release contract test (split plan S, rule 1): component A's copies pinned to the other tools'
+# as they stand: its packaging threshold to build_plugin_release's, check_artifact_checksums' and gen_skill's (and
+# contract/threshold-malformed-reported sets A's threshold in memory to each sampled value that is not X.Y.Z, a
+# development version, a leading zero, None, a list and a dict, and requires the threshold row and the plugin-set
+# row to report each, naming it, never to raise; no other value is tried); its
+# names to the builder's and the checksum gate's, and its skill archive name to gen_skill's at and above the
+# threshold; its archive, version, tree-version and plugin-name expressions to the builder's, and its ARCHIVE_RE
+# groups and parse_archive to the builder's ARCHIVE_RE groups on sample names only (no builder function that uses
+# those groups is called); its plain-version expression to the checksum gate's, and version_tuple to
+# both on sample inputs; on a fixture tree and record, its marketplace plugin list to the builder's and the checksum
+# gate's plugin names, its parsed releases and recorded archives to the builder's, its archive paths and digests to
+# the checksum gate's earlier-archive map, and its plugins recorded for each release to the fixture marketplace's
+# names (none for the release below the threshold) and those the builder's ARCHIVE_RE reads from the builder's
+# archive map (the checksum gate is not compared on
+# a release's plugin set), and the repository marketplace's plugin list through A to the checksum gate's; and its
+# bridge plugin name rules to gen_hooks' (gen_hooks' ID_RE held to
+# exactly re.compile of one pattern literal with no flags or keyword, bound once, with `re` bound once by one plain
+# `import re`, alone or grouped, and its RESERVED_NAME_PREFIXES bound once to a literal). Each comparison row has a
+# flip leg that changes one of A's definitions, or for the gen_hooks ID_RE row also gen_hooks' ID_RE, `import re` or
+# RESERVED_NAME_PREFIXES line in memory, and requires the row to report it (the plugin-set flip re-runs the
+# live-marketplace leg too; the gen_hooks ID_RE flip also requires the row itself, with A's tightening, to report a
+# name outside the samples on which the two disagree (its comparison past the samples), and a gen_hooks pattern that
+# does not compile to be reported as such, never raised; it finds the
+# statements it rewrites by the syntax tree, the plain import by the rule the row reads it by, and runs again on
+# them in another layout, the first of two per statement that changes it, which must change each of them and which
+# the row must pass).
+# contract/gen-hooks-grouped-import-flip-agrees runs the row and that flip on gen_hooks with its plain import grouped
+# with other names (re first, in the middle and last, whatever names the import already holds), each with the ID_RE
+# statement on another line and on the import's line after the whole statement and `;` (each position and layout
+# read back from the form and each required; forms the row accepts), which the row must pass and the flip must still
+# find and fail, and requires the row to report a grouped form that binds re twice, only with `as` or from another
+# module; it also requires each module-level case list the row and its flip read (the forms each code point is tried
+# in and the fixture guards' own cases included) to hold its pinned cases (a list missing, mapped to None, cut or
+# reordered is reported), and each fixture guard to report a case dropped, relabelled or built in the other layout.
+# contract/gen-hooks-flip-fixtures-follow-layouts requires those fixtures (the grouped and same-line forms, the
+# reformatting leg) to build a form the row accepts from gen_hooks in each layout the row accepts that they rewrite
+# (re first, in the middle and last in a grouped import, each base built from gen_hooks' import as it stands and
+# from it crowded, re between other names in the crowded start, read back, each base's import holding exactly its
+# case's names, in order, and each position required from each start, the bases built from the import as it stands
+# run through the fixtures and each position required again from those run; its guards report a base dropped,
+# relabelled, not built, left as the crowded start, or built with one name wrong, one name added or its names other
+# than re reordered, a crowded start
+# without re between other names and each base built from a crowded start that does not parse (by its case and
+# start, never raised), and show
+# that _unrun_bases reports a position no base it is given puts re in, not that the row calls it; the statements
+# already in a reformatting layout, ID_RE on the import's line or sharing its own line), and runs no flip of its own.
+# gen_hooks text that cannot be read or parsed (the parser's stack or the recursion limit exceeded included) is a
+# harness error, exit 2, and a value too deeply nested to show is a reported problem, never raised
+# (contract/gen-hooks-source-error-exit-2).
+# cli/bare-launch-usage-exit-2 pins the bare
+# launch's usage exit 2, the reason tools/selftest_git_fixture_env.py's CONFIG_EXCLUSIONS gives for excluding it.
+id = "plugin-release-contract-selftest"
+runner = "tools/selftest_plugin_release_contract.py"
+args = ["--self-test"]
+expected-check-ids = [
+  # each completed leg of selftest_plugin_release_contract.py --self-test, in run order (hand-authored from its
+  # source)
+  "contract/threshold-from-a",
+  "contract/threshold-flip-fails-without-change",
+  "contract/threshold-malformed-reported",
+  "contract/names-from-a",
+  "contract/names-flip-fails-without-change",
+  "contract/grammar-from-a",
+  "contract/grammar-flip-fails-without-change",
+  "contract/gen-hooks-id-re-pinned",
+  "contract/gen-hooks-id-re-flip-fails-without-change",
+  "contract/gen-hooks-grouped-import-flip-agrees",
+  "contract/gen-hooks-flip-fixtures-follow-layouts",
+  "contract/gen-hooks-source-error-exit-2",
+  "contract/plugin-set-from-a",
+  "contract/plugin-set-flip-fails-without-change",
+  "cli/bare-launch-usage-exit-2",
+]

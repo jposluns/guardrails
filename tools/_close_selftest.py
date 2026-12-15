@@ -1,6 +1,6 @@
 """Self-test harness for the #378 close vectors in the tools that carry a local copy of
-_close_fd_propagating and _close_fd_yielding (check_footer, check_gensrc_failclose, check_overclaim,
-check_release_cut, gen_crosswalk) or of _close_fd_propagating alone (import_cwe). It is a copy of the harness at the end of opf/tools/_journal.py, kept
+_close_fd_propagating and _close_fd_yielding (_plugin_release_model, check_footer, check_gensrc_failclose,
+check_overclaim, check_release_cut, gen_crosswalk) or of _close_fd_propagating alone (import_cwe). It is a copy of the harness at the end of opf/tools/_journal.py, kept
 here so those tools' --self-test runs without opf/tools present; keep the two in step. Each tool passes its
 own module namespace, so the vectors and flips exercise that tool's helper copy and its own site.
 check_release_cut compares this whole file: the harness byte for byte against _journal's, and what comes

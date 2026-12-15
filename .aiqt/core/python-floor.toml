@@ -99,6 +99,7 @@ guarded-surfaces = [
     "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py",
     "tools/_entry_restore_selftest.py",
     "tools/_load_bound.py",
+    "tools/_plugin_release_model.py",
     "tools/_qa_adapter.py",
     "tools/aei_backlog_md.py",
     "tools/aiqt_corpus.py",
@@ -224,6 +225,7 @@ guarded-surfaces = [
     "tools/selftest_orch_dispatch_marker.py",
     "tools/selftest_orch_hooks.py",
     "tools/selftest_orch_round_gate.py",
+    "tools/selftest_plugin_release_contract.py",
 ]
 nonblocking-surfaces = [
     ".preview/clock-inject.py",

@@ -401,8 +401,9 @@ DIRECT_LAUNCH_CHECK = False
 # entry leaves it except by gaining a guard, and stage 2 empties it; until then a NEW entry point that the
 # classification places here is added in the change that creates it, named in that change's review. Added
 # since the list was first computed: tools/build_plugin_release.py (packaging change 3; this gate places it here
-# through its imports, gen_skill among them), and tools/check_finding_dispositions.py (it reads the exit status of
-# git and of the backlog enumerator it launches).
+# through its imports, gen_skill among them), tools/check_finding_dispositions.py (it reads the exit status of
+# git and of the backlog enumerator it launches), and tools/selftest_plugin_release_contract.py (split plan S; this
+# gate places it here through its imports, gen_skill and the builder among them).
 DIRECT_LAUNCH_RESIDUAL = (
     ".github/check_cited_standards_contract.py",
     ".preview/char-policy-write.py",
@@ -536,6 +537,7 @@ DIRECT_LAUNCH_RESIDUAL = (
     "tools/selftest_git_fixture_env_config_system.py",
     "tools/selftest_git_fixture_env_core.py",
     "tools/selftest_orch_hooks.py",
+    "tools/selftest_plugin_release_contract.py",
 )
 
 # Run-time code loads reviewed by hand: (file, the exact text (ast.unparse) of every load call the scan sees in

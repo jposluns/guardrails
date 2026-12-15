@@ -40,7 +40,7 @@ format-version = 1
 names = ["TODO.md", "changelog.toml", "roadmap.toml", "pending-fixes.toml", "orchestration.json", "orchestration.local.json"]
 keys = ["mistakes_register", "attestations", "pending_decisions", "handoff", "findings", "mode", "state_dir", "lease", "record", "decided_steps"]
 flags = ["--backlog"]
-modules = ["aiqt_hooks", "check_mistakes_register"]
+modules = ["aiqt_hooks", "check_mistakes_register", "_plugin_release_model"]
 
 [detect.non-record-keys]
 ts = "Read at the escape-spoof sentinel surface, where rec is the parsed sentinel object sharing a receiver name; a timestamp, not a record path."
@@ -295,6 +295,18 @@ disposition = "stays-outside-store"
 reason = "It reads the release record's [release.artifacts] digests from changelog.toml to choose and check the plugin archives it writes, and where changelog.toml lives in OPF awaits the maintainer's ruling."
 
 [[reader]]
+path = "tools/_plugin_release_model.py"
+records = ["changelog.toml"]
+disposition = "stays-outside-store"
+reason = "It holds the shared parser of the release record (load_releases reads changelog.toml beneath directory handles), which the plugin release builder and the gates are to share, and where changelog.toml lives in OPF awaits the maintainer's ruling."
+
+[[reader]]
+path = "tools/selftest_plugin_release_contract.py"
+records = ["changelog.toml"]
+disposition = "fixture-only"
+reason = "It imports tools/_plugin_release_model.py, the shared release-record parser, but passes it only the parsed release record it builds in memory (_fixture_record); its live leg reads the repository marketplace, never changelog.toml."
+
+[[reader]]
 path = "tools/gen_skill.py"
 records = ["changelog.toml"]
 disposition = "stays-outside-store"
@@ -466,7 +478,7 @@ reason = "It names the hook library's file only to copy it into the throwaway gi
 path = "tools/selftest_git_fixture_env.py"
 records = ["none"]
 disposition = "not-a-reader"
-reason = "It names check_mistakes_register.py only in its table of self-tests to launch; the scan finds no record name, registry key or record-path flag in it."
+reason = "It names check_mistakes_register.py only in its table of self-tests to launch, and _plugin_release_model.py only as a self-test to launch (CONFIG_DIRECT_SELFTESTS) and as a bare launch it excludes (CONFIG_EXCLUSIONS); the scan finds no record name, registry key or record-path flag in it."
 
 [[reader]]
 path = "tools/selftest_git_fixture_env_config_combined.py"

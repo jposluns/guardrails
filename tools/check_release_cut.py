@@ -537,7 +537,8 @@ def _close_fd_propagating(fd):
     even when the close then reports EINTR or EIO, and a retry can close another thread's reused
     descriptor: man 2 close), so it is never probed or closed again, and the ORIGINAL close error
     propagates unchanged. Inlined from opf/tools/_journal._close_fd_propagating (the same body) so this
-    tool keeps working without opf/tools present (copied, mutated, or shipped alone)."""
+    tool never imports _journal; it still imports opf/tools/_semver at startup, so it does not run without
+    opf/tools."""
     os.close(fd)
 
 
@@ -547,8 +548,10 @@ def _close_fd_yielding(fd):
     in, the CALLING frame, the same single close still runs (P1: one os.close, the number released either
     way and never touched again) but its close error is dropped so the ORIGINAL exception keeps
     propagating; on the normal path this is exactly _close_fd_propagating, so a close error still fails
-    closed. Inlined from opf/tools/_journal._close_fd_yielding (the same body) so this tool keeps working
-    without opf/tools present."""
+    closed. A reduced copy of opf/tools/_journal._close_fd_yielding, not its body: that one also yields a
+    close exception other than OSError to the one in flight (_yield_close_exceptions) and marks one that
+    leaves it (_mark_fd_release_raised), while here only an OSError is dropped and any other close exception
+    propagates. Inlined so this tool never imports _journal."""
     tb = sys.exc_info()[2]
     if tb is None or tb.tb_frame is not sys._getframe(1):
         _close_fd_propagating(fd)
@@ -1557,8 +1560,8 @@ def _close_vectors(base):
 
 # The exact bytes of tools/_close_selftest.py ahead of its harness: the docstring and the two imports.
 _CLOSE_HARNESS_PREAMBLE = '''"""Self-test harness for the #378 close vectors in the tools that carry a local copy of
-_close_fd_propagating and _close_fd_yielding (check_footer, check_gensrc_failclose, check_overclaim,
-check_release_cut, gen_crosswalk) or of _close_fd_propagating alone (import_cwe). It is a copy of the harness at the end of opf/tools/_journal.py, kept
+_close_fd_propagating and _close_fd_yielding (_plugin_release_model, check_footer, check_gensrc_failclose,
+check_overclaim, check_release_cut, gen_crosswalk) or of _close_fd_propagating alone (import_cwe). It is a copy of the harness at the end of opf/tools/_journal.py, kept
 here so those tools' --self-test runs without opf/tools present; keep the two in step. Each tool passes its
 own module namespace, so the vectors and flips exercise that tool's helper copy and its own site.
 check_release_cut compares this whole file: the harness byte for byte against _journal's, and what comes

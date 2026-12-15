@@ -3140,6 +3140,16 @@ jobs:
       - name: Plugin release
         shell: bash
         run: python3 -I -B tools/build_plugin_release.py --check
+      # Split plan component A: the shared plugin-release definitions (the contract test below imports them, and
+      # the release-delta gate (component B), the checksum gate (C), and the builder and gen_hooks (D) as they move).
+      - name: Plugin release model self-test (execution-reconciled)
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --suite plugin-release-model-selftest
+      # Split plan S, rule 1: component A's threshold, names, grammars and plugin set pinned to the builder, the
+      # checksum gate and gen_skill as they stand, and its bridge plugin name rules to gen_hooks'.
+      - name: Plugin release contract self-test (execution-reconciled)
+        shell: bash
+        run: python3 -I -B tools/check_selftest_execution.py --suite plugin-release-contract-selftest
 
       - name: Gensrc registry self-test
         shell: bash
