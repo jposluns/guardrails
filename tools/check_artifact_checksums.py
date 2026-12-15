@@ -56,10 +56,10 @@ repository marketplace runs on release commits only. Below the threshold the che
   C2 the target release's version is a plain X.Y.Z; anything else is exit 2 (the archive names and the
      threshold comparison need it). C2 runs for every armed target, below the threshold too, because a
      malformed version cannot be placed against the threshold.
-  C1 the recorded set is exactly required_artifacts(<V>): the standard's skill archive
-     site/downloads/aiqt-<V>.zip, site/downloads/aiqt-instructions.md, and site/downloads/<plugin>-plugin-<V>.zip
+  C1 the recorded set is exactly required_artifacts(<V>): the skill archive
+     site/downloads/aiqt-skill-<V>.zip, site/downloads/aiqt-instructions.md, and site/downloads/<plugin>-plugin-<V>.zip
      for each plugin of the repository marketplace (today aiqt and aiqt-hooks); a missing or extra path is
-     exit 1, so the old aiqt-skill-<V>.zip spelling is refused. The hosted marketplace (site/marketplace.json)
+     exit 1, so the bare aiqt-<V>.zip spelling is refused. The hosted marketplace (site/marketplace.json)
      is not recorded: it is rendered from this record and checked by L1.
   R2 every EARLIER armed release at or above the threshold keeps the plugin archives it recorded (every
      recorded site/downloads/<plugin>-plugin-<its version>.zip, so a later change of the plugin set does not
@@ -77,7 +77,7 @@ repository marketplace runs on release commits only. Below the threshold the che
      to /downloads/<plugin>-plugin-<V>.zip of the target release, exactly once; anything else is exit 1. The
      skill's /downloads/aiqt-latest.zip line belongs to the 1.1.1 freeze (gen_skill), not to this gate's
      writer: it is accepted, and when present it must be exactly one line answering 302 to
-     /downloads/aiqt-<V>.zip of the target release (a 301, a second line or a stale target is exit 1).
+     /downloads/aiqt-skill-<V>.zip of the target release (a 301, a second line or a stale target is exit 1).
   P1 each recorded file appears on the evidence page in one <li> as <code>/downloads/<name></code> followed
      by <code>sha256:<64 lowercase hex></code> equal to its recorded digest, matched after HTML comments are
      removed, with the digest bounded by its element (a longer hex run or an uppercase digest does not match);
@@ -100,7 +100,7 @@ archive paths name, not the repository marketplace (ruling Q1 (b)). That roster 
 builder's own refusals (C3: at least one plugin, each name matching build_plugin_release's name rule), and a
 plugin latest alias row in site/_redirects for a plugin the record does not name is a finding (L3). One
 waiver (ruling Q3 (b), residual X4): when the recorded skill archive is absent (not unreadable) and a
-readable skill archive aiqt-<X>.zip of a higher plain version is present (a non-empty regular file directly
+readable skill archive aiqt-skill-<X>.zip of a higher plain version is present (a non-empty regular file directly
 in site/downloads/, opened without following a symlink, whose bytes parse as a ZIP archive with a member), its A3 presence check is skipped; nothing else is
 reduced (the skill alias line of L2 is checked against the recorded archive exactly as without the
 waiver), and an unreadable recorded skill archive is still exit 2. So a skill-source or rule edit that
@@ -374,7 +374,7 @@ def _open_candidate(path):
 
 
 def newer_skill_archive(root, version):
-    """Between releases (ruling Q3 (b)): the name of a readable skill archive site/downloads/aiqt-<X>.zip with
+    """Between releases (ruling Q3 (b)): the name of a readable skill archive site/downloads/aiqt-skill-<X>.zip with
     a plain X.Y.Z version X strictly above `version`, or None. A candidate is an entry directly in
     site/downloads that is a non-empty regular file, opened without following a symlink, whose bytes parse
     as a ZIP archive (_open_candidate). A listing of site/downloads that cannot be read is exit 2 (A3, X4):
@@ -388,12 +388,13 @@ def newer_skill_archive(root, version):
         raise GateError("recorded {} could not be found and the X4 candidate listing of {} could not be read ({}), so no "
                         "waiver applies (A3)".format(ARTIFACT_ROOT + skill_archive(version), ARTIFACT_ROOT,
                                                      type(exc).__name__))
+    prefix = skill_archive("")[:-len(".zip")]  # aiqt-skill-, from skill_archive_name (one source)
     found = []
     for name in candidates:
-        if not (name.startswith("aiqt-") and name.endswith(".zip")):
+        if not (name.startswith(prefix) and name.endswith(".zip")):
             continue
-        vt = version_tuple(name[len("aiqt-"):-len(".zip")])
-        if vt is None or base is None or not vt > base or skill_archive(name[len("aiqt-"):-len(".zip")]) != name:
+        vt = version_tuple(name[len(prefix):-len(".zip")])
+        if vt is None or base is None or not vt > base or skill_archive(name[len(prefix):-len(".zip")]) != name:
             continue
         if not _open_candidate(root / ARTIFACT_ROOT / name):
             continue
@@ -969,7 +970,8 @@ def _pkg_layout(target, earlier=None):
     files[SUMS_PATH] = "".join("{}  {}\n".format(h, n) for n, h in sorted(listed.items())).encode()
     files[REDIRECTS_PATH] = ("/rule1 /rules/#rule1 301\n" + "".join(
         "/downloads/{} /downloads/{} 302\n".format(build_plugin_release.latest_name(p), plugin_archive(p, target))
-        for p in PLUGINS)).encode()
+        for p in PLUGINS) + "/downloads/{} /downloads/{} 302\n".format(
+        build_plugin_release.SKILL_LATEST_NAME, skill_archive(target))).encode()
     return files, specs
 
 
@@ -1047,8 +1049,8 @@ def _packaging_vectors(base_tmp, failures):
             files[SUMS_PATH] = files[SUMS_PATH].replace(skill_archive(v).encode(), new_name.encode())
         return apply
     vector("C1-stale-skill-name", 1, "C1", renamed_skill(skill_archive("1.1.0")))
-    # The old aiqt-skill-<V>.zip spelling is not the standard's aiqt-<V>.zip.
-    vector("C1-old-skill-spelling", 1, "C1", renamed_skill("aiqt-skill-{}.zip".format(v)))
+    # The bare aiqt-<V>.zip spelling is not the skill archive's aiqt-skill-<V>.zip.
+    vector("C1-bare-skill-spelling", 1, "C1", renamed_skill("aiqt-{}.zip".format(v)))
 
     # One source for the plugin list: a third plugin in the repository marketplace needs its own archive.
     def third_plugin(files, table, specs):
@@ -1103,17 +1105,22 @@ def _packaging_vectors(base_tmp, failures):
                                          plugin_archive("aiqt", v) + " 301"))
     vector("L2-alias-stale", 1, "L2", edit(REDIRECTS_PATH, "/downloads/" + plugin_archive("aiqt-hooks", v),
                                            "/downloads/" + plugin_archive("aiqt-hooks", "1.1.0")))
+    vector("L2-alias-missing", 1, "L2", edit(REDIRECTS_PATH, "/downloads/{} /downloads/{} 302\n".format(
+        build_plugin_release.latest_name("aiqt"), plugin_archive("aiqt", v)), ""))
 
-    # The skill latest alias (the freeze writes it): accepted when it answers 302 to the target's aiqt-<V>.zip.
-    def skill_alias(target_name, code, copies=1):
-        def apply(files, table, specs):
-            files[REDIRECTS_PATH] += "/downloads/{} /downloads/{} {}\n".format(
-                build_plugin_release.SKILL_LATEST_NAME, target_name, code).encode() * copies
-        return apply
-    vector("L2-skill-alias-accepted", 0, None, skill_alias(skill_archive(v), "302"))
-    vector("L2-skill-alias-301", 1, "L2", skill_alias(skill_archive(v), "301"))
-    vector("L2-skill-alias-stale", 1, "L2", skill_alias(skill_archive("1.1.0"), "302"))
-    vector("L2-skill-alias-twice", 1, "L2", skill_alias(skill_archive(v), "302", copies=2))
+    # The skill latest alias (the freeze writes it; the fixture carries one good line): accepted as the
+    # fixture has it, answering 302 to the target's aiqt-skill-<V>.zip, and accepted when absent. A 301 or a stale
+    # target replaces the good line with one bad line; a second good line is appended.
+    def skill_line(target_name, code):
+        return "/downloads/{} /downloads/{} {}\n".format(build_plugin_release.SKILL_LATEST_NAME, target_name, code)
+
+    def skill_alias(new_text):
+        return edit(REDIRECTS_PATH, skill_line(skill_archive(v), "302"), new_text)
+    vector("L2-skill-alias-accepted", 0, None)
+    vector("L2-skill-alias-301", 1, "L2", skill_alias(skill_line(skill_archive(v), "301")))
+    vector("L2-skill-alias-stale", 1, "L2", skill_alias(skill_line(skill_archive("1.1.0"), "302")))
+    vector("L2-skill-alias-twice", 1, "L2", skill_alias(skill_line(skill_archive(v), "302") * 2))
+    vector("L2-skill-alias-absent-accepted", 0, None, skill_alias(""))
 
     def swap(files, table, specs):
         a, h = hexes[a_zip], hexes[h_zip]
@@ -1281,7 +1288,7 @@ def _packaging_vectors(base_tmp, failures):
     def skill_bumped_alias(target_name, code):
         def apply(files, table, specs):
             files[ARTIFACT_ROOT + skill_archive("1.1.2")] = files.pop(skill)
-            skill_alias(target_name, code)(files, table, specs)
+            skill_alias(skill_line(target_name, code))(files, table, specs)
         return apply
     vector("dev-skill-bumped-alias-recorded", 0, None, skill_bumped_alias(skill_archive(v), "302"),
            unreleased=dev(), status="X4 waiver")
@@ -1291,7 +1298,7 @@ def _packaging_vectors(base_tmp, failures):
            unreleased=dev())
     vector("dev-skill-bumped-alias-301", 1, "L2", skill_bumped_alias(skill_archive(v), "301"),
            unreleased=dev())
-    vector("dev-skill-alias-stale", 1, "L2", skill_alias(skill_archive("1.1.0"), "302"), unreleased=dev())
+    vector("dev-skill-alias-stale", 1, "L2", skill_alias(skill_line(skill_archive("1.1.0"), "302")), unreleased=dev())
 
     # The candidate is a non-empty regular file directly in site/downloads, opened without following a
     # symlink; anything else is not a candidate, so the absent recorded archive stays exit 2 (A3).
@@ -1659,7 +1666,7 @@ def self_test_main(_mkdtemp=None, _vectors=True):
     print("SELF-TEST PASS: the inertness companion, the dormant clean path and D1 honesty catch, and "
           "each armed fail case (A1 path, A2 malformed, A3 missing, A4 mismatch, A5 stale evidence, R1 "
           "forward ratchet), the invalid-UTF-8 evidence fail-closed, and the packaging checks (C1 completeness "
-          "with the aiqt-<V>.zip skill name and the marketplace's plugin list, C2 version shape, R2 retention "
+          "with the aiqt-skill-<V>.zip skill name and the marketplace's plugin list, C2 version shape, R2 retention "
           "from each release's record, L1 catalog link, S1 SHA256SUMS, L2 latest aliases including the skill's, "
           "P1 evidence "
           "pairing, B4 containment, the threshold constant), the release-commits-only split (BETWEEN RELEASES "
