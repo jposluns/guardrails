@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "3b5717e1b86880026ba48c95a431ac3a96cdacaefc872b9e7f39a3385b185ce2"
+tree-sha256 = "6d87003b59dac98e9d39f3c445bd9366f636a6b2809ead1994bbe2b5812ed013"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -163,7 +163,7 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 [[sources]]
 path = ".aiqt/core/renderers.toml"
 bytes = 3623
-sha256 = "e2585f855561473bde4fe6e82b3078082687af975919c9106ca8050470667a96"
+sha256 = "e5c11e3ca0028124580f7559970e339c2be435ddace90aa613f139ecc6a9cb66"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -4337,8 +4337,8 @@ sha256 = "da46591c5eb6070ac9cf404c3a0680b8266b003a27ebfe625f5013575e569101"
 
 [[sources]]
 path = "tools/gen_skill.py"
-bytes = 286232
-sha256 = "f3bf7e0d75615ee0efbc7ab5c7f5865536d6e364dfa5db14cb634ed17e7ccd5c"
+bytes = 296588
+sha256 = "a1df3308e659795a7730a334f18c26fb34424974c5f4bbc47b576665b9e78710"
 
 [[sources]]
 path = "tools/gen_worker_pack.py"
