@@ -7053,6 +7053,9 @@ U1_MODULE = "unittest"
 U1_STRIP = "`*_\"'()[]{}<>,.;:!?"      # stripped from both ends of each token
 U1_VALUE_LETTERS = "WXcm"              # the python option letters that take a value (see PY_FLAG)
 U1_PROHIBITION_RE = re.compile(CLOSED_PROHIBITION_RE.pattern)
+# COMMAND_WORD_RE read as ASCII: u1_python matches a whole token, so its \d and \w admit only ASCII digits and word
+# characters (the lint's regex-ascii rule); the unanchored scans of the other rules keep COMMAND_WORD_RE unchanged
+U1_COMMAND_WORD_RE = re.compile(COMMAND_WORD_RE.pattern, re.ASCII)
 
 
 def u1_lines(text):
@@ -7074,7 +7077,7 @@ def u1_flags(token):
 
 
 def u1_python(token):
-    found = COMMAND_WORD_RE.match(token + " ")
+    found = U1_COMMAND_WORD_RE.match(token + " ")
     return found is not None and found.group(1) is None and found.end() == len(token)
 
 
