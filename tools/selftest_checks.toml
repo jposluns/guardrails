@@ -6677,6 +6677,10 @@ expected-check-ids = [
   "keep/line-not-in-brief",
   "keep/no-reason",
   "keep/token-not-whole-class",
+  "keep/file-key-holds-equals",
+  "revert/keep-key-after-equals-off/file",
+  "keep/path-key-holds-equals",
+  "revert/keep-key-after-equals-off/path",
   "reuse/intended-reuse/no-keep",
   "reuse/intended-reuse/kept",
   "binding/old-digest-mismatch",
@@ -6700,6 +6704,10 @@ expected-check-ids = [
   "neg/nbsp-joined-both",
   "neg/old-separator",
   "neg/no-pins-no-checkout",
+  # ---------- the indexed scan: bounded work, the traversal's verdicts ----------
+  "scan/indexed-work",
+  "revert/scan-index-off",
+  "scan/indexed-equals-traversal",
   # ---------- cannot evaluate ----------
   "cannot/missing/old",
   "cannot/missing/new",
@@ -6761,6 +6769,7 @@ expected-check-ids = [
   "cli/wrong-args-2",
   "cli/pins-only-missing-new-2",
   "cli/direct-isolated-lint",
+  "cli/broken-stdout-exit-2",
   "cannot/import-failure",
   # ---------- fixture self-checks ----------
   "fixture/made-up-hex-are-tokens",
