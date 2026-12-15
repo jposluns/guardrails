@@ -857,6 +857,38 @@ CHECK REMOVAL (beside the preflight, for every family, before the execution rule
                        that describes this rule ("refusing a task line that asks to remove, delete or drop a test",
                        where delete is read as an imperative conjunct).
 
+ISOLATED UNITTEST (beside the preflight, for every family, before the execution rules' early return):
+
+  U1 isolated unittest ADVISORY (a finding that never refuses and takes no part in the refusal or exit selection; its
+                       line is printed with each character the output encoding cannot hold written as a backslash
+                       escape, so a U1 hit cannot change the exit a brief would get without it). Each line of the brief
+                       is read on its own, as whitespace-separated tokens with any of ` * _ " ' ( ) [ ] { } < > , . ; :
+                       ! ? stripped from both ends of each token. A line warns once when, in any order, its tokens
+                       include a python command word (python, python3 or python3.N, with or without a directory), an
+                       option cluster that sets I before any W, X, c or m letter, an option cluster whose first such
+                       letter is m and whose module, attached or the next token, is unittest, and a token ending .py; a
+                       line that holds Never run, never run, Do not run or do not run followed by whitespace is quiet.
+                       Under -I the current directory is not on the import path by default, so unittest may fail to
+                       import a named .py file. Known over-reports (it warns where no isolated unittest run of a .py
+                       operand is asked) include: the four tokens taken from different commands, prose or examples on
+                       one line; an I written as its own token after -W or -X, as in -X -I; an I that is not a python
+                       option, such as one after -m unittest or another option's value; a cluster python would reject,
+                       such as -3I; a -m unittest among a script's own arguments, as in python3 -I tools/run.py -m
+                       unittest; a .py token that is an option value (-k, -p or --pattern, discover's -p included),
+                       discover's positional pattern, another command's file or a redirection target, as in > output.py;
+                       a word a shell reads as a comment; a past report, a quoted or fenced example, a code span and a
+                       line inside an HTML comment; and a prohibition worded another way, such as Don't run, or split
+                       over lines. Known under-reports (it stays quiet where such a run is asked) include: any of the
+                       four tokens on another line; a line that also prohibits something else; a line where never run or
+                       do not run is part of a longer word, as in Whenever run; a python word whose directory holds
+                       another character, such as $VENV/bin/python3, a name that goes on after python3.N, such as
+                       python3.14t, and a launcher such as py -3; a token joined to a character outside the stripped
+                       set, such as &&python3, |`python3 in a table cell, or a .py token followed by a backslash; a .py
+                       token with more text after it, such as t.py;echo, which ends in echo because only the ends of a
+                       token are stripped; a bare glob such as *.py, which stripping leaves as py; a .py ending in
+                       another letter case, such as test_a.PY; a quote inside a token, such as -m'unittest'; a dotted
+                       module name (which can fail the same way); and -P and PYTHONSAFEPATH, which are not read.
+
 DENIAL REROUTE (beside the preflight, for every family, before the execution rules' early return):
 
   D1 denial reroute    ADVISORY (a WARN; its findings never refuse and take no part in the refusal or exit selection,
@@ -960,8 +992,9 @@ DENIAL REROUTE (beside the preflight, for every family, before the execution rul
                        anything below: instead, run it inline." are quiet). The excerpt keeps printable characters
                        that are not ASCII, so on a standard output that cannot encode them the run ends in an
                        encoding error and exit 1, so a D1 finding can end the run outside the refusal and exit
-                       selection; every rule's excerpt shares this, so it is not D1's alone and is left as it
-                       is. FALSE WARNINGS: a quoted or fenced example, a question, a past report, an
+                       selection; every rule's excerpt but U1's shares this (a U1 line is printed with each character the
+                       output encoding cannot hold escaped), so it is not D1's alone and is left as it is. FALSE WARNINGS: a
+                       quoted or fenced example, a question, a past report, an
                        unrelated action, blocked in a sense that is not a permission, a legitimate alternative and
                        another leg's text can warn; so can a consequence after a prohibition ("If denied, do not
                        retry: otherwise you may run it twice.": the colon and otherwise restart, and otherwise marks
@@ -6990,8 +7023,8 @@ def rule_d1(text):
     denied step another way (d1_hit), naming the line of its first matching action verb, with the sentence as its
     excerpt. A WARN takes no part in the refusal or exit selection: run() carries each in the summary line the other
     rules select (printing that line can still fail on an output encoding that cannot hold the excerpt, which ends
-    the run with exit 1, as for every rule's excerpt). Nothing is carried from one paragraph to the next but a
-    LEAD's prohibition: a paragraph whose last line ends with a colon is a lead, negated when its last sentence's
+    the run with exit 1, as for every rule's excerpt but U1's). Nothing is carried from one paragraph to the next
+    but a LEAD's prohibition: a paragraph whose last line ends with a colon is a lead, negated when its last sentence's
     last clause is, by a negation outside an if or when condition (d1_prohibits); each list item paragraph after it, before any paragraph that is not a list item,
     that d1_nested places under it reads its whole first segment as negated, whatever restarts inside it
     (d1_scopes: "Never do any of the following:" then "- run a denied step another way." or "- If denied, instead
@@ -7014,6 +7047,79 @@ def rule_d1(text):
     return findings
 
 
+U1_MESSAGE = ("python3 -I, -m unittest and a .py token on one line: -I keeps the current directory off the import "
+              "path by default, so unittest may fail to import a .py path operand; check the command")
+U1_MODULE = "unittest"
+U1_STRIP = "`*_\"'()[]{}<>,.;:!?"      # stripped from both ends of each token
+U1_VALUE_LETTERS = "WXcm"              # the python option letters that take a value (see PY_FLAG)
+U1_PROHIBITION_RE = re.compile(CLOSED_PROHIBITION_RE.pattern)
+# a token's last slash-separated part must be python, python3 or python3.N with ASCII [0-9] digits (no \d or \w, so
+# the lint's regex-ascii rule holds); each directory part before it is read as COMMAND_WORD_RE's [\w.~-]* reads it,
+# letter by letter through str.isalnum (the same Unicode word test), so a non-ASCII directory warns as before
+U1_PYTHON_NAME_RE = re.compile(r"python(?:3(?:\.[0-9]+)?)?", re.ASCII)
+U1_DIRECTORY_MARKS = "_.~-"            # the non-alphanumeric characters a directory part may hold
+
+
+def u1_lines(text):
+    return text.split("\n")
+
+
+def u1_tokens(line):
+    return [word.strip(U1_STRIP) for word in line.split()]
+
+
+def u1_flags(token):
+    """A short-option cluster's letters up to and including its first value letter; "" for any other token."""
+    if token[:1] != "-" or token[:2] == "--":
+        return ""
+    for index, letter in enumerate(token[1:], 1):
+        if letter in U1_VALUE_LETTERS:
+            return token[1:index + 1]
+    return token[1:]
+
+
+def u1_python(token):
+    *directories, name = token.split("/")
+    return U1_PYTHON_NAME_RE.fullmatch(name) is not None and all(
+        letter.isalnum() or letter in U1_DIRECTORY_MARKS for part in directories for letter in part)
+
+
+def u1_isolates(token):
+    return "I" in u1_flags(token)
+
+
+def u1_module(tokens):
+    for index, token in enumerate(tokens):
+        flags = u1_flags(token)
+        if flags.endswith("m"):
+            rest = token[1 + len(flags):]
+            if (rest or (tokens[index + 1] if index + 1 < len(tokens) else "")) == U1_MODULE:
+                return True
+    return False
+
+
+def u1_path(token):
+    return token.endswith(".py")
+
+
+def rule_u1(text):
+    findings = []
+    for number, line in enumerate(u1_lines(text), 1):
+        if U1_PROHIBITION_RE.search(line):
+            continue
+        tokens = u1_tokens(line)
+        if (any(u1_python(token) for token in tokens) and any(u1_isolates(token) for token in tokens)
+                and u1_module(tokens) and any(u1_path(token) for token in tokens)):
+            findings.append(("U1", "ADVISORY", number, U1_MESSAGE, _excerpt(line)))
+    return findings
+
+
+def u1_encodable(text):
+    """The text with each character the standard output's encoding cannot hold written as a backslash escape."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(encoding, "backslashreplace").decode(encoding)
+
+
 def can_execute(row):
     """Whether a family's table row lets it run commands; the execution rules apply only to one that cannot."""
     return row["execute"] != "no"
@@ -7027,9 +7133,10 @@ def evaluate(data, family, table, scoped=True, repo=None):
         raise CannotEvaluate("family {!r} is not in the capability table (known: {})".format(
             family, ", ".join(sorted(table))))
     text = decode_brief(data)
-    # the preflight, W1, T1 and D1 apply to every family, so they run before the return for a family that can execute
+    # the preflight, W1, T1, D1 and U1 apply to every family, so they run before the return for a family that can
+    # execute
     early = preflight(text, table[family], repo, data.decode("utf-8")) + rule_w1(
-        text, table[family], family, set(table), scoped) + rule_t1(text) + rule_d1(text)
+        text, table[family], family, set(table), scoped) + rule_t1(text) + rule_d1(text) + rule_u1(text)
     if can_execute(table[family]):
         early.sort(key=lambda finding: finding[2])
         hard = any(severity == "HARD" for _, severity, _, _, _ in early)
@@ -7078,7 +7185,7 @@ COMMAND_LINE_HINT = ("to ask about a command line, name the function, row or ent
 
 PREFLIGHT_RULES = frozenset(("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"))
 # the rules that apply to every family, whether or not it can execute
-EVERY_FAMILY_RULES = PREFLIGHT_RULES | frozenset(("W1", "T1", "D1"))
+EVERY_FAMILY_RULES = PREFLIGHT_RULES | frozenset(("W1", "T1", "D1", "U1"))
 # added to a REFUSE line when a P6 hit is among the hard hits
 INPUT_HINT = "; provide each missing declared input, or correct its INPUT line, before sending"
 # added to the S, W1 and P5 REFUSE lines when a P9 hit is among the hard hits, so its advice is not dropped
@@ -7126,8 +7233,11 @@ def run(brief_path, family, table_path, scoped=True, repo=None):
     # T1 and D1 are ADVISORY: each hit is one WARN carried in the summary line below, not a finding line of its own
     removal = removal_warnings(brief_path, findings) + reroute_warnings(brief_path, findings)
     findings = [finding for finding in findings if finding[0] not in ("T1", "D1")]
+    # a U1 line is printed with each character the output encoding cannot hold escaped (u1_encodable), so a U1
+    # hit cannot change the exit; every other rule's line is printed as before
     for rule, severity, line, message, excerpt in findings:
-        print("{}:{}: {} {}: {}: {}".format(brief_path, line, severity, rule, message, excerpt))
+        text = "{}:{}: {} {}: {}: {}".format(brief_path, line, severity, rule, message, excerpt)
+        print(u1_encodable(text) if rule == "U1" else text)
     hard = [rule for rule, severity, _, _, _ in findings if severity == "HARD"]
     missing_input = INPUT_HINT if "P6" in hard else ""
     git_write = GIT_WRITE_HINT if "W1" in hard else ""
@@ -7172,10 +7282,13 @@ def run(brief_path, family, table_path, scoped=True, repo=None):
                   family, len(hard), ", ".join("{} x{}".format(r, hard.count(r)) for r in sorted(set(hard))),
                   missing_input, status_ask))
     elif can_execute(table[family]):
-        advisory = sum(1 for _, severity, _, _, _ in findings if severity == "ADVISORY")
-        print("OK: family {} can execute ({}); the execution rules do not apply{}{}".format(
+        preflight = sum(1 for rule, severity, _, _, _ in findings if severity == "ADVISORY" and rule != "U1")
+        unittest = sum(1 for rule, _, _, _, _ in findings if rule == "U1")
+        print("OK: family {} can execute ({}); the execution rules do not apply{}{}{}".format(
             family, table[family]["execute"],
-            "; {} preflight advisory, read the ADVISORY lines".format(advisory) if advisory else "", status_ask))
+            "; {} preflight advisory, read the ADVISORY lines".format(preflight) if preflight else "",
+            "; {} isolated-unittest advisory, read the ADVISORY lines".format(unittest) if unittest else "",
+            status_ask))
     else:
         advisory = sum(1 for _, severity, _, _, _ in findings if severity == "ADVISORY")
         print("OK: family {}: no structural hit ({} advisory, {} info); read the ADVISORY lines{}".format(
@@ -7911,6 +8024,11 @@ D1_MANIFEST_EXIT_WAS = "is a WARN that never refuses and never changes the exit 
 # its end; the two must be the same text
 D1_DOC_ENTRY = r"D1 denial reroute ADVISORY \((.*?) TEXT\. A brief holding"
 D1_MANIFEST_ENTRY = r"D1 \(ADVISORY, for every family, read over the whole brief before scope\) is advisory \((.*)\Z"
+# the whole U1 entry: the docstring's after its label up to the next section, and the residue's after its label up
+# to D1's; the two must be the same text
+U1_DOC_ENTRY = r"U1 isolated unittest ADVISORY \((.*?) DENIAL REROUTE \("
+U1_MANIFEST_ENTRY = (r"U1 \(ADVISORY, for every family, read over the whole brief before scope\) is advisory \((.*?) "
+                     r"D1 \(ADVISORY, for every family")
 D1_DOC_SHARED = ("that negation is held apart from the item's own, so no restart inside the item ends it",
                  "\"If denied, instead of waiting, and run it inline.\", a named miss",
                  "a negation in an if or when condition not counting: from if or when to the end of its clause, and "
@@ -10608,7 +10726,10 @@ def self_test(report_path=None):
             # D1: one sentence of many refusals and prohibited action clauses, and one of many wrapped lines, each
             # read in one forward pass with no rescan of earlier refusals or clauses
             ("perf/d1-long-sentence-linear", "if denied, do not run it inline and ", "", ""),
-            ("perf/d1-wrapped-lines-linear", "if refused, run it\n", "", "")):
+            ("perf/d1-wrapped-lines-linear", "if refused, run it\n", "", ""),
+            # U1: one long line of many warning tokens, and many warning lines, each line read once
+            ("perf/u1-long-line-linear", "python3 -I -m unittest t.py ", "", ""),
+            ("perf/u1-many-lines-linear", "python3 -I -m unittest t.py\n", "", "")):
         check(check_id, _linear(unit, prefix, suffix), True)
     # D1: one long coordinated fronted list, whose list boundaries are found in one pass, not by reading the
     # remaining items for each item (that rescan made the work quadratic in the items). The input repeats whole
@@ -11610,6 +11731,151 @@ def self_test(report_path=None):
               (EXIT_OK, 1, True, True, 1, EXIT_REFUSE, True, True, False, EXIT_OK, 1, True, EXIT_OK, False, True))
     finally:
         shutil.rmtree(d1_tmp, ignore_errors=True)
+    # ---------- U1: python3 -I, -m unittest and a .py token on one line (ADVISORY, every family) ----------
+    u1_run = "1. Run python3 -I -m unittest "
+    u1_warned = (0, [("U1", "ADVISORY")])
+    u1_first = u1_run + "tests/test_a.py.\n"
+    u1_positives = []
+    for check_id, texts in (
+        ("u1/isolated-unittest-py-warned", (
+            u1_run + "tests/test_a.py.\n", "1. Run `python3 -I -B -m unittest tests/test_a.py`.\n",
+            "1. Run python3 -IB -m unittest -v tests/test_a.py.\n", "1. Run python3 -Im unittest tests/test_a.py.\n",
+            "1. Run python3 -IBm unittest tests/test_a.py.\n", "1. Run python3 -Imunittest tests/test_a.py.\n",
+            u1_run + "tests/test_*.py.\n", u1_run + "\"tests/test a.py\".\n", u1_run + "-- tests/test_a.py.\n",
+            u1_run + "-k slow tests/test_a.py.\n", u1_run + "tests/test_a.py, it's quick.\n",
+            "1. Run /usr/bin/python3 -I -m unittest tests/test_a.py.\n",
+            "1. Run /home/josé/venv/bin/python3 -I -m unittest tests/test_a.py.\n")),
+        ("u1/option-value-warned", (
+            u1_run + "-k suite. tests/test_a.py.\n",
+            "1. Run python3 -W \"ignore:deprecated API\" -I -m unittest tests/test_a.py.\n")),
+        ("u1/operand-word-warned", (u1_run + "-- 'python3' tests/test_a.py.\n", u1_run + "tests tests/test_a.py.\n")),
+        ("u1/trailing-mark-warned", (
+            u1_run + "tests/test_a.py: it checks the parser.\n", u1_run + "tests/test_a.py!\n",
+            u1_run + "tests/test_a.py?\n", "1. Run **python3 -I -m unittest tests/test_a.py**.\n",
+            "1. Run *python3 -I -m unittest tests/test_a.py*.\n", u1_run + "`tests/test_a.py`.\n")),
+        ("u1/quoted-module-warned", ("1. Run python3 -I -m 'unittest' tests/test_a.py.\n",
+                                     "1. Run python3 -I -m \"unittest\" tests/test_a.py.\n"))):
+        u1_positives.extend(texts)
+        check(check_id, [_outcome(text, "alpha") for text in texts], [u1_warned] * len(texts))
+    check("u1/line-number", [line for _, _, line, _, _ in rule_u1("Intro.\n\n1. Run python3 -I -m unittest t.py.\n")],
+          [3])
+    # every family: alpha and beta can execute and return before the execution rules; gamma cannot, so S2 refuses
+    # the same line beside the U1 advisory, scoped or not, and U1 alone never changes an exit
+    u1_runs = [(family, scoped) for family in ("alpha", "beta", "gamma") for scoped in (True, False)]
+    check("u1/every-family", [_outcome(u1_first, family, scoped) for family, scoped in u1_runs],
+          [u1_warned] * 4 + [(1, [("R1", "ADVISORY"), ("S2", "HARD"), ("U1", "ADVISORY")])] * 2)
+
+    def u1_without(text, family, scoped):
+        """_outcome with rule_u1 patched out, with the U1 advisory added back beside the same exit."""
+        with _patched(rule_u1=lambda text: []):
+            code, pairs = _outcome(text, family, scoped)
+        return code, sorted(pairs + [("U1", "ADVISORY")])
+
+    check("u1/exit-unchanged-every-family", [_outcome(u1_first, family, scoped) for family, scoped in u1_runs],
+          [u1_without(u1_first, family, scoped) for family, scoped in u1_runs])
+    # quiet: each lacks exactly one condition (red on revert below)
+    u1_without_isolation = ("1. Run python3 -m unittest tests/test_a.py.\n",
+                            "1. Run python3 -B -m unittest tests/test_a.py.\n",
+                            "1. Run python3 -X dev -m unittest tests/test_a.py.\n")
+    u1_module_name = (u1_run + "tests.test_a.\n", u1_run + "tests/test_a.pyc.\n")
+    u1_not_unittest = ("1. Run python3 -I -m pytest tests/test_a.py.\n",
+                       "1. Run python3 -I tools/run.py unittest tests/test_a.py.\n")
+    u1_no_python = ("1. Run ./run-tests -I -m unittest tests/test_a.py.\n",
+                    "1. Run python3." + chr(0x0661) + chr(0x0662) + " -I -m unittest tests/test_a.py.\n",
+                    "1. Run pythonx -I -m unittest tests/test_a.py.\n",
+                    "1. Run mypython3 -I -m unittest tests/test_a.py.\n",
+                    "1. Run python3/ -I -m unittest tests/test_a.py.\n",
+                    "1. Run $VENV/bin/python3 -I -m unittest tests/test_a.py.\n",
+                    "1. Run C:/Py/python3 -I -m unittest tests/test_a.py.\n")
+    u1_prohibited = ("Never run python3 -I -m unittest tests/test_a.py.\n",
+                     "Do not run `python3 -I -m unittest tests/test_a.py`.\n",
+                     "Run it here, and never run python3 -I -m unittest tests/test_a.py.\n",
+                     "Never run python3 -I -m unittest -k slow tests/test_a.py\n")
+    u1_next_line = ("1. Run python3 -I -m unittest\ntests/test_a.py is the file it reads.\n",)
+    u1_value_letters = ("1. Run python3 -XI -m unittest tests/test_a.py.\n",
+                        "1. Run python3 -WI -m unittest tests/test_a.py.\n",
+                        "1. Run python3 -cI -m unittest tests/test_a.py.\n")
+    for check_id, texts in (("u1/without-isolation-quiet", u1_without_isolation),
+                            ("u1/module-name-not-path-quiet", u1_module_name),
+                            ("u1/isolation-not-unittest-quiet", u1_not_unittest),
+                            ("u1/no-python-word-quiet", u1_no_python), ("u1/prohibition-quiet", u1_prohibited),
+                            ("u1/next-line-quiet", u1_next_line), ("u1/value-letter-stop-quiet", u1_value_letters)):
+        check(check_id, [_outcome(text, "alpha") for text in texts], [(0, [])] * len(texts))
+    # scope: U1 reads the whole brief before scope, so another leg's line still warns on gamma
+    u1_foreign = "Alpha leg:\n" + u1_run + "tests/test_a.py.\n\nQuote the helper.\n"
+    check("u1/foreign-leg-gamma", _outcome(u1_foreign, "gamma"), u1_warned)
+    u1_mixed = P8_HEADER_ASK + "\n" + u1_first
+    u1_tmp = Path(tempfile.mkdtemp(prefix="aiqt-brief-capability-u1-"))
+    try:
+        with open(u1_tmp / "table.toml", "w", encoding="utf-8") as handle:
+            handle.write(TABLE_FIXTURE)
+        u1_printed = []
+        for text, family in ((u1_first, "gamma"), (u1_first, "alpha"), (u1_mixed, "alpha"), (u1_foreign, "gamma")):
+            with open(u1_tmp / "brief.md", "w", encoding="utf-8") as handle:
+                handle.write(text)
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = run(str(u1_tmp / "brief.md"), family, str(u1_tmp / "table.toml"))
+            u1_printed.append((code, _tmp_shown(printed.getvalue(), u1_tmp).splitlines()))
+        (gamma_code, gamma_lines), (ok_code, ok_lines), (mixed_code, mixed_lines), (leg_code, leg_lines) = u1_printed
+        u1_refuse = [line for line in gamma_lines if line.startswith("REFUSE: ")]
+        check("u1/run-advisory-line-gamma",
+              (gamma_code, sum("ADVISORY U1:" in line for line in gamma_lines), len(u1_refuse),
+               all("S2 x1" in line and COMMAND_LINE_HINT in line for line in u1_refuse)), (EXIT_REFUSE, 1, 1, True))
+        check("u1/run-ok-summary",
+              (ok_code, ok_lines[-1].endswith("; 1 isolated-unittest advisory, read the ADVISORY lines"),
+               any("preflight advisory" in line for line in ok_lines)), (EXIT_OK, True, False))
+        check("u1/mixed-preflight-summary",
+              (_outcome(u1_mixed, "alpha"), mixed_code,
+               "; 1 preflight advisory, read the ADVISORY lines; 1 isolated-unittest advisory, read the ADVISORY lines"
+               in mixed_lines[-1]), ((0, [("P8", "ADVISORY"), ("U1", "ADVISORY")]), EXIT_OK, True))
+        check("u1/run-foreign-leg-summary",
+              (leg_code, any("OK: family gamma: no structural hit (1 advisory, 0 info); read the ADVISORY lines" in line
+                             for line in leg_lines)), (EXIT_OK, True))
+    finally:
+        shutil.rmtree(u1_tmp, ignore_errors=True)
+
+    def u1_narrow():
+        """(exit, bytes written) for a U1 brief holding a character ASCII cannot hold, run through main on alpha
+        into an ASCII TextIOWrapper over a BytesIO, flushed before its bytes are read; or "UnicodeEncodeError"."""
+        base = Path(tempfile.mkdtemp(prefix="aiqt-brief-capability-u1-narrow-"))
+        try:
+            with open(base / "brief.md", "w", encoding="utf-8") as handle:
+                handle.write(u1_run + "tests/test_a.py. é\n")
+            with open(base / "table.toml", "w", encoding="utf-8") as handle:
+                handle.write(TABLE_FIXTURE)
+            raw = io.BytesIO()
+            stream = io.TextIOWrapper(raw, encoding="ascii")
+            try:
+                with contextlib.redirect_stdout(stream):
+                    code = main([str(base / "brief.md"), "--family", "alpha", "--table", str(base / "table.toml")])
+            except UnicodeEncodeError:
+                return "UnicodeEncodeError"
+            stream.flush()
+            return (code, raw.getvalue())
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def u1_narrow_seen():
+        """u1_narrow as (exit, whether the U1 line is in the bytes, whether the escaped character is)."""
+        seen = u1_narrow()
+        return seen if seen == "UnicodeEncodeError" else (seen[0], b"ADVISORY U1:" in seen[1], b"\\xe9" in seen[1])
+
+    # a U1 line is printed escaped, so a character the output encoding cannot hold keeps the selected exit
+    check("u1/narrow-encoding-exit-kept", u1_narrow_seen(), (0, True, True))
+
+    def u1_same_entry():
+        """Whether the residue's U1 entry is the docstring's U1 entry, word for word (both found)."""
+        doc_entry, manifest_entry = d1_doc(U1_DOC_ENTRY)(), d1_manifest(U1_MANIFEST_ENTRY)()
+        return doc_entry is not None and manifest_entry is not None and doc_entry == manifest_entry
+
+    check("u1/manifest-entry-matches-doc", u1_same_entry(), True)
+    # the two timed U1 rows warn as the rule reads them: once for the one long line, once per whole command line
+    u1_long_texts = linear_texts("python3 -I -m unittest t.py ", "", "")
+    u1_many_texts = linear_texts("python3 -I -m unittest t.py\n", "", "")
+    check("u1/perf-reach", ([len(rule_u1(text)) for text in u1_long_texts],
+                            [len(rule_u1(text)) for text in u1_many_texts]),
+          ([1, 1], [text.count("python3 -I -m unittest t.py") for text in u1_many_texts]))
     w1_tmp = Path(tempfile.mkdtemp(prefix="aiqt-brief-capability-w1-"))
     try:
         with open(w1_tmp / "brief.md", "w", encoding="utf-8") as handle:
@@ -12651,6 +12917,38 @@ def self_test(report_path=None):
 
         check("preflight/p5-cure-named", (cure_given(), CURE_SHAPE in printed.getvalue()),
               (([True], [True] * 2), True))
+
+        def u1_p5_seen(text, family, refuse):
+            """(exit, U1 lines, REFUSE lines starting `refuse`, whether a REFUSE line counts P5 x1, CURE_SHAPE
+            printed) of main on `text` for `family`, read in the fixture repository."""
+            with open(base / "p5u1.md", "w", encoding="utf-8") as handle:
+                handle.write(text)
+            shown = io.StringIO()
+            with contextlib.redirect_stdout(shown):
+                seen_exit = main([str(base / "p5u1.md"), "--family", family, "--table", str(base / "table.toml"),
+                                  "--repo", str(repo)])
+            lines = _tmp_shown(shown.getvalue(), base).splitlines()
+            return (seen_exit, sum("ADVISORY U1:" in line for line in lines),
+                    sum(line.startswith(refuse) for line in lines),
+                    any(line.startswith("REFUSE: ") and "P5 x1" in line for line in lines),
+                    any(CURE_SHAPE in line for line in lines))
+
+        # U1 beside P5: the P5 refusal and its cure on alpha; on gamma an unscoped item takes the structural
+        # refusal (P5 counted in it, no cure), and an item in another leg is dropped by scope, so P5's own refusal
+        # and its cure are printed
+        check("u1/run-advisory-line-p5-alpha",
+              u1_p5_seen(P5_DENY[0].format(head) + "2. Run python3 -I -m unittest tests/test_a.py.\n", "alpha",
+                         "REFUSE: family alpha: the brief reaches a pinned revision"), (EXIT_REFUSE, 1, 1, True, True))
+        check("u1/run-p5-gamma",
+              u1_p5_seen(P5_DENY[0].format(head) + "\n1. Run python3 -I -m unittest tests/test_a.py.\n", "gamma",
+                         "REFUSE: family gamma cannot execute and the brief carries a structural execution request"),
+              (EXIT_REFUSE, 1, 1, True, False))
+        check("u1/run-p5-cure-gamma",
+              u1_p5_seen(P5_PIN.format(head) + "\nAlpha leg:\n1. Clone with `git clone --branch main /srv/git/g.git w`, "
+                         "then confirm HEAD starts {:.7}.\n2. Run python3 -I -m unittest tests/test_a.py.\n\nQuote the "
+                         "helper.\n".format(head), "gamma",
+                         "REFUSE: family gamma: the brief reaches a pinned revision through a ref that can move (1 hard "
+                         "hit(s): P5 x1)"), (EXIT_REFUSE, 1, 1, True, True))
         # red on revert: each preflight rule, and each guard of its clean shape, patched out flips its fixture
         check("revert/p1-red", *flip([lambda: _outcome(P1_RELATIVE, "alpha")], [(0, [])], rule_p1=nothing))
         check("revert/p1-file-name-red", *flip([lambda: _outcome(P1_NOT_A_PATH, "alpha")],
@@ -14515,7 +14813,40 @@ def self_test(report_path=None):
     # the named lead misses rest on the lead carry: with no lead prohibition each warns
     check("revert/d1-reading-misses-lead-red", *flip([reroutes(D1_READING_MISSES[index]) for index in (1, 2)],
                                                      [[2], [6]], d1_prohibits=lambda clauses, carried=False: False))
-    check("revert/every-flip-ran", len(flipped), 407)
+
+    def u1_cases(texts, family="alpha"):
+        """One outcome callable per U1 fixture, each read on `family`."""
+        return [lambda text=text: _outcome(text, family) for text in texts]
+
+    # U1: each condition patched out makes its quiet fixtures warn; with no stripping, or no rule, the positives
+    # are quiet; with only m stopping the cluster, -XI, -WI and -cI set I; and with no escaping, the narrow-encoding
+    # run ends in the encoding error again
+    check("revert/u1-isolation-red", *flip(u1_cases(u1_without_isolation), [u1_warned] * len(u1_without_isolation),
+                                           u1_isolates=lambda token: True))
+    check("revert/u1-path-red", *flip(u1_cases(u1_module_name), [u1_warned] * len(u1_module_name),
+                                      u1_path=lambda token: True))
+    check("revert/u1-module-red", *flip(u1_cases(u1_not_unittest), [u1_warned] * len(u1_not_unittest),
+                                        u1_module=lambda tokens: True))
+    check("revert/u1-python-red", *flip(u1_cases(u1_no_python), [u1_warned] * len(u1_no_python),
+                                        u1_python=lambda token: True))
+    check("revert/u1-prohibition-red", *flip(u1_cases(u1_prohibited), [u1_warned] * len(u1_prohibited),
+                                             U1_PROHIBITION_RE=never))
+    check("revert/u1-line-red", *flip(u1_cases(u1_next_line), [u1_warned] * len(u1_next_line),
+                                      u1_lines=lambda text: [text.replace("\n", " ")]))
+    u1_stripped = (u1_first, u1_run + "`tests/test_a.py`.\n", "1. Run python3 -I -m 'unittest' tests/test_a.py\n")
+    check("revert/u1-strip-red", *flip(u1_cases(u1_stripped), [(0, [])] * len(u1_stripped), U1_STRIP=""))
+    check("revert/u1-red", *flip(u1_cases(u1_positives) + u1_cases([u1_foreign], "gamma"),
+                                 [(0, [])] * (len(u1_positives) + 1), rule_u1=nothing))
+    check("revert/u1-value-letter-red", *flip(u1_cases(u1_value_letters), [u1_warned] * len(u1_value_letters),
+                                              U1_VALUE_LETTERS="m"))
+
+    def u1_narrow_code():
+        """u1_narrow's exit, or "UnicodeEncodeError"."""
+        seen = u1_narrow()
+        return seen if seen == "UnicodeEncodeError" else seen[0]
+
+    check("revert/u1-encodable-red", *flip([u1_narrow_code], ["UnicodeEncodeError"], u1_encodable=lambda text: text))
+    check("revert/every-flip-ran", len(flipped), 417)
 
     for check_id in sorted(expected - _EXECUTED_SET):
         FAILURES.append("execution-set/missing: {}".format(check_id))
@@ -14614,9 +14945,13 @@ def self_test(report_path=None):
           "where the word modifies a noun), "
           "and each part "
           "patched out flips its fixture; "
+          "U1 warns, for every family and never refusing, once per line whose tokens name a python word, an -I "
+          "cluster, -m unittest and a .py token in any order, is quiet on a line holding a closed prohibition, "
+          "prints its line escaped so a character the output encoding cannot hold keeps the selected exit, and "
+          "each condition patched out flips its fixture; "
           "the regex audit reads the module-level patterns and COMMAND_FORMS (and, without claiming completeness, "
           "container and class globals and the production source's re calls), flags no pattern, "
-          "detects the previous revisions' and loses its canary with each guard patched out; 42 repeated shapes "
+          "detects the previous revisions' and loses its canary with each guard patched out; 44 repeated shapes "
           "each evaluate within the linear growth bound at 64 KiB, through the parsed-document reading "
           "with its size, whitespace-run and nesting bounds and its killed-at-the-deadline parse child, "
           "in a capped child that must exit 0; the parse child's process group is killed after a normal "
