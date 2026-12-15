@@ -764,6 +764,28 @@ CONFIG_EXCLUSIONS = {
             " the direct self-test launch CONFIG_DIRECT_SELFTESTS keeps, so each poisoned lane"
             " still enters that self-test's own entry point without any launcher sanitizing the"
             " environment first.",
+        ("tools/_plugin_release_model.py",):
+            "A bare launch is a usage error by design, not a self-test: the module's main() runs its"
+            " self-test only with --self-test or with the execution gate's trailing"
+            " --execution-report <absolute path> (alone or after --self-test), and runs nothing"
+            " else, so with no arguments its main() prints one usage line and returns 2"
+            " (fail closed) before its self-test runs (its self-test pins that exit as"
+            " cli/bare-launch-usage-exit-2); its self-test stays in this roster twice: as the"
+            " plugin-release-model-selftest suite step, whose launcher sanitizes the child"
+            " environment, and as the direct self-test launch CONFIG_DIRECT_SELFTESTS keeps, so each"
+            " poisoned lane still enters that self-test's own entry point without any launcher"
+            " sanitizing the environment first.",
+        ("tools/selftest_plugin_release_contract.py",):
+            "A bare launch is a usage error by design, not a self-test: the contract test's main()"
+            " runs its self-test only with --self-test (its suite row carries that argument) or with"
+            " the execution gate's trailing --execution-report <absolute path> (alone or after"
+            " --self-test), and runs nothing else, so with no arguments its main()"
+            " prints one usage line and returns 2 (fail closed) before its self-test runs (its"
+            " self-test pins that exit as cli/bare-launch-usage-exit-2); its self-test stays in"
+            " this roster twice: as the plugin-release-contract-selftest suite step, whose launcher"
+            " sanitizes the child environment, and as the direct self-test launch"
+            " CONFIG_DIRECT_SELFTESTS keeps, so each poisoned lane still enters that self-test's own"
+            " entry point without any launcher sanitizing the environment first.",
     },
     "archive": {
         ("tools/check_release_build.py", "--self-test"):
@@ -801,6 +823,8 @@ CONFIG_DIRECT_SELFTESTS = {
     "selftest-removal-selftest": ("tools/check_selftest_removal.py", "--self-test"),
     "review-labels-selftest": ("tools/check_review_labels.py", "--self-test"),
     "merge-pr-selftest": ("tools/merge_pr.py", "--self-test"),
+    "plugin-release-model-selftest": ("tools/_plugin_release_model.py", "--self-test"),
+    "plugin-release-contract-selftest": ("tools/selftest_plugin_release_contract.py", "--self-test"),
 }
 
 # The one coverage rule for a bare suite runner CONFIG_EXCLUSIONS["all"] excludes: the roster must

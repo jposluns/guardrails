@@ -366,6 +366,12 @@ run_gate "skill-drift"     python3 -I -B tools/gen_skill.py --check
 # Packaging change 3: the plugin release builder (frozen release files; writes nothing between cuts).
 run_gate "plugin-release-selftest" python3 -I -B tools/build_plugin_release.py --self-test
 run_gate "plugin-release"          python3 -I -B tools/build_plugin_release.py --check
+# Split plan component A: the shared plugin-release definitions (the contract test below imports them, and the
+# release-delta gate (component B), the checksum gate (C), and the builder and gen_hooks (D) as they move).
+run_gate "plugin-release-model-selftest" python3 -I -B tools/check_selftest_execution.py --suite plugin-release-model-selftest
+# Split plan S, rule 1: component A's threshold, names, grammars and plugin set pinned to the builder, the checksum
+# gate and gen_skill as they stand, and its bridge plugin name rules to gen_hooks'.
+run_gate "plugin-release-contract-selftest" python3 -I -B tools/check_selftest_execution.py --suite plugin-release-contract-selftest
 run_gate "gensrc-registry-selftest" python3 -I -B tools/gen_gensrc.py --self-test
 run_gate "gensrc-registry-drift" python3 -I -B tools/gen_gensrc.py --check
 run_gate "gensrc-failclose-selftest" python3 -I -B tools/check_gensrc_failclose.py --self-test
