@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "e54652921863dc37a9bcef0f7454955f6d8dd63d6331e7a2dc538d3e4b2cc657"
+tree-sha256 = "fa26ad08a328f0e9cc6470a4abc2d88fb941acbc96d1d02f70a74812c72fb068"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -2377,8 +2377,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 50829
-sha256 = "c82f1ec5ca78861a0a2065007da0e0246027d65df6c91d1349a16e8897a389a6"
+bytes = 50872
+sha256 = "4723235eaeb99a51acf8aac6425ece78779ac446060a6d20adbb632284f1733a"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -3884,6 +3884,11 @@ sha256 = "9ec3224a7e8f517b357ab6738f82a4ce41a9bca6fcba66c3194b3a9157ff9ce0"
 path = "tools/check_brief_capability.py"
 bytes = 1039504
 sha256 = "e9dece12ef0961c8ce11d7f48e4339577166ee4f696798ecb5b983422bf3bf85"
+
+[[sources]]
+path = "tools/check_brief_carryover.py"
+bytes = 98846
+sha256 = "67d0423465354703e07a926f7cb790ceccfbea1066af85ec13cad0e96da79875"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
