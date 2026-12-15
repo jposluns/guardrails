@@ -1178,8 +1178,10 @@ jobs:
       - name: Rules self-test
         shell: bash
         run: python3 -I -B tools/gen_rules.py --self-test
-      # Ships DORMANT: no release records a [release.artifacts] table today, so the gate prints NOT
-      # APPLICABLE and passes. It arms fail-closed once the content freeze records the first digests.
+      # While no release records a [release.artifacts] table the gate prints NOT APPLICABLE and still runs its
+      # D1 evidence check, which can fail. Once one does, it attests the recorded artifacts on release commits
+      # only (no [unreleased] table); between releases it compares no digest and, on a run with no finding,
+      # prints BETWEEN RELEASES.
       - name: Artifact checksums self-test
         shell: bash
         run: python3 -I -B tools/check_artifact_checksums.py --self-test

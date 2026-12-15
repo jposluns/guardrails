@@ -96,8 +96,8 @@ Lifecycle. The release files are a frozen record, written at the cut and never r
 
 This tool is not a gen_*.py generator and registers no GENSRC_OUTPUTS: every gen_*.py must declare a
 non-empty output list, a declared target missing on disk fails closed, and no release file exists before the
-first cut. The release-state files are protected by the recorded digests (tools/check_artifact_checksums.py)
-and by this tool's --check.
+first cut. The release-state files are protected by the recorded digests, which
+tools/check_artifact_checksums.py compares on release commits only, and by this tool's --check.
 
 Not implemented here (stated, not guessed), and this is the one place each residue is stated:
   - The git index mode check on members that the plan's 1.2 lists is not built in packaging changes 3 and
