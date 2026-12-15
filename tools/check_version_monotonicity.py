@@ -29,13 +29,69 @@ read from the working tree once, through check_release_cut.working_blob (see _He
      HEAD side only, a present [unreleased] version must also be strictly above the head latest release
      (a cut deletes the table it folds), a finding (exit 1); a base that breaks this is compared as
      written, which only makes the comparison stricter, so it never blocks its own repair.
+  M6 (planned next version): a change that opens [unreleased] or changes its version must declare one of
+     the three versions immediately following the head latest release (X.Y.Z+1, X.Y+1.0, X+1.0.0), so a
+     planned version that change declares can neither skip a version nor be raised more than one step
+     past the latest release (a finding, exit 1). An [unreleased] version left as the base had it is not
+     judged again. Whether the declared step (patch, minor or major) is the one the change's release
+     delta requires is check_release_delta.py's question, not this gate's. M6 judges only the
+     [unreleased] version, never the version of an appended release: a release appended with no
+     [unreleased] at head is held here only by M1 and M2, and a change that appends a release and also
+     carries [unreleased] has that [unreleased] judged against the appended release only when the change
+     opens it or changes its version: an [unreleased] version left as the base had it returns before any
+     judgement, so a grandfathered planned version (1.1.1 above 1.0.5) kept beside an appended release
+     is not judged here at all. So this gate alone does not refuse an appended release that skips past
+     the base [unreleased] version, nor a stale [unreleased] kept beside it; the release-cut gate does
+     (check_release_cut.py binds the appended version to the base [unreleased] version and refuses a cut
+     whose head still carries [unreleased]).
+  M7 (reopen after a release): when the base latest release records its changelog tag key (RELEASING
+     step 6b) and has a row in the base .aiqt/core/releases.toml (step 6a), and the base carries no
+     [unreleased], the head must open [unreleased] (RELEASING step 8): a change that leaves such a base
+     on the plain release is a finding (exit 1). M7 judges only a base in that state, so it does not by
+     itself make main return to a development version after every release. It does not judge: a base
+     whose latest release has no tag key yet (every change from the cut until step 6b has merged); a
+     tagged release with no attestation row (the retroactively tagged 1.0.5, or a genesis release before
+     its step 6a row); or a comparison with no change (the resolved base commit is HEAD, the index equals
+     HEAD's tree with no entry flagged skip-worktree, assume-unchanged or unmerged, every tracked file's
+     working-tree bytes and mode hash to its object, and no untracked file remains under HEAD's own
+     .gitignore rules alone; see _checkout_change, which runs no `git status` and reads no caller git
+     configuration or excludes file; as on a clean checkout of main between steps 6b and 8 whose default
+     merge base is HEAD itself). An untracked file a committed .gitignore ignores is not a change there
+     (a disclosed residual), except an untracked .gitignore: one at any depth, inside a directory a
+     committed .gitignore ignores too, is a change, so a tool that writes a .gitignore into an ignored
+     directory makes M7 judge the comparison. The base ledger's row versions must each parse as a bare
+     X.Y.Z, or the gate fails closed (exit 2). In the first two of those, a change may append a
+     further release with no [unreleased] at all, held here only by M1 and M2 (see M6). M7 never refuses
+     a reopen that lands before step 6b (RELEASING step 8). check_versions.py cannot decide M6 or M7: each
+     needs the base side.
 Pre-release genesis exemption: when the base snapshot carries no changelog release tag AND its releases.toml
 is present with zero rows, Layer A reports NOT APPLICABLE and suspends M1/M2/M5 (drafts may be relabeled),
-reactivating fully once the first release is recorded (a tag key or a ledger row). The tag-created-but-
+and M6 and M7 with them: layer_a returns before any comparison, so on a genesis base no planned version is
+held to the next-version rule and no reopen is forced (as are the tag-preservation check and the head-side
+[unreleased]-above-latest finding; M3's parse still runs first). All of them reactivate fully once the first
+release is recorded (a tag key or a ledger row). The tag-created-but-
 unrecorded first-release window is a disclosed residual documented at _base_is_genesis.
-Soundness: the protected branch forbids force-push and every change to main passes through this gate at its
-merge, so base-vs-head prefix checking composes inductively into monotonicity across all of main's history;
-no full-history walk is needed.
+Soundness: the protected branch forbids force-push (a hosting setting this gate assumes and never reads)
+and every change to main passes through this gate at its merge, so base-vs-head prefix checking composes
+inductively into monotonicity across all of main's history; no full-history walk is needed. On a pull
+request, CI compares the test merge with its first parent HEAD^1, the target-branch commit the merge was
+made on, never the target branch as fetched when the job runs (it can have moved on). On a push, CI runs
+the gate twice and both runs must pass: against the tip's first parent (HEAD^), and against the tip the
+branch had before the push (the event's before OID, skipped on a branch creation). The HEAD^ run judges
+the tip's own change only. The before-OID run compares those two endpoints only: a change an earlier
+commit of the push made and the tip keeps is judged inside the push's net change, in the tip's context,
+never against that commit's own parent; a change an earlier commit made and a later commit undoes leaves
+no net change there. When the tip itself undoes it, the HEAD^ run judges the undo itself as the tip's own
+change and can refuse it (an undone release append is a removal M1 refuses outside the genesis
+exemption); when a later non-tip commit undoes it, neither run sees the change. The induction then holds
+over the tips main has had, not over every commit a single push carries. The
+one-time relabel below is judged against the declaration's base: a push that carries an earlier commit
+changing changelog.toml before the cut commit fails the before-OID run (the declaration binds the
+changelog digest of the cut's parent, not of the before tip), and so does one that appends a [[tombstone]]
+or [[successor]] row to the id-history register (the relabel requires those sections equal to its base),
+so the freeze pull request must reach main as the one squashed commit the merge entry point writes
+(RELEASING.md step 5), never beside another commit in one push. An empty before OID skips that second run
+as an all-zero one does.
 
 Layer B (tag monotonicity, ships DORMANT, activated only by data). A `git tag` returning empty is ambiguous
 between "no tags exist" and "tags were not fetched" (a depth-1 CI checkout fetches none), so dormancy is
@@ -68,14 +124,19 @@ recur), EVERY [[born]] row may change its born-release once, all moving from one
 version (recorded as no base or head changelog release or tag version) to the version being cut (the
 newly appended head changelog version, strictly above the base latest), accompanied by a PRESENT
 .aiqt/release-cut.toml declaration that check_release_cut's transition evaluator accepts for this exact
-base-to-head changelog transition (the declaration is a required matching input and author-controlled
+base-to-head changelog transition, together with the base and head .aiqt/pending-fixes.toml records it
+reads on a cut (the declaration is a required matching input and author-controlled
 intent, not proof of authorization or review; review stays with the protected branch), with the id,
-every other field, every other row, and the tombstone and successor sections unchanged, and with no
-[[born]] row, an appended one included, carrying the never-released version at head. Every condition
+every other field, every other row, and the tombstone and successor sections unchanged, and with every
+[[born]] row the change appends recording the version being cut (an appended row at the never-released
+version or at any other version is refused with the plain append-only findings). Every condition
 is read from the single-source files, never from git
 tags; a condition that cannot be read fails closed (exit 2), a condition that reads false leaves the
 plain append-only findings in force, and the exception ends permanently once releases.toml records a
-row (see layer_d).
+row (see layer_d). So that the exception stays reachable, a change in the same window (zero ledger rows
+at base and head) that appends a [[born]] row at another version than the one never-released version
+every base [[born]] row records is refused fail-closed (exit 2, _precut_born_refusal): on the base it
+would leave, no relabel could ever be granted, and no later change could repair it.
 
 Baseline resolution (Layer A), in precedence order:
   1. an explicit --base REF flag (what CI passes);
@@ -88,7 +149,8 @@ Three distinguishable NON-error states are each printed explicitly and contribut
     a HEAD^ that fails for any reason other than a genuine root (a shallow clone, a broken-parent history)
     is a fail-closed error, never a silent root.
   - the base snapshot is pre-release genesis (no changelog release tag AND a releases.toml present with zero
-    rows): Layer A reports NOT APPLICABLE and suspends M1/M2/M5, per the genesis exemption above.
+    rows): Layer A reports NOT APPLICABLE and suspends M1/M2/M5 and also M6 and M7, per the genesis
+    exemption above.
 Everything else that prevents the comparison (an unresolvable ref, a git failure, unparseable TOML on either
 side) is exit 2; every git return code is checked and a nonzero exit is never treated as an empty result.
 
@@ -98,7 +160,8 @@ side) is exit 2; every git return code is checked and a nonzero exit is never tr
 Exit convention (matches the repo's gates):
   0  clean, or a printed NOT APPLICABLE
   1  a real finding (append-only violation, decrease, or a tag-layer finding)
-  2  malformed input, an unresolvable ref, or a git/read error (fail-closed)
+  2  malformed input, an unresolvable ref, or a git/read error (fail-closed); also a pre-release
+     [[born]] row appended at a version that would put the one-time relabel out of reach (layer_d)
 """
 import sys
 
@@ -114,8 +177,10 @@ if tuple(sys.version_info[:2]) < (3, 14):
         pass
     os._exit(2)
 
+import hashlib
 import io
 import os
+import stat
 import subprocess
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -146,6 +211,9 @@ from check_versions import (  # noqa: E402
 # Every working-tree input is read through that gate's own no-follow reader (see _HeadInputs).
 from check_release_cut import CannotEvaluate as _ReaderRefusal  # noqa: E402
 from check_release_cut import evaluate_transition, working_blob  # noqa: E402
+from check_release_cut import PENDING as _RELEASE_CUT_PENDING  # noqa: E402
+# The same scrubbed git environment the release-cut gate reads under (one definition, imported).
+from check_release_cut import git_environment  # noqa: E402
 
 
 class GateError(Exception):
@@ -155,13 +223,42 @@ class GateError(Exception):
 
 # --- git helpers (every return code is checked; a nonzero exit is never treated as empty) -----------
 
-def _git(root, args):
-    """Run `git -C root <args>`. Returns the CompletedProcess; the caller inspects returncode. A missing
-    git binary is itself a fail-closed condition (the comparison cannot run), surfaced as a GateError."""
+def _git_env():
+    """The environment of every git launch this gate makes: the release-cut gate's git_environment()
+    (imported, not copied: every GIT_ variable dropped, so an inherited GIT_DIR, GIT_WORK_TREE or
+    GIT_INDEX_FILE cannot point a read elsewhere; system and global config and the system attributes
+    file off; HOME and XDG_CONFIG_HOME at os.devnull, so no per-user config, attributes or excludes
+    file is read; replace objects and lazy fetches off; optional locks off), plus GIT_GRAFT_FILE at
+    os.devnull, as the release-delta gate pins it."""
+    env = git_environment()
+    env["GIT_GRAFT_FILE"] = os.devnull
+    return env
+
+
+def _git(root, args, binary=False):
+    """THE one git launcher of this gate: `git -C root <args>` under _git_env() with the sibling gates'
+    option pins (--no-replace-objects, core.commitGraph, core.fsmonitor and protocol.allow off).
+    Returns the CompletedProcess; the caller inspects returncode. Output is captured as bytes: with
+    binary=True stdout stays bytes, otherwise it must decode as UTF-8 (newlines translated as text mode
+    did), and output that does not is a GateError (exit 2), never a traceback; stderr is decoded with
+    replacement. A missing git binary is itself a fail-closed condition (the comparison cannot run),
+    surfaced as a GateError."""
     try:
-        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+        proc = subprocess.run(["git", "--no-replace-objects", "-c", "core.commitGraph=false",
+                               "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+                               "-C", str(root), *args], capture_output=True, env=_git_env())
     except OSError as exc:
         raise GateError("git is not available: {}".format(exc))
+    stderr = proc.stderr.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    if binary:
+        return subprocess.CompletedProcess(proc.args, proc.returncode, proc.stdout, stderr)
+    try:
+        stdout = proc.stdout.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise GateError("git {} printed output that is not UTF-8 ({}); a path or object this gate "
+                        "cannot read as text is fail-closed".format(" ".join(args), exc))
+    stdout = stdout.replace("\r\n", "\n").replace("\r", "\n")
+    return subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
 
 
 def _is_root_commit(root):
@@ -216,14 +313,9 @@ def _show_file(root, ref, path):
 def _show_file_bytes(root, ref, path):
     """As _show_file, but returns the exact blob BYTES: the release-cut declaration digest is computed
     over the complete comparison-base blob, so no text decoding or newline translation may alter it."""
-    try:
-        proc = subprocess.run(["git", "-C", str(root), "show", "{}:{}".format(ref, path)],
-                              capture_output=True)
-    except OSError as exc:
-        raise GateError("git is not available: {}".format(exc))
+    proc = _git(root, ["show", "{}:{}".format(ref, path)], binary=True)
     if proc.returncode != 0:
-        raise GateError("git show {}:{} failed: {}".format(
-            ref, path, proc.stderr.decode("utf-8", "replace").strip()))
+        raise GateError("git show {}:{} failed: {}".format(ref, path, proc.stderr.strip()))
     return proc.stdout
 
 
@@ -305,6 +397,66 @@ def check_unreleased_above_latest(releases, unreleased):
                 "delete the [unreleased] table it folds into the release, and the planned next version "
                 "must be above every recorded release)".format(unreleased["version"], latest)]
     return []
+
+
+def next_versions(latest):
+    """The three versions that immediately follow a bare X.Y.Z release, in order: the next patch
+    X.Y.(Z+1), the next minor X.(Y+1).0 and the next major (X+1).0.0. A version that does not parse is
+    fail-closed (GateError); callers pass a release version M3 already validated."""
+    parsed = _parse(latest)
+    if parsed is None:
+        raise GateError("release version {!r} does not parse as a bare X.Y.Z".format(latest))
+    major, minor, patch = parsed
+    return ["{}.{}.{}".format(major, minor, patch + 1), "{}.{}.0".format(major, minor + 1),
+            "{}.0.0".format(major + 1)]
+
+
+def check_planned_is_next(base_unreleased, head_releases, head_unreleased):
+    """M6 (planned next version). When a change opens [unreleased] or changes its version, the head
+    planned version must be one of the three versions immediately following the head latest release
+    (next_versions). Opening it beyond them, or raising it past them, skips a version (1.0.5 to 1.0.7 or
+    1.2.0) or raises it more than one step (1.0.6 to 1.1.1); raising it from one of them to a larger one
+    (1.0.6 to 1.1.0 or 2.0.0) is allowed. A planned version at or below the head latest release is left to
+    check_unreleased_above_latest, so one fault yields one finding. An [unreleased] version the change
+    leaves as the base had it is not judged again, so a declaration that landed before this rule (the
+    1.1.1 declared above 1.0.5) is not refused by an unrelated change. Returns a list of finding strings."""
+    if head_unreleased is None or not head_releases:
+        return []
+    planned = head_unreleased["version"]
+    if base_unreleased is not None and base_unreleased["version"] == planned:
+        return []
+    latest = head_releases[-1]["version"]
+    if _parse(planned) <= _parse(latest):
+        return []
+    allowed = next_versions(latest)
+    if planned in allowed:
+        return []
+    return ["the head [unreleased] version {} is not one of the versions that immediately follow the head "
+            "latest release {} ({}); a planned version may not skip a version or be raised more than one "
+            "step past the latest release (M6)".format(planned, latest, ", ".join(allowed))]
+
+
+def check_reopen_after_release(base_releases, base_unreleased, base_attested, head_unreleased):
+    """M7 (reopen after a release). A base whose latest [[release]] records its changelog tag key
+    (RELEASING step 6b), whose version has a row in the base .aiqt/core/releases.toml (the step 6a
+    attestation), and which carries no [unreleased], is a completed release left frozen. Main must return
+    to a development version after it (RELEASING step 8), so the next change must open [unreleased]: a
+    head with no [unreleased] is a finding, whatever else it changes, a release appended without the
+    reopen included. base_attested is the set of versions the base releases.toml rows record. A base
+    release with a tag key but no attestation row (1.0.5, tagged retroactively, or a genesis release
+    before its step 6a row) is not judged, nor is a base already carrying [unreleased]. Returns a list of
+    finding strings. layer_a sets the finding aside when the comparison has no change at all
+    (_comparison_has_no_change, proven from the index and the working-tree bytes, not from `git
+    status`): M7 judges a change, and there is none."""
+    if base_unreleased is not None or head_unreleased is not None or not base_releases:
+        return []
+    latest = base_releases[-1]
+    if latest.get("tag") is None or latest["version"] not in base_attested:
+        return []
+    return ["the base latest release {} is tagged and attested and carries no [unreleased], so this change "
+            "must reopen development by adding an [unreleased] table whose version is the next planned "
+            "release (one of {}; RELEASING step 8), and the head carries none (M7)".format(
+                latest["version"], ", ".join(next_versions(latest["version"])))]
 
 
 def _genesis_from_signals(base_release_tags, base_ledger_present, base_ledger_rows):
@@ -406,7 +558,8 @@ def _unreleased_from_data(data, side):
 
 class _HeadInputs:
     """The working-tree (HEAD) inputs of one run: changelog.toml, .aiqt/core/releases.toml,
-    .aiqt/core/id-history.toml and .aiqt/release-cut.toml. Each is read AT MOST ONCE, at its first
+    .aiqt/core/id-history.toml, .aiqt/release-cut.toml and .aiqt/pending-fixes.toml. Each is read AT
+    MOST ONCE, at its first
     access, through check_release_cut.working_blob (the release-cut gate's own reader, imported, not
     copied), and every later check parses those captured bytes, so no check re-reads a path that
     another check already judged. That reader opens every path component relative to its parent
@@ -417,9 +570,12 @@ class _HeadInputs:
     is made). A refused or unreadable input, or a read that runs out of memory, is GateError (exit 2)
     naming it; an absent one (any component missing) reads as None, and each caller decides what
     absence means. An input no check reaches is never read, so it is never refused either (the
-    declaration is read only when layer_d evaluates an otherwise eligible relabel). A hard link is a
-    regular file and is read as one; the repository root itself is opened by its path, as the
-    release-cut gate opens it."""
+    declaration and the pending-fix record are each read only when layer_d evaluates an otherwise
+    eligible relabel, or when the M7 no-change probe finds it tracked). The M7 no-change probe (_checkout_change, which runs only when
+    M7 would refuse on a base that is HEAD) takes each tracked input from here too and hashes the
+    captured bytes; it opens the path again only to compare its file type and owner-execute bit, and
+    reads none of it. A hard link is a regular file and is read as one; the repository root itself is
+    opened by its path, as the release-cut gate opens it."""
 
     def __init__(self, root):
         self.root = root
@@ -514,6 +670,14 @@ def _base_is_genesis(root, base_commit, base_releases):
     # that window the base reads as genesis. This residual is bounded (first release only; once the first
     # ledger row lands, every later base has prior rows) and is closed by the release process landing the
     # tag key / ledger row promptly and not basing a relabel PR in that window.
+    present, rows = _base_ledger(root, base_commit)
+    return _genesis_from_signals([r.get("tag") for r in base_releases], present, rows)
+
+
+def _base_ledger(root, base_commit):
+    """(present, rows) of the base releases.toml: whether it exists at the base commit, and its validated
+    [[release]] rows (an empty list when it is absent). A present ledger that does not parse, or whose
+    top-level keys or format-version are invalid, is fail-closed (GateError)."""
     present = _path_in_commit(root, base_commit, RELEASES_REL)
     rows = []
     if present:
@@ -524,12 +688,187 @@ def _base_is_genesis(root, base_commit, base_releases):
         except (tomllib.TOMLDecodeError, ValueError, RecursionError, MemoryError) as exc:
             raise GateError("baseline {} does not parse: {}".format(RELEASES_REL, exc))
         rows = _validated_ledger_rows(base_rel, "baseline " + RELEASES_REL)
-    return _genesis_from_signals([r.get("tag") for r in base_releases], present, rows)
+    return present, rows
 
 
-def layer_a(root, base, head_releases, head_unreleased=None):
-    """Changelog-history append-only (M1, M2, tag preservation) and tree-version no-decrease (M5).
-    head_unreleased is the validated HEAD [unreleased] table, or None. Prints its own status; returns a
+def _attested_versions(rows):
+    """The set of versions the base releases.toml rows record, for M7. Every row must carry a version
+    that parses as a bare X.Y.Z: a row whose version is missing, not a string or malformed is fail-closed
+    (GateError, exit 2), never dropped, since a dropped row would leave M7 unarmed for that release."""
+    versions = set()
+    for i, row in enumerate(rows, 1):
+        version = row.get("version")
+        if not isinstance(version, str) or _parse(version) is None:
+            raise GateError("baseline {} row #{} has a missing or malformed version {!r}; M7 cannot "
+                            "judge the base".format(RELEASES_REL, i, version))
+        versions.add(version)
+    return versions
+
+
+def _nul_records(proc, what):
+    """The NUL-terminated records of a successful `-z` git listing. A git failure or an unterminated
+    listing is fail-closed (GateError), never read as an empty one."""
+    if proc.returncode != 0:
+        raise GateError("git {} failed: {}".format(what, proc.stderr.strip()))
+    if not proc.stdout:
+        return []
+    if not proc.stdout.endswith("\0"):
+        raise GateError("git {} printed an unterminated listing".format(what))
+    return proc.stdout[:-1].split("\0")
+
+
+def _worktree_entry_matches(root, path, mode, oid, captured=None):
+    """True only when the working-tree entry at the tracked path holds exactly the index entry (mode,
+    oid): the bytes are hashed here as a git blob, so no git command reads working-tree content and
+    no clean filter, fsmonitor program or hook can run or answer for it. Every directory component is
+    opened from the root with O_NOFOLLOW (a symlinked parent fails), the final file with O_NOFOLLOW
+    and O_NONBLOCK, and the opened descriptor must be a regular file whose owner-execute bit matches
+    100644 or 100755; a 120000 entry is compared by its readlink bytes. Any other mode (a gitlink), an
+    empty, `.` or `..` component, a missing or unreadable entry, and a file that changes size while it
+    is read are each False (not proven equal). captured, when given, is the bytes the run already read
+    for this path through _HeadInputs: the opened descriptor is then checked for its file type and
+    owner-execute bit only, never read, and the captured bytes are the ones hashed, so the comparison
+    judges exactly the bytes the other checks judged (a 120000 entry is then False: the shared reader
+    read a regular file there)."""
+    algo = hashlib.sha1 if len(oid) == 40 else hashlib.sha256
+    parts = path.encode("utf-8").split(b"/")
+    if any(comp in (b"", b".", b"..") for comp in parts):
+        return False
+    fds = []
+    try:
+        fds.append(os.open(str(root), os.O_RDONLY | os.O_DIRECTORY))
+        for comp in parts[:-1]:
+            fds.append(os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        name = parts[-1]
+        if mode == "120000":
+            if captured is not None:
+                return False
+            data = os.readlink(name, dir_fd=fds[-1])
+            return algo(b"blob %d\0" % len(data) + data).hexdigest() == oid
+        if mode not in ("100644", "100755"):
+            return False
+        fds.append(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1]))
+        st = os.fstat(fds[-1])
+        if not stat.S_ISREG(st.st_mode) or bool(st.st_mode & stat.S_IXUSR) != (mode == "100755"):
+            return False
+        if captured is not None:
+            return algo(b"blob %d\0" % len(captured) + captured).hexdigest() == oid
+        digest = algo(b"blob %d\0" % st.st_size)
+        remaining = st.st_size
+        while remaining > 0:
+            chunk = os.read(fds[-1], min(remaining, 1 << 20))
+            if not chunk:
+                return False
+            digest.update(chunk)
+            remaining -= len(chunk)
+        if os.read(fds[-1], 1):
+            return False
+        return digest.hexdigest() == oid
+    except OSError:
+        return False
+    finally:
+        for fd in fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _checkout_change(root, head_commit, head):
+    """None when the checkout provably holds HEAD's commit with nothing changed, else a short reason
+    naming the first change found. No `git status`: it would honour index flags, excludes files and
+    clean filters that hide a change from it. Instead, every git call goes through the scrubbed _git
+    funnel and reads only listings, never working-tree content:
+      - git's work tree must be the gate's root (`rev-parse --show-toplevel`);
+      - every index entry (`ls-files -v -s -z`) must carry the plain tag H at stage 0, so an entry
+        marked skip-worktree (S), assume-unchanged (a lowercase tag) or unmerged is a change, not a
+        hidden one, and the entries must equal HEAD's tree (`ls-tree -r -z --full-tree`) exactly,
+        mode, object and path, so a staged change is a change;
+      - no untracked file may remain once only the per-directory .gitignore files are applied
+        (`ls-files -z --others --exclude-per-directory=.gitignore`): .git/info/exclude and
+        core.excludesFile are never read, so a file they alone hide is a change; and no untracked
+        .gitignore may exist at any depth (`ls-files -z --others -- ':(glob)**/.gitignore'`, with no
+        exclude applied, so one inside a directory HEAD's .gitignore ignores is a change too), so a
+        self-ignoring new .gitignore cannot hide a file either. Every tracked
+        .gitignore is held to HEAD's bytes by the next step, so the only rules applied are HEAD's;
+      - every tracked entry's working-tree bytes and mode must hash to its index object
+        (_worktree_entry_matches), computed here in Python. A tracked path that is one of the run's
+        head inputs (HEAD_INPUT_RELS) is taken from `head`, the run's _HeadInputs, so its bytes are
+        read at most once in the run, through the shared reader, and the bytes hashed here are the
+        ones every other check judges; its descriptor is opened again only to compare its file type
+        and owner-execute bit, never read. A tracked head input the reader finds absent is a change;
+        one it refuses is GateError (exit 2).
+    RESIDUAL (disclosed): an untracked file that a .gitignore committed at HEAD ignores is not a change
+    here, as git itself does not report it, unless the file is itself a .gitignore (see above; git
+    case F12m). A git failure or an unreadable listing is GateError (exit
+    2), and git output that is not UTF-8 (a non-UTF-8 path) is GateError through _git."""
+    top = _git(root, ["rev-parse", "--show-toplevel"])
+    if top.returncode != 0:
+        raise GateError("git rev-parse --show-toplevel failed: {}".format(top.stderr.strip()))
+    if os.path.realpath(top.stdout.rstrip("\n")) != os.path.realpath(str(root)):
+        return "git's work tree {} is not the checked root {}".format(top.stdout.rstrip("\n"), root)
+    committed = {}
+    for rec in _nul_records(_git(root, ["ls-tree", "-r", "-z", "--full-tree", head_commit]), "ls-tree"):
+        meta, tab, path = rec.partition("\t")
+        fields = meta.split(" ")
+        if not tab or len(fields) != 3:
+            raise GateError("git ls-tree printed a malformed record {!r}".format(rec))
+        committed[path] = (fields[0], fields[2])
+    indexed = {}
+    for rec in _nul_records(_git(root, ["ls-files", "-v", "-s", "-z"]), "ls-files -v -s"):
+        meta, tab, path = rec.partition("\t")
+        fields = meta.split(" ")
+        if not tab or len(fields) != 4:
+            raise GateError("git ls-files printed a malformed index record {!r}".format(rec))
+        tag, mode, oid, stage = fields
+        if tag != "H" or stage != "0" or path in indexed:
+            return ("the index marks {} with tag {} at stage {} (skip-worktree, assume-unchanged and "
+                    "unmerged entries can hide a change, so they are a change here)".format(path, tag, stage))
+        indexed[path] = (mode, oid)
+    if indexed != committed:
+        differing = sorted(set(indexed.items()) ^ set(committed.items()))
+        return "the index differs from HEAD at {} (a staged change)".format(differing[0][0])
+    untracked = _nul_records(_git(root, ["ls-files", "-z", "--others", "--exclude-per-directory=.gitignore"]),
+                             "ls-files --others")
+    if untracked:
+        return "an untracked file {} (only HEAD's .gitignore files are applied)".format(untracked[0])
+    ignore_files = _nul_records(_git(root, ["ls-files", "-z", "--others", "--", ":(glob)**/.gitignore"]),
+                                "ls-files --others (.gitignore)")
+    if ignore_files:
+        return "an untracked .gitignore {}".format(ignore_files[0])
+    for path in sorted(indexed):
+        mode, oid = indexed[path]
+        captured = None
+        if path in HEAD_INPUT_RELS:
+            captured = head.raw(path)
+            if captured is None:
+                return "the working tree differs from HEAD at {} (absent)".format(path)
+        if not _worktree_entry_matches(root, path, mode, oid, captured):
+            return "the working tree differs from HEAD at {}".format(path)
+    return None
+
+
+def _comparison_has_no_change(root, base_commit, head):
+    """(no_change, reason). no_change is True only when the comparison has no change to judge: the
+    resolved base commit IS HEAD's commit and _checkout_change finds the index and the working tree
+    equal to HEAD (no staged change, no tracked modification, no untracked file outside HEAD's own
+    .gitignore rules, no untracked .gitignore at any depth, and no index entry flagged skip-worktree, assume-unchanged or unmerged). This is
+    the state of a clean checkout of main between RELEASING step 6b and step 8 when the default merge
+    base (HEAD with origin/main) is HEAD itself. A base that differs from HEAD is a change, with reason
+    None; any change _checkout_change finds is a change with that reason. A git failure is fail-closed
+    (GateError), never read as a clean tree. head is the run's _HeadInputs (see _checkout_change)."""
+    head_commit = _resolve_commit(root, "HEAD")
+    if head_commit != base_commit:
+        return False, None
+    reason = _checkout_change(root, head_commit, head)
+    return reason is None, reason
+
+
+def layer_a(root, base, head_releases, head_unreleased, head):
+    """Changelog-history append-only (M1, M2, tag preservation), tree-version no-decrease (M5), planned
+    next version (M6) and reopen after a release (M7, not judged on a comparison with no change).
+    head_unreleased is the validated HEAD [unreleased] table, or None; head is the run's _HeadInputs,
+    which the M7 no-change probe reads the head inputs through. Prints its own status; returns a
     list of finding strings. Raises GateError on any fail-closed condition."""
     if base is None:
         # No explicit base: a genuine root HEAD has nothing to compare against (the honest NOT APPLICABLE);
@@ -559,6 +898,20 @@ def layer_a(root, base, head_releases, head_unreleased=None):
     head_tree = tree_version(head_releases, head_unreleased)
     findings += check_tree_no_decrease(base_tree, head_tree)
     findings += check_unreleased_above_latest(head_releases, head_unreleased)
+    findings += check_planned_is_next(base_unreleased, head_releases, head_unreleased)
+    base_attested = _attested_versions(_base_ledger(root, base_commit)[1])
+    reopen = check_reopen_after_release(base_releases, base_unreleased, base_attested, head_unreleased)
+    # The checkout probe runs only when M7 would refuse, so every other comparison is unchanged by it.
+    if reopen:
+        no_change, reason = _comparison_has_no_change(root, base_commit, head)
+        if no_change:
+            print("changelog-history: M7 NOT JUDGED (base {} is HEAD and the index and working tree "
+                  "match HEAD, so there is no change to judge; the next change must reopen development, "
+                  "RELEASING step 8)".format(base))
+            reopen = []
+        elif reason is not None:
+            print("changelog-history: M7 judged (base {} is HEAD, but {})".format(base, reason))
+    findings += reopen
     if not findings:
         print("changelog-history: PASS (base {}: {} base release(s) prefix-preserved into {} head "
               "release(s), no decrease; tree version {} -> {})".format(
@@ -603,6 +956,10 @@ def layer_b(root, head_releases):
 RELEASES_REL = ".aiqt/core/releases.toml"
 IDHISTORY_REL = ".aiqt/core/id-history.toml"
 RELEASE_CUT_REL = ".aiqt/release-cut.toml"
+# The optional pending-fix record, under the release-cut gate's own name for it (one source).
+PENDING_REL = _RELEASE_CUT_PENDING
+# The head inputs _HeadInputs reads; the M7 no-change probe takes a tracked one from there too.
+HEAD_INPUT_RELS = ("changelog.toml", RELEASES_REL, IDHISTORY_REL, RELEASE_CUT_REL, PENDING_REL)
 REGISTER_SECTIONS = ("born", "tombstone", "successor")
 
 
@@ -697,11 +1054,14 @@ def _born_relabel_shape(base_data, head_data):
     """The row-level SHAPE of the one-time born-release relabel (see layer_d): EVERY base [[born]] row
     changed ONLY its born-release value, all moving from ONE shared old version string to ONE shared
     new version string, with the same keys and values otherwise (the id included), no row removed, no
-    base row left unchanged and no appended row carrying the old version (a PARTIAL relabel is never a
-    relabel shape: no row, base or appended, may hold the never-released version at head), and the
+    base row left unchanged and every appended row carrying the NEW version (a PARTIAL relabel is never a
+    relabel shape: no row, base or appended, may hold the never-released version at head; and an
+    appended row at any third version is never one either, because the relabelled register records
+    each identifier's first release as the version being cut, and a row appended in the same change
+    that names another release would be locked in, append-only, with a wrong first release), and the
     [[tombstone]] and [[successor]] sections exactly EQUAL on both sides (appending to those sections
-    beside a relabel is refused; appending NEW [[born]] rows beyond the base rows at any OTHER version
-    stays deliberately allowed, exactly as in an ordinary append-only transition). Id uniqueness is
+    beside a relabel is refused; appending NEW [[born]] rows beyond the base rows at the new version
+    stays allowed, as in an ordinary append-only transition). Id uniqueness is
     not judged here: an appended row that repeats an existing id passes this shape, as it passes an
     ordinary append; check_clauses.load_register refuses a duplicate [[born]] id (exit 2).
     Returns (old_version, new_version, relabelled_row_count) when that whole-register shape holds with
@@ -728,13 +1088,14 @@ def _born_relabel_shape(base_data, head_data):
         new_versions.add(new)
     if len(old_versions) != 1 or len(new_versions) != 1:
         return None
-    old_version = old_versions.pop()
-    # The never-released version must survive in NO row: an appended row carrying it would keep at
-    # head the very version every base row just moved away from (the hole a partial relabel leaves).
+    old_version, new_version = old_versions.pop(), new_versions.pop()
+    # Every appended row must record the NEW version: one at the old version would keep at head the
+    # very version every base row just moved away from (the hole a partial relabel leaves), and one at
+    # any other version would be locked in with a first release other than the one being cut.
     for head_row in head_rows[len(base_rows):]:
-        if head_row.get("born-release") == old_version:
+        if head_row.get("born-release") != new_version:
             return None
-    return old_version, new_versions.pop(), len(base_rows)
+    return old_version, new_version, len(base_rows)
 
 
 def _relabel_window_reason(root, base_commit, head_releases, old_version, new_version, head=None):
@@ -751,8 +1112,10 @@ def _relabel_window_reason(root, base_commit, head_releases, old_version, new_ve
     check_release_cut.evaluate_transition accepts this exact base-to-head changelog transition under
     the present declaration (full five-field schema, operation, previous-version, next-version and the
     digest of the complete base changelog blob all matching, exactly one appended release, and the
-    declaration absent or different at base, so a stale declaration counts for nothing). The
-    declaration is a required matching input, not proof of authorization or review."""
+    declaration absent or different at base, so a stale declaration counts for nothing), with the base
+    and head .aiqt/pending-fixes.toml records passed to it as the release-cut gate passes them (an open
+    item, an open item in a removed record, a record bound to another release or a malformed record
+    refuses). The declaration is a required matching input, not proof of authorization or review."""
     if head is None:
         head = _HeadInputs(root)
     # The pre-first-release window: the release-order record exists on BOTH sides with ZERO rows (the
@@ -839,13 +1202,92 @@ def _relabel_window_reason(root, base_commit, head_releases, old_version, new_ve
     head_changelog_bytes = head.raw("changelog.toml")
     if head_changelog_bytes is None:
         raise GateError("cannot read changelog.toml at HEAD: it is absent")
+    # The optional pending-fix record goes to the same evaluator on both sides: an open item at head, an
+    # open item in a record the change removes, a record bound to another release, and a malformed
+    # record each refuse the relabel exactly as they refuse the cut (exit 1, or exit 2 where that
+    # evaluator cannot evaluate). An absent record is None. The base side is read with git show and its
+    # tree entry mode is not checked, as the base declaration read above is not; the release-cut gate's
+    # own tree reader (check_release_cut.tree_blob) refuses a base record that is not a regular blob, so
+    # a base record committed as a symlink is judged here on its blob bytes and refused only there.
+    base_pending_bytes = None
+    if _path_in_commit(root, base_commit, PENDING_REL):
+        base_pending_bytes = _show_file_bytes(root, base_commit, PENDING_REL)
+    head_pending_bytes = head.raw(PENDING_REL)
     code, detail = evaluate_transition(_show_file_bytes(root, base_commit, "changelog.toml"),
-                                       head_changelog_bytes, base_cut_bytes, head_cut_bytes)
+                                       head_changelog_bytes, base_cut_bytes, head_cut_bytes,
+                                       base_pending_bytes, head_pending_bytes)
     if code == 2:
         raise GateError("release-cut evaluation of the declared cut: {}".format(detail))
     if code != 0:
         return "the release-cut evaluation refuses this transition: {}".format(detail)
     return None
+
+
+def _precut_born_refusal(root, base_commit, base_born, head_born, head):
+    """The guard that keeps the one-time relabel reachable (see layer_d). The relabel moves EVERY base
+    [[born]] row from ONE shared version, so a change that appends a [[born]] row at any other version
+    before the cut would leave a base the relabel can never be granted on, and no later change could
+    repair it (moving the stray row back is an edit of an existing row). Returns a refusal message, which
+    the caller raises as GateError (exit 2, fail-closed), when ALL of these hold, else None:
+      - the base has at least one [[born]] row and every base [[born]] row records the same string
+        born-release V;
+      - the change appends at least one [[born]] row whose born-release is not V;
+      - .aiqt/core/releases.toml is present with ZERO rows at base and at head (the relabel window);
+      - V is never released at base: no base changelog release or tag version is V (an absent base
+        changelog records none).
+    The caller asks this only of a transition with no append-only finding, so the granted relabel itself
+    (which returns before it) and a transition already refused (exit 1) are never asked. It does not
+    repair a base whose [[born]] rows already record more than one version: such a base gets None
+    here, and the relabel stays out of reach on it (a disclosed residual; the registers this gate
+    reads record one version). An unreadable or schema-invalid input is GateError, as elsewhere, and so,
+    when the change appends a [[born]] row, is a base [[born]] row whose born-release is absent or not a
+    string."""
+    appended = head_born[len(base_born):]
+    if not base_born or not appended:
+        return None
+    # The values are checked before they are hashed: an array or inline table is unhashable, and a
+    # malformed birth version is malformed input (exit 2), never an uncaught TypeError.
+    for number, row in enumerate(base_born, 1):
+        if not isinstance(row.get("born-release"), str):
+            raise GateError("baseline {} [[born]] row #{} ({!r}) has a born-release that is not a "
+                            "string ({!r})".format(IDHISTORY_REL, number, row.get("id"),
+                                                   row.get("born-release")))
+    shared = {row.get("born-release") for row in base_born}
+    if len(shared) != 1:
+        return None
+    version = next(iter(shared))
+    strays = [(len(base_born) + i, row) for i, row in enumerate(appended, 1)
+              if row.get("born-release") != version]
+    if not strays:
+        return None
+    if not _path_in_commit(root, base_commit, RELEASES_REL):
+        return None
+    try:
+        base_ledger = tomllib.loads(_show_file(root, base_commit, RELEASES_REL))
+    # RecursionError too: tomllib raises it (a RuntimeError, not a ValueError) on a deeply
+    # nested array or inline table (F-TOML-BARE-VALUEERROR-CLASS).
+    except (tomllib.TOMLDecodeError, ValueError, RecursionError, MemoryError) as exc:
+        raise GateError("baseline {} does not parse: {}".format(RELEASES_REL, exc))
+    if _validated_ledger_rows(base_ledger, "baseline " + RELEASES_REL):
+        return None
+    head_ledger = head.toml(RELEASES_REL)
+    if head_ledger is None or _validated_ledger_rows(head_ledger, RELEASES_REL):
+        return None
+    if _path_in_commit(root, base_commit, "changelog.toml"):
+        base_releases = _parse_base_releases(_show_file(root, base_commit, "changelog.toml"))
+        recorded = {r["version"] for r in base_releases}
+        recorded |= {_tag_version(r["tag"]) for r in base_releases if r.get("tag") is not None}
+        if version in recorded:
+            return None
+    number, row = strays[0]
+    return ("id-history [[born]] row #{} ({!r}) is appended with born-release {!r}, but every base "
+            "[[born]] row records the never-released {!r} and {} records no release at base or head: "
+            "before the first recorded release a new [[born]] row must record {!r}, because the one-time "
+            "relabel (made in the freeze pull request; RELEASING.md step 1 does not name it) moves every row "
+            "from one shared version, so a row at another "
+            "version would leave it unreachable for good ({} such appended row(s); record {!r})".format(
+                number, row.get("id"), row.get("born-release"), version, RELEASES_REL, version,
+                len(strays), version))
 
 
 def layer_d(root, base_commit, head_data, head_releases, head):
@@ -864,9 +1306,9 @@ def layer_d(root, base_commit, head_data, head_releases, head):
     each read from its single-source file (never from git tags): the release-order record is present
     with ZERO rows at base AND at head; EVERY base [[born]] row differs ONLY in born-release, all
     moving from ONE shared old version to ONE shared new version, with no row removed, no base row left
-    unchanged, no appended row carrying the old version, and the tombstone/successor sections exactly
-    equal (appended [[born]] rows beyond the base rows stay allowed at any other version, as in any
-    ordinary transition); the base changelog records a tagged
+    unchanged, every appended [[born]] row carrying the new version (one at the old version or at any
+    other version is refused), and the tombstone/successor sections exactly equal; the base changelog
+    records a tagged
     release, which keeps it append-only in every later gated transition, so the version cut here stays
     recorded and a second relabel away from it is refused for good (at an untagged pre-release base the
     changelog is rewritable under the layer_a genesis exemption, so "once" could not be read from the
@@ -883,7 +1325,10 @@ def layer_d(root, base_commit, head_data, head_releases, head):
     reuse the head bytes already read and read the declaration. The exception ends permanently once
     releases.toml records a row: the window keys on ledger rows, which are themselves append-only
     under layer_c; a recorded changelog tag does not CLOSE the window (only a ledger row does), it is
-    one of the window's preconditions."""
+    one of the window's preconditions. A transition with no append-only finding is then asked
+    _precut_born_refusal: inside the window, a [[born]] row appended at another version than the one
+    never-released version every base [[born]] row records is refused (GateError, exit 2), so the
+    relabel stays reachable."""
     if head_data is None:
         raise GateError("cannot read {} at HEAD: it is absent (the id-history register is a required "
                         "input; an absent register never reads as NOT APPLICABLE)".format(IDHISTORY_REL))
@@ -910,14 +1355,23 @@ def layer_d(root, base_commit, head_data, head_releases, head):
         relabel = _born_relabel_shape(base_data, head_data)
         if relabel is not None:
             old_version, new_version, changed = relabel
-            if _relabel_window_reason(root, base_commit, head_releases,
-                                      old_version, new_version, head) is None:
+            reason = _relabel_window_reason(root, base_commit, head_releases, old_version, new_version, head)
+            if reason is None:
                 print("id-history-append-only: PASS (one-time pre-release born-release relabel "
                       "{} -> {} on {} [[born]] row(s), every other row and section prefix-preserved; "
                       "this exception ends once {} records a release row)".format(
                           old_version, new_version, changed, RELEASES_REL))
                 return []
+            # The refusal keeps the plain findings (one per edited row) and prints, beside them, why the
+            # relabel was not granted (a stale declaration digest, say), so the maintainer can tell what to fix.
+            print("id-history-append-only: RELABEL NOT GRANTED (the change has the shape of the one-time "
+                  "born-release relabel {} -> {}, but {}); the append-only findings below stand".format(
+                      old_version, new_version, reason))
     if not findings:
+        refusal = _precut_born_refusal(root, base_commit, base_sections["born"], head_sections["born"],
+                                       head)
+        if refusal is not None:
+            raise GateError(refusal)
         print("id-history-append-only: PASS (born/tombstone/successor sections prefix-preserved)")
     return findings
 
@@ -934,11 +1388,13 @@ def _load_head_toml(head, rel):
 def run(root, base):
     """Run every layer against `root`, resolving the baseline from `base` (None means the default
     merge-base). Returns the exit code 0/1/2. Each head input the run accesses is read at most once,
-    through one _HeadInputs."""
+    through one _HeadInputs, the M7 no-change probe included (it opens a tracked input again only for
+    its file type and owner-execute bit)."""
     try:
         head = _HeadInputs(root)
         head_releases, head_unreleased = _load_head_releases(head)
-        findings = layer_a(root, base, head_releases, head_unreleased) + layer_b(root, head_releases)
+        findings = (layer_a(root, base, head_releases, head_unreleased, head)
+                    + layer_b(root, head_releases))
         base_commit = _resolve_base_commit(root, base)
         findings += layer_c(root, base_commit, _load_head_toml(head, RELEASES_REL))
         findings += layer_d(root, base_commit, _load_head_toml(head, IDHISTORY_REL), head_releases,
@@ -2692,6 +3148,416 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
         if not check_unreleased_above_latest(rel105, {"version": stale}):
             failures.append("check_unreleased_above_latest: [unreleased] {} at or below the latest 1.0.5 "
                             "expected a finding".format(stale))
+    # M6 (planned next version, pure): (base [unreleased] version or None, head [unreleased] version,
+    # expect_a_finding), all over the head latest release 1.0.5.
+    if next_versions("1.0.5") != ["1.0.6", "1.1.0", "2.0.0"]:
+        failures.append("next_versions('1.0.5') must be ['1.0.6', '1.1.0', '2.0.0']")
+    planned_cases = [
+        (None, "1.0.6", False),     # open at the next patch
+        (None, "1.1.0", False),     # open at the next minor
+        (None, "2.0.0", False),     # open at the next major
+        (None, "1.0.7", True),      # open past the next patch (skips 1.0.6)
+        (None, "1.2.0", True),      # open past the next minor (skips 1.1.0)
+        (None, "3.0.0", True),      # open past the next major
+        ("1.0.6", "1.1.0", False),  # raise to a larger next version
+        ("1.0.6", "1.1.1", True),   # raise more than one step past the release
+        ("1.1.0", "1.2.0", True),   # raise past the next minor
+        ("1.1.1", "1.1.1", False),  # left as the base had it: not judged again
+        (None, "1.0.5", False),     # at the latest: check_unreleased_above_latest's finding, not M6's
+    ]
+    for base_planned, head_planned, expect in planned_cases:
+        base_table = None if base_planned is None else {"version": base_planned}
+        got = bool(check_planned_is_next(base_table, rel105, {"version": head_planned}))
+        if got != expect:
+            failures.append("check_planned_is_next({!r} -> {!r} over 1.0.5) finding={}; expected {}".format(
+                base_planned, head_planned, got, expect))
+    if check_planned_is_next(None, rel105, None):
+        failures.append("check_planned_is_next: a head without [unreleased] expected no finding")
+    # The gates manifest's description of this gate discloses the genesis exception layer_a takes before M6
+    # (and M5 and M7), as the module docstring does; read-only, from this checkout's manifest.
+    gates_manifest = Path(__file__).resolve().parents[1] / ".aiqt" / "core" / "gates" / "manifest.toml"
+    try:
+        gate_rows = [row for row in tomllib.loads(gates_manifest.read_text(encoding="utf-8")).get("gate", [])
+                     if isinstance(row, dict) and row.get("script") == "tools/check_version_monotonicity.py"]
+    # ValueError covers TOMLDecodeError and UnicodeDecodeError, and is the leg the python-floor gate
+    # requires; RecursionError (a RuntimeError) is raised on a deeply nested document.
+    except (OSError, tomllib.TOMLDecodeError, ValueError, RecursionError, MemoryError) as exc:
+        gate_rows = []
+        failures.append("gates manifest: cannot read {} ({})".format(gates_manifest, exc))
+    # The artifact-checksums gate's residue agrees with that gate's docstring: R2 does not close B2, B1, B2
+    # and M2 stay open, and the planned PR-2 layer is not said to close B1 and B2 already.
+    try:
+        checksum_rows = [row for row in tomllib.loads(gates_manifest.read_text(encoding="utf-8")).get("gate", [])
+                         if isinstance(row, dict) and row.get("script") == "tools/check_artifact_checksums.py"]
+    except (OSError, tomllib.TOMLDecodeError, ValueError, RecursionError, MemoryError):
+        checksum_rows = []  # the read failure is already a finding above
+    checksum_residue = checksum_rows[0].get("residue") if len(checksum_rows) == 1 else None
+    if gate_rows and (not isinstance(checksum_residue, str)
+                      or "B1, B2 and M2 stay open at every version" not in checksum_residue
+                      or "the LA-2 PR-2 arming layer closes B1/B2" in checksum_residue
+                      or "closing B2 for those archives only" in checksum_residue
+                      or "hashes only the LATEST" in checksum_residue):
+        failures.append("gates manifest: the artifact-checksums residue must say B1, B2 and M2 stay open at "
+                        "every version, never that R2 or the planned PR-2 layer closes B2 already")
+    residue = gate_rows[0].get("residue") if len(gate_rows) == 1 else None
+    if not isinstance(residue, str) or ("On a genesis base" not in residue
+                                        or "returns NOT APPLICABLE before M5, M6 and M7" not in residue):
+        failures.append("gates manifest: the version-monotonicity residue must say that on a genesis base the "
+                        "changelog-history layer returns NOT APPLICABLE before M5, M6 and M7")
+    # ... and says what check_planned_is_next does beside an appended release: an [unreleased] version
+    # is judged against it only when the change opens it or changes its version.
+    if not isinstance(residue, str) or ("only when the change opens it or changes its version" not in residue
+                                        or "carries [unreleased] is judged against the appended" in residue):
+        failures.append("gates manifest: the version-monotonicity residue must say that beside an appended "
+                        "release an [unreleased] version is judged only when the change opens it or changes "
+                        "its version")
+    # The cut tracker (TODO.md, REL-111-PUBLISH) lands RELEASING.md steps 1 to 5 as one pull request, but
+    # RELEASING.md does not say so: step 5 lands steps 3, 4 and 5 as one pull request, and step 1 names a
+    # freeze pull request of its own. The premise for one pull request: from 1.1.2 on the artifact-checksum
+    # gate's forward ratchet refuses a tree carrying the appended release without its digests, so a step 1
+    # pull request alone cannot merge on green. The premise is pinned through that gate's own
+    # check_ratchet. RELEASING.md's grouping is left to the maintainer, with the shared runbook pull request.
+    try:
+        import check_artifact_checksums as _checksums_rows  # noqa: PLC0415  read-only, for the premise
+    except ImportError as exc:
+        failures.append("check_artifact_checksums: cannot import it for the steps 1 to 5 premise ({})".format(exc))
+    else:
+        ratchet_rows = _checksums_rows.check_ratchet(
+            [{"version": "1.1.1", "artifacts": {"site/downloads/aiqt-skill-1.1.1.zip": "sha256:" + "a" * 64}},
+             {"version": "1.1.2", "artifacts": None}])
+        if len(ratchet_rows) != 1 or "1.1.2" not in ratchet_rows[0]:
+            failures.append("check_artifact_checksums.check_ratchet: a release appended after an armed one "
+                            "without its artifacts table expected one R1 finding naming it (got {!r})".format(
+                                ratchet_rows))
+    # The skill's latest alias is a hand edit of the freeze: RELEASING.md step 2 says the freeze adds the
+    # line and step 3 says the plugin builder keeps every line outside its generated block byte for byte
+    # (the builder keeps the line's text, refuses a carriage return and writes the block last); step 3
+    # gives no instruction to write it. No tool writes it, so the checksum gate no longer credits gen_skill
+    # with it, cites step 2 for
+    # adding it (never step 3 or step 1 as the step that writes it) and accepts its absence.
+    checksums_py = Path(__file__).resolve().parent / "check_artifact_checksums.py"
+    try:
+        checksums_text = " ".join(checksums_py.read_text(encoding="utf-8").split())
+    except (OSError, ValueError, MemoryError) as exc:
+        checksums_text = ""
+        failures.append("check_artifact_checksums.py: cannot read {} ({})".format(checksums_py, exc))
+    if checksums_text and ("1.1.1 freeze (gen_skill)" in checksums_text
+                           or "neither gen_skill nor this gate's writer writes it" not in checksums_text
+                           or "added in the freeze by hand (RELEASING.md step 2 says the freeze adds it"
+                              not in checksums_text
+                           or "by hand in the freeze (RELEASING.md step 3; neither gen_skill" in checksums_text
+                           or "(RELEASING.md step 1; neither gen_skill" in checksums_text
+                           or "its absence is not a finding" not in checksums_text):
+        failures.append("check_artifact_checksums.py: L2 must say the skill alias line is added by hand in the "
+                        "freeze, citing RELEASING.md step 2 (not step 3 or step 1 as the step that writes it), "
+                        "not by gen_skill, and that its absence is not a finding")
+    # The push leg of CI also judges the whole push from the event's before OID to the tip, beside the
+    # HEAD^ leg, in the Version monotonicity step of the workflow (two endpoints: an earlier commit's kept
+    # change is judged inside the net change, in the tip's context); the pull-request leg compares the
+    # test merge with its first parent HEAD^1 (git case R2c), never the target branch fetched at job time.
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "quality.yml"
+    try:
+        workflow_text = workflow.read_text(encoding="utf-8")
+    except (OSError, ValueError, MemoryError) as exc:
+        workflow_text = ""
+        failures.append("quality.yml: cannot read {} ({})".format(workflow, exc))
+    step_at = workflow_text.find("      - name: Version monotonicity\n")
+    step_end = workflow_text.find("      - name: ", step_at + 1)
+    step_text = workflow_text[step_at:step_end] if 0 <= step_at < step_end else ""
+    # The step's two runs rely on errexit: without it a failing first run would be masked by the second
+    # (or by the trailing if on a pull request), so the set line is pinned with them. The whole run block
+    # is pinned line for line, so a run masked on its own line (`|| true` appended, say) fails this row
+    # as well as the CI-parity gate.
+    step_run = (
+        "        run: |\n"
+        "          set -euo pipefail\n"
+        '          if [ "$EVENT_NAME" = "pull_request" ]; then\n'
+        '            python3 -I -B tools/check_version_monotonicity.py --base "HEAD^1"\n'
+        '          elif git rev-parse --verify --quiet "HEAD^" >/dev/null; then\n'
+        '            python3 -I -B tools/check_version_monotonicity.py --base "HEAD^"\n'
+        "          else\n"
+        "            python3 -I -B tools/check_version_monotonicity.py\n"
+        "          fi\n"
+        '          if [ "$EVENT_NAME" = "push" ]; then\n'
+        '            if [ -n "${PUSH_BEFORE//0/}" ]; then\n'
+        '              python3 -I -B tools/check_version_monotonicity.py --base "$PUSH_BEFORE"\n'
+        "            fi\n"
+        "          fi\n"
+        "\n")
+    if workflow_text and not all(part in step_text for part in (
+            "PUSH_BEFORE: ${{ github.event.before }}\n" + step_run,)):
+        failures.append("quality.yml: the Version monotonicity step must run the gate on a pull request with "
+                        "--base \"HEAD^1\" and also on a push with --base \"$PUSH_BEFORE\" beside --base "
+                        "\"HEAD^\", its run block exactly as pinned here (set -euo pipefail, no run masked)")
+    # The comments describing those legs say what they compare and no more: the before-OID run compares
+    # two endpoints (it does not judge each commit of a push against its own parent), and the pull-request
+    # leg names HEAD^1; the module docstring and the CI-parity entries say the same.
+    parity_text = ""
+    try:
+        parity_text = " ".join((Path(__file__).resolve().parent / "check_ci_parity.py").read_text(
+            encoding="utf-8").split())
+    except (OSError, ValueError, MemoryError) as exc:
+        failures.append("check_ci_parity.py: cannot read it ({})".format(exc))
+    # The workflow side reads only the comment block between the self-test step and the gate step, its
+    # comment markers dropped so a phrase that wraps across comment lines still matches.
+    comment_at = workflow_text.find("      - name: Version monotonicity self-test\n")
+    workflow_flat = " ".join(word for word in workflow_text[comment_at:step_at].split() if word != "#") \
+        if 0 <= comment_at < step_at else ""
+    if workflow_text and not workflow_flat:
+        failures.append("quality.yml: the Version monotonicity comment block was not found")
+    module_flat = " ".join((__doc__ or "").split())
+    for where, flat in (("quality.yml", workflow_flat), ("check_ci_parity.py", parity_text),
+                        ("check_version_monotonicity.py docstring", module_flat)):
+        if flat and ("whose change the tip keeps is judged too" in flat
+                     or "is judged through the tip that keeps its change" in flat
+                     or "compares those two endpoints only" not in flat
+                     or "first parent HEAD^1" not in flat):
+            failures.append("{}: the Version monotonicity legs must be described as comparing two endpoints "
+                            "only, never as judging each commit of a push, and the pull-request leg as "
+                            "comparing with the test merge's first parent HEAD^1".format(where))
+    # Each push comparison's coverage is described separately: the HEAD^ run judges the tip's own change
+    # (so it sees an undo the tip itself makes), the before-OID run the net change (where a change undone
+    # within the push leaves nothing), and only an undo by a later non-tip commit escapes both runs. The
+    # old wording said every undone change escaped both runs.
+    for where, flat in (("quality.yml", workflow_flat), ("check_version_monotonicity.py docstring", module_flat),
+                        ("check_ci_parity.py", parity_text)):
+        wanted = ["The HEAD^ run judges the tip's own change only",
+                  "When the tip itself undoes it, the HEAD^ run judges the undo itself as the tip's own change",
+                  "when a later non-tip commit undoes it, neither run sees the change"] \
+            if where != "check_ci_parity.py" else ["the run judges the tip's own change only",
+                                                   "a later commit undoes leaves no net change there"]
+        if flat and ("a later commit of the same push undoes is judged by neither run" in flat
+                     or not all(phrase in flat for phrase in wanted)):
+            failures.append("{}: the push legs' coverage must be described per comparison (the HEAD^ run "
+                            "judges the tip's own change, an undo by the tip included; the before-OID run "
+                            "the net change; only an undo by a later non-tip commit escapes both), never as "
+                            "every undone change escaping both runs".format(where))
+    # The CI-parity reason for the HEAD^ leg states the workflow's branch condition: an event other than a
+    # pull request whose HEAD^ resolves (a pull request always takes the HEAD^1 branch), never "no
+    # pull-request target ref is available". The bare leg runs whenever HEAD^ does not resolve: on a root
+    # HEAD, and also on a shallow or broken-parent history, where the gate fails closed (quality.yml's
+    # comment on the Version monotonicity step), so the reason names both, not a root HEAD alone.
+    if parity_text and ("when no pull-request target ref is available" in parity_text
+                        or "On every event but a pull request" not in parity_text
+                        or "when that revision resolves" not in parity_text
+                        or "(a root HEAD, or a shallow or broken-parent history)" not in parity_text):
+        failures.append("check_ci_parity.py: the HEAD^ leg's reason must state the workflow's branch condition "
+                        "(an event other than a pull request, when HEAD^ resolves), never the absence of a "
+                        "pull-request target ref, and must say the bare leg runs on a root HEAD or a shallow "
+                        "or broken-parent history")
+    # The tracker agrees with the relabel order the gate enforces (git case R13): the declaration row no
+    # longer calls the relabel a failing choice or lands the fold apart from it, and the publish row does
+    # the relabel.
+    todo_md = Path(__file__).resolve().parents[1] / "TODO.md"
+    try:
+        todo_rows = {line.split("|")[1].strip(): line for line in todo_md.read_text(encoding="utf-8").splitlines()
+                     if line.startswith("| REL-111-")}
+    except (OSError, ValueError, MemoryError) as exc:
+        todo_rows = {}
+        failures.append("TODO.md: cannot read {} ({})".format(todo_md, exc))
+    declare_row = todo_rows.get("REL-111-DECLARE", "")
+    publish_row = todo_rows.get("REL-111-PUBLISH", "")
+    if ("fails the append-only history check" in declare_row or "never under this row" not in declare_row
+            or "relabel every `[[born]]` row of .aiqt/core/id-history.toml from 1.1.0 to 1.1.1" not in publish_row):
+        failures.append("TODO.md: REL-111-DECLARE must leave the fold and the relabel to the freeze pull "
+                        "request and REL-111-PUBLISH must relabel every [[born]] row from 1.1.0 to 1.1.1")
+    # ... the attestation row comes before the tag-key row and the tag key waits for it (post-tag refuses
+    # changelog.toml in the attestation delta), and the publish row names the four 1.1.1 release files and
+    # the two .md condensations, not the 1.0.5 pair or .txt files.
+    todo_ids = [row_id for row_id in todo_rows]
+    tagkey_row = todo_rows.get("REL-111-TAG-KEY", "")
+    if todo_rows and ("REL-111-ATTEST" not in todo_ids or "REL-111-TAG-KEY" not in todo_ids
+                      or todo_ids.index("REL-111-ATTEST") > todo_ids.index("REL-111-TAG-KEY")
+                      or "only after REL-111-ATTEST has merged" not in tagkey_row
+                      or "site/downloads/aiqt-plugin-1.1.1.zip" not in publish_row
+                      or "site/downloads/aiqt-hooks-plugin-1.1.1.zip" not in publish_row
+                      or "site/downloads/aiqt-instructions-8k.md" not in publish_row
+                      or "the same two as 1.0.5" in publish_row or "-8k.txt" in publish_row):
+        failures.append("TODO.md: REL-111-ATTEST must precede REL-111-TAG-KEY, which waits for it, and "
+                        "REL-111-PUBLISH must name the four 1.1.1 release files and the .md condensations")
+    if workflow_text and "an earlier commit adding a [[tombstone]] or [[successor]] row" not in workflow_text:
+        failures.append("quality.yml: the Version monotonicity comment must name the tombstone or successor "
+                        "row case beside the changelog digest")
+    # The tracker: the pre-tag row names what it relies on, not a row that does not exist, and the
+    # declaration row names no page the site does not have and leaves the 1.0.5 text to the freeze.
+    qa_row = todo_rows.get("REL-111-QA-PRETAG", "")
+    tag_row = todo_rows.get("REL-111-TAG", "")
+    if todo_rows and ("waits on the row that prepares it" in qa_row
+                      or ".aiqt/release/first-pin-demonstration.toml" not in qa_row
+                      or any(page in declare_row for page in ("site/disclosure.html", "site/roadmap.html",
+                                                              "site/install.html", "site/index.html:145"))
+                      or "under REL-111-PUBLISH, never under this row" not in declare_row
+                      or "exempts it only as its pinned tag object and commit" not in tag_row
+                      or "four files: changelog.toml, .aiqt/manifest.toml, .aiqt/release/root.txt and "
+                         ".aiqt/release/announce-snippet.txt" not in tagkey_row):
+        failures.append("TODO.md: REL-111-QA-PRETAG must name the first-pin demonstration it relies on, not "
+                        "a row that does not exist; REL-111-DECLARE must name no missing page and leave the "
+                        "1.0.5 text to REL-111-PUBLISH; REL-111-TAG must state the pinned v1.0.5 exemption; "
+                        "REL-111-TAG-KEY must name its four files")
+    # The tracker states the evidence page's artefact line naming the four 1.1.1 files, and the first-pin
+    # demonstration as tracked already, not committed by the freeze. RELEASING.md steps 1 and 4 do not yet
+    # state the artefact line, and steps 1 and 5b name the demonstration only as the file the step 5b
+    # evidence references, committed before the freeze, not by its path; the rows say so, and the runbook
+    # item covers the rest.
+    if todo_rows and ("the artefact line, which names the two 1.0.5 files and must name the four 1.1.1 files"
+                      not in publish_row
+                      or "commit the first-pin demonstration" in publish_row
+                      or "which REL-111-PUBLISH commits in the freeze pull request" in qa_row):
+        failures.append("TODO.md: REL-111-PUBLISH must name the evidence page's artefact line and keep the "
+                        "tracked first-pin demonstration current; REL-111-QA-PRETAG must not say the freeze "
+                        "commits it")
+    # The tracker ends with the development reopen M7 requires once the tag key has landed (RELEASING
+    # step 8), after the tag-key row and last, and the umbrella row counts it among the cut's steps.
+    reopen_row = todo_rows.get("REL-111-REOPEN", "")
+    umbrella_rows = [line for line in todo_md.read_text(encoding="utf-8").splitlines()
+                     if line.startswith("| REL-1 |")] if todo_rows else []
+    if todo_rows and ("REL-111-REOPEN" not in todo_ids or todo_ids[-1] != "REL-111-REOPEN"
+                      or "only after REL-111-TAG-KEY has merged" not in reopen_row
+                      or "RELEASING.md step 8" not in reopen_row or "(M7)" not in reopen_row
+                      or "step 7, last" in todo_rows.get("REL-111-ANNOUNCE", "")
+                      or len(umbrella_rows) != 1 or "in eight steps" not in umbrella_rows[0]):
+        failures.append("TODO.md: REL-111-REOPEN must be the last cut row, wait for REL-111-TAG-KEY, name "
+                        "RELEASING.md step 8 and M7, REL-111-ANNOUNCE must not call itself last, and REL-1 "
+                        "must count eight steps")
+    # The reopen row states the M6 bound as next_versions computes it after 1.1.1, never a looser "any
+    # bare version above 1.1.1" that a version M6 refuses (1.1.3) would satisfy.
+    reopen_next = next_versions("1.1.1")
+    reopen_bound = "{}, {} or {}".format(*reopen_next)
+    if todo_rows and (reopen_bound not in reopen_row or "(M6)" not in reopen_row
+                      or "a bare version above 1.1.1" in reopen_row):
+        failures.append("TODO.md: REL-111-REOPEN must state the M6 bound after 1.1.1 ({}, naming M6), never "
+                        "only 'a bare version above 1.1.1'".format(reopen_bound))
+    # The tracker cites a RELEASING.md step only for what that step says: step 5b gives neither the QA
+    # object's shape nor the evidence keys, step 6a names no merge-tool mode, step 7 names no channel (the
+    # Integrity model does), and no step lands steps 1 to 5 as one pull request.
+    attest_row = todo_rows.get("REL-111-ATTEST", "")
+    announce_row = todo_rows.get("REL-111-ANNOUNCE", "")
+    if todo_rows and ("in the exact shape RELEASING.md step 5b gives" in qa_row
+                      or "in the keys RELEASING.md step 5b lists" in qa_row
+                      or "RELEASING.md step 6a lists the conditions" in attest_row
+                      or "the docstring of tools/merge_pr.py lists the conditions" not in attest_row
+                      or "one pull request (RELEASING.md steps 1 to 5)" in publish_row
+                      or "(RELEASING.md step 7)" in announce_row
+                      or "Integrity model at the top of RELEASING.md" not in announce_row):
+        failures.append("TODO.md: the cut rows must not cite RELEASING.md step 5b for the QA shape or the "
+                        "evidence keys, step 6a for the merge tool's conditions, step 7 for the independent "
+                        "channel, or steps 1 to 5 as one pull request")
+    # ... nor step 1 for the relabel, the first-pin demonstration's path or the evidence page edits beside
+    # the Skill sentence, nor step 6 for the v1.0.5 exemption: at this branch RELEASING.md does not state
+    # those, so each row says the step does not yet state it and that the runbook item covers it.
+    if todo_rows and ("(REL-111-PUBLISH, RELEASING.md step 1), never under this row" in declare_row
+                      or "but does not yet name the relabel, and the runbook item covers it" not in declare_row
+                      or "under REL-111-PUBLISH (RELEASING.md step 1), and on" in qa_row
+                      or "it does not yet name this path, and the runbook item covers it" not in qa_row
+                      or "1.1.1.\" (RELEASING.md step 1, version bump checklist) (H, M)" in publish_row
+                      or "RELEASING.md does not yet state the evidence page's release heading, Version line, "
+                         "test-status text or artefact line edits" not in publish_row
+                      or "RELEASING.md step 6 states the exemption" in tag_row
+                      or "RELEASING.md step 6 does not yet state the exemption" not in tag_row):
+        failures.append("TODO.md: the cut rows must not cite RELEASING.md step 1 for the relabel, the first-pin "
+                        "demonstration's path or the evidence page edits, or step 6 for the v1.0.5 exemption; "
+                        "each row must say the step does not yet state it")
+    # The workflow comment states the same push constraint and the empty before OID.
+    if workflow_text and ("a push that carries an earlier commit changing changelog.toml" not in workflow_text
+                          or "an empty before OID skips it too" not in workflow_text):
+        failures.append("quality.yml: the Version monotonicity comment must state the multi-commit push "
+                        "constraint on the relabel and that an empty before OID skips the second run")
+    # The clauses gate no longer credits the manifest leg with catching a mis-dated [[born]] row, and
+    # says what does; the checksum gate's completeness sentence is limited to releases below 1.1.1; the
+    # plugin builder sends the maintainer to step 3 to record the digests, and cites step 2 (never step 3
+    # or step 1 as the step that writes it) for the hand edit that adds the skill's latest alias line.
+    for rel_doc, wanted_doc, refused_doc in (
+            ("check_clauses.py", "no gate catches a [[born]] row mis-dated",
+             "the cross-history and manifest legs cover it at the release gate"),
+            ("check_artifact_checksums.py", "below PACKAGING_FIRST_VERSION the gate does not verify the "
+             "recorded set is complete", "actually records; the gate does not verify the recorded set"),
+            ("build_plugin_release.py", "[release.artifacts] (RELEASING.md step 3)",
+             "[release.artifacts] (RELEASING.md step 2)"),
+            ("build_plugin_release.py", "in site/_redirects by hand (RELEASING.md step 2 says the freeze adds it "
+             "and step 3 says this tool keeps it byte for byte; no tool writes that line)",
+             "in site/_redirects by hand (RELEASING.md step 1;"),
+            ("build_plugin_release.py", "in site/_redirects by hand (RELEASING.md step 2 says the freeze adds it",
+             "in site/_redirects by hand (RELEASING.md step 3;"),
+            # A rerun keeps an archive's recorded bytes but replaces the file (write_set), and R2 compares
+            # retained archive bytes with the current record only, so it does not close B2.
+            ("build_plugin_release.py", "a rerun keeps the recorded bytes but replaces the file itself",
+             "written at the cut and never rebuilt after it"),
+            ("check_artifact_checksums.py", "R2 does not close B2", "R2 closes B2"),
+            ("check_artifact_checksums.py", "no check here compares a recorded digest with the value an "
+             "earlier revision recorded", "only the latest artifacts-carrying release is hashed,"),
+            # The overview agrees with those residuals: the ARMED summary names R2's hashing of retained
+            # plugin archives, limited as earlier_plugin_archives limits it (an earlier armed release below
+            # PACKAGING_FIRST_VERSION is skipped), the RESIDUALS header does not call every residual closed
+            # at arming, and the planned PR-2 layer is not said to close B1 and B2 already.
+            ("check_artifact_checksums.py", "from PACKAGING_FIRST_VERSION on, R2 also hashes the retained plugin "
+             "archives of each earlier armed release that is itself at or above PACKAGING_FIRST_VERSION",
+             "Only the LATEST artifacts-carrying release is hashed"),
+            ("check_artifact_checksums.py", "from PACKAGING_FIRST_VERSION on, R2 also hashes the retained plugin "
+             "archives of each earlier armed release that is itself at or above PACKAGING_FIRST_VERSION",
+             "R2 also hashes each earlier armed release's retained plugin archives"),
+            ("check_artifact_checksums.py", "which of them arming closes, and which stay open in this gate after "
+             "it arms", "closed when the gate arms, tracked as"),
+            ("check_artifact_checksums.py", "would close them; until it exists they stay open, armed or not",
+             "closes B1/B2 before the gate arms"),
+            # L2 qualifies step 3's "byte for byte": the builder keeps the alias line's text, normalizes only a
+            # missing final line feed, refuses a carriage return (redirects_text) and writes the generated block
+            # last (render_redirects).
+            ("check_artifact_checksums.py", "the builder in fact keeps that line's text, normalizes only a missing "
+             "final line feed, refuses a carriage return anywhere in the file (exit 2) and writes the generated "
+             "block last", "step 3 says the builder keeps it byte for byte;"),
+            # The QA attestation object schema in check_release_build.py's docstring states what
+            # validate_qa_obj and success_findings enforce: finished-signal the boolean true (never "truthy"),
+            # the exact family set once each, timestamps-utc a non-empty list of integers, and no extra keys
+            # at either level.
+            ("check_release_build.py", "finished-signal, which must be the boolean true",
+             "finished-signal (truthy)"),
+            ("check_release_build.py", "The family names are exactly the set FAMILIES (claude, codex, gemini), "
+             "each once", "an array of [[family]] tables, each with name,"),
+            ("check_release_build.py", "timestamps-utc, a non-empty list of integer UTC epoch seconds",
+             "timestamps-utc (a list of UTC epoch seconds)"),
+            ("check_release_build.py", "a TOML table with exactly two top-level keys, candidate-sha",
+             "a TOML object carrying candidate-sha and an array"),
+            ("check_release_build.py", "Each [[family]] table carries exactly the FAMILY_KEYS, no more and no "
+             "fewer", "finished-signal (truthy)")):
+        try:
+            doc_text = " ".join((Path(__file__).resolve().parent / rel_doc).read_text(
+                encoding="utf-8").split())
+        except (OSError, ValueError, MemoryError) as exc:
+            failures.append("{}: cannot read it ({})".format(rel_doc, exc))
+            continue
+        if wanted_doc not in doc_text or refused_doc in doc_text:
+            failures.append("{}: expected {!r} and not {!r}".format(rel_doc, wanted_doc, refused_doc))
+    # The command line: --base with --self-test, and a repeated option, are usage refusals (None, exit 2),
+    # never a silently dropped base or a last-wins read; each flip parses.
+    for argv_case, wanted_parse in ((["--base", "x", "--self-test"], None), (["--self-test", "--base", "x"], None),
+                                    (["--base", "a", "--base", "b"], None), (["--self-test", "--self-test"], None),
+                                    (["--base"], None), (["--bogus"], None), (["--base", "--self-test"], None),
+                                    (["--base", "x"], ("x", False)), (["--self-test"], (None, True)),
+                                    ([], (None, False))):
+        with redirect_stderr(io.StringIO()):
+            got_parse = _parse_args(argv_case)
+        if got_parse != wanted_parse:
+            failures.append("_parse_args({!r}): expected {!r} (got {!r})".format(argv_case, wanted_parse, got_parse))
+    # ... and its docstring names each refusal the rows above pin, the "-" value one included.
+    if "a --base value that starts with \"-\"" not in " ".join((_parse_args.__doc__ or "").split()):
+        failures.append("_parse_args: the docstring must name the refusal of a --base value that starts with -")
+    # M7 (reopen after a release, pure): (base [unreleased] or None, base attested versions, head
+    # [unreleased] or None, expect_a_finding), over the base latest release 1.0.5 carrying its tag key.
+    reopen_cases = [
+        (None, {"1.0.5"}, None, True),                  # tagged, attested, frozen, not reopened
+        (None, {"1.0.5"}, {"version": "1.0.6"}, False),  # reopened
+        (None, set(), None, False),                     # tagged, no attestation row: not judged
+        (None, {"1.0.4"}, None, False),                 # an attestation row for another version only
+        ({"version": "1.0.6"}, {"1.0.5"}, None, False),  # base already reopened (M5 judges removal)
+    ]
+    for base_table, attested, head_table, expect in reopen_cases:
+        got = bool(check_reopen_after_release(rel105, base_table, attested, head_table))
+        if got != expect:
+            failures.append("check_reopen_after_release(base [unreleased] {!r}, attested {!r}, head "
+                            "[unreleased] {!r}) finding={}; expected {}".format(
+                                base_table, sorted(attested), head_table, got, expect))
+    if check_reopen_after_release([{"version": "1.0.5"}], None, {"1.0.5"}, None):
+        failures.append("check_reopen_after_release: a base release without its tag key expected no finding")
     # M3 for [unreleased] (pure): an absent table reads None; a malformed one, an authored -dev version
     # and a non-table value included, is GateError, never read as absent.
     if _unreleased_from_data({"release": []}, "base") is not None:
@@ -3343,8 +4209,15 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             def _write_cut(path, text):
                 (path / ".aiqt" / "release-cut.toml").write_text(text, encoding="utf-8")
 
+            def _write_pending(path, text):
+                (path / PENDING_REL).write_text(text, encoding="utf-8")
+
+            # Pending-fix records for the 1.1.1 cut in the release-cut gate's schema.
+            pending_open = 'schema = 1\nrelease = "1.1.1"\n\n[[fix]]\nid = "loose-end"\nstate = "open"\n'
+            pending_done = pending_open.replace('state = "open"', 'state = "done"')
+
             def _relabel_repo(name, base_register=reg_rows, ledger_body="", base_text=base_log,
-                              tag="v1.0.5", base_cut=None):
+                              tag="v1.0.5", base_cut=None, base_pending=None):
                 repo = base_tmp / name
                 _init(repo)
                 _root(repo)
@@ -3353,6 +4226,8 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                 _write_register(repo, base_register)
                 if base_cut is not None:
                     _write_cut(repo, base_cut)
+                if base_pending is not None:
+                    _write_pending(repo, base_pending)
                 _commit(repo, "base: pre-release register")
                 if tag is not None:
                     subprocess.run(["git", "-C", str(repo), "tag", tag, "HEAD"],
@@ -3384,6 +4259,165 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             if _run_quiet(rr1, "origin/main") != 0:
                 failures.append("git case R2b: the relabel in PR mode (--base origin/main) expected "
                                 "exit 0")
+
+            # R2c why CI's pull-request leg passes the test merge's first parent (HEAD^1), never the
+            # target branch fetched at job time, on the pull-request topology itself: HEAD is a two-parent
+            # test merge (first parent the main commit it was made on, second parent the freeze change),
+            # and main then moves on (here a commit that changes changelog.toml). origin/main is no longer
+            # the base the declaration binds, so the same correct cut is refused against it with the
+            # declaration's digest refusal, and passes against HEAD^1 with the relabel status line.
+            rr2c = _relabel_repo("relabel-pr-moved-main")
+            rr2c_base = subprocess.run(["git", "-C", str(rr2c), "rev-parse", "HEAD"],
+                                       check=True, capture_output=True, text=True).stdout.strip()
+            _write(rr2c, head_log)
+            _write_register(rr2c, reg_relabelled)
+            _write_cut(rr2c, _cut_text())
+            _commit(rr2c, "the freeze change, its declaration bound to the base it was tested on")
+            rr2c_head = subprocess.run(["git", "-C", str(rr2c), "rev-parse", "HEAD"],
+                                       check=True, capture_output=True, text=True).stdout.strip()
+            subprocess.run(["git", "-C", str(rr2c), "reset", "-q", "--hard", rr2c_base],
+                           check=True, capture_output=True, text=True)
+            _write(rr2c, base_log + "\n# a later main commit edits the changelog\n")
+            _commit(rr2c, "main moves on after the test merge")
+            rr2c_moved = subprocess.run(["git", "-C", str(rr2c), "rev-parse", "HEAD"],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+            for args in (["checkout", "-q", "--detach", rr2c_base],
+                         ["merge", "-q", "--no-ff", "--no-edit", "-m", "test merge", rr2c_head],
+                         ["update-ref", "refs/remotes/origin/main", rr2c_moved]):
+                subprocess.run(["git", "-C", str(rr2c), *args], check=True, capture_output=True, text=True)
+            rr2c_parents = subprocess.run(["git", "-C", str(rr2c), "rev-list", "--parents", "-n", "1", "HEAD"],
+                                          check=True, capture_output=True, text=True).stdout.split()[1:]
+            if rr2c_parents != [rr2c_base, rr2c_head]:
+                failures.append("git case R2c setup: HEAD must be a two-parent test merge of {} (first parent) "
+                                "and {} (got parents {!r})".format(rr2c_base, rr2c_head, rr2c_parents))
+            rc2c, out2c = _run_capture(rr2c, "HEAD^1")
+            if rc2c != 0 or "relabel 1.1.0 -> 1.1.1 on 2 [[born]] row(s)" not in out2c:
+                failures.append("git case R2c: the relabel against the test merge's first parent (--base "
+                                "HEAD^1) expected exit 0 with the relabel status line (got exit {} and "
+                                "{!r})".format(rc2c, out2c))
+            rc2c, out2c = _run_capture(rr2c, "origin/main")
+            if rc2c != 1 or ("RELABEL NOT GRANTED" not in out2c
+                             or "declaration digest does not match the complete base changelog" not in out2c):
+                failures.append("git case R2c: the relabel against a target branch that moved after the test "
+                                "merge expected exit 1 with the declaration's digest refusal (the premise of "
+                                "the HEAD^1 pull-request leg; got exit {} and {!r})".format(rc2c, out2c))
+
+            # R13 the order this gate requires (RELEASING.md step 1 gives the fold and the declaration but
+            # not the relabel; that runbook gap is left to the maintainer, and the cut tracker's
+            # REL-111-PUBLISH row carries the relabel): the relabel lands IN the change that appends
+            # the release and writes its declaration (R1, R2a). Reversed, the cut lands first with the
+            # rows still at the never-released version (that change alone passes: no row changed),
+            # and the relabel that follows is refused for good with the plain append-only findings,
+            # because the head changelog no longer appends a release; the unit call names that
+            # reason. This row fails if the window ever reads the reversed order as allowed.
+            rr13 = _relabel_repo("relabel-after-cut")
+            _write(rr13, head_log)
+            _write_cut(rr13, _cut_text())
+            _commit(rr13, "append 1.1.1 with its declaration, born rows not relabelled")
+            if _run_quiet(rr13, "HEAD^") != 0:
+                failures.append("git case R13 setup: the cut without the relabel expected exit 0")
+            rr13_cut = subprocess.run(["git", "-C", str(rr13), "rev-parse", "HEAD"],
+                                      check=True, capture_output=True, text=True).stdout.strip()
+            _write_register(rr13, reg_relabelled)
+            _commit(rr13, "relabel the born rows after the cut landed")
+            rc13, out13 = _run_capture(rr13, "HEAD^")
+            if (rc13 != 1 or "FAIL: 2 version-monotonicity finding(s)" not in out13
+                    or "an existing row was edited or reordered" not in out13
+                    or "one-time pre-release born-release relabel" in out13):
+                failures.append("git case R13: a relabel landed after the cut expected exit 1 with the "
+                                "plain append-only findings, one per row (got exit {}, stdout "
+                                "{!r})".format(rc13, out13))
+            head13 = [{"version": "1.0.5", "tag": "v1.0.5"}, {"version": "1.1.1", "tag": None}]
+            reason13 = _relabel_window_reason(rr13, rr13_cut, head13, "1.1.0", "1.1.1")
+            if reason13 is None or "does not append a new release" not in reason13:
+                failures.append("unit case R13: a relabel after the cut must be refused because the head "
+                                "changelog no longer appends a release (got {!r})".format(reason13))
+
+            # R16 the relabel stays reachable. The relabel moves every base
+            # [[born]] row from ONE shared version, so on a base where one row records another
+            # version it is never granted (unit: the shape reads None), and no later change can
+            # repair that base. So before the first recorded release, with every base [[born]] row
+            # at the never-released 1.1.0, a change that appends a [[born]] row at another version
+            # (a: 1.1.1, the version being cut; b: 1.2.0) is refused fail-closed (exit 2, naming the
+            # row and the shared version). Controls, each exit 0: a row appended at 1.1.0; a row at
+            # 1.1.1 appended beside the granted relabel itself (the relabel line still names the 2
+            # base rows); a row at 1.1.1 appended when the shared base version 1.0.5 is a recorded
+            # release; and the same append once the base ledger records a row (the window is over).
+            def _with_born(text, version):
+                return text.replace("[[tombstone]]", '[[born]]\nid = "aaa3"\nborn-release = "{}"\n\n'
+                                    "[[tombstone]]".format(version), 1)
+
+            mixed16 = tomllib.loads(_with_born(reg_rows, "1.1.1"))
+            if _born_relabel_shape(mixed16, tomllib.loads(_with_born(reg_relabelled, "1.1.1"))) is not None:
+                failures.append("unit case R16: a base with one [[born]] row already at 1.1.1 must never "
+                                "read as a relabel shape (that is the stranding the guard prevents)")
+            for label16, version16 in (("a", "1.1.1"), ("b", "1.2.0")):
+                rr16 = _relabel_repo("born-append-" + label16)
+                _write_register(rr16, _with_born(reg_rows, version16))
+                rc16, out16, err16 = _run_streams(rr16, "HEAD")
+                if (rc16 != 2 or "[[born]] row #3 ('aaa3') is appended with born-release {!r}".format(
+                        version16) not in err16 or "records the never-released '1.1.0'" not in err16):
+                    failures.append("git case R16{}: a [[born]] row appended at {} before the first "
+                                    "recorded release, beside base rows all at 1.1.0, expected exit 2 "
+                                    "naming the row and 1.1.0 (got exit {}, stdout {!r}, stderr "
+                                    "{!r})".format(label16, version16, rc16, out16, err16))
+            controls16 = []
+            rc16c = _relabel_repo("born-append-control")
+            _write_register(rc16c, _with_born(reg_rows, "1.1.0"))
+            controls16.append(("a row appended at 1.1.0", rc16c, None))
+            rc16d = _relabel_repo("born-append-beside-relabel")
+            _write(rc16d, head_log)
+            _write_register(rc16d, _with_born(reg_relabelled, "1.1.1"))
+            _write_cut(rc16d, _cut_text())
+            controls16.append(("a row at 1.1.1 beside the granted relabel", rc16d,
+                               "relabel 1.1.0 -> 1.1.1 on 2 [[born]] row(s)"))
+            rc16e = _relabel_repo("born-append-released",
+                                  base_register=reg_rows.replace('"1.1.0"', '"1.0.5"'))
+            _write_register(rc16e, _with_born(reg_rows.replace('"1.1.0"', '"1.0.5"'), "1.1.1"))
+            controls16.append(("a row at 1.1.1 beside base rows at the released 1.0.5", rc16e, None))
+            rc16f = _relabel_repo("born-append-window-over",
+                                  ledger_body='\n[[release]]\nversion = "1.0.0"\ncommit_sha = "aaa"\n')
+            _write_register(rc16f, _with_born(reg_rows, "1.1.1"))
+            controls16.append(("a row at 1.1.1 once the base ledger records a row", rc16f, None))
+            for what16, repo16, line16 in controls16:
+                rc16, out16, err16 = _run_streams(repo16, "HEAD")
+                if rc16 != 0 or (line16 is not None and line16 not in out16):
+                    failures.append("git case R16 control ({}): expected exit 0{} (got exit {}, stdout "
+                                    "{!r}, stderr {!r})".format(
+                                        what16, " with {!r}".format(line16) if line16 else "", rc16,
+                                        out16, err16))
+
+            # R17 the relabel's cut evaluation reads the pending-fix record as the release-cut gate
+            # does. Each case is the R1 relabel plus a record: (a) the head
+            # record lists an open item; (b) the base record lists an open item and the change
+            # removes it; each is refused with the plain append-only findings (exit 1, one per row,
+            # no relabel line). (c) A head record bound to another release and (d) a malformed head
+            # record are cannot-evaluate (exit 2). The control, every item done, passes with the
+            # relabel line. Passing no record to the evaluator turns a and b into passes.
+            pending17 = (
+                ("a", pending_open, None, 1, "FAIL: 2 version-monotonicity finding(s)"),
+                ("b", None, pending_open, 1, "FAIL: 2 version-monotonicity finding(s)"),
+                ("c", pending_done.replace('release = "1.1.1"', 'release = "1.2.0"'), None, 2,
+                 "record is bound to release 1.2.0"),
+                ("d", pending_done.replace("schema = 1", "schema = 2"), None, 2, "unsupported schema"),
+                ("control", pending_done, None, 0, "relabel 1.1.0 -> 1.1.1 on 2 [[born]] row(s)"))
+            for label17, head17, base17, want17, text17 in pending17:
+                rr17 = _relabel_repo("relabel-pending-" + label17, base_pending=base17)
+                _write(rr17, head_log)
+                _write_register(rr17, reg_relabelled)
+                _write_cut(rr17, _cut_text())
+                if head17 is None:
+                    (rr17 / PENDING_REL).unlink()
+                else:
+                    _write_pending(rr17, head17)
+                rc17, out17, err17 = _run_streams(rr17, "HEAD")
+                refused17 = want17 == 1 and ("an existing row was edited or reordered" not in out17
+                                             or "one-time pre-release born-release relabel" in out17)
+                if rc17 != want17 or text17 not in out17 + err17 or refused17:
+                    failures.append("git case R17{}: the relabel with pending-fix record {!r} at head "
+                                    "and {!r} at base expected exit {} with {!r} (got exit {}, stdout "
+                                    "{!r}, stderr {!r})".format(label17, head17, base17, want17, text17,
+                                                                rc17, out17, err17))
 
             # R3 the window has ENDED at base: the base ledger records a row, so the identical relabel
             # fails (exit 1, the plain append-only findings).
@@ -3527,9 +4561,11 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                 failures.append("git case R12d: relabel WITHOUT a release-cut declaration expected "
                                 "exit 1 (the declaration is required)")
             cut12.write_text(_cut_text(digest="0" * 64), encoding="utf-8")
-            if _run_quiet(rr12, "HEAD") != 1:
+            rc12e, out12e, err12e = _run_streams(rr12, "HEAD")
+            if rc12e != 1 or "declaration digest does not match" not in out12e + err12e:
                 failures.append("git case R12e: relabel under a declaration whose digest is not the "
-                                "complete base changelog's expected exit 1")
+                                "complete base changelog's expected exit 1 naming the digest mismatch (got exit "
+                                "{}; stdout {!r})".format(rc12e, out12e[-400:]))
             cut12.write_text(_cut_text(operation="initialize", previous="", digest="absent"),
                              encoding="utf-8")
             if _run_quiet(rr12, "HEAD") != 1:
@@ -3538,7 +4574,7 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             # R12f (unit level) the rule that refuses the initialize-shaped declaration is the
             # evaluator's digest comparison (the absent digest that shape requires can never match a
             # present base), asserted here so the R12 comment stays honest about which rule is
-            # reached; run() keeps the plain findings, so only the direct call can name the reason.
+            # reached; run() keeps the plain findings and adds this reason to them (R12e pins that).
             rr12_sha = subprocess.run(["git", "-C", str(rr12), "rev-parse", "HEAD"],
                                       check=True, capture_output=True, text=True).stdout.strip()
             head12 = [{"version": "1.0.5", "tag": "v1.0.5"}, {"version": "1.1.1", "tag": None}]
@@ -3644,7 +4680,8 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                 failures.append("git case R16: relabel beside a removed born row expected exit 1")
 
             # R17 the relabel beside APPENDED born rows passes: appended [[born]] rows were never
-            # covered by the prefix and stay deliberately allowed in the same transition.
+            # covered by the prefix and stay allowed in the same transition at the new version (R38
+            # refuses the same append at a third version).
             rr17 = _relabel_repo("relabel-with-append")
             _write(rr17, head_log)
             _write_register(rr17, reg_relabelled + '\n[[born]]\nid = "aaa3"\n'
@@ -3665,6 +4702,102 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             if _run_quiet(rr17b, "HEAD") != 1:
                 failures.append("git case R17b: relabel beside an appended born row at the old "
                                 "(never-released) version expected exit 1")
+
+            # R38 an appended [[born]] row at a THIRD version beside the relabel is refused too: the
+            # freeze records every identifier's first release as the version being cut, so a row
+            # appended in that change naming another release (1.2.0 here) would be locked in with a
+            # wrong first release. Exit 1 with the plain append-only findings and no relabel line;
+            # the shape reads None. R17, the same append at the new version 1.1.1, is the control.
+            reg38 = reg_relabelled + '\n[[born]]\nid = "aaa3"\nborn-release = "1.2.0"\n'
+            if _born_relabel_shape(tomllib.loads(reg_rows), tomllib.loads(reg38)) is not None:
+                failures.append("unit case R38: a relabel beside a row appended at 1.2.0 must not read as "
+                                "a relabel shape")
+            rr38 = _relabel_repo("relabel-append-at-third")
+            _write(rr38, head_log)
+            _write_register(rr38, reg38)
+            _write_cut(rr38, _cut_text())
+            rc38, out38 = _run_capture(rr38, "HEAD")
+            if (rc38 != 1 or "an existing row was edited or reordered" not in out38
+                    or "one-time pre-release born-release relabel" in out38):
+                failures.append("git case R38: relabel beside a born row appended at 1.2.0 expected exit 1 "
+                                "with the plain append-only findings (got exit {}, stdout {!r})".format(
+                                    rc38, out38))
+
+            # R39 the push constraint the workflow comment and RELEASING.md step 5 state: a push that
+            # carries a commit changing changelog.toml before the cut commit is judged twice. The run
+            # against the cut's parent (HEAD^) grants the relabel; the run against the tip before the
+            # push refuses it (exit 1), because the declaration binds the changelog digest of the
+            # cut's parent. This row fails if the two baselines ever start to agree on such a push
+            # without the documentation changing with them.
+            rr39 = _relabel_repo("relabel-multi-commit-push")
+            rr39_before = subprocess.run(["git", "-C", str(rr39), "rev-parse", "HEAD"],
+                                         check=True, capture_output=True, text=True).stdout.strip()
+            prep39 = base_log + "# prepared before the cut\n"
+            _write(rr39, prep39)
+            _commit(rr39, "prepare the changelog")
+            _write(rr39, head_log)
+            _write_register(rr39, reg_relabelled)
+            _write_cut(rr39, _cut_text(base_text=prep39))
+            _commit(rr39, "cut 1.1.1 and relabel")
+            rc39a, out39a = _run_capture(rr39, "HEAD^")
+            rc39b, out39b = _run_capture(rr39, rr39_before)
+            if (rc39a != 0 or "one-time pre-release born-release relabel" not in out39a
+                    or rc39b != 1 or "one-time pre-release born-release relabel" in out39b):
+                failures.append("git case R39: on a two-commit push the HEAD^ run expected exit 0 with the "
+                                "relabel line and the before-tip run exit 1 without it (got {} and {}; "
+                                "stdout {!r} and {!r})".format(rc39a, rc39b, out39a, out39b))
+            # R39b the same constraint with the base changelog bytes unchanged: an earlier commit of the
+            # push appends a [[tombstone]] row, so against the tip before the push the relabel's sections
+            # differ from the base's and the run refuses (exit 1), while the HEAD^ run grants it. This row
+            # fails if the digest were the only base-dependent relabel condition, as the documentation
+            # said before it named this case.
+            tomb39 = '[[tombstone]]\nid = "zzz8"\nretired-release = "1.0.0"\n'
+            rr39t = _relabel_repo("relabel-multi-commit-push-tombstone")
+            rr39t_before = subprocess.run(["git", "-C", str(rr39t), "rev-parse", "HEAD"],
+                                          check=True, capture_output=True, text=True).stdout.strip()
+            _write_register(rr39t, reg_rows + "\n" + tomb39)
+            _commit(rr39t, "retire an id")
+            _write(rr39t, head_log)
+            _write_register(rr39t, (reg_rows + "\n" + tomb39).replace('born-release = "1.1.0"',
+                                                                      'born-release = "1.1.1"'))
+            _write_cut(rr39t, _cut_text())
+            _commit(rr39t, "cut 1.1.1 and relabel")
+            rc39c, out39c = _run_capture(rr39t, "HEAD^")
+            rc39d, out39d = _run_capture(rr39t, rr39t_before)
+            if (rc39c != 0 or "one-time pre-release born-release relabel" not in out39c
+                    or rc39d != 1 or "one-time pre-release born-release relabel" in out39d):
+                failures.append("git case R39b: on a two-commit push whose first commit appends a tombstone "
+                                "row the HEAD^ run expected exit 0 with the relabel line and the before-tip run "
+                                "exit 1 without it (got {} and {}; stdout {!r} and {!r})".format(
+                                    rc39c, rc39d, out39c, out39d))
+
+            # R40 a base [[born]] row whose born-release is an array (unhashable), an integer or absent,
+            # beside an appended row, is malformed input (GateError, exit 2), never an uncaught TypeError
+            # and never a pass; the flip, a string base value with the row appended at it, is no refusal.
+            for what40, row40 in (("an array", {"id": "aaa1", "born-release": ["1.1.0"]}),
+                                  ("an integer", {"id": "aaa1", "born-release": 110}),
+                                  ("absent", {"id": "aaa1"})):
+                base40 = [row40]
+                head40 = base40 + [{"id": "aaa2", "born-release": "1.1.0"}]
+                try:
+                    _precut_born_refusal(None, None, base40, head40, None)
+                    failures.append("unit case R40: a base born-release {} expected GateError (got "
+                                    "none)".format(what40))
+                except GateError as exc:
+                    if "has a born-release that is not a string" not in str(exc):
+                        failures.append("unit case R40 ({}): GateError without the finding ({})".format(
+                            what40, exc))
+                except Exception as exc:  # a TypeError or any other escape is this row's failure
+                    failures.append("unit case R40: a base born-release {} escaped as {!r}".format(what40, exc))
+            base40 = [{"id": "aaa1", "born-release": "1.1.0"}]
+            try:
+                got40 = _precut_born_refusal(None, None, base40, base40 + [{"id": "aaa2", "born-release": "1.1.0"}],
+                                             None)
+            except Exception as exc:  # the flip must not raise either
+                got40 = exc
+            if got40 is not None:
+                failures.append("unit case R40 (flip): a string base born-release with the row appended at it "
+                                "expected no refusal (got {!r})".format(got40))
 
             # R18 an UNTAGGED pre-release base is refused: with no recorded changelog tag the base
             # changelog stays rewritable under the layer_a genesis exemption, so the one-time
@@ -4062,12 +5195,12 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
 
             # R36 each head input a run accesses is read AT MOST ONCE, at its first access, through
             # the shared no-follow reader, and every later check uses the captured bytes. An
-            # unwatched in-window relabel run (which reaches all four inputs) first records the
+            # unwatched in-window relabel run (which reaches all five inputs) first records the
             # expected outcome (exit 0 with the relabel PASS line). A watched run of the same
             # repository then goes through a spy on this module's working_blob binding that records
             # each read and, as soon as an input's bytes are captured, overwrites that file in place
             # with bytes no parser accepts (an invalid UTF-8 byte, then an unclosed TOML table
-            # header). The four inputs' device and inode identities are taken before the watched
+            # header). The five inputs' device and inode identities are taken before the watched
             # run starts, and for its whole length, except while the shared reader itself runs,
             # six calls are wrapped: builtins.open, io.open, os.open, os.stat, os.lstat and
             # os.access. Each call made through one of those six names whose target resolves (by
@@ -4075,7 +5208,7 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             # yet, before the call runs, whatever it then returns or raises. Path.open,
             # read_bytes and read_text reach io.open, and Path.stat, exists and is_file,
             # os.path.exists and os.path.isfile reach os.stat, so those are recorded too. The
-            # reads must be exactly the four inputs, once each, in first-access order, no access
+            # reads must be exactly the five inputs, once each, in first-access order, no access
             # outside the reader may be recorded, and the run must print exactly what the
             # unwatched run printed. A loader that bypasses the reader changes the reads. An
             # access through a wrapped call before the capture (an existence check ahead of the
@@ -4094,11 +5227,14 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             _write(rr36, head_log)
             _write_register(rr36, reg_relabelled)
             _write_cut(rr36, _cut_text())
+            # A pending-fix record with every item done, so the fifth head input is present and
+            # watched like the other four.
+            _write_pending(rr36, pending_done)
             control36 = _run_streams(rr36, "HEAD")
             if control36[0] != 0 or "relabel 1.1.0 -> 1.1.1 on 2 [[born]] row(s)" not in control36[1]:
                 failures.append("git case R36 control: the unwatched relabel run expected exit 0 and "
                                 "the relabel PASS line (got exit {})".format(control36[0]))
-            want36 = ["changelog.toml", RELEASES_REL, IDHISTORY_REL, RELEASE_CUT_REL]
+            want36 = ["changelog.toml", RELEASES_REL, IDHISTORY_REL, RELEASE_CUT_REL, PENDING_REL]
             originals36 = {rel: (rr36 / rel).read_bytes() for rel in want36}
             unparseable36 = b"\xff[[unclosed\n"
             real_reader36 = globals().get("working_blob")
@@ -4290,7 +5426,7 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             # R37 a read that runs out of memory is fail-closed (exit 2) naming the input, as a parse
             # that runs out of memory is, and never escapes run(): a spy on this module's
             # working_blob binding raises MemoryError for one input of an in-window relabel run
-            # (which reaches all four inputs, as its control shows), each input in turn.
+            # (which reaches all five inputs, as its control shows), each input in turn.
             rr37 = _relabel_repo("relabel-read-memoryerror")
             _write(rr37, head_log)
             _write_register(rr37, reg_relabelled)
@@ -4299,7 +5435,7 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                 failures.append("git case R37 control: the relabel with every head input readable "
                                 "expected exit 0")
             real_reader37 = globals().get("working_blob")
-            for rel37 in ("changelog.toml", RELEASES_REL, IDHISTORY_REL, RELEASE_CUT_REL):
+            for rel37 in ("changelog.toml", RELEASES_REL, IDHISTORY_REL, RELEASE_CUT_REL, PENDING_REL):
 
                 def _exhausted_reader(root, rel, _target=rel37):
                     if rel == _target:
@@ -4396,6 +5532,277 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
             _write(rf8, _changelog_text(["1.0.5", "1.1.5"], tag_on=tags105))
             _f_check("F8 (1.2.0-dev -> appended 1.1.5, a lower fold)", rf8, 1,
                      "the head tree version 1.1.5 is lower than the base tree version 1.2.0-dev", 1)
+            # F9 (M6) opening [unreleased] past the versions that follow 1.0.5 (1.2.0 skips 1.1.0).
+            rf9 = _relabel_repo("unreleased-skip", base_text=log105)
+            _write(rf9, _changelog_text(["1.0.5"], tag_on=tags105, unreleased="1.2.0"))
+            _f_check("F9 (1.0.5 -> [unreleased] 1.2.0, a skip)", rf9, 1,
+                     "the head [unreleased] version 1.2.0 is not one of the versions that immediately "
+                     "follow the head latest release 1.0.5", 1)
+            # F10 (M6) raising [unreleased] more than one step past the release, 1.0.6-dev -> 1.1.1-dev.
+            rf10 = _dev_base("unreleased-over-raise", "1.0.6")
+            _write(rf10, _changelog_text(["1.0.5"], tag_on=tags105, unreleased="1.1.1"))
+            _f_check("F10 (1.0.6-dev -> 1.1.1-dev, an over-raise)", rf10, 1,
+                     "the head [unreleased] version 1.1.1 is not one of the versions that immediately "
+                     "follow the head latest release 1.0.5", 1)
+            # F11 (M6) raising [unreleased] to a larger next version, 1.0.6-dev -> 1.1.0-dev: exit 0.
+            rf11 = _dev_base("unreleased-raise", "1.0.6")
+            _write(rf11, _changelog_text(["1.0.5"], tag_on=tags105, unreleased="1.1.0"))
+            _f_check("F11 (1.0.6-dev -> 1.1.0-dev)", rf11, 0, "tree version 1.0.6-dev -> 1.1.0-dev")
+            # F12 (M7) a tagged release with its attestation row and no [unreleased] at base. A comparison
+            # with no change (the base is HEAD and the working tree is clean) has nothing to judge, so it
+            # passes and names M7 as not judged; F12d is the same clean tree under the default merge base
+            # (origin/main at HEAD, a clean checkout of main between RELEASING steps 6b and 8). F12b (a
+            # tracked edit) and F12c (an untracked file) are changes that do not reopen development, each
+            # a finding, and F13, the same base reopened, passes.
+            attested105 = '\n[[release]]\nversion = "1.0.5"\n'
+            m7_text = "the base latest release 1.0.5 is tagged and attested and carries no [unreleased]"
+            rf12 = _relabel_repo("reopen-no-change", base_text=log105, ledger_body=attested105)
+            _f_check("F12 (tagged and attested 1.0.5, no change)", rf12, 0,
+                     "M7 NOT JUDGED (base HEAD is HEAD")
+            subprocess.run(["git", "-C", str(rf12), "update-ref", "refs/remotes/origin/main", "HEAD"],
+                           check=True, capture_output=True, text=True)
+            rc12d, out12d, err12d = _run_streams(rf12, None)
+            if rc12d != 0 or "M7 NOT JUDGED" not in out12d:
+                failures.append("git case F12d (no change, default merge base at HEAD): expected exit 0 "
+                                "with M7 NOT JUDGED (got exit {}, stdout {!r}, stderr {!r})".format(
+                                    rc12d, out12d, err12d))
+            rf12b = _relabel_repo("reopen-missing", base_text=log105, ledger_body=attested105)
+            _write(rf12b, log105 + "\n# an edit that does not reopen development\n")
+            _f_check("F12b (tagged and attested 1.0.5, a tracked edit, not reopened)", rf12b, 1, m7_text, 1)
+            rf12c = _relabel_repo("reopen-missing-untracked", base_text=log105, ledger_body=attested105)
+            (rf12c / "notes.txt").write_text("not committed\n", encoding="utf-8")
+            _f_check("F12c (tagged and attested 1.0.5, an untracked file, not reopened)", rf12c, 1,
+                     m7_text, 1)
+
+            # F12e to F12l: a change that index flags, excludes, a clean filter or an inherited GIT_
+            # variable would hide from `git status` is still a change, so M7 judges it; a non-UTF-8
+            # path fails closed (exit 2, F12k).
+            def _git_fx(repo, *args):
+                subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                               text=True)
+
+            edit_text = log105 + "\n# an edit that does not reopen development\n"
+            rf12e = _relabel_repo("reopen-skip-worktree", base_text=log105, ledger_body=attested105)
+            _git_fx(rf12e, "update-index", "--skip-worktree", "changelog.toml")
+            _write(rf12e, edit_text)
+            _f_check("F12e (a tracked edit under skip-worktree, not reopened)", rf12e, 1, m7_text, 1)
+            rf12f = _relabel_repo("reopen-assume-unchanged", base_text=log105, ledger_body=attested105)
+            _git_fx(rf12f, "update-index", "--assume-unchanged", "changelog.toml")
+            _write(rf12f, edit_text)
+            _f_check("F12f (a tracked edit under assume-unchanged, not reopened)", rf12f, 1, m7_text, 1)
+            rf12g = _relabel_repo("reopen-info-exclude", base_text=log105, ledger_body=attested105)
+            (rf12g / ".git" / "info").mkdir(parents=True, exist_ok=True)
+            (rf12g / ".git" / "info" / "exclude").write_text("notes.txt\n", encoding="utf-8")
+            (rf12g / "notes.txt").write_text("not committed\n", encoding="utf-8")
+            _f_check("F12g (an untracked file hidden by .git/info/exclude, not reopened)", rf12g, 1,
+                     m7_text, 1)
+            rf12h = _relabel_repo("reopen-self-ignoring", base_text=log105, ledger_body=attested105)
+            (rf12h / "extra").mkdir()
+            (rf12h / "extra" / ".gitignore").write_text("*\n", encoding="utf-8")
+            (rf12h / "extra" / "notes.txt").write_text("not committed\n", encoding="utf-8")
+            _f_check("F12h (an untracked self-ignoring .gitignore, not reopened)", rf12h, 1, m7_text, 1)
+            # F12m and F12n: HEAD's committed .gitignore ignores cache/. An untracked plain file there is
+            # no change (F12n, the disclosed residual: M7 NOT JUDGED); an untracked .gitignore there is
+            # one (F12m): the .gitignore listing applies no exclude rule, so an untracked .gitignore at
+            # any depth, inside an ignored directory too, is a change and M7 judges it.
+            for case12m, slug12m, name12m, rc12m, text12m, count12m in (
+                    ("F12m (an untracked .gitignore in a directory HEAD's .gitignore ignores, not reopened)",
+                     "gitignore", ".gitignore", 1, m7_text, 1),
+                    ("F12n (an untracked file in a directory HEAD's .gitignore ignores, no change)",
+                     "plain", "notes.txt", 0, "M7 NOT JUDGED (base HEAD is HEAD", None)):
+                repo12m = _relabel_repo("reopen-ignored-dir-" + slug12m, base_text=log105,
+                                        ledger_body=attested105)
+                (repo12m / ".gitignore").write_text("cache/\n", encoding="utf-8")
+                _commit(repo12m, "ignore cache/")
+                (repo12m / "cache").mkdir()
+                (repo12m / "cache" / name12m).write_text("*\n", encoding="utf-8")
+                _f_check(case12m, repo12m, rc12m, text12m, count12m)
+            rf12i = _relabel_repo("reopen-clean-filter", base_text=log105, ledger_body=attested105)
+            filter_dir = base_tmp / "reopen-clean-filter-aux"
+            filter_dir.mkdir()
+            (filter_dir / "orig").write_text(log105, encoding="utf-8")
+            marker12i = filter_dir / "filter-ran"
+            (rf12i / ".git" / "info").mkdir(parents=True, exist_ok=True)
+            (rf12i / ".git" / "info" / "attributes").write_text("changelog.toml filter=hide\n",
+                                                                encoding="utf-8")
+            _git_fx(rf12i, "config", "filter.hide.clean",
+                    "touch '{}'; cat '{}'".format(marker12i, filter_dir / "orig"))
+            # A same-size edit: git compares content (through the clean filter) only when the size
+            # matches the index entry, so a size change alone would never reach the filter.
+            same_size = log105.replace('note = "self-test"', 'note = "self-tesT"')
+            if len(same_size) != len(log105) or same_size == log105:
+                failures.append("git case F12i: the same-size edit is not a same-size change")
+            _write(rf12i, same_size)
+            _f_check("F12i (a tracked edit a clean filter maps back to HEAD, not reopened)", rf12i, 1,
+                     m7_text, 1)
+            if marker12i.exists():
+                failures.append("git case F12i: the gate ran the repository's clean filter")
+            for case12, var12 in (("F12j", "GIT_WORK_TREE"), ("F12l", "GIT_INDEX_FILE")):
+                repo12 = _relabel_repo("reopen-inherited-" + var12.lower(), base_text=log105,
+                                       ledger_body=attested105)
+                if var12 == "GIT_WORK_TREE":
+                    # A clean copy of the committed files: `git status` under this work tree is empty.
+                    decoy12 = base_tmp / ("decoy-" + var12.lower())
+                    shutil.copytree(repo12, decoy12, ignore=shutil.ignore_patterns(".git"))
+                    value12 = str(decoy12)
+                else:
+                    # An index copy that marks changelog.toml skip-worktree; the real index does not.
+                    value12 = str(base_tmp / ("alt-index-" + case12))
+                    shutil.copyfile(repo12 / ".git" / "index", value12)
+                    subprocess.run(["git", "-C", str(repo12), "update-index", "--skip-worktree",
+                                    "changelog.toml"], check=True, capture_output=True, text=True,
+                                   env=dict(os.environ, GIT_INDEX_FILE=value12))
+                _write(repo12, edit_text)
+                saved12 = os.environ.get(var12)
+                os.environ[var12] = value12
+                try:
+                    _f_check("{} (an inherited {} that hides the edit, not reopened)".format(case12, var12),
+                             repo12, 1, m7_text, 1)
+                finally:
+                    if saved12 is None:
+                        os.environ.pop(var12, None)
+                    else:
+                        os.environ[var12] = saved12
+            rf12k = _relabel_repo("reopen-non-utf8-path", base_text=log105, ledger_body=attested105)
+            try:
+                with open(os.path.join(os.fsencode(str(rf12k)), b"notes-\xff.txt"), "wb") as fh12k:
+                    fh12k.write(b"not committed\n")
+            except OSError as exc:
+                _not_run(failures, "git case F12k (a non-UTF-8 untracked path)",
+                         "the file system refused the name ({})".format(exc))
+            else:
+                try:
+                    _f_check("F12k (a non-UTF-8 untracked path)", rf12k, 2, "is not UTF-8")
+                except Exception as exc:  # a traceback out of run() is this case's failure, not a crash
+                    failures.append("git case F12k: run() raised {!r} instead of exit 2".format(exc))
+            # F14: HEAD differs from the base on a clean tree. The base
+            # (HEAD^) is tagged and attested with no [unreleased]; HEAD adds an unrelated committed file
+            # and does not reopen, so M7 judges it (the clean tree does not set it aside).
+            rf14 = _relabel_repo("reopen-committed-change", base_text=log105, ledger_body=attested105)
+            (rf14 / "notes.txt").write_text("committed\n", encoding="utf-8")
+            _commit(rf14, "an unrelated change that does not reopen development")
+            rc14, out14, err14 = _run_streams(rf14, "HEAD^")
+            if rc14 != 1 or m7_text not in out14 or "M7 NOT JUDGED" in out14:
+                failures.append("git case F14 (HEAD differs from the base, clean tree, not reopened): "
+                                "expected exit 1 with the M7 finding (got exit {}, stdout {!r}, stderr "
+                                "{!r})".format(rc14, out14, err14))
+            # F15: a base ledger row whose version is malformed fails closed (exit 2)
+            # instead of being dropped from M7's attested set.
+            rf15 = _relabel_repo("reopen-malformed-row", base_text=log105,
+                                 ledger_body='\n[[release]]\nversion = "v1.0.5"\n')
+            _f_check("F15 (a malformed base ledger row version)", rf15, 2,
+                     "row #1 has a missing or malformed version 'v1.0.5'")
+            # F16: the repository's own config sets core.worktree to a clean copy of the committed
+            # files (the env scrub does not touch .git/config), and an untracked file sits in the
+            # checked root. The listings would then read the decoy, so the work-tree comparison
+            # (`rev-parse --show-toplevel` against the root) is the one check that sees the change.
+            rf16 = _relabel_repo("reopen-core-worktree", base_text=log105, ledger_body=attested105)
+            decoy16 = base_tmp / "decoy-core-worktree"
+            shutil.copytree(rf16, decoy16, ignore=shutil.ignore_patterns(".git"))
+            _git_fx(rf16, "config", "core.worktree", str(decoy16))
+            (rf16 / "notes.txt").write_text("not committed\n", encoding="utf-8")
+            rc16, out16, err16 = _run_streams(rf16, "HEAD")
+            if rc16 != 1 or m7_text not in out16 or "is not the checked root" not in out16:
+                failures.append("git case F16 (a repository core.worktree pointing at a clean copy, an "
+                                "untracked file in the root, not reopened): expected exit 1 with the M7 "
+                                "finding and the work-tree reason (got exit {}, stdout {!r}, stderr "
+                                "{!r})".format(rc16, out16, err16))
+            # F17: an owner-execute bit change with no content change is a change: (a) on a head
+            # input (changelog.toml, compared through the captured bytes) and (b) on another tracked
+            # file (README.md, compared through its own no-follow read).
+            for case17, rel17 in (("F17a", "changelog.toml"), ("F17b", "README.md")):
+                repo17 = _relabel_repo("reopen-mode-" + case17.lower(), base_text=log105,
+                                       ledger_body=attested105)
+                os.chmod(repo17 / rel17, 0o755)
+                rc17, out17, err17 = _run_streams(repo17, "HEAD")
+                if (rc17 != 1 or m7_text not in out17
+                        or "the working tree differs from HEAD at {}".format(rel17) not in out17):
+                    failures.append("git case {} ({} chmod 0755, no content change, not reopened): "
+                                    "expected exit 1 with the M7 finding naming {} (got exit {}, stdout "
+                                    "{!r}, stderr {!r})".format(case17, rel17, rel17, rc17, out17, err17))
+            # F19 the probe's two captured-bytes branches. (a) A tracked head input the shared reader finds
+            # absent is named as absent: the release-cut declaration is tracked at HEAD and removed
+            # from the working tree, so the probe reports it "(absent)" from the captured None, never
+            # through a disk read of its own. (b) Unit: a 120000 (symlink) entry whose readlink bytes
+            # hash to its object matches when no bytes were captured, and never matches when the run
+            # captured bytes for that path (the shared reader read a regular file there).
+            rf19 = _relabel_repo("reopen-absent-input", base_text=log105, ledger_body=attested105,
+                                 base_cut=_cut_text())
+            (rf19 / RELEASE_CUT_REL).unlink()
+            rc19, out19, err19 = _run_streams(rf19, "HEAD")
+            if (rc19 != 1 or m7_text not in out19
+                    or "the working tree differs from HEAD at {} (absent)".format(RELEASE_CUT_REL) not in out19):
+                failures.append("git case F19a (a tracked release-cut declaration removed, not reopened): "
+                                "expected exit 1 with the M7 finding naming it absent (got exit {}, stdout "
+                                "{!r}, stderr {!r})".format(rc19, out19, err19))
+            link19 = base_tmp / "symlink-entry"
+            link19.mkdir()
+            os.symlink("target", link19 / "link")
+            oid19 = hashlib.sha1(b"blob 6\0target").hexdigest()
+            if not _worktree_entry_matches(link19, "link", "120000", oid19):
+                failures.append("unit case F19b control: a symlink whose readlink bytes hash to its object "
+                                "expected a match with no captured bytes")
+            if _worktree_entry_matches(link19, "link", "120000", oid19, captured=b"target"):
+                failures.append("unit case F19b: a 120000 entry must never match once the run captured "
+                                "bytes for its path")
+            # F18: the M7 no-change probe judges the head inputs through the run's one _HeadInputs.
+            # The fixture tracks all five inputs (a release-cut declaration and a pending-fix record
+            # included), so the probe
+            # reaches each. (a) Each is read once through the shared reader, in the order the run
+            # first needs it, and is overwritten with unparseable bytes right after its capture: the
+            # outcome stays the unwatched one (exit 0, M7 NOT JUDGED), so no check, the probe
+            # included, read it again. (b) The reader returns, for changelog.toml, bytes that differ
+            # from HEAD's blob while the file on disk keeps HEAD's bytes (a file swapped back between
+            # two reads): the probe must judge the captured bytes and find the change (exit 1), never
+            # a second read of the disk that would set M7 aside.
+            rf18 = _relabel_repo("reopen-read-once", base_text=log105, ledger_body=attested105,
+                                 base_cut=_cut_text(), base_pending=pending_done)
+            control18 = _run_streams(rf18, "HEAD")
+            if control18[0] != 0 or "M7 NOT JUDGED" not in control18[1]:
+                failures.append("git case F18 control: the unwatched no-change run expected exit 0 with "
+                                "M7 NOT JUDGED (got {!r})".format(control18))
+            want18 = ["changelog.toml", IDHISTORY_REL, RELEASES_REL, PENDING_REL, RELEASE_CUT_REL]
+            originals18 = {rel: (rf18 / rel).read_bytes() for rel in want18}
+            real_reader18 = globals().get("working_blob")
+
+            def _watched_run18(mode18):
+                reads18 = []
+
+                def _reader18(root, rel):
+                    reads18.append(rel)
+                    got = real_reader18(root, rel)
+                    if got is not None and mode18 == "overwrite":
+                        (root / rel).write_bytes(b"\xff[[unclosed\n")
+                    if got is not None and mode18 == "differ" and rel == "changelog.toml":
+                        got = got + b"\n# judged bytes that differ from HEAD\n"
+                    return got
+
+                globals()["working_blob"] = _reader18
+                try:
+                    outcome18 = _run_streams(rf18, "HEAD")
+                finally:
+                    globals()["working_blob"] = real_reader18
+                    for rel, data in originals18.items():
+                        (rf18 / rel).write_bytes(data)
+                return reads18, outcome18
+
+            reads18a, outcome18a = _watched_run18("overwrite")
+            if reads18a != want18 or outcome18a != control18:
+                failures.append("git case F18a: the M7 no-change probe expected each head input read once "
+                                "through the shared reader in the order {!r} and the unwatched outcome "
+                                "after each input was overwritten past its capture (got reads {!r}, "
+                                "outcome {!r}, unwatched {!r})".format(want18, reads18a, outcome18a,
+                                                                       control18))
+            reads18b, outcome18b = _watched_run18("differ")
+            if (reads18b != want18 or outcome18b[0] != 1 or m7_text not in outcome18b[1]
+                    or "the working tree differs from HEAD at changelog.toml" not in outcome18b[1]):
+                failures.append("git case F18b: captured changelog bytes that differ from HEAD expected "
+                                "exit 1 with the M7 finding naming changelog.toml, read once (got reads "
+                                "{!r}, outcome {!r})".format(reads18b, outcome18b))
+            rf13 = _relabel_repo("reopen-done", base_text=log105, ledger_body=attested105)
+            _write(rf13, _changelog_text(["1.0.5"], tag_on=tags105, unreleased="1.0.6"))
+            _f_check("F13 (tagged and attested 1.0.5 -> [unreleased] 1.0.6)", rf13, 0,
+                     "tree version 1.0.5 -> 1.0.6{}".format(DEV_SUFFIX))
         finally:
             shutil.rmtree(base_tmp, ignore_errors=True)
 
@@ -4427,7 +5834,8 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
     pass_head = "SELF-TEST PASS:" if _vectors else _NO_VECTORS_PASS_NOTE + ":"
     print("{} prefix identity (M1), no-decrease (M2), tag name/ceiling logic, the "
           "genesis predicate and tag-preservation logic, the _parse fullmatch regression (4e), the "
-          "[unreleased] shape (M3) and tree-version no-decrease (M5) logic, the "
+          "[unreleased] shape (M3), tree-version no-decrease (M5), planned-next-version (M6) and "
+          "reopen-after-release (M7) logic, the "
           "full-row register prefix logic (append/edit/delete/empty/identical), and the git-level "
           "history, tag, release-order/id-history append-only, genesis-exemption, "
           "tag-preservation, one-time born-release relabel, and [unreleased] tree-version and "
@@ -4438,19 +5846,27 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
 
 
 def _parse_args(argv):
+    """(base, self_test) for the argument list, or None (a usage refusal, exit 2) for an unknown argument,
+    --base with no value, a --base value that starts with "-" (an option, such as --self-test, is never
+    taken as the base), a repeated --base or --self-test (never read last-wins), or --base together with
+    --self-test (the usage line's two forms exclude each other; the self-test never reads a base)."""
     base = None
     self_test = False
+    has_base = False
     i = 0
     while i < len(argv):
-        if argv[i] == "--base" and i + 1 < len(argv):
+        if argv[i] == "--base" and i + 1 < len(argv) and not has_base and not argv[i + 1].startswith("-"):
             base = argv[i + 1]
+            has_base = True
             i += 2
-        elif argv[i] == "--self-test":
+        elif argv[i] == "--self-test" and not self_test:
             self_test = True
             i += 1
         else:
-            print("usage: check_version_monotonicity.py [--base REF] | --self-test", file=sys.stderr)
-            return None
+            break
+    if i < len(argv) or (has_base and self_test):
+        print("usage: check_version_monotonicity.py [--base REF] | --self-test", file=sys.stderr)
+        return None
     return (base, self_test)
 
 

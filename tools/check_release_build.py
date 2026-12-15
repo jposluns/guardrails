@@ -18,9 +18,23 @@ qa-store-path (a LOGICAL store path, never a host-absolute path), and attestatio
 UTC epoch seconds, integers). The chronology layer compares these recorded timestamps against the tag's
 tagger date, both inside the anchored chain, so it needs no private-store read.
 
-QA attestation object schema (2.2; also a [VERIFY], defined here and flagged): a TOML object carrying
-candidate-sha and an array of [[family]] tables, each with name, finished-signal (truthy), verdict
-(PASS/clean), unresolved-blockers (0), and timestamps-utc (a list of UTC epoch seconds).
+QA attestation object schema (2.2; also a [VERIFY], defined here and flagged), exactly what
+validate_qa_obj and success_findings enforce: a TOML table with exactly two top-level keys, candidate-sha
+(equal to the expected candidate commit) and family, a non-empty array of [[family]] tables; any other
+top-level key is a finding (validate_qa_obj). The family names are exactly the set FAMILIES (claude, codex,
+gemini), each once. Each [[family]] table carries exactly the FAMILY_KEYS, no more and no fewer: name;
+finished-signal, which must be the boolean true (a truthy non-boolean such as "yes" or 1 is a finding);
+verdict, PASS or clean; unresolved-blockers, the integer 0 (a boolean is a finding); and timestamps-utc, a
+non-empty list of integer UTC epoch seconds, none of them a boolean (success_findings).
+
+DISCLOSED RESIDUAL (maintainer ruling of 2026-12-07): the historical v1.0.5 tag carries no attestation row
+and no QA record, and the release-tag coverage layer exempts it, but only while its ref resolves to the
+pinned tag object id and that object peels to the pinned commit (UNRECORDED_TAG_EXEMPTION); if either
+differs it is refused as before. Every stage that applies the exemption prints a "tag-coverage EXEMPT"
+line. While v1.0.5 is itself the in-flight release (the highest annotated tag, above every row) it is not
+exempted, so the audit and post-tag print no line for it; --pre-tag judges coverage as it will stand once
+the candidate's tag exists, so it checks the pin (and prints the line) before tagging. Every other
+unrecorded annotated tag below the highest is still a finding.
 
 Exit: 0 clean or printed NOT APPLICABLE; 1 a content finding (drift, a failed verdict, a family-set
 mismatch, chronology violation, a lightweight tag, a genesis violation, an ordering gap); 2 an
@@ -83,6 +97,22 @@ FAMILIES = ("claude", "codex", "gemini")
 # per-field validator here, read_genesis, and check_release_delta cannot diverge on the schema (QA #6).
 BUILD_ROW_ANCHOR = ("version", "tag", "tag_object_sha", "commit_sha")
 BUILD_ROW_KEYS = frozenset(BUILD_ROW_ANCHOR + ("qa-sha256", "qa-store-path", "attestation-timestamps"))
+
+# Maintainer ruling of 2026-12-07: the historical v1.0.5 tag has no releases.toml row and none the strict
+# schema accepts can be written for it (1.0.5 went through no QA attestation, RELEASING.md step 6), so the
+# release-tag coverage finding exempts it as a PINNED identity: (tag name, the annotated tag object id its
+# ref must resolve to, the commit that object must peel to). If either id differs the tag is refused as
+# before; no other tag is exempt. release_tag_findings reads this at call time (the self-test swaps in its
+# fixture's ids and a self-test row binds the shipped value to these exact constants).
+V105_TAG = "v1.0.5"
+V105_TAG_OBJECT_SHA = "beb339d709dba3bc8d7648de15614d72b4be29f9"
+V105_COMMIT_SHA = "c5d77b086040228b11afa33e147ee209d5203919"
+UNRECORDED_TAG_EXEMPTION = (V105_TAG, V105_TAG_OBJECT_SHA, V105_COMMIT_SHA)
+# The disclosure each stage prints when the exemption lets the tag through (DISCLOSED RESIDUAL).
+UNRECORDED_TAG_EXEMPTION_NOTE = (
+    "tag-coverage EXEMPT {tag} (maintainer ruling of 2026-12-07: a historical release tag with no "
+    "attestation row, accepted only as tag object {tag_object} peeling to commit {commit}; DISCLOSED "
+    "RESIDUAL: no attestation row or QA record covers this tag)")
 
 
 class GateError(Exception):
@@ -269,12 +299,14 @@ def ordering_findings(versions):
     return findings
 
 
-def _all_release_tags(root):
+def _all_release_tags(root, with_oid=False):
     """EVERY tag named 'v<bare SemVer>' in the repo, mapped to its object kind: {version: (tag, kind)} where
     kind is 'tag' (annotated) or 'commit' (lightweight). Round-5 finding 2: a release tag is enumerated
     regardless of kind, so a LIGHTWEIGHT release tag is neither silently discarded (which hid it from
     dormancy and coverage) nor treated as valid. The `git tag -l` output is decoded under the finding-3
-    strict boundary, so an invalid-UTF-8 ref is cannot-evaluate (exit 2), not a crash."""
+    strict boundary, so an invalid-UTF-8 ref is cannot-evaluate (exit 2), not a crash. With with_oid=True
+    each value is (tag, kind, oid), oid being the immutable object id the ref was resolved to ONCE, the
+    same id the kind was read from (the pinned v1.0.5 exemption compares this id, never a re-read ref)."""
     proc = _git(root, ["tag", "-l", "v*"])
     if proc.returncode != 0:
         raise GateError("cannot list release tags ({})".format(_git_err(proc)))
@@ -306,34 +338,65 @@ def _all_release_tags(root):
             raise GateError("release tag {} does not peel to a commit (its target is a {}; a tree- or "
                             "blob-targeted tag cannot name a release commit); fail-closed".format(
                                 tag, target_kind))
-        out[tag[1:]] = (tag, kind)
+        out[tag[1:]] = (tag, kind, oid) if with_oid else (tag, kind)
     return out
 
 
-def release_tag_findings(root, rows):
+def _is_exempt_unrecorded_tag(root, tag, oid):
+    """True ONLY for the single pinned exemption (UNRECORDED_TAG_EXEMPTION, maintainer ruling of
+    2026-12-07): the tag name is the pinned name, the object id its ref resolved to (once, in
+    _all_release_tags) is EXACTLY the pinned tag object id, and that immutable object peels to EXACTLY the
+    pinned commit. Any one of the three differing is not exempt, so a moved, re-created or forged tag of
+    that name is refused like every other unrecorded tag. A peel failure is cannot-evaluate (GateError)."""
+    pin = UNRECORDED_TAG_EXEMPTION
+    if pin is None:
+        return False
+    pin_tag, pin_tag_object, pin_commit = pin
+    if tag != pin_tag or oid != pin_tag_object:
+        return False
+    return _rev_parse(root, oid + "^{commit}") == pin_commit
+
+
+def release_tag_findings(root, rows, exempted=None, pending=None):
     """2.4 / VER-CORE-SPEC.md:231-235,273 RELEASE-TAG COVERAGE. Over EVERY v<SemVer> tag:
     (a) a LIGHTWEIGHT release tag is disallowed (2.1) and is a finding; (b) EVERY annotated release tag must
     carry an attestation row EXCEPT the single HIGHEST tag overall, which is permitted as the in-flight
     release whose row is appended post-tag (round-6 finding 4: multiple unrecorded annotated tags, or two
     tags with zero rows, previously all passed as in-flight; spec L273 requires row N before release N+1).
     So among the annotated tags, only the maximum may be unrecorded; every OTHER unrecorded annotated tag is
-    a missing-attestation-row finding."""
+    a missing-attestation-row finding, with ONE pinned exception: the historical v1.0.5 tag (maintainer
+    ruling of 2026-12-07; UNRECORDED_TAG_EXEMPTION and _is_exempt_unrecorded_tag), exempt only while its
+    tag object id and its commit both equal the pinned constants. When `exempted` is a list, the disclosure
+    line for each tag the exemption let through is appended to it, for the stage to print.
+
+    `pending` is the parsed version of a release tag that does not exist yet (pre-tag passes its candidate's
+    version). Coverage is then judged as it will stand once that tag exists: the pending version joins the
+    annotated tags when the in-flight release is chosen, so an existing tag the new tag displaces from the
+    in-flight allowance is judged now (pinned exemption check, disclosure or missing-row finding), not only
+    after tagging. Without `pending`, a tag that is the in-flight release is neither exempted nor disclosed."""
     findings = []
-    tags = _all_release_tags(root)
+    tags = _all_release_tags(root, with_oid=True)
     recorded = {_parse(r["version"]) for r in rows if _parse(r["version"]) is not None}
     newest_recorded = max(recorded) if recorded else None
-    annotated = sorted(_parse(v) for v, (_t, kind) in tags.items() if kind == "tag" and _parse(v))
+    annotated = sorted(_parse(v) for v, (_t, kind, _oid) in tags.items() if kind == "tag" and _parse(v))
+    if pending is not None:
+        annotated = sorted(set(annotated) | {pending})
     # The in-flight release is the single highest annotated tag, but ONLY when it sits above the newest
     # recorded row (or there are no rows); otherwise every unrecorded annotated tag is a skipped predecessor.
     inflight = annotated[-1] if annotated and (newest_recorded is None
                                                or annotated[-1] > newest_recorded) else None
-    for ver, (tag, kind) in sorted(tags.items()):
+    for ver, (tag, kind, oid) in sorted(tags.items()):
         t = _parse(ver)
         if kind != "tag":
             findings.append("release tag {} is LIGHTWEIGHT; release tags must be annotated (2.1); a "
                             "lightweight release tag is disallowed".format(tag))
             continue
         if t is not None and t not in recorded and t != inflight:
+            if _is_exempt_unrecorded_tag(root, tag, oid):
+                if exempted is not None:
+                    exempted.append(UNRECORDED_TAG_EXEMPTION_NOTE.format(tag=tag, tag_object=oid,
+                                                                         commit=UNRECORDED_TAG_EXEMPTION[2]))
+                continue
             findings.append("release {} is tagged ({}) but has no attestation row; only the single highest "
                             "release tag may be in-flight, every earlier tagged release must carry its row "
                             "before the next release is accepted (2.4/L273)".format(ver, tag))
@@ -882,6 +945,35 @@ def _validate_tag_row(root, row, prior_rows):
 
 # --- run stages -------------------------------------------------------------------------------------
 
+def _print_exempted(exempted):
+    """Print the DISCLOSED RESIDUAL line for each tag the pinned v1.0.5 exemption let through, so a stage
+    never passes that tag silently (maintainer ruling of 2026-12-07)."""
+    for note in exempted:
+        print("release-build: " + note)
+
+
+# The run stages that judge release-tag coverage; each takes it from _stage_tag_coverage only, which the
+# self-test checks by reading this file's syntax tree.
+TAG_COVERAGE_STAGES = ("run_audit", "run_pre_tag", "run_post_tag")
+
+
+def _stage_tag_coverage(root, rows, pending=None):
+    """release_tag_findings for a run stage: returns its findings and prints the disclosure line for each
+    tag the pinned v1.0.5 exemption let through (_print_exempted). `pending` is passed through (pre-tag
+    gives its candidate's version, so a tag the candidate's tag will displace is judged before tagging).
+
+    What prints the line: this helper, for every tag the exemption lets through. A tag that is the in-flight
+    release (the highest annotated tag above every row, with no pending version above it) is not exempted,
+    so no line is printed for it. What the self-test proves: rows read this helper's stdout and the stdout
+    of run_audit, run_pre_tag and run_post_tag on fixtures where the exemption applies, and a syntax-tree row
+    requires each stage in TAG_COVERAGE_STAGES to call this helper once and never call release_tag_findings
+    by name (an alias is not caught by that row, only by the stdout rows)."""
+    exempted = []
+    findings = release_tag_findings(root, rows, exempted, pending)
+    _print_exempted(exempted)
+    return findings
+
+
 def run_audit(root):
     """Default AUDIT (2.6): validate whatever exists. Dormancy requires ZERO release TAGS AND ZERO rows
     (round-5 finding 2, spec 2.6/L324-329): each layer arms when its first tag OR row exists, so a zero-row
@@ -906,7 +998,7 @@ def run_audit(root):
             return 0
         findings = []
         findings += ordering_findings([r["version"] for r in rows])
-        findings += release_tag_findings(root, rows)  # finding 2: lightweight + missing-row tagged releases
+        findings += _stage_tag_coverage(root, rows)  # lightweight and missing-row tags
         genesis_flags = []
         for i, row in enumerate(rows):
             row_findings, is_genesis = _validate_tag_row(root, row, rows[:i])
@@ -974,7 +1066,14 @@ def run_pre_tag(root, candidate_sha, qa_path, qa_sha256, first_pin, evidence):
         # prior tag in the candidate). Ordering, predecessor completeness, tag resolution, and genesis
         # uniqueness all run over cand_rows.
         findings += ordering_findings([r["version"] for r in cand_rows])
-        findings += release_tag_findings(root, cand_rows)
+        # Coverage as it will stand once the candidate's tag exists (pending): an existing tag that tag
+        # will displace from the in-flight allowance (v1.0.5 over zero rows) has its pin checked and its
+        # disclosure printed now, so a mismatched historical tag is refused before tagging, not after.
+        pending = _parse(cand_manifest["release-version"])
+        if pending is None:
+            raise GateError("candidate {} release-version {!r} does not parse as X.Y.Z".format(
+                MANIFEST_REL, cand_manifest["release-version"]))
+        findings += _stage_tag_coverage(root, cand_rows, pending)
         cand_genesis_flags = []
         for i, row in enumerate(cand_rows):
             row_findings, g = _validate_tag_row(root, row, cand_rows[:i])
@@ -1235,7 +1334,7 @@ def run_post_tag(root, attestation_commit, qa_path):
             raise GateError("--post-tag: the proposed attestation commit {} has no release rows to "
                             "validate".format(commit_oid))
         findings = ordering_findings([r["version"] for r in norm])
-        findings += release_tag_findings(root, norm)  # findings 2/7: lightweight + missing-row
+        findings += _stage_tag_coverage(root, norm)  # lightweight and missing-row tags
         genesis_flags = []
         for i, row in enumerate(norm):
             row_findings, is_genesis = _validate_tag_row(root, row, norm[:i])
@@ -1329,6 +1428,32 @@ def _run_pre_tag_quiet(root, candidate_sha, qa_path, qa_sha256, first_pin, evide
         return run_pre_tag(root, candidate_sha, qa_path, qa_sha256, first_pin, evidence)
 
 
+def _run_post_tag_captured(root, attestation_commit, qa_path):
+    """run_post_tag with its output captured: returns (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = run_post_tag(root, attestation_commit, qa_path)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _with_exemption_pin(pin, run):
+    """Return run() with UNRECORDED_TAG_EXEMPTION swapped to `pin` (a fixture's ids), restoring the shipped
+    pin afterwards, so a stage can be driven over a fixture tag the exemption lets through."""
+    global UNRECORDED_TAG_EXEMPTION
+    shipped = UNRECORDED_TAG_EXEMPTION
+    UNRECORDED_TAG_EXEMPTION = pin
+    try:
+        return run()
+    finally:
+        UNRECORDED_TAG_EXEMPTION = shipped
+
+
+def _disclosure_lines(stdout, tag):
+    """The lines of a stage's stdout that disclose `tag` as let through by the pinned exemption."""
+    want = "release-build: tag-coverage EXEMPT {} ".format(tag)
+    return [ln for ln in stdout.splitlines() if ln.startswith(want)]
+
+
 def _run_pre_tag_captured(root, candidate_sha, qa_path, qa_sha256, first_pin, evidence):
     """run_pre_tag with its output captured: returns (exit code, stdout, stderr), so a case can require
     the finding or refusal it tests rather than an exit code another rule could also produce."""
@@ -1336,6 +1461,159 @@ def _run_pre_tag_captured(root, candidate_sha, qa_path, qa_sha256, first_pin, ev
     with redirect_stdout(out), redirect_stderr(err):
         rc = run_pre_tag(root, candidate_sha, qa_path, qa_sha256, first_pin, evidence)
     return rc, out.getvalue(), err.getvalue()
+
+
+def _unrecorded_tag_exemption_cases(tmp, init, write_records, commit):
+    """Self-test rows for the PINNED v1.0.5 exemption (maintainer ruling of 2026-12-07), built with the
+    self-test's own fixture helpers (init, write_records, commit) in a real repo: annotated v1.0.5 and v1.1.1
+    over zero rows, then an unrecorded annotated v1.0.4. A fixture cannot reproduce the shipped ids, so each
+    row swaps the fixture's ids into UNRECORDED_TAG_EXEMPTION (restored afterwards) and drives the real
+    release_tag_findings and run_audit. Returns the failures (an empty list when every row holds)."""
+    global UNRECORDED_TAG_EXEMPTION
+    failures = []
+    shipped = UNRECORDED_TAG_EXEMPTION
+    if shipped != ("v1.0.5", "beb339d709dba3bc8d7648de15614d72b4be29f9",
+                   "c5d77b086040228b11afa33e147ee209d5203919"):
+        failures.append("v1.0.5 exemption: the shipped pin {!r} is not exactly v1.0.5 at tag object "
+                        "beb339d709dba3bc8d7648de15614d72b4be29f9 and commit "
+                        "c5d77b086040228b11afa33e147ee209d5203919 (ruling of 2026-12-07)".format(shipped))
+    ex = tmp / "v105exempt"
+    init(ex)
+    write_records(ex, "format-version = 1\n")
+    commit(ex, "first tree")
+    (ex / "second.txt").write_text("second\n", encoding="utf-8")
+    commit(ex, "second tree")
+    tag_env = {"GIT_COMMITTER_DATE": "2000-01-01T00:00:00", **_env()}
+
+    def _tag(name, target):
+        subprocess.run(["git", "-C", str(ex), "tag", "-a", name, "-m", name, target],
+                       check=True, capture_output=True, text=True, env=tag_env)
+
+    def _id(ref):
+        return subprocess.run(["git", "-C", str(ex), "rev-parse", ref],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    first, second = _id("HEAD~1"), _id("HEAD")
+    _tag("v1.0.5", second)
+    missing_105 = "release 1.0.5 is tagged (v1.0.5) but has no attestation row"
+    missing_104 = "release 1.0.4 is tagged (v1.0.4) but has no attestation row"
+    # Pre-tag over zero rows while v1.0.5 is the only tag (the 1.1.1 cut before tagging): without a pending
+    # version v1.0.5 is the in-flight release, so no pin check runs. With the candidate's version pending
+    # (as run_pre_tag passes it) the pin IS checked before tagging: a mismatched tag object id is the
+    # missing-row finding and the matching ids are exempt with one disclosure line.
+    t105_only = _id("refs/tags/v1.0.5")
+    for label, pin, wanted in (("matching ids", ("v1.0.5", t105_only, second), None),
+                               ("different tag object id", ("v1.0.5", "0" * 40, second), missing_105),
+                               ("different commit", ("v1.0.5", t105_only, first), missing_105)):
+        exempted = []
+        found = _with_exemption_pin(pin, lambda: release_tag_findings(ex, [], exempted, (1, 1, 1)))
+        if wanted is None:
+            bad = found or len(exempted) != 1 or "tag-coverage EXEMPT v1.0.5" not in exempted[0]
+        else:
+            bad = len(found) != 1 or wanted not in found[0] or exempted
+        if bad:
+            failures.append("v1.0.5 exemption (pre-tag pending 1.1.1, zero rows, {}): expected {}, got {!r} "
+                            "and {!r}".format(label, "no finding and one disclosure" if wanted is None
+                                              else "exactly the finding {!r}".format(wanted), found, exempted))
+    _tag("v1.1.1", second)
+    t105, t111 = _id("refs/tags/v1.0.5"), _id("refs/tags/v1.1.1")
+
+    def _run(pin, rows):
+        global UNRECORDED_TAG_EXEMPTION
+        UNRECORDED_TAG_EXEMPTION = pin
+        try:
+            exempted = []
+            found = release_tag_findings(ex, rows, exempted)
+            return found, exempted, _run_audit_quiet(ex)
+        finally:
+            UNRECORDED_TAG_EXEMPTION = shipped
+
+    def _refused_only(label, found, audit_rc, wanted):
+        if len(found) != 1 or wanted not in found[0] or audit_rc != 1:
+            failures.append("v1.0.5 exemption ({}): expected exactly the finding {!r} and an audit exit 1, "
+                            "got {!r} and exit {}".format(label, wanted, found, audit_rc))
+
+    # Control: with no exemption the tag below v1.1.1 is the existing missing-row refusal.
+    found, _ex, rc = _run(None, [])
+    _refused_only("no exemption", found, rc, missing_105)
+    # v1.0.5 with BOTH its tag object id and its commit equal to the pin passes, disclosed, before and after
+    # the v1.1.1 row exists (the window between the tag and the attestation row, and the attested state).
+    good = ("v1.0.5", t105, second)
+    for rows in ([], [{"version": "1.1.1"}]):
+        found, exempted, _rc = _run(good, rows)
+        if found or len(exempted) != 1 or "tag-coverage EXEMPT v1.0.5" not in exempted[0] \
+                or t105 not in exempted[0]:
+            failures.append("v1.0.5 exemption (both ids match, rows {!r}): expected no finding and one "
+                            "disclosure, got {!r} and {!r}".format(rows, found, exempted))
+    found, _ex, rc = _run(good, [])
+    if found or rc != 0:
+        failures.append("v1.0.5 exemption (both ids match): expected a clean audit exit 0, got {!r} and exit "
+                        "{}".format(found, rc))
+    # Every stage prints the disclosure line for the exempt tag, never passing it silently: the stage
+    # helper prints it (its stdout is read here, for zero rows and for the v1.1.1 row), the audit's own
+    # stdout carries it (read here), run_pre_tag's and run_post_tag's own stdout carry it (read in the
+    # archive-backed genesis-candidate and attestation-commit cases of the self-test), and each stage in
+    # TAG_COVERAGE_STAGES calls that helper once and never calls release_tag_findings by name (read from
+    # this file's syntax tree).
+    disclosure = "release-build: tag-coverage EXEMPT v1.0.5"
+    UNRECORDED_TAG_EXEMPTION = good
+    try:
+        for rows in ([], [{"version": "1.1.1"}]):
+            helper_out = io.StringIO()
+            with redirect_stdout(helper_out):
+                helper_found = _stage_tag_coverage(ex, rows)
+            helper_lines = [ln for ln in helper_out.getvalue().splitlines() if ln.startswith(disclosure)]
+            if helper_found or len(helper_lines) != 1 or t105 not in helper_lines[0]:
+                failures.append("v1.0.5 exemption (stage helper, rows {!r}): expected no finding and exactly one "
+                                "printed line starting {!r} naming {}, got {!r} and {!r}".format(
+                                    rows, disclosure, t105, helper_found, helper_out.getvalue()))
+        audit_out = io.StringIO()
+        with redirect_stdout(audit_out), redirect_stderr(io.StringIO()):
+            audit_rc = run_audit(ex)
+    finally:
+        UNRECORDED_TAG_EXEMPTION = shipped
+    audit_lines = [ln for ln in audit_out.getvalue().splitlines() if ln.startswith(disclosure)]
+    if audit_rc != 0 or len(audit_lines) != 1 or t105 not in audit_lines[0]:
+        failures.append("v1.0.5 exemption (audit stdout): expected exit 0 and exactly one line starting {!r} "
+                        "naming {}, got exit {} and {!r}".format(disclosure, t105, audit_rc, audit_out.getvalue()))
+    import ast  # noqa: PLC0415  read-only, for the stage structure row
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    stage_defs = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    for stage in TAG_COVERAGE_STAGES + ("_stage_tag_coverage",):
+        node = stage_defs.get(stage)
+        called = [c.func.id for c in ast.walk(node) if isinstance(c, ast.Call)
+                  and isinstance(c.func, ast.Name)] if node is not None else []
+        if stage == "_stage_tag_coverage":
+            ok = called.count("release_tag_findings") == 1 and called.count("_print_exempted") == 1
+        else:
+            ok = called.count("_stage_tag_coverage") == 1 and "release_tag_findings" not in called
+        if not ok:
+            failures.append("v1.0.5 exemption (stage structure): {} must {} (calls {!r})".format(
+                stage, "call release_tag_findings and _print_exempted once each"
+                if stage == "_stage_tag_coverage" else
+                "take tag coverage from _stage_tag_coverage once and never call release_tag_findings itself",
+                sorted(set(called))))
+    # A different tag object id (v1.1.1's real tag object) with the right commit is refused.
+    found, _ex, rc = _run(("v1.0.5", t111, second), [])
+    _refused_only("different tag object id", found, rc, missing_105)
+    # The right tag object id with a different commit (the fixture's first commit) is refused.
+    found, _ex, rc = _run(("v1.0.5", t105, first), [])
+    _refused_only("different commit", found, rc, missing_105)
+    # The shipped pin names the real repository's ids, so this fixture's v1.0.5 (other ids) is refused.
+    found, _ex, rc = _run(shipped, [])
+    _refused_only("shipped pin over other ids", found, rc, missing_105)
+    # Another tag with no row stays refused while the exemption lets v1.0.5 through, and the pin's
+    # ids alone never exempt another tag name (v1.0.4's own ids under the v1.0.5 name).
+    _tag("v1.0.4", first)
+    t104 = _id("refs/tags/v1.0.4")
+    found, _ex, rc = _run(good, [])
+    _refused_only("another tag with no row", found, rc, missing_104)
+    found, _ex, rc = _run(("v1.0.5", t104, first), [])
+    if len(found) != 2 or not any(missing_104 in f for f in found) \
+            or not any(missing_105 in f for f in found) or rc != 1:
+        failures.append("v1.0.5 exemption (v1.0.4's ids under the v1.0.5 name): expected both v1.0.4 and "
+                        "v1.0.5 refused and an audit exit 1, got {!r} and exit {}".format(found, rc))
+    return failures
 
 
 # Re-entrancy guard for the finding-2 archive fail-closed regression, which runs self_test_main recursively
@@ -1843,6 +2121,11 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                 failures.append("predecessor completeness: an in-flight tag above the newest row must be "
                                 "allowed (no finding)")
 
+            # (maintainer ruling of 2026-12-07) the PINNED v1.0.5 exemption: both ids matching
+            # passes; a different tag object id, a different commit, the shipped pin over other ids,
+            # another unrecorded tag and another tag's ids under the v1.0.5 name are each refused.
+            failures += _unrecorded_tag_exemption_cases(tmp, _init, _write_records, _commit)
+
             # (findings 5/8) FIRST-PIN EVIDENCE bound to the CANDIDATE's AGENTS.md. Build a candidate tree
             # carrying an AGENTS.md larger than the documented cap and a machine-checkable demonstration; the
             # evidence must bind the recomputed digest and byte count, the documented cap, and a recomputed
@@ -2108,6 +2391,42 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                                                     "refused exit 2 naming {!r}; got {} (stdout: {!r}; "
                                                     "stderr: {!r})".format(dwant, rc, dout.strip()[-300:],
                                                                            derr.strip()[-300:]))
+                                # The pre-tag disclosure, read from run_pre_tag's own stdout: an unrecorded
+                                # annotated v0.0.1 (on the development commit, not the candidate) is the
+                                # only existing tag, its ids swapped into the pinned exemption. Over zero
+                                # rows it would be the in-flight release; pre-tag judges coverage as it
+                                # will stand once the candidate's tag exists, so the exemption applies and
+                                # exactly one disclosure line is printed, the first-pin requirement staying
+                                # the only finding. A pre-tag that drops `pending`, suppresses the helper's
+                                # stdout or bypasses the helper fails here.
+                                xtag = subprocess.run(["git", "-C", str(gcand), "-c", "user.name=t", "-c",
+                                                       "user.email=t@e.invalid", "tag", "-a", "v0.0.1", "-m",
+                                                       "v0.0.1", dsha], capture_output=True,
+                                                      env=_fresh_git_env())
+                                xtobj = subprocess.run(["git", "-C", str(gcand), "rev-parse",
+                                                        "refs/tags/v0.0.1"], capture_output=True,
+                                                       text=True).stdout.strip()
+                                if xtag.returncode != 0 or not xtobj:
+                                    errors.append("the pre-tag disclosure fixture tag v0.0.1 could not be "
+                                                  "created; the case cannot be verified, so the self-test "
+                                                  "is cannot-evaluate (exit 2)")
+                                else:
+                                    rc, xout, xerr = _with_exemption_pin(
+                                        ("v0.0.1", xtobj, dsha),
+                                        lambda: _run_pre_tag_captured(gcand, gsha, str(gqa), gqa_sha, False,
+                                                                      None))
+                                    xlines = _disclosure_lines(xout, "v0.0.1")
+                                    if (rc != 1 or len(xlines) != 1 or xtobj not in xlines[0]
+                                            or "first-pin: --evidence is REQUIRED" not in xout
+                                            or "FAIL: 1 release-build finding(s) [pre-tag]" not in xout):
+                                        failures.append("v1.0.5 exemption (pre-tag stdout): run_pre_tag over "
+                                                        "an exempt v0.0.1 below the candidate must exit 1 "
+                                                        "with the first-pin requirement as its only finding "
+                                                        "and print exactly one line starting "
+                                                        "'release-build: tag-coverage EXEMPT v0.0.1' naming "
+                                                        "{}; got {} (stdout: {!r}; stderr: {!r})".format(
+                                                            xtobj, rc, xout.strip()[-600:],
+                                                            xerr.strip()[-300:]))
                     elif ok:
                         pass  # a fixture-setup failure is already recorded in `failures`
                     else:
@@ -2739,6 +3058,41 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                             if _run_post_tag_quiet(ac, a_oid, str(a_qa)) != 0:
                                 failures.append("post-tag must validate the regenerated attestation-commit "
                                                 "artifacts, exit 0 (round-7 finding 6)")
+                            # The post-tag disclosure, read from run_post_tag's own stdout: an unrecorded
+                            # annotated v0.0.1 below the recorded v1.0.0, its ids swapped into the pinned
+                            # exemption, passes with exactly one disclosure line (exit 0). A post-tag that
+                            # suppresses the helper's stdout or bypasses the helper (an alias of
+                            # release_tag_findings) fails here. The tag is deleted again, so the cases
+                            # below see the fixture unchanged.
+                            ptag = subprocess.run(["git", "-C", str(ac), "tag", "-a", "v0.0.1", "-m", "v0.0.1",
+                                                   a_csha], capture_output=True, env=ge)
+                            ptobj = subprocess.run(["git", "-C", str(ac), "rev-parse", "refs/tags/v0.0.1"],
+                                                   capture_output=True, text=True, env=ge).stdout.strip()
+                            if ptag.returncode != 0 or not ptobj:
+                                errors.append("the post-tag disclosure fixture tag v0.0.1 could not be "
+                                              "created; the case cannot be verified, so the self-test is "
+                                              "cannot-evaluate (exit 2)")
+                            else:
+                                try:
+                                    rc, pout, perr = _with_exemption_pin(
+                                        ("v0.0.1", ptobj, a_csha),
+                                        lambda: _run_post_tag_captured(ac, a_oid, str(a_qa)))
+                                finally:
+                                    pdel = subprocess.run(["git", "-C", str(ac), "tag", "-d", "v0.0.1"],
+                                                          capture_output=True, env=ge)
+                                plines = _disclosure_lines(pout, "v0.0.1")
+                                if rc != 0 or len(plines) != 1 or ptobj not in plines[0]:
+                                    failures.append("v1.0.5 exemption (post-tag stdout): run_post_tag over an "
+                                                    "exempt v0.0.1 below the recorded v1.0.0 must exit 0 "
+                                                    "and print exactly one line starting 'release-build: "
+                                                    "tag-coverage EXEMPT v0.0.1' naming {}; got {} (stdout: "
+                                                    "{!r}; stderr: {!r})".format(ptobj, rc, pout.strip()[-600:],
+                                                                                 perr.strip()[-300:]))
+                                if pdel.returncode != 0:
+                                    errors.append("the post-tag disclosure fixture tag v0.0.1 could not be "
+                                                  "deleted; the later attestation cases would not see the "
+                                                  "fixture unchanged, so the self-test is cannot-evaluate "
+                                                  "(exit 2)")
 
                             # (RELEASING steps 6a/6b) THE RELEASE ORDER. The changelog tag key may land only
                             # AFTER the attestation commit has merged. (i) The old documented order put a
@@ -3123,7 +3477,12 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
               "admits exactly X.Y.Z-dev, strict_manifest refuses -dev by default and admits it only with "
               "development_ok, a zero-row and an armed audit of a -dev working tree are exit 0, while a -dev "
               "tagged, pre-tag candidate or attestation manifest is exit 2 naming the development version, "
-              "and a candidate changelog.toml still carrying [unreleased] is a pre-tag finding) "
+              "and a candidate changelog.toml still carrying [unreleased] is a pre-tag finding); and the "
+              "pinned v1.0.5 exemption cases (both ids matching passes with its disclosure line, printed "
+              "by the stage helper and the audit, and, with a fixture tag in the pin, exactly once on "
+              "run_pre_tag's and run_post_tag's own stdout; every stage takes tag coverage from that helper; a "
+              "different tag object id, a different commit, another unrecorded tag and another tag's ids "
+              "under the v1.0.5 name are each refused) "
               "hold".format(core))
     else:
         print("SELF-TEST PASS (PARTIAL): {}; the git-level cases were SKIPPED (git or a writable temp "

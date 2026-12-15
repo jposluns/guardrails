@@ -1061,25 +1061,53 @@ jobs:
         shell: bash
         run: python3 -I -B tools/check_version_monotonicity.py --self-test
 
-      # The baseline differs by trigger: a pull_request compares against its target branch
-      # (origin/$GITHUB_BASE_REF, the auto-set trusted branch name); every other event (a push, a
-      # workflow_dispatch or a schedule run) probes HEAD^ first and
+      # The baseline differs by trigger: a pull_request checks out the test merge and compares it
+      # with its first parent HEAD^1, the target-branch commit that merge was made on, never with
+      # origin/$GITHUB_BASE_REF as fetched when the job runs (main can have moved on since the test
+      # merge was made, and a release-cut declaration binds the base it was tested on); every other
+      # event (a push, a workflow_dispatch or a schedule run) probes HEAD^ first and
       # passes it as --base when it resolves, otherwise invokes the gate with no --base so the gate's
       # own root detection decides (a genuine root: NOT APPLICABLE; a shallow or broken-parent
       # history: fail-closed). The rev-parse probe is an if-guard, so its nonzero exit on a root
-      # HEAD (no HEAD^, as on a first push) does not abort the step under set -e.
+      # HEAD (no HEAD^, as on a first push) does not abort the step under set -e. The HEAD^ run
+      # judges the tip's own change only. A push is then also judged as one transition from the tip
+      # the branch had before it (the event's before OID) to the pushed tip. That run compares those
+      # two endpoints only: a change an earlier commit of the push made and the tip keeps is judged
+      # inside the push's net change, in the tip's context, never against that commit's own parent;
+      # a change an earlier commit made and a later commit undoes leaves no net change there. When
+      # the tip itself undoes it, the HEAD^ run judges the undo itself as the tip's own change and
+      # can refuse it (an undone release append is a removal M1 refuses outside the genesis
+      # exemption); when a later non-tip commit undoes it, neither run sees the change. A branch
+      # creation (an all-zero before OID) has no before tip, so the before-OID run is skipped,
+      # and an empty before OID skips it too, leaving the HEAD^ run alone. The before OID is not
+      # checked to be an ancestor of HEAD: that rests on the protected branch forbidding force
+      # pushes, a hosting setting that no code here reads or checks; one that does not resolve fails
+      # closed (exit 2). Both
+      # runs must pass. The one-time born-release relabel is granted against the declaration's base, so
+      # a push that carries an earlier commit changing changelog.toml before the cut commit fails the
+      # before-OID run while the HEAD^ run passes. That digest is one example of a relabel condition
+      # read against the comparison base: an earlier commit adding a [[tombstone]] or [[successor]] row
+      # to .aiqt/core/id-history.toml fails the before-OID run too, since the relabel requires those
+      # sections equal to its base. So the freeze pull request lands as one squashed commit, never
+      # pushed beside any earlier commit (RELEASING.md step 5).
       - name: Version monotonicity
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            python3 -I -B tools/check_version_monotonicity.py --base "origin/${GITHUB_BASE_REF}"
+            python3 -I -B tools/check_version_monotonicity.py --base "HEAD^1"
           elif git rev-parse --verify --quiet "HEAD^" >/dev/null; then
             python3 -I -B tools/check_version_monotonicity.py --base "HEAD^"
           else
             python3 -I -B tools/check_version_monotonicity.py
+          fi
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "${PUSH_BEFORE//0/}" ]; then
+              python3 -I -B tools/check_version_monotonicity.py --base "$PUSH_BEFORE"
+            fi
           fi
 
       - name: Branch root self-test

@@ -1193,10 +1193,13 @@ ALLOWLIST = (
     },
     {
         "side": "ci-only",
-        "identity": "tools/check_version_monotonicity.py --base <ref:origin/${GITHUB_BASE_REF}>",
+        "identity": "tools/check_version_monotonicity.py --base HEAD^1",
         "reason": (
-            "CI derives the comparison base from trusted event and repository "
-            "history context; the bare leg runs on both sides."
+            "On a pull_request the CI job checks out the test merge and "
+            "compares it with its first parent HEAD^1, the target-branch "
+            "commit the merge was made on, never the target branch fetched "
+            "when the job runs, which can have moved on. The local runner "
+            "has no test merge; the bare leg runs on both sides."
         ),
         "backlog": "GD-123",
     },
@@ -1204,9 +1207,29 @@ ALLOWLIST = (
         "side": "ci-only",
         "identity": "tools/check_version_monotonicity.py --base HEAD^",
         "reason": (
-            "The CI else-branch uses the history-relative literal base HEAD^ "
-            "when no pull-request target ref is available; there is no local "
-            "--base leg, so this literal form is CI-only by design."
+            "On every event but a pull request (a pull request always takes "
+            "the HEAD^1 branch), the CI step uses the history-relative "
+            "literal base HEAD^ when that revision resolves, and then "
+            "the run judges the tip's own change only. When HEAD^ does not "
+            "resolve (a root HEAD, or a shallow or broken-parent history), "
+            "the step runs the bare leg instead, where the gate's own root "
+            "detection decides. There is no local --base leg, so this "
+            "literal form is CI-only by design."
+        ),
+        "backlog": "GD-123",
+    },
+    {
+        "side": "ci-only",
+        "identity": "tools/check_version_monotonicity.py --base <ref:$PUSH_BEFORE>",
+        "reason": (
+            "A push is also judged as one transition from the event's before "
+            "OID, the tip the branch had before the push, to the pushed tip. "
+            "That run compares those two endpoints only: a change an earlier "
+            "commit of the push made and the tip keeps is judged inside the "
+            "push's net change, in the tip's context, never against that "
+            "commit's own parent; a change an earlier commit made and "
+            "a later commit undoes leaves no net change there. The bare leg "
+            "runs locally."
         ),
         "backlog": "GD-123",
     },

@@ -25,10 +25,13 @@ honesty invariant still runs, because a page must not claim a baseline that does
      records one; a checksum published with no recorded baseline is a finding (exit 1). Today the page
      honestly reads "Checksum: pending", so D1 passes.
 
-ARMED (any release carries `artifacts`), fail-closed once set. Only the LATEST artifacts-carrying release
-is hashed in full against the working tree; of older releases only the retained plugin archives are
-re-hashed (R2 below, on release commits), and no older recorded digest is frozen by this gate (see
-RESIDUALS below):
+ARMED (any release carries `artifacts`), fail-closed once set. The LATEST artifacts-carrying release's
+recorded set is hashed in full against the working tree; from PACKAGING_FIRST_VERSION on, R2 also hashes the
+retained plugin archives of each earlier armed release that is itself at or above PACKAGING_FIRST_VERSION
+(an earlier armed release below it is skipped, even one that records a plugin archive) against the digests
+the current checkout records for them (R2 below, on release commits).
+No other older recorded digest is re-hashed, and no older release's recorded digests are frozen by this
+gate: a rewrite of them across revisions is not caught, except as RESIDUALS B2 below states:
   A1 each artifact key is a repo-relative path under site/downloads/; anything else is malformed (exit 2:
      the gate attests only the published tree).
   A2 each value is exactly sha256: and 64 lowercase hex (a full match, so a trailing newline, which a
@@ -66,26 +69,36 @@ repository marketplace runs on release commits only. Below the threshold the che
      rewrite history): a missing one is exit 2 (a catalog that once named it would point at a dead link),
      changed bytes are exit 1. The standard keeps every versioned plugin zip a catalog has named published;
      the skill zip keeps the latest-only rule of RELEASING.md, so R2 does not cover older skill zips.
-  L1 site/marketplace.json names, for each plugin archive the release records, exactly one archive source
-     whose url is SITE_ORIGIN + /downloads/<archive> and whose sha256 equals the recorded digest; a mismatch
-     or a missing or extra entry is exit 1; an absent or unparseable file is exit 2.
+  L1 site/marketplace.json names, for each plugin archive the release records, exactly one plugin source
+     whose url is SITE_ORIGIN + /downloads/<archive> and whose sha256 equals the recorded digest (L1 reads
+     only url and sha256; build_plugin_release.py --check, T7, requires the "archive" source kind); a mismatch
+     or a missing or extra entry is exit 1; an absent or unparseable file, or a source url that is not a
+     string (a JSON array, object, number or boolean), is exit 2.
   S1 site/downloads/SHA256SUMS lists exactly the versioned files, in sha256sum format sorted by name: the
-     target release's skill zip and plugin archives and every earlier armed release's retained plugin
-     archives, each with its recorded digest. An alias (a plugin's or the skill's aiqt-latest.zip) or an
-     unversioned file (aiqt-instructions.md) is never listed. A mismatch is exit 1; an absent file is exit 2.
+     target release's skill zip and plugin archives and the retained plugin archives R2 hashes (those of
+     each earlier armed release at or above the threshold), each with its recorded digest. An alias (a
+     plugin's or the skill's aiqt-latest.zip) or an unversioned file (aiqt-instructions.md) is never
+     listed. A mismatch is exit 1; an absent file is exit 2.
   L2 site/_redirects carries, for each plugin, /downloads/<plugin>-plugin-latest.zip answering 302 (never 301)
      to /downloads/<plugin>-plugin-<V>.zip of the target release, exactly once; anything else is exit 1. The
-     skill's /downloads/aiqt-latest.zip line is set by hand (RELEASING.md step 3; no tool writes it) and is not
-     required: it is accepted, and when present it must be exactly one line answering 302 to
-     /downloads/aiqt-skill-<V>.zip of the target release (a 301, a second line or a stale target is exit 1).
+     skill's /downloads/aiqt-latest.zip line is added in the freeze by hand (RELEASING.md step 2 says the
+     freeze adds it and step 3 says the builder keeps every line outside its generated block byte for
+     byte; the builder in fact keeps that line's text, normalizes only a missing final line feed, refuses a
+     carriage return anywhere in the file (exit 2) and writes the generated block last, as
+     build_plugin_release.py's redirects_text and render_redirects do; no tool writes it: neither gen_skill
+     nor this gate's writer writes it) and is not required: it is accepted, and when present it must be
+     exactly one line answering 302 to /downloads/aiqt-skill-<V>.zip of the target release (a 301, a second
+     line or a stale target is exit 1); its absence is not a finding.
   P1 each recorded file appears on the evidence page in one <li> as <code>/downloads/<name></code> followed
      by <code>sha256:<64 lowercase hex></code> equal to its recorded digest, matched after HTML comments are
      removed, with the digest bounded by its element (a longer hex run or an uppercase digest does not match);
-     anything else is exit 1. Exactly one pairing per recorded file across all <li> elements, so a previous
-     release's line for the unversioned aiqt-instructions.md left beside the new one is a finding (RELEASING.md
-     step 4 replaces the list rather than appending to it). It reads the recorded files' pairings only: several
-     pairs in one <li>, a pair for a file the release does not record (an earlier release's plugin archive) and
-     where the items sit on the page are not judged; RELEASING.md step 4 leaves those to the maintainer.
+     anything else is exit 1. Exactly one pairing per recorded file across all <li> elements: a second
+     pairing for a recorded file name, such as a previous release's line for the unversioned
+     aiqt-instructions.md left beside the new one, is a finding. It reads the recorded files' pairings only:
+     several pairs in one <li>, a pair for a file the release does not record (an earlier release's plugin
+     archive, for example) and where the items sit on the page are not judged, and a pass does not show
+     that stale lines were removed; RELEASING.md step 4 replaces the list rather than appending to it, so
+     the page lists the target release's files only, and leaves those to the maintainer.
   P2 (on release commits and between releases) the evidence page names the target release, after HTML
      comments are removed: exactly one <h2> heading
      reading Release <V>, and exactly one Version field (<b ...>Version:</b>) whose value starts with <V>
@@ -95,6 +108,13 @@ repository marketplace runs on release commits only. Below the threshold the che
      exit 1, so the target's checksums never sit under an earlier release's heading. It reads these two only;
      the rest of the page (the artifact description included) is RELEASING.md step 4's to update.
   B4 a recorded path whose real path (symlinks resolved) leaves site/downloads/ is exit 2, at every version.
+
+Completeness. On a release commit a change to the bytes of a recorded artifact fails this gate until the
+release protocol runs again with new digests (between releases see RELEASE COMMITS ONLY below). That holds
+only for the artifacts a release records; below PACKAGING_FIRST_VERSION the gate does not verify the
+recorded set is complete (see RESIDUALS B3), so a post-freeze change to an artifact the release omitted is
+not caught here. From that version on C1 refuses a missing or extra path, so the recorded set is the
+complete one.
 
 RELEASE COMMITS ONLY (maintainer ruling of 2026-12-07, 'Check only at release cuts'). Once armed, the gate
 attests the recorded artifacts on release commits only. A tree is a release commit when changelog.toml has
@@ -121,32 +141,40 @@ checks report no finding; a run with a finding prints the findings and no banner
 between releases is listed under
 RESIDUALS as X1 to X5 and the between-releases P1 residual.
 
-RESIDUALS (this dormant gate, over trusted in-repo release records; closed when the gate arms, tracked as
-the LA-2 PR-2 cross-history layer):
+RESIDUALS (this gate, over trusted in-repo release records; which of them arming closes, and which stay
+open in this gate after it arms, is stated after the list):
   B1 disarm: editing the armed release's OWN [release.artifacts] table out (and resetting evidence.html)
      returns the gate to dormant / exit 0. R1 catches a later release dropping the table, not the armed
      release disarming itself.
   B2 older-release rewrite: only the latest artifacts-carrying release is hashed in full (at or above
      PACKAGING_FIRST_VERSION a release commit also rehashes by R2 the plugin archives the record retains, at
-     the paths and digests it now names), and the monotonicity gate's identity key is version-only, so
+     the paths and digests it now names, for each earlier armed release that is itself at or above
+     PACKAGING_FIRST_VERSION), and the monotonicity gate's identity key is version-only, so
      rewriting an OLDER release's recorded digests goes uncaught, except that on such a release commit R2
      catches a digest-only edit to a retained plugin archive's entry; an edit to both that archive's bytes
-     and its recorded digest is not caught.
+     and its recorded digest is not caught: no check here compares a recorded digest with the value an
+     earlier revision recorded.
   M1 evidence-comment: the D1/A5 evidence scan matches raw page text, so a digest inside an HTML comment
      can satisfy A5 while the visible page still reads pending.
   M2 bare-hex: D1 keys on the `sha256:` prefix, so a bare 64-hex digest with no prefix is not matched.
-  B3 set-completeness: only the artifacts a release RECORDS are hashed, and one recorded path under
-     site/downloads/ satisfies the gate; the gate does not know the full published set, so a release that
-     records an incomplete set (or only an unrelated file) leaves an omitted, changed artifact unattested.
-     Recording the complete set is the release protocol's responsibility, not this gate's.
+  B3 set-completeness, below PACKAGING_FIRST_VERSION only: only the artifacts a release RECORDS are
+     hashed, and one recorded path under site/downloads/ satisfies the gate; the gate does not know the
+     full published set, so a release before that version that records an incomplete set (or only an
+     unrelated file) leaves an omitted, changed artifact unattested, and recording the complete set is the
+     release protocol's responsibility there. From PACKAGING_FIRST_VERSION on C1 refuses a missing or extra
+     recorded path (exit 1), so an omitted file is a finding, though no recorded bytes exist to hash for it.
   B4 symlink: A1's path check is lexical (a prefix and path-parts test) while hashing follows symlinks;
-     the containment check closes this: a recorded path whose real path (symlinks resolved) leaves
-     site/downloads/ is exit 2, in both states and at every version.
+     the containment check closes this: check_containment resolves each recorded path (target and retained
+     archives) before hashing, and a recorded path whose real path (symlinks resolved) leaves
+     site/downloads/ is exit 2, in both states and at every version, but a symlink that stays inside it is
+     hashed through. The portability gate rejects committed symlinks.
   M3 evidence-token: the D1/A5 digest match is a lowercase substring test, neither case-insensitive nor
      token-bounded, so an uppercase digest evades D1 and a digest that is a substring of a longer hex run
      satisfies A5; A5 also tests presence, not adjacency to the correct artifact filename.
-The PR-2 arming layer (a cross-history check: a release armed at BASE must be armed at HEAD, and a shipped
-release's artifacts table byte-identical base-to-head), when it lands, closes B1/B2; until then they stay open.
+B1 and B2 need a cross-history check this gate does not have: the planned LA-2 PR-2 arming layer (a
+release armed at BASE must be armed at HEAD, and a shipped release's artifacts table byte-identical
+base-to-head) would close them; until it exists they stay open, armed or not (that layer,
+when it lands, closes B1/B2).
 For an armed target release at or above PACKAGING_FIRST_VERSION: on release commits C1 closes B3 against the
 repository marketplace roster; between releases C1 compares the record only with the plugin set its own
 archive paths name (C3 refusing an empty roster or a name the builder refuses), so a plugin archive added to
@@ -155,12 +183,14 @@ releases; the next release commit compares only its own new record with the live
 roster of this record is never compared with a live roster, and that commit cannot recover the record's
 earlier roster or establish that the record is historically authentic (X5, B2); it does check by R2 the
 plugin archives this record retains, at the paths and digests the record now names. On release commits P1 closes M1 and M3, including adjacency to the correct
-filename, and R2 closes B2 for the retained plugin archives only (older recorded digests of the skill zip
-and the instruction file are still not re-hashed). Between releases P1 still ignores HTML comments and
+filename; R2 does not close B2: it compares each retained plugin archive's bytes with the digest the
+current checkout records for it, so it catches an archive changed under an unchanged record, not a
+rewrite of an older release's recorded digest across revisions (with the archive rewritten to match), and
+the older recorded digests of the skill zip and the instruction file are not re-hashed at all. Between releases P1 still ignores HTML comments and
 requires one pairing per recorded file with a bounded 64 lowercase hex value; only the equality of that
 value with the recorded digest goes away, so M1 and M3 reopen for that equality only, and R2 checks only
-presence. B4 is closed at every version and in both states by the real-path check. B1 and M2 stay
-open (M2: D1 still keys on the sha256: prefix). Below the threshold B3, M1 and M3 stay as described above.
+presence. B4 is closed at every version and in both states by the real-path check. B1, B2 and M2 stay
+open in this gate (M2: D1 still keys on the sha256: prefix). Below the threshold B3, M1 and M3 stay as described above.
 Between releases (RELEASE COMMITS ONLY above):
   X1 this gate compares no recorded file's bytes and no rendered digest (catalogue, sums, evidence page) with
      the record, so between releases a published digest can differ from the files on main until the next
@@ -677,8 +707,8 @@ _PLUGIN_ALIAS_RE = re.compile(r"/downloads/(\S+)-plugin-latest\.zip", re.ASCII)
 
 def check_latest_alias(root, version, plugins, stale=False):
     """L2. Each plugin's latest alias answers 302 to the target release's archive, exactly once. The skill's
-    alias (set by hand, RELEASING.md step 3) is accepted; when present it must answer 302 to the target's skill
-    archive, exactly once, in every state and under the Q3 (b) waiver too (X4). stale (between releases) makes a
+    alias (set by hand in the freeze, RELEASING.md step 2) is accepted; when present it must answer 302 to the
+    target's skill archive, exactly once, in every state and under the Q3 (b) waiver too (X4). stale (between releases) makes a
     plugin latest alias row for a plugin the record does not name a finding (L3)."""
     try:
         lines = (root / REDIRECTS_PATH).read_text(encoding="utf-8").split("\n")
@@ -1067,7 +1097,10 @@ def _packaging_vectors(base_tmp, failures):
         if mutate is not None:
             mutate(files, specs[-1][1], specs)
         root = _pkg_write(base_tmp / ("pkg-" + label), files, specs, unreleased)
-        rc, out = _run_capture(root)
+        try:
+            rc, out = _run_capture(root)
+        except Exception as exc:  # an escape from run() (a traceback, exit 1 at the command) is this vector's failure
+            rc, out = "an uncaught {}".format(type(exc).__name__), str(exc)
         if (rc != want_rc or (tag and "({})".format(tag) not in out) or (status and status not in out)
                 or (not_status and not_status in out)):
             failures.append("packaging {}: expected exit {}{}{} (got exit {}: {})".format(
@@ -1160,6 +1193,17 @@ def _packaging_vectors(base_tmp, failures):
     vector("L1-catalog-digest-differs", 1, "L1", edit(CATALOG_PATH, hexes[a_zip], "0" * 64))
     vector("L1-catalog-missing", 2, "L1", lambda files, table, specs: files.update({CATALOG_PATH: None}))
 
+    # A source url that is a JSON array or object is malformed input (exit 2, named), never a lookup key
+    # that ends the run with a traceback (exit 1).
+    def catalog_url_typed(url):
+        def apply(files, table, specs):
+            doc = json.loads(files[CATALOG_PATH].decode("utf-8"))
+            doc["plugins"].append({"name": "extra", "source": {"source": "archive", "url": url, "sha256": "0" * 64}})
+            files[CATALOG_PATH] = json.dumps(doc).encode()
+        return apply
+    vector("L1-catalog-url-array", 2, "L1", catalog_url_typed(["https://aiqt.ai/downloads/x.zip"]))
+    vector("L1-catalog-url-object", 2, "L1", catalog_url_typed({"href": "https://aiqt.ai/downloads/x.zip"}))
+
     def sums_extra(name):
         def apply(files, table, specs):
             files[SUMS_PATH] += "{}  {}\n".format("1" * 64, name).encode()
@@ -1180,8 +1224,8 @@ def _packaging_vectors(base_tmp, failures):
     vector("L2-alias-missing", 1, "L2", edit(REDIRECTS_PATH, "/downloads/{} /downloads/{} 302\n".format(
         build_plugin_release.latest_name("aiqt"), plugin_archive("aiqt", v)), ""))
 
-    # The skill latest alias (set by hand, RELEASING.md step 3; the fixture carries one good line): accepted as the
-    # fixture has it, answering 302 to the target's aiqt-skill-<V>.zip, and accepted when absent. A 301 or a stale
+    # The skill latest alias (set by hand in the freeze, RELEASING.md step 2; the fixture carries one good line):
+    # accepted as the fixture has it, answering 302 to the target's aiqt-skill-<V>.zip, and accepted when absent. A 301 or a stale
     # target replaces the good line with one bad line; a second good line is appended.
     def skill_line(target_name, code):
         return "/downloads/{} /downloads/{} {}\n".format(build_plugin_release.SKILL_LATEST_NAME, target_name, code)
@@ -1636,7 +1680,9 @@ def self_test_main(_mkdtemp=None, _vectors=True):
                    "banner is printed only when these", "(C3", "(L3)"):
         if phrase not in doc:
             failures.append("disclosure: the module docstring must state {!r}".format(phrase))
-    for stale in ("on release commits and between releases alike", "closes B1/B2 before the gate arms",
+    # Two retired phrases below are split into adjacent literals (the same strings at run time) so that
+    # check_version_monotonicity's whole-file scan of this file does not read them as stated text.
+    for stale in ("on release commits and between releases alike", "closes B1/B2 before" " the gate arms",
                   "listed as X1 to X4 under RESIDUALS", "C1 closes B3 in both states", "M1 and M3 are open,",
                   "the skill alias line of L2 is skipped", "is hashed\n     without objection",
                   "either the recorded archive or", "may name that newer archive",
@@ -1644,7 +1690,8 @@ def self_test_main(_mkdtemp=None, _vectors=True):
                   "any non-empty regular file with that name qualifies",
                   "this record is not checked then either", "it then prints\nBETWEEN RELEASES",
                   "a truncated or corrupt ZIP", "recorded digests is not caught.",
-                  "refuses as unsupported is exit 2 naming it. A ZIP", "only the latest artifacts-carrying release is hashed, and"):
+                  "refuses as unsupported is exit 2 naming it. A ZIP",
+                  "only the latest artifacts-carrying release is hashed" ", and"):
         if stale in doc:
             failures.append("disclosure: the module docstring still states {!r}".format(stale))
     roster_doc = " ".join((record_plugins.__doc__ or "").split())
