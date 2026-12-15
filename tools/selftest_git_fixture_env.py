@@ -1187,11 +1187,17 @@ def _config_results(roster, env, marker, monitor_marker, system=False):
         exposure.write_bytes(b"")
         hook_log.write_bytes(b"")
         monitor_log.write_bytes(b"")
+        started = time.monotonic()
         rc = _run_config_member(argv, member_env)
+        elapsed = time.monotonic() - started
         _require_wrapper_observed(bypass, "member run: " + " ".join(argv))
         result = (rc, hook_log.read_bytes(), monitor_log.read_bytes(), exposure.read_bytes())
-        print("CONFIG RUN {}: rc={}, exposure={}".format(
-            " ".join(argv), rc, sorted(set(result[3].decode().splitlines()))), flush=True)
+        # elapsed is the wall time of this member's own _run_config_member call (its launch, its
+        # wait and its group cleanup), not its poison copy or positive control and not the
+        # shard's step: the pool runs up to four members at once (config/member-run-elapsed).
+        print("CONFIG RUN {}: rc={}, exposure={}, elapsed={:.1f} s".format(
+            " ".join(argv), rc, sorted(set(result[3].decode().splitlines())), elapsed),
+            flush=True)
         return argv, result
 
     stage = Path(tempfile.mkdtemp(prefix="config-observe-"))
@@ -1623,7 +1629,10 @@ def _config_poison_fixture(base):
 # runs of that member beside two runs of the hooks member (its own comment), fed to the SIZING
 # formula and capped, and the tools/gen_rules.py --self-test entry, whose MEASURED figures are
 # standalone runs and one later config-lane run of that member alone (its own comment), the lane
-# run fed to the SIZING formula.
+# run fed to the SIZING formula, and the tools/check_release_delta.py --self-test entry, whose
+# later MEASURED figures are two CI runs of the system lane that give no length (one reached the
+# then 1800 s bound, one passed under it; its own comment), the lower bound fed to the SIZING
+# formula and capped.
 #
 # CONFIG_MEMBER_BOUND_DEFAULT is a DELIBERATE SHORTER DEADLINE, not a bound sized above every
 # member's own end-to-end budget. Budgets the members grant themselves, READ FROM SOURCE (not
@@ -1644,23 +1653,28 @@ def _config_poison_fixture(base):
 # opf-closure-a to opf-closure-e entries (each but the six tools/check_opf_standalone_closure.py
 # --self-test --ci-job entries, the child-status-coverage-selftest entry, the gen_rules.py
 # --self-test entry, the tools/check_release_cut.py --self-test --red-on-revert entry, the
-# tools/selftest_aiqt_hooks.py entry and the opf/tools/_opf_adopt_apply.py --self-test entry is
-# sized from config-lane runs MEASURED on this host, see SIZING; those six are set above their
+# tools/selftest_aiqt_hooks.py entry, the opf/tools/_opf_adopt_apply.py --self-test entry and the
+# tools/check_release_delta.py --self-test entry is sized from config-lane runs MEASURED on this
+# host, see SIZING; those six are set above their
 # members' worst cases READ FROM SOURCE, see their shared comment, the
 # child-status-coverage-selftest entry from standalone runs and the gen_rules.py entry from a
 # later config-lane run by the SIZING formula, see their own comments, the check_release_cut.py
 # entry from standalone runs with a stated margin,
 # deliberately below the worst case over named terms that its own comment gives, the
 # selftest_aiqt_hooks.py entry from later config-lane runs by the SIZING formula, capped at 5700 s
-# since the formula gives more than 5766 s, see its own comment, and the _opf_adopt_apply.py entry
+# since the formula gives more than 5766 s, see its own comment, the _opf_adopt_apply.py entry
 # from later config-lane runs by the SIZING formula, capped at 3900 s since the closure gate
 # refuses an entry for that command above 4026 s while no floor row (_LEG_BOUND_FLOOR_S) raises
-# its opf-adopt-apply-selftest leg, see its own comment); each other entry stays a deliberate
+# its opf-adopt-apply-selftest leg, see its own comment, and the check_release_delta.py entry by
+# the SIZING formula over the 1800 s a CI lane run of it is known to have exceeded, capped at
+# 5700 s since the formula gives more than 5766 s, see its own comment); each other entry stays a
+# deliberate
 # shorter deadline relative to the member's self-granted budget, yet each formula-sized entry is
 # sized above the member's measured runs (lane runs, or standalone runs for the
 # child-status-coverage-selftest entry) so that the member finishes under the
-# load the SIZING factor covers, but for the two capped entries, selftest_aiqt_hooks.py and
-# _opf_adopt_apply.py, which cover less (their own comments); reaching a bound stays
+# load the SIZING factor covers, but for the three capped entries, selftest_aiqt_hooks.py,
+# _opf_adopt_apply.py and check_release_delta.py, which cover less (their own comments, the last
+# not known to cover its slowest CI run); reaching a bound stays
 # cannot-evaluate, attributed to the bound, never a FAIL of that member and never a pass, because
 # this lane owns no member's verdict.
 # Raising those five entries does not keep a config lane inside its CI job's 21600 s limit (their
@@ -1746,7 +1760,9 @@ def _config_poison_fixture(base):
 # that reached a bound has no known length, so no bound here is shown to cover it (below).
 # Roster coverage: the account of the whole-roster run gives a time or an upper bound for
 # SIZING_ACCOUNT_TIMED of the SIZING_ACCOUNT_ROSTER members. Five took over 180 s and carry the
-# five formula-sized entries below. Nine more are named here (the six shorter opf/tools self-tests,
+# five entries below first sized by the formula from these runs (the
+# tools/check_release_delta.py --self-test entry was resized since from CI evidence, its own
+# comment). Nine more are named here (the six shorter opf/tools self-tests,
 # check_python_floor.py, check_release_cut.py --self-test --red-on-revert and
 # check_selftest_execution.py --suite orch-behaviour-selftest), the slowest 142.55 s; and 75 are
 # REPORTED by that account as each 62.42 s or less, with no per-member time and no names given.
@@ -1819,8 +1835,27 @@ CONFIG_MEMBER_BOUNDS = {
     # (malformed). ESTIMATED: 265.55 * 20 / 3 = 1770.3, so 1800 s.
     ("opf/tools/_opf_adopt_observe.py", "--self-test"): 1800,
     # MEASURED lane times (see SIZING): 214.08 s, 243.45 s and 189.62 s (whole roster); the
-    # malformed lane excludes this member. ESTIMATED: 243.45 * 20 / 3 = 1623.0, so 1800 s.
-    ("tools/check_release_delta.py", "--self-test"): 1800,
+    # malformed lane excludes this member. ESTIMATED then: 243.45 * 20 / 3 = 1623.0, so 1800 s.
+    # Resized since, outside SIZING, from CI evidence by its formula capped below 5766 s (see
+    # CHOICE); no figure above sizes it now.
+    # MEASURED (2026-12-15, CI, the job "Git-fixture-env system config lane, shard 2 of 19 (host
+    # patch)" of merge train #1435's Quality run, ten shard members): this member reached its then
+    # 1800 s bound (cannot evaluate), so its own run lasted at least 1800 s (_run_member starts
+    # that deadline after the launch); its full length is not known. MEASURED (the same job, the
+    # same ten members, in main's own push run of that day): it passed under that bound, so that
+    # run lasted under 1800 s; its length is not known either. The two suite steps took about
+    # 2631 s and 2409 s wall (17:18:31Z to 18:02:22Z and 14:45:01Z to 15:25:10Z), but neither is
+    # this member's time: _config_results runs a shard's members four at a time on its pool, and
+    # each step also holds the lane's setup, its controls and its shard listings. Neither log
+    # printed a member's own time; each CONFIG RUN line now carries elapsed=, the wall time of the
+    # member's own _run_config_member call, so a later sizing can read it from CI.
+    # ESTIMATED: a lane time of at least 1800 s gives at least 1800 * 20 / 3 = 12000 s by the
+    # formula, above 5766 s, which no entry but opf-closure-a to opf-closure-e may pass (CHOICE),
+    # so the entry is 5700 s, the largest multiple of 300 s below 5766 s. That is 3.17 times the
+    # 1800 s the CI run is known to have exceeded (5700 / 1800 = 3.167); that run's length is not
+    # known, so whether 5700 s covers it is not known, and this entry covers less load growth than
+    # the formula-sized entries do; reaching it stays cannot-evaluate.
+    ("tools/check_release_delta.py", "--self-test"): 5700,
     # MEASURED lane times (see SIZING): 207.87 s, 220.76 s, 229.02 s (whole roster) and 219.70 s
     # (malformed). ESTIMATED: 229.02 * 20 / 3 = 1526.8, so 1800 s.
     ("opf/tools/check_opf_init.py", "--self-test"): 1800,
@@ -2233,6 +2268,9 @@ SIZING_LATER_MEASURED = {
     ("tools/gen_rules.py", "--self-test"): (
         "Combined config-lane run (2026-11-17, 163.69 s) and standalone runs (slowest 159.09 s):"
         " see this member's CONFIG_MEMBER_BOUNDS comment."),
+    ("tools/check_release_delta.py", "--self-test"): (
+        "CI system-lane runs (2026-12-15, one reached the then 1800 s bound, one passed under it),"
+        " no length known: see this member's CONFIG_MEMBER_BOUNDS comment."),
 }
 # After the process-group kill: the bounded drain of output still held by a descendant that left
 # the group (setsid or setpgid), the bounded reap of the leader, and the bounded wait for the group

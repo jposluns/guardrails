@@ -2170,7 +2170,8 @@ def _member_timeout_controls(base):
     record and cleanup order, the guarded cleanup diagnostic and the cleanup on an interrupted
     wait are pinned by _timeout_cleanup_order_controls; the member thread, the registry, the
     group kill after a normal return and the suite's close under a real SIGINT by
-    _member_close_controls.
+    _member_close_controls. config/member-run-elapsed pins the member's own elapsed wall time on
+    its CONFIG RUN line (_member_run_elapsed_control).
     config/member-bound-table and config/member-bound-opf-selftest pin the per-member bound table
     against the registered roster, and config/member-bound-reaches-run pins that the looked-up
     bound is the one handed to _run_bounded (_member_bound_checks).
@@ -2330,9 +2331,63 @@ def _member_timeout_controls(base):
     _mixed_timeout_controls(sleeper)
     _timeout_cleanup_order_controls(sleeper)
     _member_close_controls(fixture)
+    _member_run_elapsed_control(base)
 
     _member_bound_checks(set(_registered_selftests()))
     _closure_bound_checks()
+
+
+def _member_run_elapsed_control(base):
+    """config/member-run-elapsed: each CONFIG RUN line carries its member's own elapsed wall time.
+    _config_results runs one synthetic member over a minimal observer fixture (a poison folder
+    holding the hook and fsmonitor markers, HOME and XDG_CONFIG_HOME at a scratch folder, so the
+    positive control's git config read is observed), with the engine's _run_config_member patched
+    to a stub that sleeps 0.5 s and returns 0 (nothing else is launched but that git read). Its
+    one line must read "CONFIG RUN <argv>: rc=0, exposure=[], elapsed=<s> s", <s> with one
+    decimal place, at least the stub's sleep less the rounding and at most the wall time of the
+    whole _config_results call around it plus the rounding. Red when the elapsed field is dropped
+    from the line, and when the timed span no longer holds the member's run (a span timed around
+    nothing reads under the sleep)."""
+    import contextlib
+    import io
+    import re
+    import time
+    from unittest.mock import patch
+
+    folder = base / "run-elapsed"
+    poison = folder / "poison"
+    poison.mkdir(parents=True)
+    marker, monitor_marker = poison / "marker", poison / "monitor"
+    marker.write_bytes(b"")
+    monitor_marker.write_bytes(b"")
+    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(folder),
+           "XDG_CONFIG_HOME": str(folder)}
+    pause = 0.5
+
+    def sleeping_member(argv, member_env):
+        time.sleep(pause)
+        return 0
+
+    out = io.StringIO()
+    started = time.monotonic()
+    try:
+        with patch.object(_gfe, "_run_config_member", sleeping_member), \
+                contextlib.redirect_stdout(out):
+            _gfe._config_results((("tools/run-elapsed-probe.py", "--self-test"),),
+                                 env, marker, monitor_marker)
+        raised = None
+    except ValueError as exc:
+        raised = "config run raised: {}".format(exc)
+        _gfe._reopen_members()
+    window = time.monotonic() - started
+    lines = [line for line in out.getvalue().splitlines() if line.startswith("CONFIG RUN ")]
+    shape = re.compile(r"CONFIG RUN tools/run-elapsed-probe\.py --self-test: rc=0, exposure=\[\],"
+                       r" elapsed=([0-9]+\.[0-9]) s\Z")
+    matched = [shape.match(line) for line in lines]
+    within = [match is not None and pause - 0.05 <= float(match.group(1)) <= window + 0.05
+              for match in matched]
+    check("config/member-run-elapsed", raised or (lines, within),
+          (lines, [True]) if len(lines) == 1 else ("one CONFIG RUN line", [True]))
 
 
 def _member_bound_checks(roster):
@@ -2566,7 +2621,7 @@ def _member_bound_checks(roster):
           [["measured member outside the sizing account: {!r}".format(later_probe)],
            ["malformed-lane measurement outside SIZING_MEASURED: {!r}".format(secrets)]])
 
-    overrides = {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 1800,
+    overrides = {record: 5100, opf_selftest: 3600, adopt_observe: 1800, release_delta: 5700,
                  opf_init: 1800, closure_a: 13500, closure_b: 10800, closure_c: 8100,
                  closure_d: 9900, closure_e: 9600, closure_f: 3600, coverage_suite: 5400,
                  release_cut: 2700, aiqt_hooks: 5700, adopt_apply: 3900, gen_rules: 1200}
@@ -2595,7 +2650,7 @@ def _member_bound_checks(roster):
             _run_config_member(member, {})
     check("config/member-bound-reaches-run", handed,
           [(" ".join(record), 5100), (" ".join(opf_selftest), 3600),
-           (" ".join(adopt_observe), 1800), (" ".join(release_delta), 1800),
+           (" ".join(adopt_observe), 1800), (" ".join(release_delta), 5700),
            (" ".join(opf_init), 1800), (" ".join(closure_a), 13500), (" ".join(closure_b), 10800),
            (" ".join(closure_c), 8100), (" ".join(closure_d), 9900), (" ".join(closure_e), 9600),
            (" ".join(closure_f), 3600), (" ".join(coverage_suite), 5400),
