@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "6d87003b59dac98e9d39f3c445bd9366f636a6b2809ead1994bbe2b5812ed013"
+tree-sha256 = "26016c189a7464f6da7ceeb54c2135d7c7a317a8072831e9dd3b1e23a5c44325"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -3882,8 +3882,8 @@ sha256 = "9ec3224a7e8f517b357ab6738f82a4ce41a9bca6fcba66c3194b3a9157ff9ce0"
 
 [[sources]]
 path = "tools/check_brief_capability.py"
-bytes = 1062627
-sha256 = "8db231e4e57cbda14e16b9b1ca55af5173060f5499d2e7db8bc24895d1054620"
+bytes = 1062626
+sha256 = "a9d6774e50a2689c4e51f4a93d117943af368b4bb008ce14f33f6f0ce9535d37"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
@@ -4102,8 +4102,8 @@ sha256 = "4848d66096e92ab7cae54d2e08b7eec285a77b79b698555d1a2f22493de114f6"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 331589
-sha256 = "177508b0fb29ad30089078abe7d30dbffa1746efc0e09b3708e74c592d543cfa"
+bytes = 331591
+sha256 = "fe8708f96e6fdbbcf4555d90cb7a6a2fdf8bef112c4bc493a90a7da80dc9d270"
 
 [[sources]]
 path = "tools/check_release_delta.py"
@@ -4517,8 +4517,8 @@ sha256 = "9159f0c51f6269626c2c446b4db76977b6d5fe84bc9cfe4cd9df50bafc6944f0"
 
 [[sources]]
 path = "tools/tomllib_parse_sites.toml"
-bytes = 30806
-sha256 = "ca39127dcb584c7da0299aa6acfc97b89d0b406e397946a0157ee1f485db37a4"
+bytes = 30807
+sha256 = "c49e83f4a2817f8c7e16a9fcd0d77b617b5baa2c67d80b25a630925a2d352b30"
 
 [[artifacts]]
 artifact-id = "claude:.claude/RULES-INDEX.md"
