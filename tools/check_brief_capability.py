@@ -11744,7 +11744,7 @@ def self_test(report_path=None):
             u1_run + "tests/test_*.py.\n", u1_run + "\"tests/test a.py\".\n", u1_run + "-- tests/test_a.py.\n",
             u1_run + "-k slow tests/test_a.py.\n", u1_run + "tests/test_a.py, it's quick.\n",
             "1. Run /usr/bin/python3 -I -m unittest tests/test_a.py.\n",
-            "1. Run /home/josé/venv/bin/python3 -I -m unittest tests/test_a.py.\n")),
+            "1. Run /srv/josé/venv/bin/python3 -I -m unittest tests/test_a.py.\n")),
         ("u1/option-value-warned", (
             u1_run + "-k suite. tests/test_a.py.\n",
             "1. Run python3 -W \"ignore:deprecated API\" -I -m unittest tests/test_a.py.\n")),

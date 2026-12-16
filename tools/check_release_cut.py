@@ -2314,9 +2314,9 @@ _CLOSE_SWEEP_DISPOSITIONS = (
      _CS_FRESH.format("self-test legs", "os.open")),
     ("opf/tools/_opf_check.py", "self_test", "AFTER", "sfd", "sfd", 1,
      _CS_FRESH.format("self-test legs", "leg's os.open of a staged-ids fixture root")),
-    ("tools/gen_skill.py", "self_test_main", "REBIND", "race_fd", "", 1,
+    ("tools/gen_skill.py", "_self_test_body", "REBIND", "race_fd", "", 1,
      _CS_LEGS.format("_open_root of the race fixture")),
-    ("tools/gen_skill.py", "self_test_main", "AFTER", "race_fd", "race_fd", 1,
+    ("tools/gen_skill.py", "_self_test_body", "AFTER", "race_fd", "race_fd", 1,
      _CS_FRESH.format("self-test legs", "leg's _open_root of the race fixture")),
     ("opf/tools/_journal.py", "_fake_close", "REBIND", "fd", "", 1,
      "false positive: the harness's fault stub publishes the number it released to its reuser thread "

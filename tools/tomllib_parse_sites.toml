@@ -1398,7 +1398,7 @@ reason = "valueerror-passthrough"
 
 [[site]]
 path = "tools/gen_skill.py"
-function = "self_test_main"
+function = "_self_test_body"
 form = "alias"
 count = 2
 class = "EXEMPT"
