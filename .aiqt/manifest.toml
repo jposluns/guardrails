@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "26016c189a7464f6da7ceeb54c2135d7c7a317a8072831e9dd3b1e23a5c44325"
+tree-sha256 = "05273d95250a1d16ca1a325464a8d3429cbc22c9b2fe666eb04013f114ec7790"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -147,8 +147,8 @@ sha256 = "7665572c121fb72a7493bbcff903b66e61dcd6255baf0b82c23dd3c47f2d0897"
 
 [[sources]]
 path = ".aiqt/core/python-floor.toml"
-bytes = 10113
-sha256 = "848f4853f26ced0c55dfb7db957f418da14f2d6692c82f3452532261e959dc3f"
+bytes = 10151
+sha256 = "4fb77335500872e8e2da22f9cc48e68bb5632e2d3d453645cbfbf30dd5526807"
 
 [[sources]]
 path = ".aiqt/core/references.toml"
@@ -2377,8 +2377,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 50829
-sha256 = "c82f1ec5ca78861a0a2065007da0e0246027d65df6c91d1349a16e8897a389a6"
+bytes = 50872
+sha256 = "4723235eaeb99a51acf8aac6425ece78779ac446060a6d20adbb632284f1733a"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -3886,14 +3886,19 @@ bytes = 1062626
 sha256 = "a9d6774e50a2689c4e51f4a93d117943af368b4bb008ce14f33f6f0ce9535d37"
 
 [[sources]]
+path = "tools/check_brief_carryover.py"
+bytes = 191920
+sha256 = "bccea61d5767d9eddf36da1bbde20cbeb551c5ead1d80a3524cd3647c7a44395"
+
+[[sources]]
 path = "tools/check_byte_canon.py"
 bytes = 87354
 sha256 = "d3a2187402505350fc24fe0e30cd807ffe0de75172af8844057c55a5a45f456f"
 
 [[sources]]
 path = "tools/check_child_status_coverage.py"
-bytes = 232636
-sha256 = "b82a5580fb90b7f800e771158eac5cf1c0cd9400d64385f31bb565d312804be0"
+bytes = 232746
+sha256 = "c588e8134bf7cdbeb55c210b606631aaee2b6083de2237c45d315cc121d17bb4"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
@@ -4102,8 +4107,8 @@ sha256 = "4848d66096e92ab7cae54d2e08b7eec285a77b79b698555d1a2f22493de114f6"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 331591
-sha256 = "fe8708f96e6fdbbcf4555d90cb7a6a2fdf8bef112c4bc493a90a7da80dc9d270"
+bytes = 332236
+sha256 = "7e52975035c66e698e508aa62945bb5805540478afc19d52848b077a8e3458d2"
 
 [[sources]]
 path = "tools/check_release_delta.py"
@@ -4432,8 +4437,8 @@ sha256 = "05f07946185501aca25b433ddda7ce9985e6b96b05e8b5cdbf08777f001963f3"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 53131
-sha256 = "59f49db90cde02442e1a4e041521d5107b654c5604279505214af07d7429fb52"
+bytes = 53248
+sha256 = "9d67bfa55afd4be7f0b67a603eb466d6027063b78ad5fc08babc828564529308"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"
@@ -4447,8 +4452,8 @@ sha256 = "3887dcfebbd551e1ab48ea5f71fb6af933c8dc5fce63c1efce86640092cbae8f"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 389927
-sha256 = "e74560898652480ce5fe32743e4e0eb33b9e55dbb57151fd3405bf332c929a99"
+bytes = 405498
+sha256 = "8f48aacaa79e5f2e73bc1427e6ace3f2516b561b275c0adfa44db4836ed06743"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
@@ -4462,8 +4467,8 @@ sha256 = "00aaae7c45bc3319e772e7857605be0f4cb6a98a78f11e10167d61ce13b3a54d"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env.py"
-bytes = 515903
-sha256 = "8a90247f5e211bcc3530c1c8b454560d5b8dccc4a32f630adc06645f80bd0e68"
+bytes = 516137
+sha256 = "68bcd18a5158637b7f88b0c497f3fc53b9b8c6f3d857771a433f455362ebcdf9"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_config_combined.py"

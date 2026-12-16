@@ -873,6 +873,10 @@ CONFIG_BARE_SUITE_RUNNERS = {
         "A bare launch lints no brief: it validates the shipped capability table and exits 0 on"
         " it.",
         "main/bare-shipped-table-0"),
+    "tools/check_brief_carryover.py": (
+        "A bare launch validates the tool's own static tables, reads no input and runs no git,"
+        " and exits 0 with a line saying no brief was evaluated.",
+        "cli/bare-ok-exit-0"),
     "tools/check_verifier_delivery.py": (
         "A bare launch validates the tool's own static tables, reads no input and runs no git,"
         " and exits 0.",

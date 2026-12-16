@@ -2318,6 +2318,12 @@ _CLOSE_SWEEP_DISPOSITIONS = (
      _CS_LEGS.format("_open_root of the race fixture")),
     ("tools/gen_skill.py", "_self_test_body", "AFTER", "race_fd", "race_fd", 1,
      _CS_FRESH.format("self-test legs", "leg's _open_root of the race fixture")),
+    ("tools/check_brief_carryover.py", "_cases_cli", "REBIND", "reader", "", 5, _CS_LEGS.format("os.pipe() pair")),
+    ("tools/check_brief_carryover.py", "_cases_cli", "REBIND", "writer", "", 5, _CS_LEGS.format("os.pipe() pair")),
+    ("tools/check_brief_carryover.py", "_cases_cli", "AFTER", "writer", "writer", 5,
+     "false positive: sequential self-test legs; each finally closes the write end of its own leg's os.pipe(), and "
+     "every later close of writer is in a later leg's finally, after that leg binds writer to a fresh os.pipe() "
+     "ahead of its try, so it closes that leg's descriptor, never the one this finally closed"),
     ("opf/tools/_journal.py", "_fake_close", "REBIND", "fd", "", 1,
      "false positive: the harness's fault stub publishes the number it released to its reuser thread "
      "(state[\"fd\"] = fd); the re-binding is that store into state, whose one element key rule 3 joins to fd, "
