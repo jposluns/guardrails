@@ -5713,7 +5713,18 @@ _PSM_DENY_ROWS = (
     ("(psm-d94) pidwait --full", "pidwait --full job7"),
     # A pkill option letter that takes a value is never a signal, so the pattern after it is read.
     ("(psm-d95) pkill -G value before -f", "pkill -G '[x]x' -f job7"),
-    ("(psm-d96) a pkill signal name ending in a value letter", "pkill -TSTP -f job7"))
+    ("(psm-d96) a pkill signal name ending in a value letter", "pkill -TSTP -f job7"),
+    # A kill fed by pgrep -f, and a plain waiter loop on it: the pgrep -f inside is found. These pin the
+    # existing decision (they were already denied before the stop-by-PID remedy was added to the reason).
+    ("(psm-d97) kill fed by a pgrep -f substitution", "kill $(pgrep -f job7)"),
+    ("(psm-d98) kill fed by pgrep -f in backticks", "kill `pgrep -f job7`"),
+    ("(psm-d99) pgrep -f piped into xargs kill", "pgrep -f job7 | xargs kill"),
+    ("(psm-d100) pgrep -f piped into xargs -r kill -9", "pgrep -f job7 | xargs -r kill -9"),
+    ("(psm-d101) a for loop killing each pgrep -f PID", "for p in $(pgrep -f job7); do kill $p; done"),
+    ("(psm-d102) a while loop on pgrep -f", "while pgrep -f job7 >/dev/null; do sleep 2; done"),
+    ("(psm-d103) pkill -fe", "pkill -fe job7"),
+    ("(psm-d104) pkill --signal KILL before -f", "pkill --signal KILL -f job7"),
+    ("(psm-d105) pkill -SIGKILL before -f", "pkill -SIGKILL -f job7"))
 _PSM_ALLOW_ROWS = (
     ("(psm-a1) pgrep without -f", "pgrep job7 || run job7"),
     ("(psm-a2) pgrep -x name", "pgrep -x name; echo name"),
@@ -5741,7 +5752,15 @@ _PSM_ALLOW_ROWS = (
     ("(psm-a23) podman ps with a format into grep", "podman ps --format '{{.Names}}' | grep web"),
     ("(psm-a24) pkill -P value is not a signal", "pkill -P 1234 -f '[j]ob7'"),
     ("(psm-a25) known no-value and value options of the filters", "ps aux | sort -rk3 | head -5 | wc -l"),
-    ("(psm-a26) pidwait without -f", "pidwait job7"))
+    ("(psm-a26) pidwait without -f", "pidwait job7"),
+    # Name-mode kills and kills by PID, the forms the reason's stop-by-PID remedy leads to. killall -r matches
+    # the process name, not the command line (PSmisc killall 23.7), so it cannot match its own shell's text.
+    ("(psm-a27) pkill -x name", "pkill -x job7"),
+    ("(psm-a28) pkill -x with a signal option", "pkill -x -9 job7"),
+    ("(psm-a29) kill by numeric PIDs", "kill -9 1234 5678"),
+    ("(psm-a30) a ps listing with no filter", "ps -eo pid,args"),
+    ("(psm-a31) killall by name", "killall job7"),
+    ("(psm-a32) killall -r matches the process name", "killall -r job7"))
 # The bracket idiom ([j]ob7): its first character class keeps it from matching its own text. Each row is red
 # when the idiom exception is removed.
 _PSM_IDIOM_ROWS = (
@@ -7810,6 +7829,11 @@ def _test_pgrep_self_match(failures):
             or "-A" in reason or "pipeline stage" not in reason):
         failures.append("(psm-reason) the deny reason must name the pattern, the forked pipeline stage and the "
                         "launch-captured identifier remedy, and must not recommend -A, got {!r}".format(reason))
+    if ("list the PIDs in one call" not in reason or "kill those numeric PIDs in a separate call" not in reason
+            or "pgrep -af '[j]ob7'" not in reason):
+        failures.append("(psm-reason-stop) the deny reason must give the stop-by-PID remedy: list the PIDs in one "
+                        "call with a listing the hook allows, then kill those numeric PIDs in a separate call, "
+                        "got {!r}".format(reason))
     saved = aiqt_hooks._psm_hit
     aiqt_hooks._psm_hit = lambda command: None
     try:

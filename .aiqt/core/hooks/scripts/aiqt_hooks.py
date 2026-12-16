@@ -23358,9 +23358,11 @@ def pgrep_self_match(data):
         "command line, and the shell running this command, like each shell above it and every pipeline stage "
         "or background subshell it forks, carries the command text, so the check can match its own shell: a "
         "wait that never ends, or a presence check that always succeeds. A wait or presence check keys on a "
-        "PID or completion file captured at launch.".format(check, named),
+        "PID or completion file captured at launch. To stop work, first list the PIDs in one call (ps -eo "
+        "pid,args, or a bracket-idiom pattern such as pgrep -af '[j]ob7'), then kill those numeric PIDs in a "
+        "separate call (kill 12345).".format(check, named),
         "AIQT guardrail: denied a process check that can match its own shell (rule trkasy); key it on a PID or "
-        "completion file captured at launch.")
+        "completion file captured at launch, or list the PIDs, then kill by PID in a separate call.")
 
 
 # --- sectvl: a heredoc opener with no exactly matching terminator line ------------------------------
