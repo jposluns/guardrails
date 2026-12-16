@@ -15,9 +15,15 @@ the brief it was copied from, and resolve every pin line it holds against a name
 Exit: 0 clean (carry-over mode: no unkept carried token and every pin line resolved; pin mode: at least one
 pin line and every pin value resolved); 1 a carried token that no keep entry exempts (carry-over mode only);
 2 cannot evaluate (usage, an unreadable, missing, non-regular, oversized, non-UTF-8 or blank input, a copy
-source whose digest is not the recorded one, a bad keep file, any pin failure, an unexpected error, a summary
-line that stdout refuses). Exit 2 takes precedence over exit 1; every HARD and INFO line found is still printed,
-except when the arguments, an input or the keep file stops the run first.
+source whose digest is not the recorded one, a bad keep file, any pin failure, a count or round number over
+COUNT_DIGITS_MAX digits, an unexpected error, a summary line that stdout refuses). Exit 2 takes precedence over
+exit 1; every HARD and INFO line found is still printed, except when the arguments, an input, the keep file or
+an over-long number stops the run first.
+
+Bounds. A brief that names no pin label (below) runs no pin reader; one that names any runs them all, and a line
+of it over PIN_LINE_MAX characters is then a pin failure, exit 2, with no pin line read. A keep reason over
+KEEP_REASON_MAX characters is a bad keep file. A count or round number over COUNT_DIGITS_MAX digits is exit 2.
+Each kept key prints one INFO line, so the output is at most one line per HARD occurrence and one per kept key.
 
 Rules.
   Copy-source binding: --old-sha256 is the SHA-256 the sender recorded when it made the copy; the --old bytes
@@ -44,7 +50,8 @@ Rules.
     until none applies, so a FILE or PATH key is accepted as TOKEN exactly as a HARD line reports it), and
     LINE is the exact raw text of a new-brief line. An entry exempts an occurrence only of its class, with its
     exact key, on a line whose whole raw text is LINE. A malformed, duplicate or unused entry, or a LINE that is
-    no line of the new brief, is exit 2. Every kept occurrence prints an INFO line.
+    no line of the new brief, or a REASON over KEEP_REASON_MAX characters, is exit 2. Each kept key prints one
+    INFO line after the scan, at its first occurrence, with the count of the occurrences it kept.
   Pin lines (both modes): every line the existing lint's P3 reads as a pin, a pin label with a bad value or a
     look-alike, every line its P9 reader reads or refuses as a hand-back base declaration, and every line that
     opens with BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE once folded (NFKC, dashes read as "-",
@@ -111,7 +118,7 @@ brief is the earlier leg's sent text, wrapper included, so standing wrapper text
 are bound to one render, so this costs a fresh keep file for each rendered leg; that is the price of keeps that
 cannot be copied forward.
 
-Keep entries are trusted. Each names one exact line text, and every kept occurrence prints an INFO line. A reason
+Keep entries are trusted. Each names one exact line text, and every kept key prints an INFO line. A reason
 can still be wrong, and this tool cannot tell an entry written by hand from one generated from its own HARD
 lines; the sender must never generate them. An entry covers every line that has exactly its text, so a kept line
 repeated word for word is kept wherever it stands. That includes a line whose text stands both in a fenced
@@ -157,6 +164,13 @@ its markup is skipped, is exit 2:
 - a new brief the existing lint's reader refuses (a carriage return or another line separator than LF, a format
   character outside code, or text its shared declaration parser cannot read) is exit 2 here too.
 
+The pin readers run only on a brief that names a pin label: one of the four labels, in any case, in the decoded or
+the raw text, as it is or folded as above (REVIEWED HEAD with any whitespace between its words). Each reader here
+matches one of those labels in its line, so a brief that names none runs none of them, the existing lint's
+PreflightText included; in pin mode it is then exit 2 for want of a pin line, as before. That the hint finds
+every line a reader reads is checked by the self-test on its fixture lines and folded look-alikes only. A brief that names one, even in
+prose (the reviewed head), runs them all, and then a line over PIN_LINE_MAX characters is exit 2.
+
 A pin line is read alone. A pin whose value is wrapped onto the next line is judged by the part on the pin line.
 For BRIEF-PIN and REVIEWED HEAD, if that part is 7 to 40 lower-case hex digits that resolve as a commit id and that
 the resolved commit begins with, the line passes and the rest of the value is not read, so a wrong full value
@@ -174,7 +188,8 @@ CANNOT_EVALUATE there. That checker reads no REVIEW-PIN line.
 A summary line that stdout refuses (a pipe with no reader, for example) is exit 2: the stream is first pointed at
 the null device, so the interpreter's final flush of the unwritten line does not replace the exit. If the null
 device cannot be opened, that final flush can still fail and end the process with Python's own exit 120. A
-usage error whose message stderr refuses is exit 2 the same way.
+usage error whose message stderr refuses, and a bare launch whose one line its stream refuses, are exit 2 the
+same way.
 
 It protects only briefs it is run on, on the bytes that are sent: the final text of each leg, wrapper included. No
 launcher in this repository calls it. Run alone, it is advisory; it blocks only where the sender refuses to send
@@ -238,6 +253,20 @@ SHORT_PIN_RE = re.compile(r"[0-9a-f]{7,40}|[0-9a-f]{64}", re.ASCII)
 FULL_ID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}", re.ASCII)
 LINE_OF_RE = re.compile(r"line ([0-9]+):", re.ASCII)
 EXCERPT = 160
+# The tool's global work and output bounds. The pin check reads no line longer than PIN_LINE_MAX characters
+# (the readers it shares with the existing lint are slower than linear in a line's length); a keep reason
+# holds at most KEEP_REASON_MAX characters (each kept key prints it once); a count or round number holds at
+# most COUNT_DIGITS_MAX digits (640 is the least limit an interpreter can set on int() of a digit string, so
+# int() never refuses a number this tool reads). Each bound is exit 2 that names it, never a partial read.
+PIN_LINE_MAX = 8192
+KEEP_REASON_MAX = 200
+COUNT_DIGITS_MAX = 640
+# A text that may hold a pin line: a pin label, in any case (the case-insensitive pattern and the upper-cased
+# text, each on the text as it is and folded as label_opens folds a line), with any whitespace in REVIEWED
+# HEAD. Every reader the pin check runs needs one of these in its line, so a text with none skips the pin
+# check, the existing lint's readers included.
+PIN_HINT_RE = re.compile("|".join(re.escape(label).replace(r"\ ", r"\s+") for label in PIN_LABELS),
+                         re.IGNORECASE)
 
 # Token classes. Bounded: the character before is not in [A-Za-z0-9_-] and the character after is not in
 # [A-Za-z0-9_]. No pattern uses a word-character class; horizontal whitespace is written [ \t].
@@ -321,7 +350,8 @@ MUTATIONS = frozenset((
     "label-helper", "pin-fold", "legacy-pin-rule", "pinmode-require-pin", "pinmode-exclusive", "checkout-root",
     "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded", "keep-key-after-equals",
     "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index", "serial-stem-linear",
-    "summary-write-guard", "strip-linear", "digit-run-linear",
+    "summary-write-guard", "strip-linear", "digit-run-linear", "pin-skip", "pin-line-cap", "keep-reason-cap",
+    "kept-once", "count-digits-cap", "bare-write-guard", "pinmode-skip-scan",
 ))
 _DISABLED = frozenset()
 
@@ -531,6 +561,22 @@ def _round_pattern():
     return ROUND_LOOSE_RE if _on("digit-run-linear") else ROUND_LOOSE_ZEROS_RE
 
 
+def _number(digits):
+    """The value of a digit string, or CannotEvaluate past COUNT_DIGITS_MAX digits, judged before int()."""
+    if _on("count-digits-cap") and len(digits) > COUNT_DIGITS_MAX:
+        raise CannotEvaluate("a count or round number of {} digits, over the cap of {} digits "
+                             "(COUNT_DIGITS_MAX)".format(len(digits), COUNT_DIGITS_MAX))
+    return int(digits)
+
+
+def _line_tokens_at(line, what, number):
+    """line_tokens of one numbered line of a brief, a refusal named with the brief and the line."""
+    try:
+        return line_tokens(line)
+    except CannotEvaluate as exc:
+        raise CannotEvaluate("{} line {}: {}".format(what, number, exc))
+
+
 def line_tokens(line):
     """[(class, key, written)] for every token of one line."""
     out = []
@@ -552,22 +598,22 @@ def line_tokens(line):
                 out.append(("HEX", run.lower(), run))
     if _on("lines-class"):
         for match in (LINES_RE if _on("lines-comma-boundary") else LINES_LOOSE_RE).finditer(line):
-            out.append(("LINES", str(int(match.group(1).replace(",", ""))), match.group(0)))
+            out.append(("LINES", str(_number(match.group(1).replace(",", ""))), match.group(0)))
     if _on("round-class"):
         for match in _round_pattern().finditer(line):
             noun = match.group(1).lower()
-            out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, int(match.group(2))),
+            out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, _number(match.group(2))),
                         match.group(0)))
         if _on("ordinal"):
             for match in ORDINAL_RE.finditer(line):
                 word, noun = match.group(1).lower(), match.group(2).lower()
                 number = ORDINAL_WORDS.get(word)
                 if number is None:
-                    number = int(re.match(r"[0-9]+", word, re.ASCII).group(0))
+                    number = _number(re.match(r"[0-9]+", word, re.ASCII).group(0))
                 out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, number), match.group(0)))
         if _on("plan-joined"):
             for match in (PLAN_JOINED_RE if _on("digit-run-linear") else PLAN_JOINED_ZEROS_RE).finditer(line):
-                out.append(("ROUND", "plan {}".format(int(match.group(1))), match.group(0)))
+                out.append(("ROUND", "plan {}".format(_number(match.group(1))), match.group(0)))
     return out
 
 
@@ -618,6 +664,9 @@ def _parse_keep(data, new_bytes, new_line_set):
         cls, token, reason, bound = parts
         if not reason.strip():
             raise CannotEvaluate("keep file line {}: empty reason".format(number))
+        if _on("keep-reason-cap") and len(reason) > KEEP_REASON_MAX:
+            raise CannotEvaluate("keep file line {}: a reason of {} characters, over the cap of {} characters "
+                                 "(KEEP_REASON_MAX)".format(number, len(reason), KEEP_REASON_MAX))
         if not _key_form_ok(cls, token):
             raise CannotEvaluate("keep file line {}: {!r} is not a {} token in its written key form".format(
                 number, token, cls))
@@ -731,10 +780,45 @@ def _legacy_union(lines):
     return union
 
 
+def _folded(text):
+    """The text folded as label_opens folds a line (NFKC, every Pd dash read as -); ASCII is its own fold."""
+    if text.isascii():
+        return text
+    return "".join("-" if unicodedata.category(ch) in cbc.NEAR_PIN_DASHES else ch
+                   for ch in unicodedata.normalize(cbc.NEAR_PIN_FORM, text))
+
+
+def may_hold_pin(text, raw):
+    """Whether the decoded or the raw brief may hold a pin line: a pin label (PIN_HINT_RE, or a label in the
+    upper-cased text), in the text as it is or folded. Each reader of step 4 matches a label in its line, so on
+    False none of them is run; the self-test row fixture/pin-hint-superset checks that on every fixture line and
+    on folded look-alikes, not on every text."""
+    for source in (text, raw):
+        for form in (source, _folded(source)):
+            upper = form.upper()
+            if PIN_HINT_RE.search(form) or any(label in upper for label in PIN_LABELS):
+                return True
+    return False
+
+
 def check_pins(text, raw, checkout, pins_only, failures):
     """Step 4: find, check and resolve every pin line of the new brief. Returns the number of distinct pin
-    values resolved. Failures are recorded, not raised (unless the defer seam is off)."""
+    values resolved. Failures are recorded, not raised (unless the defer seam is off). A brief that may hold no
+    pin line (may_hold_pin) runs no reader, and a brief with a line over PIN_LINE_MAX characters runs none
+    either: the line is a failure."""
+    if _on("pin-skip") and not may_hold_pin(text, raw):
+        if pins_only and _on("pinmode-require-pin"):
+            failures.add(None, "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line to check")
+        return 0
     lines = text.split("\n")
+    if _on("pin-line-cap"):
+        for source in (lines, raw.split("\n")):
+            for number, line in enumerate(source, 1):
+                if len(line) > PIN_LINE_MAX:
+                    failures.add(number, "a line of {} characters in a brief that names a pin label, over the "
+                                         "cap of {} characters on a line the pin check reads (PIN_LINE_MAX); no "
+                                         "pin line was read".format(len(line), PIN_LINE_MAX))
+                    return 0
     reader_lines = lines if _on("label-readers-on-decoded") else raw.split("\n")
     names = cbc.PreflightText(text, raw)
     canonical = _canonical_re()
@@ -934,14 +1018,18 @@ def _traversal_origin(old_index, cls, key):
 
 def _scan(new_lines, old_index, keep_entries, raw_lines):
     """Steps 5 and 6: [(line, severity, class, key, detail, excerpt)] for every new-brief occurrence that matches
-    an old-brief token."""
+    an old-brief token; the detail is the old line of a HARD occurrence and the keep entry of an INFO one."""
     found = []
     _SCAN_WORK[0] = _KEEP_WORK[0] = 0
     index = _OldIndex(old_index) if _on("scan-index") else None
     keep_index = _keep_index(keep_entries)
+    # Each new line a keep entry names is looked up as the entry's own string, so a keep lookup compares it by
+    # identity, not character by character, however many occurrences the line holds.
+    keep_lines = {entry["line"]: entry["line"] for entry in keep_entries}
     for number, line in enumerate(new_lines, 1):
         bound = raw_lines[number - 1] if _on("keep-raw-line") else line
-        for cls, key, written in line_tokens(line):
+        bound = keep_lines.get(bound, bound)
+        for cls, key, written in _line_tokens_at(line, "new brief", number):
             origin = index.origin(cls, key) if index is not None else _traversal_origin(old_index, cls, key)
             if origin is None:
                 continue
@@ -950,7 +1038,7 @@ def _scan(new_lines, old_index, keep_entries, raw_lines):
                 found.append((number, "HARD", cls, key, origin, line))
             else:
                 entry["used"] += 1
-                found.append((number, "INFO", cls, key, entry["reason"], line))
+                found.append((number, "INFO", cls, key, entry, line))
     return found
 
 
@@ -997,7 +1085,8 @@ def _check_checkout(checkout):
 
 
 def lint(argv, out):
-    """The lint: (exit code, summary line); HARD and INFO lines are written to out as they are found."""
+    """The lint: (exit code, summary line); HARD lines are written to out as they are found, and one INFO line
+    per kept key after the scan."""
     options, pins_only = _parse_args(argv)
     old_path, new_path = options.get("--old"), options["--new"]
     keep_path, checkout = options.get("--keep"), options.get("--checkout")
@@ -1024,7 +1113,7 @@ def lint(argv, out):
         if _on("old-digest") and hashlib.sha256(old_data).hexdigest() != options["--old-sha256"]:
             raise CannotEvaluate("--old is not the recorded copy source (its SHA-256 differs from --old-sha256)")
         for number, line in _old_lines(old_text):
-            for cls, key, _written in line_tokens(line):
+            for cls, key, _written in _line_tokens_at(line, "old brief", number):
                 old_index.setdefault(cls, []).append((key, number))
                 total += 1
     raw_lines, new_lines = raw.split("\n"), text.split("\n")
@@ -1035,16 +1124,25 @@ def lint(argv, out):
     failures = _Failures()
     resolved = check_pins(text, raw, checkout, pins_only, failures)
     hard = kept = 0
-    if not pins_only:
+    if not pins_only or not _on("pinmode-skip-scan"):
+        # A kept key prints one INFO line after the scan, at its first occurrence, with its occurrence count:
+        # {(keep entry, class, key): [first line, excerpt, count]} in first-occurrence order.
+        groups = {}
         for number, severity, cls, key, detail, excerpt in _scan_lines(new_lines, old_index, entries, raw_lines):
             if severity == "HARD":
                 hard += 1
                 out("{}:{}: HARD CARRY-{}: {} carried from {}:{}: {}".format(
                     new_path, number, cls, key, old_path, detail, excerpt[:EXCERPT]))
+            elif _on("kept-once"):
+                kept += 1
+                groups.setdefault((id(detail), cls, key), [number, detail, excerpt, 0])[3] += 1
             else:
                 kept += 1
                 out("{}:{}: INFO KEPT-{}: {} kept ({}): {}".format(
-                    new_path, number, cls, key, detail, excerpt[:EXCERPT]))
+                    new_path, number, cls, key, detail["reason"], excerpt[:EXCERPT]))
+        for (_entry, cls, key), (number, entry, excerpt, count) in groups.items():
+            out("{}:{}: INFO KEPT-{}: {} kept ({}): {} occurrence{}, the first: {}".format(
+                new_path, number, cls, key, entry["reason"], count, "" if count == 1 else "s", excerpt[:EXCERPT]))
         for entry in entries:
             if not entry["used"]:
                 failures.add(None, "keep file line {}: the entry exempted no occurrence".format(entry["at"]),
@@ -1155,16 +1253,33 @@ def _static_config_problems():
 
 
 def _bare_run():
+    """The bare launch: its one line, and exit 2 when that line cannot be written (the stream is then pointed
+    at the null device, as run() does, so the interpreter's final flush does not make the exit 120)."""
     problems = _static_config_problems()
     if problems:
-        print("{}: CANNOT_EVALUATE: static configuration invalid: {}".format(NAME, "; ".join(problems)),
-              file=sys.stderr)
+        stream, code = sys.stderr, EXIT_CANNOT_EVALUATE
+        line = "{}: CANNOT_EVALUATE: static configuration invalid: {}".format(NAME, "; ".join(problems))
+    else:
+        stream, code = sys.stdout, EXIT_OK
+        line = ("{}: OK: static tables valid ({} probes); no brief was evaluated; lint a copied brief with "
+                "check_brief_carryover.py --old FILE --old-sha256 HEX --new FILE [--keep FILE] [--checkout DIR], or "
+                "a brief drafted with no copy source with check_brief_carryover.py --pins-only --new FILE "
+                "--checkout DIR".format(NAME, len(STATIC_PROBES)))
+    if not _on("bare-write-guard"):
+        print(line, file=stream)
+        return code
+    try:
+        _write(stream, line)
+    except Exception as exc:  # a line the caller never received is exit 2, whatever the tables hold
+        _discard_unwritten(stream)
+        if stream is sys.stdout:
+            try:
+                _write(sys.stderr, "{}: CANNOT_EVALUATE: the bare run's line could not be written to stdout "
+                                   "({})".format(NAME, type(exc).__name__))
+            except Exception:
+                _discard_unwritten(sys.stderr)
         return EXIT_CANNOT_EVALUATE
-    print("{}: OK: static tables valid ({} probes); no brief was evaluated; lint a copied brief with "
-          "check_brief_carryover.py --old FILE --old-sha256 HEX --new FILE [--keep FILE] [--checkout DIR], or a "
-          "brief drafted with no copy source with check_brief_carryover.py --pins-only --new FILE --checkout "
-          "DIR".format(NAME, len(STATIC_PROBES)))
-    return EXIT_OK
+    return code
 
 
 def main(argv=None):
@@ -1595,8 +1710,43 @@ def _cases_pins(fx):
     check("pinmode/lookalike", *_outcome(fx.lint("Brief-Pin: x\n", checkout=fx.repo, pins_only=True), 2))
     check("pinmode/disagree", *_outcome(fx.lint("BRIEF-PIN: {}\nBRIEF-PIN: {}\n".format(c, fx.d), checkout=fx.repo,
                                                 pins_only=True), 2, "does not agree"))
-    check("pinmode/carry-not-scanned",
-          *_outcome(fx.lint(pin + HANDBACK + "\n", checkout=fx.repo, pins_only=True), 0))
+    # Pin mode runs no scan: the scan seam is never called (a scan with an empty old index would exit 0 too).
+    def scans_in_pinmode():
+        calls = []
+
+        def recording(*args):
+            calls.append(len(args[0]))
+            return _scan(*args)
+        result = _patched(sys.modules[__name__], "_scan_lines", recording,
+                          lambda: fx.lint(pin + HANDBACK + "\n", checkout=fx.repo, pins_only=True))
+        return result.code, result.has("OK: pins only, 1 pin values resolved"), calls
+    check("pinmode/carry-not-scanned", scans_in_pinmode(), (0, True, []))
+    check("revert/pinmode-skip-scan-off", _without("pinmode-skip-scan", scans_in_pinmode), (0, True, [3]))
+    # A brief that names no pin label runs none of the pin check's readers, the existing lint's PreflightText
+    # included, so a long line that reader is slow on costs nothing there; a pin label anywhere runs them all.
+    def preflights(text, **options):
+        built = []
+
+        def counting(*args, **kwargs):
+            built.append(1)
+            return preflight(*args, **kwargs)
+        preflight = cbc.PreflightText
+        result = _patched(cbc, "PreflightText", counting, lambda: fx.lint(text, **options))
+        return result.code, len(built)
+    plus = "Plain brief.\n" + "+" * (4 * PIN_LINE_MAX) + "\n"
+    check("pin/no-label-skips-readers", preflights(plus), (0, 0))
+    check("revert/pin-skip-off", _without(("pin-skip", "pin-line-cap"), lambda: preflights(plus)), (0, 1))
+    check("pin/label-word-runs-readers", preflights("The reviewed\N{NO-BREAK SPACE}head moved.\n"), (0, 1))
+    # With a pin label, a line over PIN_LINE_MAX characters is exit 2 that names the cap, and the readers are
+    # never run; a line at the cap is read.
+    for check_id, size, want in (("pin/line-at-cap", PIN_LINE_MAX, (0, 1)),
+                                 ("pin/line-over-cap", PIN_LINE_MAX + 1, (2, 0))):
+        check(check_id, preflights(pin + "+" * size + "\n", checkout=fx.repo), want)
+    over = pin + "+" * (PIN_LINE_MAX + 1) + "\n"
+    check("pin/line-over-cap/reason", *_outcome(fx.lint(over, checkout=fx.repo), 2,
+                                                "CANNOT_EVALUATE: line 2: a line of {} characters".format(
+                                                    PIN_LINE_MAX + 1), "(PIN_LINE_MAX)"))
+    check("revert/pin-line-cap-off", *_outcome(_without("pin-line-cap", lambda: fx.lint(over, checkout=fx.repo)), 0))
     branch = next(value for value in ("deadbe12", "facade34", "beaded56") if not c.startswith(value)
                   and not fx.d.startswith(value))
     _git(fx.repo, "branch", branch, c)
@@ -1744,7 +1894,8 @@ def _cases_keep(fx):
     # The history line (line 1) is the kept one and the active hand-back line (line 2) the refused one.
     check("keep/history-and-active-duplicate",
           *_outcome(fx.lint(new, HANDBACK + "\n", keep=keep), 1,
-                    "new.txt:1: INFO KEPT-FILE: plandemo07.md kept (history of the earlier output): Earlier plan: ",
+                    "new.txt:1: INFO KEPT-FILE: plandemo07.md kept (history of the earlier output): 1 occurrence, "
+                    "the first: Earlier plan: ",
                     "new.txt:2: HARD CARRY-FILE: plandemo07.md carried from ", hard=1, info=1))
     check("revert/keep-line-binding-off",
           *_outcome(_without("keep-line-binding", lambda: fx.lint(new, HANDBACK + "\n", keep=keep)), 0))
@@ -1756,7 +1907,8 @@ def _cases_keep(fx):
           *_outcome(_without("keep-exact-token", lambda: fx.lint(line + "\n", old, keep=keep)), 0))
     two = both + both
     keep = fx.keep(two, [("HEX", c, "the pin is unchanged on purpose", both.strip())])
-    check("keep/repeated-identical-line", *_outcome(fx.lint(two, two, keep=keep, checkout=fx.repo), 0, info=2))
+    check("keep/repeated-identical-line", *_outcome(fx.lint(two, two, keep=keep, checkout=fx.repo), 0,
+                                                    ": 2 occurrences, the first: ", info=1))
     check("keep/repeated-identical-line/no-keep", *_outcome(fx.lint(two, two, checkout=fx.repo), 1, hard=2))
     coded = "Earlier: `plandemo07.md`\nEarlier: `plandemo07.md\N{ZERO WIDTH SPACE}`\n"
     keep = fx.keep(coded, [("FILE", "plandemo07.md", "history", "Earlier: `plandemo07.md`")])
@@ -1765,7 +1917,25 @@ def _cases_keep(fx):
           *_outcome(_without("keep-raw-line", lambda: fx.lint(coded, HANDBACK + "\n", keep=keep)), 0))
     fenced = "```\nEarlier: plandemo07.md\n```\nEarlier: plandemo07.md\n"
     keep = fx.keep(fenced, [("FILE", "plandemo07.md", "history", "Earlier: plandemo07.md")])
-    check("keep/identical-line-in-fence", *_outcome(fx.lint(fenced, HANDBACK + "\n", keep=keep), 0, info=2))
+    check("keep/identical-line-in-fence", *_outcome(fx.lint(fenced, HANDBACK + "\n", keep=keep), 0,
+                                                    ": 2 occurrences, the first: ", info=1))
+    # A kept key prints one INFO line with its occurrence count, however many occurrences it has, and a keep
+    # reason holds at most KEEP_REASON_MAX characters.
+    thrice = "Earlier plandemo07.md, plandemo07.md and plandemo07.md\n"
+    keep = fx.keep(thrice, [("FILE", "plandemo07.md", "history", thrice.strip())])
+    check("keep/kept-once-per-key", *_outcome(fx.lint(thrice, HANDBACK + "\n", keep=keep), 0,
+                                              "new.txt:1: INFO KEPT-FILE: plandemo07.md kept (history): 3 occurrences",
+                                              info=1))
+    check("revert/kept-once-off", *_outcome(_without("kept-once", lambda: fx.lint(thrice, HANDBACK + "\n", keep=keep)),
+                                            0, info=3))
+    for check_id, size, code in (("keep/reason-at-cap", KEEP_REASON_MAX, 0),
+                                 ("keep/reason-over-cap", KEEP_REASON_MAX + 1, 2)):
+        keep = fx.keep(thrice, [("FILE", "plandemo07.md", "r" * size, thrice.strip())])
+        check(check_id, *_outcome(fx.lint(thrice, HANDBACK + "\n", keep=keep), code,
+                                  *(("(KEEP_REASON_MAX)",) if code else ()), info=1 - code // 2))
+    keep = fx.keep(thrice, [("FILE", "plandemo07.md", "r" * (KEEP_REASON_MAX + 1), thrice.strip())])
+    check("revert/keep-reason-cap-off",
+          *_outcome(_without("keep-reason-cap", lambda: fx.lint(thrice, HANDBACK + "\n", keep=keep)), 0, info=1))
     sizes = "SIZES: 212 lines\n"
     keep = fx.keep(sizes, [("LINES", "212", "the size is unchanged", "SIZES: 212 lines")])
     check("keep/lines-key", *_outcome(fx.lint(sizes, sizes, keep=keep), 0, info=1))
@@ -1914,6 +2084,37 @@ STRIP_RUN = 1 << 11
 STRIP_BUDGET = 0.1
 DIGIT_RUN = 1 << 13
 DIGIT_BUDGET = 0.1
+# The whole-tool bound: each adversarial run (_stress_runs) finishes within STRESS_BUDGET seconds and writes
+# at most STRESS_OUTPUT bytes. The time bound is wall-clock time, so it holds only on a host that runs these
+# lints within it.
+STRESS_BUDGET = 6.0
+STRESS_OUTPUT = 1 << 16
+STRESS_LONG = 90000
+
+
+def _stress_runs(commit):
+    """[(name, new text, old text, keep entries or None, exit)]: adversarial briefs at a set size, each within
+    the new-brief cap, that stress every input path at once. "pinned" names a pin, so every line of it is read
+    by the pin check at the PIN_LINE_MAX line cap: runs of "+" and of quoted and relative paths (the existing
+    lint's slow readers), one kept key on four identical lines of 2048 occurrences each with a reason at
+    KEEP_REASON_MAX, zero, digit and count runs, a deep path, a citation chain and 120 carried hex ids; its
+    old brief holds 4000 hex ids and a 100000-part path. "unpinned" and "over-cap" hold one line of
+    STRESS_LONG "+" characters, without and with a pin."""
+    pin = "BRIEF-PIN: {}\n".format(commit)
+    kept = " ".join(["1.a"] * 2048)
+    quoted = ('"/a b" p/x ' * (PIN_LINE_MAX // 11)).rstrip()
+    carried = ["{:08x}{}".format(index, "c0ffee12" * 4) for index in range(120)]
+    new = (pin + ("+" * PIN_LINE_MAX + "\n") * 3 + quoted + "\n" + (kept + "\n") * 4
+           + "leg " + "0" * 4000 + "x\n" + "plan" + "0" * 4000 + "x\n"
+           + "Sized {} lines.\n".format("9" * COUNT_DIGITS_MAX)
+           + "/a1/" + "b/" * 3000 + "\n" + "x1.py" + ":1" * 3000 + "\n" + " ".join(carried) + "\n")
+    old = ("Earlier 1.a and {} lines.\n".format("9" * COUNT_DIGITS_MAX)
+           + " ".join("{:08x}{}".format(index, "d00dfeed" * 7) for index in range(4000)) + "\n"
+           + "/o1/" + "p/" * 100000 + "\n" + " ".join(carried) + "\n")
+    keep = [("FILE", "1.a", "r" * KEEP_REASON_MAX, kept)]
+    long_line = "+" * STRESS_LONG + "\n"
+    return [("pinned", new, old, keep, 1), ("unpinned", "Plain brief.\n" + long_line, OLD_PLAIN, None, 0),
+            ("over-cap", pin + long_line, OLD_PLAIN, None, 2)]
 
 
 def _cases_scan(fx):
@@ -2025,6 +2226,18 @@ def _cases_scan(fx):
             ("round/loose-digits-linear-equals-zeros", ROUND_LOOSE_RE, ROUND_LOOSE_ZEROS_RE),
             ("round/plan-joined-linear-equals-zeros", PLAN_JOINED_RE, PLAN_JOINED_ZEROS_RE)):
         check(equal_id, _digit_run_equivalence(new, old), (70108, 0, []))
+    # The whole tool on each adversarial run: its exit, and whether it finished within STRESS_BUDGET seconds and
+    # wrote at most STRESS_OUTPUT bytes (stdout and stderr together, UTF-8).
+    stress = []
+    for name, new, old, entries, code in _stress_runs(fx.c):
+        keep = fx.keep(new, entries) if entries is not None else None
+        start = time.perf_counter()
+        result = fx.lint(new, old, keep=keep, checkout=fx.repo)
+        took = time.perf_counter() - start
+        size = len(result.out.encode("utf-8")) + len(result.err.encode("utf-8"))
+        stress.append((name, result.code, took < STRESS_BUDGET, size <= STRESS_OUTPUT))
+    check("stress/whole-tool-bounded", stress, [(name, code, True, True) for name, _n, _o, _k, code
+                                                in _stress_runs(fx.c)])
 
 
 def _digit_run_lines():
@@ -2223,6 +2436,23 @@ def _cases_cannot(fx):
     keep = fx.keep(unused_brief, [("LINES", "99", "r", "SIZES: 212 lines")])
     check("precedence/bad-pin-plus-unused-keep",
           *_outcome(fx.lint(unused_brief, keep=keep, checkout=fx.repo), 2, "CANNOT_EVALUATE: line 1: pinned revision"))
+    # A count or round number is judged by its digit count before int() reads it: past COUNT_DIGITS_MAX digits
+    # it is exit 2 that names the cap, the brief and the line, in either brief; at the cap it is a token. Past
+    # 4300 digits (the interpreter's default int() limit) the run without the cap is an unexpected error.
+    huge = "9" * 4301
+    for check_id, new_text, old_text, needle in (
+            ("cannot/count-over-digit-cap/old", "New brief.\n", "Sized {} lines.\n".format(huge),
+             "CANNOT_EVALUATE: old brief line 1: a count or round number of 4301 digits"),
+            ("cannot/count-over-digit-cap/new", "Sized {} lines.\n".format(huge), OLD_PLAIN,
+             "CANNOT_EVALUATE: new brief line 1: a count or round number of 4301 digits"),
+            ("cannot/round-over-digit-cap/new", "named gate {} files\n".format(huge), OLD_PLAIN,
+             "CANNOT_EVALUATE: new brief line 1: a count or round number of 4301 digits")):
+        check(check_id, *_outcome(fx.lint(new_text, old_text), 2, needle, "(COUNT_DIGITS_MAX)"))
+    capped = "Sized {} lines.\n".format("9" * COUNT_DIGITS_MAX)
+    check("carry/count-at-digit-cap", *_outcome(fx.lint(capped, capped), 1, "HARD CARRY-LINES", hard=1))
+    check("revert/count-digits-cap-off",
+          *_outcome(_without("count-digits-cap", lambda: fx.lint("New brief.\n", "Sized {} lines.\n".format(huge))),
+                    2, "unexpected error (ValueError"))
 
 
 def _cases_cli(fx, tool):
@@ -2308,6 +2538,25 @@ def _cases_cli(fx, tool):
         finally:
             os.close(writer)
         check(check_id, (child.returncode, child.stdout), want)
+    # The bare launch with stdout a pipe whose reader is already closed: exit 2 with its reason on stderr; with
+    # its guard off (through a launcher that runs the bare launch), the interpreter's own exit 120.
+    bare_launcher = fx.base / "seam-off-bare-launcher.py"
+    bare_launcher.write_text("import sys\nsys.path.insert(0, {!r})\nimport check_brief_carryover as tool\n"
+                             "tool._DISABLED = frozenset(sys.argv[1].split(',')) - {{''}}\n"
+                             "sys.exit(tool.main([]))\n".format(str(Path(tool).parent)), encoding="utf-8")
+    for check_id, argv, want in (
+            ("cli/bare-broken-stdout-exit-2", [str(tool)], (2, True)),
+            ("cli/bare-broken-stdout-exit-2/launcher", [str(bare_launcher), ""], (2, True)),
+            ("revert/bare-write-guard-off/child", [str(bare_launcher), "bare-write-guard"], (120, False))):
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            child = subprocess.run([sys.executable, "-I", "-B", *argv], cwd=str(work), stdout=writer,
+                                   stderr=subprocess.PIPE, text=True, timeout=120)
+        finally:
+            os.close(writer)
+        check(check_id, (child.returncode, "CANNOT_EVALUATE: the bare run's line could not be written to stdout "
+                                           "(BrokenPipeError)" in child.stderr), want)
     stub = fx.base / "stub"
     stub.mkdir()
     shutil.copyfile(tool, stub / "check_brief_carryover.py")
@@ -2332,6 +2581,22 @@ def _cases_fixtures(fx):
     lines = sorted(set(_SEEN_LINES))
     check("fixture/label-helper-parity",
           [line for line in lines if label_opens(line, "ORCH-RESULT-BASE") != cbc.near_result_base(line)], [])
+    # The pin hint is a superset of every line reader of step 4: each line of every fixture, and a set of folded
+    # look-alikes, that P3's line readers (as PreflightText applies them), P9's line readers, the label helper or
+    # the legacy reading takes for a pin line is a line may_hold_pin finds.
+    def read_as_pin(line):
+        start = cbc.MarkupEnds(line.rstrip("\r"))(0)
+        return bool(cbc.PIN_RE.match(line.rstrip("\r"), start) or cbc.PIN_LABEL_RE.match(line.rstrip("\r"), start)
+                    or cbc.near_pin(line) is not None or line.startswith(cbc.RESULT_BASE_LABEL)
+                    or cbc.near_result_base(line) or any(label_opens(line, label) for label in PIN_LABELS)
+                    or _legacy_union([line]))
+    looks = ["Br\N{LATIN SMALL LETTER DOTLESS I}ef-P\N{LATIN SMALL LETTER DOTLESS I}n: x",
+             "\N{FULLWIDTH LATIN CAPITAL LETTER B}RIEF-PIN: a1b2c3d", "BRIEF\N{HYPHEN}PIN: x",
+             "**Reviewed\N{NO-BREAK SPACE}Head**: a1b2c3d", "| orch-result-base | x |", "> - `review-pin`: x",
+             "REVIEWED \t HEAD x", "Orch\N{EN DASH}Result\N{EN DASH}Base: x", "  * __BRIEF-PIN__ = a1b2c3d"]
+    read = [line for line in lines + looks if len(line) <= PIN_LINE_MAX and read_as_pin(line)]
+    check("fixture/pin-hint-superset", (len(read) > 40, all(read_as_pin(line) for line in looks),
+                                        [line for line in read if not may_hold_pin(line, line)]), (True, True, []))
 
 
 def _self_test_cases(fx, tool):
