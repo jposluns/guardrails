@@ -22,7 +22,11 @@ an over-long number stops the run first.
 
 Bounds. A brief that names no pin label (below) runs no pin reader; one that names any runs them all, and when
 the sum of the squared lengths of its lines, in its decoded text or in its raw text, is over PIN_WORK_MAX (12
-times PIN_LINE_MAX squared) that is a pin failure, exit 2, with no pin line read. A keep reason over
+times PIN_LINE_MAX squared) that is a pin failure, exit 2, with no pin line read. At most PIN_VALUES_MAX (64)
+distinct pin values are looked up, and no git read starts once more than PIN_RESOLVE_SECONDS (60) seconds have
+passed since resolution started; the pin value that meets either bound is a pin failure, exit 2, and no later
+value is resolved. After a git read that fails for the whole checkout (git not launched or timed out, or
+refusing the checkout for its ownership), no later pin value is resolved. A keep reason over
 KEEP_REASON_MAX characters is a bad keep file. A count or round number over COUNT_DIGITS_MAX digits is exit 2.
 Each kept key prints one INFO line, so the output is at most one line per HARD occurrence and one per kept key.
 
@@ -270,6 +274,18 @@ PIN_LINE_MAX = 8192
 PIN_WORK_MAX = 12 * PIN_LINE_MAX * PIN_LINE_MAX
 KEEP_REASON_MAX = 200
 COUNT_DIGITS_MAX = 640
+# The pin resolution's aggregate bounds. decode_brief refuses a text over 102400 bytes (MAX_TEXT_BYTES,
+# tools/_input_declarations.py), which leaves room for 5389 BRIEF-PIN lines of 19 bytes (the label, a space, 7
+# hex digits and LF), each a distinct value and so one git read with its own timeout (GIT_READ_TIMEOUT in
+# tools/check_brief_capability.py). At most PIN_VALUES_MAX distinct pin values are looked up, and no git read
+# starts once more than PIN_RESOLVE_SECONDS have passed since resolution started; the value that meets either
+# bound is a pin failure at its line, and no later pin value is resolved.
+# After a read that fails for the whole checkout (_checkout_wide), no later pin value is resolved either. Pin
+# lines are resolved in line order and the summary names the first failure by line, so that stop leaves the
+# summary as it was: the rest of the loop could only add failures at later lines. A cap or deadline stop is a new
+# failure at its line, which the summary names when no failure is recorded at an earlier line.
+PIN_VALUES_MAX = 64
+PIN_RESOLVE_SECONDS = 60
 # A text that may hold a pin line: a pin label, in any case (the case-insensitive pattern and the upper-cased
 # text, each on the text as it is and folded as label_opens folds a line), with any whitespace in REVIEWED
 # HEAD. Every reader the pin check runs needs one of these in its line, so a text with none skips the pin
@@ -361,6 +377,7 @@ MUTATIONS = frozenset((
     "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index", "serial-stem-linear",
     "summary-write-guard", "strip-linear", "digit-run-linear", "pin-skip", "pin-line-cap", "keep-reason-cap",
     "kept-once", "count-digits-cap", "bare-write-guard", "pinmode-skip-scan", "pin-work-budget",
+    "pin-checkout-stop", "pin-values-cap", "pin-deadline", "report-usage-write-guard",
 ))
 _DISABLED = frozenset()
 
@@ -373,6 +390,7 @@ def _on(name):
 _resolve_revision = cbc.resolve_revision
 _confirmed_root = check_mistakes_register.confirmed_root
 _decode_brief = cbc.decode_brief
+_monotonic = time.monotonic
 
 
 def _read_bytes(path):
@@ -815,7 +833,8 @@ def check_pins(text, raw, checkout, pins_only, failures):
     values resolved. Failures are recorded, not raised (unless the defer seam is off). A brief that may hold no
     pin line (may_hold_pin) runs no reader, and a brief whose decoded or raw text has squared line lengths that
     sum to over PIN_WORK_MAX runs none either: that text is a failure. With the pin-work-budget seam off, the
-    earlier per-line cap (pin-line-cap) is read instead."""
+    earlier per-line cap (pin-line-cap) is read instead. Resolution stops at the bounds PIN_VALUES_MAX and
+    PIN_RESOLVE_SECONDS (_resolution_stop) and after a failure for the whole checkout (_checkout_wide)."""
     if _on("pin-skip") and not may_hold_pin(text, raw):
         if pins_only and _on("pinmode-require-pin"):
             failures.add(None, "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line to check")
@@ -921,13 +940,21 @@ def check_pins(text, raw, checkout, pins_only, failures):
         failures.add(min(union), "a pin line and no --checkout to resolve it in")
         return 0
     resolved, cache = set(), {}
+    started = _monotonic()
     for number, label, value, rule in pins:
         if _on("pin-resolution"):
             if value not in cache:
+                stop = _resolution_stop(len(cache), _monotonic() - started)
+                if stop is not None:
+                    failures.add(number, stop)
+                    break
                 try:
                     cache[value] = _resolve_revision(checkout, value)
                 except CannotEvaluate as exc:
                     cache[value] = exc
+                    if _on("pin-checkout-stop") and _checkout_wide(exc, checkout):
+                        failures.add(number, str(exc))
+                        break
             commit = cache[value]
             if isinstance(commit, CannotEvaluate):
                 failures.add(number, str(commit))
@@ -942,6 +969,26 @@ def check_pins(text, raw, checkout, pins_only, failures):
                 continue
         resolved.add(value)
     return len(resolved)
+
+
+def _resolution_stop(values, elapsed):
+    """The failure that stops pin resolution before one more distinct value is looked up, or None: values is the
+    number of distinct pin values already looked up (resolved or failed), elapsed the seconds since resolution
+    started."""
+    if _on("pin-values-cap") and values >= PIN_VALUES_MAX:
+        return ("more than {} distinct pin values, over the pin check's cap (PIN_VALUES_MAX); no later pin value "
+                "was resolved".format(PIN_VALUES_MAX))
+    if _on("pin-deadline") and elapsed > PIN_RESOLVE_SECONDS:
+        return ("pin resolution ran past its {} second deadline (PIN_RESOLVE_SECONDS); no later pin value was "
+                "resolved".format(PIN_RESOLVE_SECONDS))
+    return None
+
+
+def _checkout_wide(exc, checkout):
+    """Whether a pin value's resolution failure applies to the whole checkout: every failure resolve_revision
+    gives other than its one per-value refusal (the value does not resolve to a commit), that is git that
+    cannot be launched or times out, git refusing the checkout for its ownership, and any message it may add."""
+    return not str(exc).endswith(" does not resolve to a commit in {}".format(checkout))
 
 
 # ---------------------------------------------------------------------------------------------- scan
@@ -1315,7 +1362,13 @@ def main(argv=None):
             return self_test()
         if len(rest) == 2 and rest[0] == "--execution-report" and os.path.isabs(rest[1]):
             return self_test(rest[1])
-        print(USAGE, file=sys.stderr)
+        if not _on("report-usage-write-guard"):
+            print(USAGE, file=sys.stderr)
+            return EXIT_CANNOT_EVALUATE
+        try:
+            _write(sys.stderr, USAGE)
+        except Exception:  # a usage error the caller never read is still exit 2, as in run()
+            _discard_unwritten(sys.stderr)
         return EXIT_CANNOT_EVALUATE
     return run(argv)
 
@@ -2437,6 +2490,7 @@ def _cases_cannot(fx):
     check("cannot/git-timeout",
           *_outcome(_patched(cbc, "_rev_parse", launcher(subprocess.TimeoutExpired(["git"], 1)),
                              lambda: fx.lint(pin_c, checkout=fx.repo)), 2, "cannot run git"))
+    _cases_pin_bounds(fx, launcher)
 
     def boom(*_args):
         raise RuntimeError("injected failure")
@@ -2490,6 +2544,112 @@ def _cases_cannot(fx):
     check("revert/count-digits-cap-off",
           *_outcome(_without("count-digits-cap", lambda: fx.lint("New brief.\n", "Sized {} lines.\n".format(huge))),
                     2, "unexpected error (ValueError"))
+
+
+def _summary(result):
+    """The last line a lint run wrote to its stdout (its summary line)."""
+    return result.out.rstrip("\n").rsplit("\n", 1)[-1]
+
+
+def _cases_pin_bounds(fx, launcher):
+    """Pin resolution's aggregate bounds (G3-M1): a failure for the whole checkout stops resolution, at most
+    PIN_VALUES_MAX distinct values are resolved, and no git read starts past PIN_RESOLVE_SECONDS. Each row
+    counts the git reads (or resolutions) a run makes, so no row depends on the host's speed."""
+    tool = sys.modules[__name__]
+    candidates = ["{:07x}".format(0xa1b2c30 + index) for index in range(16)]
+    distinct = [value for value in candidates if not fx.c.startswith(value) and not fx.d.startswith(value)][:5]
+    five = "".join("BRIEF-PIN: {}\n".format(value) for value in distinct)
+    owned = ("fatal: detected dubious ownership in repository at '{0}'\nTo add an exception for this directory, "
+             "call:\n\n\tgit config --global --add safe.directory {0}\n".format(fx.repo)).encode("utf-8")
+
+    def refused(repo, rev):
+        return subprocess.CompletedProcess(["git"], 128, b"", owned)
+
+    def reads(probe, text):
+        """(exit, summary line, git reads) of a carry-over lint of text with cbc._rev_parse replaced by a
+        counting probe."""
+        calls = []
+
+        def counting(repo, rev):
+            calls.append(rev)
+            return probe(repo, rev)
+        result = _patched(cbc, "_rev_parse", counting, lambda: fx.lint(text, checkout=fx.repo))
+        return result.code, _summary(result), len(calls)
+    # After a git read that fails for the whole checkout (git not launched, timed out, or refusing the checkout
+    # for its ownership), no later pin value is read: one git read for five distinct pin values, exit 2 with the
+    # first line's reason. With the stop off, every value is read, and the summary line is the same.
+    for stop_id, revert_id, probe, needle in (
+            ("pin/checkout-wide-stop/oserror", "revert/pin-checkout-stop-off/oserror",
+             launcher(OSError("injected launch failure")), "cannot run git"),
+            ("pin/checkout-wide-stop/timeout", "revert/pin-checkout-stop-off/timeout",
+             launcher(subprocess.TimeoutExpired(["git"], 1)), "cannot run git"),
+            ("pin/checkout-wide-stop/ownership", "revert/pin-checkout-stop-off/ownership", refused,
+             "dubious ownership")):
+        code, summary, count = reads(probe, five)
+        check(stop_id, (code, summary.startswith("check_brief_carryover: CANNOT_EVALUATE: line 1: ")
+                        and needle in summary, count), (2, True, 1))
+        check(revert_id, _without("pin-checkout-stop", lambda: reads(probe, five)), (code, summary, 5))
+    # A value that does not resolve is not a failure for the whole checkout: each distinct value is read. Read
+    # as one (every failure counted as checkout-wide), the run stops after the first read.
+    real = cbc._rev_parse
+    check("pin/per-value-failure-reads-every-value", reads(real, five)[::2], (2, 5))
+    check("revert/checkout-wide-every-failure",
+          _patched(tool, "_checkout_wide", lambda exc, checkout: True, lambda: reads(real, five))[::2], (2, 1))
+    # The distinct-pin brief of the finding's shape: 5000 distinct 7-hex BRIEF-PIN values (95000 bytes, inside
+    # the brief ceiling) in a checkout git refuses for its ownership. One git read; with the checkout-wide stop
+    # off, the PIN_VALUES_MAX cap still holds the reads to 64; with both off, every value is read.
+    many = "".join("BRIEF-PIN: {:07x}\n".format(0xa000000 + index) for index in range(5000))
+    check("pin/distinct-pins-failing-checkout", reads(refused, many)[::2], (2, 1))
+    check("revert/pin-checkout-stop-off/distinct-pins",
+          _without("pin-checkout-stop", lambda: reads(refused, many))[::2], (2, PIN_VALUES_MAX))
+    check("revert/pin-bounds-off/distinct-pins",
+          _without(("pin-checkout-stop", "pin-values-cap"), lambda: reads(refused, many))[::2], (2, 5000))
+
+    def resolutions(values, clock=None):
+        """(exit, summary line, resolutions) of a pin-mode lint of one REVIEWED HEAD line per value, each value
+        resolved to a made-up commit that begins with it, with the clock replaced when one is given."""
+        calls = []
+
+        def made_up(repo, rev):
+            calls.append(rev)
+            return rev + "0" * (40 - len(rev))
+        text = "".join("REVIEWED HEAD: {}\n".format(value) for value in values)
+
+        def run_lint():
+            return _patched(tool, "_resolve_revision", made_up,
+                            lambda: fx.lint(text, checkout=fx.repo, pins_only=True))
+        result = run_lint() if clock is None else _patched(tool, "_monotonic", clock, run_lint)
+        return result.code, _summary(result), len(calls)
+    # REVIEWED HEAD values that each extend the first agree with it, so the cap is the only failure: at the cap
+    # every value is resolved; one distinct value over it is exit 2 at that value's line, with 64 resolutions;
+    # a repeated value is resolved once and does not count; with the cap off, every value is resolved.
+    extend = ["a1b2c3d"] + ["a1b2c3d{:02x}".format(index) for index in range(PIN_VALUES_MAX)]
+    check("pin/values-at-cap", resolutions(extend[:PIN_VALUES_MAX]),
+          (0, "check_brief_carryover: OK: pins only, 64 pin values resolved", PIN_VALUES_MAX))
+    check("pin/values-over-cap", resolutions(extend),
+          (2, "check_brief_carryover: CANNOT_EVALUATE: line 65: more than 64 distinct pin values, over the pin "
+              "check's cap (PIN_VALUES_MAX); no later pin value was resolved", PIN_VALUES_MAX))
+    check("revert/pin-values-cap-off", _without("pin-values-cap", lambda: resolutions(extend)),
+          (0, "check_brief_carryover: OK: pins only, 65 pin values resolved", PIN_VALUES_MAX + 1))
+    check("pin/values-cap-counts-distinct", resolutions(extend[:PIN_VALUES_MAX] + extend[:1]),
+          (0, "check_brief_carryover: OK: pins only, 64 pin values resolved", PIN_VALUES_MAX))
+
+    def stepping():
+        """A clock that starts at 0 and moves PIN_RESOLVE_SECONDS / 2 on each later reading."""
+        readings = []
+
+        def clock():
+            readings.append(1)
+            return (len(readings) - 1) * (PIN_RESOLVE_SECONDS / 2)
+        return clock
+    # With the clock moving half the deadline per reading, the first value is read at half the deadline and the
+    # second exactly at it (the bound is "more than"); the third is past it: exit 2 at line 3 after two
+    # resolutions. With the deadline off, all five are resolved.
+    check("pin/deadline-stops-resolution", resolutions(extend[:5], stepping()),
+          (2, "check_brief_carryover: CANNOT_EVALUATE: line 3: pin resolution ran past its 60 second deadline "
+              "(PIN_RESOLVE_SECONDS); no later pin value was resolved", 2))
+    check("revert/pin-deadline-off", _without("pin-deadline", lambda: resolutions(extend[:5], stepping())),
+          (0, "check_brief_carryover: OK: pins only, 5 pin values resolved", 5))
 
 
 def _cases_cli(fx, tool):
@@ -2572,6 +2732,36 @@ def _cases_cli(fx, tool):
         try:
             child = subprocess.run([sys.executable, "-I", "-B", str(launcher), seams, "--bogus"], cwd=str(work),
                                    stdout=subprocess.PIPE, stderr=writer, timeout=120)
+        finally:
+            os.close(writer)
+        check(check_id, (child.returncode, child.stdout), want)
+    # The --execution-report usage error (a relative report path) with stderr refusing the message: exit 2, in
+    # process and as a child with stderr a pipe whose reader is already closed; with its guard off, the refused
+    # write raises in process, and the child (through a launcher that runs main) exits with the interpreter's
+    # own 120.
+    def report_usage_run():
+        try:
+            with contextlib.redirect_stderr(Refusing()):
+                return main(["--execution-report", "relative"])
+        except BrokenPipeError:
+            return "raised BrokenPipeError"
+    check("cli/report-usage-broken-stderr-exit-2", report_usage_run(), 2)
+    check("revert/report-usage-write-guard-off", _without("report-usage-write-guard", report_usage_run),
+          "raised BrokenPipeError")
+    main_launcher = fx.base / "seam-off-main-launcher.py"
+    main_launcher.write_text("import sys\nsys.path.insert(0, {!r})\nimport check_brief_carryover as tool\n"
+                             "tool._DISABLED = frozenset(sys.argv[1].split(',')) - {{''}}\n"
+                             "sys.exit(tool.main(sys.argv[2:]))\n".format(str(Path(tool).parent)), encoding="utf-8")
+    for check_id, argv, want in (
+            ("cli/report-usage-broken-stderr-exit-2/child", [str(tool)], (2, b"")),
+            ("cli/report-usage-broken-stderr-exit-2/launcher", [str(main_launcher), ""], (2, b"")),
+            ("revert/report-usage-write-guard-off/child", [str(main_launcher), "report-usage-write-guard"],
+             (120, b""))):
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            child = subprocess.run([sys.executable, "-I", "-B", *argv, "--execution-report", "relative"],
+                                   cwd=str(work), stdout=subprocess.PIPE, stderr=writer, timeout=120)
         finally:
             os.close(writer)
         check(check_id, (child.returncode, child.stdout), want)
