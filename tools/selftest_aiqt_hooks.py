@@ -5724,7 +5724,22 @@ _PSM_DENY_ROWS = (
     ("(psm-d102) a while loop on pgrep -f", "while pgrep -f job7 >/dev/null; do sleep 2; done"),
     ("(psm-d103) pkill -fe", "pkill -fe job7"),
     ("(psm-d104) pkill --signal KILL before -f", "pkill --signal KILL -f job7"),
-    ("(psm-d105) pkill -SIGKILL before -f", "pkill -SIGKILL -f job7"))
+    ("(psm-d105) pkill -SIGKILL before -f", "pkill -SIGKILL -f job7"),
+    # A bracket idiom with an alternation: the scan drops the quotes, so the | inside the quoted pattern
+    # reads as a pipe, and only the first alternative was judged ([j]ob7), a silent allow. The plain
+    # alternative (job8) is a literal on the command line, so the pattern matches its own shell; every
+    # alternative is now judged. Each was a silent allow before the alternation was read.
+    ("(psm-d106) a bracket idiom with a plain alternative", "pgrep -af '[j]ob7|job8'"),
+    ("(psm-d107) a while loop on a bracket idiom with a plain alternative",
+     "while pgrep -f '[j]ob7|job8' >/dev/null; do sleep 1; done"),
+    ("(psm-d108) grep -E after ps with a bracket idiom and a plain alternative",
+     "ps -eo pid,args | grep -E '[j]ob7|job8'"),
+    ("(psm-d109) a quoted bar after a blank", "pgrep -af '[j]ob7 |job8'"),
+    ("(psm-d110) an empty alternative", "pgrep -af '[j]ob7||job8'"),
+    ("(psm-d111) a glued -e value with a plain alternative", "ps aux | grep -Ee'[j]ob7|job8'"),
+    ("(psm-d112) a --regexp= value with a plain alternative", "ps aux | grep -E --regexp='[j]ob7|job8'"))
+# The alternation deny rows, each red with the alternation reading removed (_test_pgrep_self_match).
+_PSM_ALTERNATION_LABELS = frozenset(label for label, _command in _PSM_DENY_ROWS[-7:])
 _PSM_ALLOW_ROWS = (
     ("(psm-a1) pgrep without -f", "pgrep job7 || run job7"),
     ("(psm-a2) pgrep -x name", "pgrep -x name; echo name"),
@@ -5771,7 +5786,10 @@ _PSM_IDIOM_ROWS = (
     ("(psm-i5) pgrep -f bracket idiom in a quoted substitution", 'x="$(pgrep -f \'[j]ob7\')"'),
     ("(psm-i6) grep -e in a cluster with the bracket idiom", "ps aux | grep -ie '[j]ob7'"),
     ("(psm-i7) grep --regexp= with the bracket idiom", "ps aux | grep --regexp='[j]ob7'"),
-    ("(psm-i8) pidwait -f with the bracket idiom", "pidwait -f '[j]ob7'"))
+    ("(psm-i8) pidwait -f with the bracket idiom", "pidwait -f '[j]ob7'"),
+    ("(psm-i9) pgrep -af with every alternative a bracket idiom", "pgrep -af '[j]ob7|[j]ob8'"),
+    ("(psm-i10) grep -E after ps with every alternative a bracket idiom", "ps aux | grep -E '[j]ob7|[k]ob8'"),
+    ("(psm-i11) a bracket idiom then a spaced pipe", "pgrep -af '[j]ob7' | wc -l"))
 # Long bracket idioms, each one scan of the command: (label, command, decision). A test that searched the
 # whole command once per class letter used about 104 s of CPU on the first at 400 KB; each row must stay
 # under _PSM_TIMED_BOUND CPU seconds of the calling thread's own work (_timed_case; about 0.01 to
@@ -5801,7 +5819,9 @@ _PSM_ORACLE_ROWS = (
     ("(psm-o10) podman ps", "podman() { echo CONTAINER web; }; podman ps --format x | grep @P@", False),
     ("(psm-o11) grep -ie with the bracket idiom", "ps -eo pid,args | grep -ie @B@", False),
     ("(psm-o12) grep --regexp= with the bracket idiom", "ps -eo pid,args | grep --regexp=@B@", False),
-    ("(psm-o13) pgrep -af with the bracket idiom", "pgrep -af @B@; :", False))
+    ("(psm-o13) pgrep -af with the bracket idiom", "pgrep -af @B@; :", False),
+    ("(psm-o14) pgrep -af with a bracket idiom and a plain alternative", "pgrep -af '@B@9|@P@'; :", True),
+    ("(psm-o15) pgrep -af with two bracket idiom alternatives", "pgrep -af '@B@|@B@9'; :", False))
 
 
 def _psm_oracle(failures, handler):
@@ -7854,6 +7874,21 @@ def _test_pgrep_self_match(failures):
         if got != "deny":
             failures.append("{}: with the idiom exception removed this allow row must go red (deny), got {}"
                             .format(label, got))
+    # With the alternation reading removed (_psm_alternation reads none), each alternation deny row goes red.
+    saved = aiqt_hooks._psm_alternation
+    aiqt_hooks._psm_alternation = lambda text, end, quoted: ""
+    try:
+        unread = [(label, _decision(handler, command)) for label, command in _PSM_DENY_ROWS
+                  if label in _PSM_ALTERNATION_LABELS]
+    finally:
+        aiqt_hooks._psm_alternation = saved
+    if len(unread) != len(_PSM_ALTERNATION_LABELS):
+        failures.append("(psm-alt-flip) the alternation flip found {} of its {} rows"
+                        .format(len(unread), len(_PSM_ALTERNATION_LABELS)))
+    for label, got in unread:
+        if got != "allow":
+            failures.append("{}: with the alternation reading removed this deny row must go red (allow), "
+                            "got {}".format(label, got))
     for label, data in (
             ("(psm-m1) missing tool_name", {"hook_event_name": aiqt_hooks.PRETOOL,
                                             "tool_input": {"command": "pgrep -f a; echo a"}}),
