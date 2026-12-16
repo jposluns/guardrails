@@ -20,8 +20,9 @@ COUNT_DIGITS_MAX digits, an unexpected error, a summary line that stdout refuses
 exit 1; every HARD and INFO line found is still printed, except when the arguments, an input, the keep file or
 an over-long number stops the run first.
 
-Bounds. A brief that names no pin label (below) runs no pin reader; one that names any runs them all, and a line
-of it over PIN_LINE_MAX characters is then a pin failure, exit 2, with no pin line read. A keep reason over
+Bounds. A brief that names no pin label (below) runs no pin reader; one that names any runs them all, and when
+the sum of the squared lengths of its lines, in its decoded text or in its raw text, is over PIN_WORK_MAX (12
+times PIN_LINE_MAX squared) that is a pin failure, exit 2, with no pin line read. A keep reason over
 KEEP_REASON_MAX characters is a bad keep file. A count or round number over COUNT_DIGITS_MAX digits is exit 2.
 Each kept key prints one INFO line, so the output is at most one line per HARD occurrence and one per kept key.
 
@@ -169,7 +170,9 @@ the raw text, as it is or folded as above (REVIEWED HEAD with any whitespace bet
 matches one of those labels in its line, so a brief that names none runs none of them, the existing lint's
 PreflightText included; in pin mode it is then exit 2 for want of a pin line, as before. That the hint finds
 every line a reader reads is checked by the self-test on its fixture lines and folded look-alikes only. A brief that names one, even in
-prose (the reviewed head), runs them all, and then a line over PIN_LINE_MAX characters is exit 2.
+prose (the reviewed head), runs them all, and then a decoded or raw text whose squared line lengths sum to over
+PIN_WORK_MAX is exit 2. A line of 28377 characters (the integer square root of PIN_WORK_MAX) fits that budget
+when the squared lengths of the other lines sum to at most 52239.
 
 A pin line is read alone. A pin whose value is wrapped onto the next line is judged by the part on the pin line.
 For BRIEF-PIN and REVIEWED HEAD, if that part is 7 to 40 lower-case hex digits that resolve as a commit id and that
@@ -214,6 +217,7 @@ import contextlib
 import hashlib
 import io
 import itertools
+import math
 import os
 import re
 import shutil
@@ -253,12 +257,17 @@ SHORT_PIN_RE = re.compile(r"[0-9a-f]{7,40}|[0-9a-f]{64}", re.ASCII)
 FULL_ID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}", re.ASCII)
 LINE_OF_RE = re.compile(r"line ([0-9]+):", re.ASCII)
 EXCERPT = 160
-# The tool's global work and output bounds. The pin check reads no line longer than PIN_LINE_MAX characters
-# (the readers it shares with the existing lint are slower than linear in a line's length); a keep reason
-# holds at most KEEP_REASON_MAX characters (each kept key prints it once); a count or round number holds at
-# most COUNT_DIGITS_MAX digits (640 is the least limit an interpreter can set on int() of a digit string, so
-# int() never refuses a number this tool reads). Each bound is exit 2 that names it, never a partial read.
+# The tool's global work and output bounds. The pin check reads no text whose squared line lengths sum to
+# over PIN_WORK_MAX, judged on the decoded and on the raw text apart (the readers it shares with the existing
+# lint are slower than linear in a line's length, so the budget is quadratic; it is the sum for 12 lines of
+# PIN_LINE_MAX characters, no more than the earlier per-line cap of PIN_LINE_MAX allowed within the brief
+# ceiling decode_brief enforces, and PIN_LINE_MAX is now read only as that unit and by that earlier cap, which
+# the self-test's revert rows restore); a keep reason holds at most
+# KEEP_REASON_MAX characters (each kept key prints it once); a count or round number holds at most
+# COUNT_DIGITS_MAX digits (640 is the least limit an interpreter can set on int() of a digit string, so int()
+# never refuses a number this tool reads). Each bound is exit 2 that names it, never a partial read.
 PIN_LINE_MAX = 8192
+PIN_WORK_MAX = 12 * PIN_LINE_MAX * PIN_LINE_MAX
 KEEP_REASON_MAX = 200
 COUNT_DIGITS_MAX = 640
 # A text that may hold a pin line: a pin label, in any case (the case-insensitive pattern and the upper-cased
@@ -351,7 +360,7 @@ MUTATIONS = frozenset((
     "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded", "keep-key-after-equals",
     "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index", "serial-stem-linear",
     "summary-write-guard", "strip-linear", "digit-run-linear", "pin-skip", "pin-line-cap", "keep-reason-cap",
-    "kept-once", "count-digits-cap", "bare-write-guard", "pinmode-skip-scan",
+    "kept-once", "count-digits-cap", "bare-write-guard", "pinmode-skip-scan", "pin-work-budget",
 ))
 _DISABLED = frozenset()
 
@@ -804,14 +813,23 @@ def may_hold_pin(text, raw):
 def check_pins(text, raw, checkout, pins_only, failures):
     """Step 4: find, check and resolve every pin line of the new brief. Returns the number of distinct pin
     values resolved. Failures are recorded, not raised (unless the defer seam is off). A brief that may hold no
-    pin line (may_hold_pin) runs no reader, and a brief with a line over PIN_LINE_MAX characters runs none
-    either: the line is a failure."""
+    pin line (may_hold_pin) runs no reader, and a brief whose decoded or raw text has squared line lengths that
+    sum to over PIN_WORK_MAX runs none either: that text is a failure. With the pin-work-budget seam off, the
+    earlier per-line cap (pin-line-cap) is read instead."""
     if _on("pin-skip") and not may_hold_pin(text, raw):
         if pins_only and _on("pinmode-require-pin"):
             failures.add(None, "no BRIEF-PIN, REVIEWED HEAD, REVIEW-PIN or ORCH-RESULT-BASE line to check")
         return 0
     lines = text.split("\n")
-    if _on("pin-line-cap"):
+    if _on("pin-work-budget"):
+        for what, source in (("decoded", lines), ("raw", raw.split("\n"))):
+            work = sum(len(line) * len(line) for line in source)
+            if work > PIN_WORK_MAX:
+                failures.add(None, "a brief that names a pin label, whose {} lines have squared lengths that "
+                                   "sum to {}, over the pin check's work budget of {} (PIN_WORK_MAX); no pin "
+                                   "line was read".format(what, work, PIN_WORK_MAX))
+                return 0
+    elif _on("pin-line-cap"):
         for source in (lines, raw.split("\n")):
             for number, line in enumerate(source, 1):
                 if len(line) > PIN_LINE_MAX:
@@ -1735,18 +1753,35 @@ def _cases_pins(fx):
         return result.code, len(built)
     plus = "Plain brief.\n" + "+" * (4 * PIN_LINE_MAX) + "\n"
     check("pin/no-label-skips-readers", preflights(plus), (0, 0))
-    check("revert/pin-skip-off", _without(("pin-skip", "pin-line-cap"), lambda: preflights(plus)), (0, 1))
+    check("revert/pin-skip-off", _without(("pin-skip", "pin-work-budget", "pin-line-cap"), lambda: preflights(plus)),
+          (0, 1))
     check("pin/label-word-runs-readers", preflights("The reviewed\N{NO-BREAK SPACE}head moved.\n"), (0, 1))
-    # With a pin label, a line over PIN_LINE_MAX characters is exit 2 that names the cap, and the readers are
-    # never run; a line at the cap is read.
-    for check_id, size, want in (("pin/line-at-cap", PIN_LINE_MAX, (0, 1)),
-                                 ("pin/line-over-cap", PIN_LINE_MAX + 1, (2, 0))):
-        check(check_id, preflights(pin + "+" * size + "\n", checkout=fx.repo), want)
-    over = pin + "+" * (PIN_LINE_MAX + 1) + "\n"
-    check("pin/line-over-cap/reason", *_outcome(fx.lint(over, checkout=fx.repo), 2,
-                                                "CANNOT_EVALUATE: line 2: a line of {} characters".format(
-                                                    PIN_LINE_MAX + 1), "(PIN_LINE_MAX)"))
-    check("revert/pin-line-cap-off", *_outcome(_without("pin-line-cap", lambda: fx.lint(over, checkout=fx.repo)), 0))
+    # With a pin label, a text whose squared line lengths sum to over PIN_WORK_MAX is exit 2 that names the
+    # budget, and the readers are never run; a text exactly at the budget is read. Both texts are the pin line
+    # and then lines of "+" of at most PIN_LINE_MAX characters, so the earlier per-line cap (the budget seam off)
+    # reads the one over the budget too.
+    def at_work(head, work):
+        lines, left = [head], work - len(head) * len(head)
+        while left:
+            size = min(math.isqrt(left), PIN_LINE_MAX)
+            lines.append("+" * size)
+            left -= size * size
+        return "\n".join(lines) + "\n"
+    at, over = at_work(pin.rstrip("\n"), PIN_WORK_MAX), at_work(pin.rstrip("\n"), PIN_WORK_MAX + 1)
+    check("pin/work-at-budget", preflights(at, checkout=fx.repo), (0, 1))
+    check("pin/work-over-budget", preflights(over, checkout=fx.repo), (2, 0))
+    check("pin/work-over-budget/reason", *_outcome(fx.lint(over, checkout=fx.repo), 2,
+                                                   "CANNOT_EVALUATE: a brief that names a pin label, whose decoded "
+                                                   "lines have squared lengths that sum to {}".format(
+                                                       PIN_WORK_MAX + 1), "(PIN_WORK_MAX)"))
+    check("revert/pin-work-budget-off",
+          *_outcome(_without("pin-work-budget", lambda: fx.lint(over, checkout=fx.repo)), 0))
+    # One line of 18692 characters beside a pin label (the longest line the O8-1 finding reports) is read; the
+    # earlier per-line cap refused it.
+    wide = pin + "+" * 18692 + "\n"
+    check("pin/long-line-under-budget", preflights(wide, checkout=fx.repo), (0, 1))
+    check("revert/pin-work-budget-off/long-line",
+          _without("pin-work-budget", lambda: preflights(wide, checkout=fx.repo)), (2, 0))
     branch = next(value for value in ("deadbe12", "facade34", "beaded56") if not c.startswith(value)
                   and not fx.d.startswith(value))
     _git(fx.repo, "branch", branch, c)
@@ -2095,11 +2130,12 @@ STRESS_LONG = 90000
 def _stress_runs(commit):
     """[(name, new text, old text, keep entries or None, exit)]: adversarial briefs at a set size, each within
     the new-brief cap, that stress every input path at once. "pinned" names a pin, so every line of it is read
-    by the pin check at the PIN_LINE_MAX line cap: runs of "+" and of quoted and relative paths (the existing
+    by the pin check, within PIN_WORK_MAX: lines of PIN_LINE_MAX "+" and of quoted and relative paths (the existing
     lint's slow readers), one kept key on four identical lines of 2048 occurrences each with a reason at
     KEEP_REASON_MAX, zero, digit and count runs, a deep path, a citation chain and 120 carried hex ids; its
     old brief holds 4000 hex ids and a 100000-part path. "unpinned" and "over-cap" hold one line of
-    STRESS_LONG "+" characters, without and with a pin."""
+    STRESS_LONG "+" characters, without and with a pin. "budget-line" holds a pin and one line of "+" as long as
+    PIN_WORK_MAX admits beside it."""
     pin = "BRIEF-PIN: {}\n".format(commit)
     kept = " ".join(["1.a"] * 2048)
     quoted = ('"/a b" p/x ' * (PIN_LINE_MAX // 11)).rstrip()
@@ -2113,8 +2149,9 @@ def _stress_runs(commit):
            + "/o1/" + "p/" * 100000 + "\n" + " ".join(carried) + "\n")
     keep = [("FILE", "1.a", "r" * KEEP_REASON_MAX, kept)]
     long_line = "+" * STRESS_LONG + "\n"
+    budget_line = "+" * math.isqrt(PIN_WORK_MAX - (len(pin) - 1) * (len(pin) - 1)) + "\n"
     return [("pinned", new, old, keep, 1), ("unpinned", "Plain brief.\n" + long_line, OLD_PLAIN, None, 0),
-            ("over-cap", pin + long_line, OLD_PLAIN, None, 2)]
+            ("over-cap", pin + long_line, OLD_PLAIN, None, 2), ("budget-line", pin + budget_line, OLD_PLAIN, None, 0)]
 
 
 def _cases_scan(fx):
