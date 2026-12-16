@@ -46845,8 +46845,80 @@ def _main_isolated(monitor):
             wsexpect("(ws-cf2-open-ctl) a symlink into the store BELOW a NON-frozen tree still ALLOWS "
                      "(companion write; lexical match is frozen-tree-scoped)",
                      "allow", "Write", str(_f2oklink / "file.md"), cs_sess)
+            # --- fixwrtscp1 F3: the lexical frozen-tree check compared a normpath STRING, so a leading '//'
+            # (normpath keeps it on POSIX) or a directory alias ABOVE the tree entry escaped it, and the
+            # symlink below the entry then let the write companion-ALLOW. Each ancestor is now also resolved
+            # and compared by realpath containment. The two flip rows ALLOW on the base and DENY with the fix;
+            # the kept rows hold their base verdict.
+            wsexpect("(ws-cf3-plain-kept) a frozen tree entry reached by its plain lexical path still DENIES",
+                     "deny", "Write", _f2target, cs_sess)
+            wsexpect("(ws-cf3-double-slash) a leading '//' on a lexical path inside a frozen tree whose symlink "
+                     "resolves into the declared store DENIES (fixwrtscp1 F3)", "deny", "Write", "/" + _f2target,
+                     cs_sess)
+            _f3alias = tmp / "csaqalias"            # a directory alias ABOVE the frozen tree entry
+            if _f3alias.is_symlink() or _f3alias.exists():
+                _f3alias.unlink()
+            os.symlink(str(cs_sess / ".aiqt"), str(_f3alias))
+            wsexpect("(ws-cf3-alias-above) a directory alias ABOVE a frozen tree entry, with a symlink below it "
+                     "into the declared store, DENIES (fixwrtscp1 F3)", "deny",
+                     "Write", str(_f3alias / "frozen-tree" / "sub" / "file.md"), cs_sess)
+            wsexpect("(ws-cf3-outside-kept) a write outside every frozen tree still ALLOWS",
+                     "allow", "Write", os.path.join(str(cs_sess), "src", "x.py"), cs_sess)
+            wsexpect("(ws-cf3-open-slash-kept) a '//' spelling of a symlink into the store below a NON-frozen "
+                     "tree still ALLOWS", "allow", "Write", "/" + str(_f2oklink / "file.md"), cs_sess)
+            _f3alias.unlink()
             _f2link.unlink(); _f2oklink.unlink()
             (cs_sess / ".aiqt" / "frozen.json").unlink()
+            # --- fixwrtscp1 F1: a companion_stores entry carrying a Windows drive ('1:/', '.:/x') passed the
+            # shared _is_absolute (PureWindowsPath reads it as absolute) and os.path.realpath resolved it against
+            # the hook's working directory, so a cwd symlink named '1:' admitted an undeclared repo. Such an
+            # entry is now refused on a POSIX host. Flip rows ALLOW on the base and DENY with the fix.
+            _f1cwd = tmp / "cshookcwd"
+            _f1cwd.mkdir(parents=True)              # fresh under this run's tmp, so nothing to clear first
+            os.symlink(str(cs_other), str(_f1cwd / "1:"))
+            (_f1cwd / ".:").mkdir()
+            os.symlink(str(cs_other), str(_f1cwd / ".:" / "x"))
+            _f1old_cwd = os.getcwd()
+            try:
+                os.chdir(str(_f1cwd))
+                cs_set(["1:/"])
+                wsexpect("(ws-cs-drive-digit) a companion_stores entry '1:/' (a Windows drive, cwd-relative on "
+                         "POSIX) never admits an undeclared repo (fixwrtscp1 F1)", "deny",
+                         "Write", os.path.join(str(cs_other), "x.md"), cs_sess)
+                cs_set([".:/x"])
+                wsexpect("(ws-cs-drive-dot) a companion_stores entry '.:/x' never admits an undeclared repo "
+                         "(fixwrtscp1 F1)", "deny", "Write", os.path.join(str(cs_other), "x.md"), cs_sess)
+                cs_set([store_root])
+                wsexpect("(ws-cs-posix-abs-kept) a genuine absolute POSIX companion_stores entry still admits a "
+                         "write into that store", "allow", "Write", os.path.join(str(cs_store), "s.md"), cs_sess)
+            finally:
+                os.chdir(_f1old_cwd)
+            # --- fixwrtscp1 F2: the store match was toplevel EQUALITY only, so an UNDECLARED repo whose
+            # core.worktree names the declared store resolved to the store's toplevel and was admitted. Realpath
+            # containment under the store root now runs BEFORE the toplevel test, and a target inside the store's
+            # .git is refused. The flip row ALLOWS on the base and DENIES with the fix; the .git rows already
+            # DENIED on the base (git rev-parse --show-toplevel fails inside a git dir) and are kept rows.
+            cs_set([store_root])
+            (cs_store / "tracked.md").write_text("t\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(cs_store), "add", "tracked.md"],
+                           check=True, capture_output=True, text=True, timeout=30, env=git_fixture_env())
+            wsexpect("(ws-cs-tracked-kept) a write into a declared store's ordinary tracked file still ALLOWS",
+                     "allow", "Edit", os.path.join(str(cs_store), "tracked.md"), cs_sess)
+            wsexpect("(ws-cs-undeclared-kept) a write into an undeclared repository still DENIES",
+                     "deny", "Write", os.path.join(str(cs_other), "y.md"), cs_sess)
+            _f2wt = tmp / "cswt"
+            _f2wt.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(_f2wt)],
+                           check=True, capture_output=True, text=True, timeout=30, env=git_fixture_env())
+            subprocess.run(["git", "-C", str(_f2wt), "config", "core.worktree", store_root],
+                           check=True, capture_output=True, text=True, timeout=30, env=git_fixture_env())
+            wsexpect("(ws-cs-core-worktree) an undeclared repo whose core.worktree names the declared store never "
+                     "admits a write outside the store (fixwrtscp1 F2)", "deny",
+                     "Write", os.path.join(str(_f2wt), "z.md"), cs_sess)
+            wsexpect("(ws-cs-gitdir-config-kept) a write to a declared store's .git/config DENIES",
+                     "deny", "Write", os.path.join(str(cs_store), ".git", "config"), cs_sess)
+            wsexpect("(ws-cs-gitdir-hook-kept) a write to a declared store's .git/hooks/pre-commit DENIES",
+                     "deny", "Write", os.path.join(str(cs_store), ".git", "hooks", "pre-commit"), cs_sess)
 
         # Read the limits at the END of the battery, inside the try: the finally below re-assigns the
         # production values, so a read taken after it could never fail. This read makes a lost restore or
