@@ -247,10 +247,24 @@ LINES_RE = re.compile(r"(?<![A-Za-z0-9_,.-])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)[ \
 LINES_LOOSE_RE = re.compile(r"(?<![A-Za-z0-9_-])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)[ \t]+lines(?![A-Za-z0-9_])",
                             re.ASCII | re.IGNORECASE)
 NOUNS = "round|gate|plan|legs|leg|fix"
-ROUND_RE = re.compile(r"(?<![A-Za-z0-9_-])(" + NOUNS + r")[ \t]+0*([0-9]+)(?![A-Za-z0-9_])",
+# The leading zeros of a round number: an atomic group of each "0" that a digit follows, never given back, so
+# the number group starts where "0*" before it would leave it, and a digit run that the lookahead after it
+# refuses is read once, not split every way between the two quantifiers.
+ZEROS = r"(?>(?:0(?=[0-9]))*)"
+ROUND_RE = re.compile(r"(?<![A-Za-z0-9_-])(" + NOUNS + r")[ \t]+" + ZEROS + r"([0-9]+)(?![A-Za-z0-9_])",
                       re.ASCII | re.IGNORECASE)
-ROUND_LOOSE_RE = re.compile(r"(" + NOUNS + r")[ \t]+0*([0-9]+)(?![A-Za-z0-9_])", re.ASCII | re.IGNORECASE)
-PLAN_JOINED_RE = re.compile(r"(?<![A-Za-z0-9_-])plan0*([0-9]+)(?![A-Za-z0-9_])", re.ASCII | re.IGNORECASE)
+ROUND_LOOSE_RE = re.compile(r"(" + NOUNS + r")[ \t]+" + ZEROS + r"([0-9]+)(?![A-Za-z0-9_])",
+                            re.ASCII | re.IGNORECASE)
+PLAN_JOINED_RE = re.compile(r"(?<![A-Za-z0-9_-])plan" + ZEROS + r"([0-9]+)(?![A-Za-z0-9_])",
+                            re.ASCII | re.IGNORECASE)
+# The same three patterns with "0*" before the number: a run of zeros that the lookahead refuses is split every
+# way between "0*" and "[0-9]+", so it costs time quadratic in its length. They are read only with the
+# digit-run-linear seam off and by the self-test's equivalence rows.
+ROUND_ZEROS_RE = re.compile(r"(?<![A-Za-z0-9_-])(" + NOUNS + r")[ \t]+0*([0-9]+)(?![A-Za-z0-9_])",
+                            re.ASCII | re.IGNORECASE)
+ROUND_LOOSE_ZEROS_RE = re.compile(r"(" + NOUNS + r")[ \t]+0*([0-9]+)(?![A-Za-z0-9_])", re.ASCII | re.IGNORECASE)
+PLAN_JOINED_ZEROS_RE = re.compile(r"(?<![A-Za-z0-9_-])plan0*([0-9]+)(?![A-Za-z0-9_])",
+                                  re.ASCII | re.IGNORECASE)
 _UNIT_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth")
 _TEENS = ("tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
           "eighteenth", "nineteenth")
@@ -307,7 +321,7 @@ MUTATIONS = frozenset((
     "label-helper", "pin-fold", "legacy-pin-rule", "pinmode-require-pin", "pinmode-exclusive", "checkout-root",
     "checkout-confirm", "pin-defer", "p9-raise-caught", "label-readers-on-decoded", "keep-key-after-equals",
     "scan-index", "strip-fixpoint", "usage-write-guard", "keep-index", "serial-stem-linear",
-    "summary-write-guard", "strip-linear",
+    "summary-write-guard", "strip-linear", "digit-run-linear",
 ))
 _DISABLED = frozenset()
 
@@ -510,6 +524,13 @@ def is_path_key(path):
     return path.startswith("/") and any(any("0" <= ch <= "9" for ch in part) for part in path.split("/"))
 
 
+def _round_pattern():
+    """The round-phrase pattern the seams select."""
+    if _on("round-boundary"):
+        return ROUND_RE if _on("digit-run-linear") else ROUND_ZEROS_RE
+    return ROUND_LOOSE_RE if _on("digit-run-linear") else ROUND_LOOSE_ZEROS_RE
+
+
 def line_tokens(line):
     """[(class, key, written)] for every token of one line."""
     out = []
@@ -533,7 +554,7 @@ def line_tokens(line):
         for match in (LINES_RE if _on("lines-comma-boundary") else LINES_LOOSE_RE).finditer(line):
             out.append(("LINES", str(int(match.group(1).replace(",", ""))), match.group(0)))
     if _on("round-class"):
-        for match in (ROUND_RE if _on("round-boundary") else ROUND_LOOSE_RE).finditer(line):
+        for match in _round_pattern().finditer(line):
             noun = match.group(1).lower()
             out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, int(match.group(2))),
                         match.group(0)))
@@ -545,7 +566,7 @@ def line_tokens(line):
                     number = int(re.match(r"[0-9]+", word, re.ASCII).group(0))
                 out.append(("ROUND", "{} {}".format("leg" if noun == "legs" else noun, number), match.group(0)))
         if _on("plan-joined"):
-            for match in PLAN_JOINED_RE.finditer(line):
+            for match in (PLAN_JOINED_RE if _on("digit-run-linear") else PLAN_JOINED_ZEROS_RE).finditer(line):
                 out.append(("ROUND", "plan {}".format(int(match.group(1))), match.group(0)))
     return out
 
@@ -1817,7 +1838,6 @@ def _cases_keep(fx):
               "`:7`", "'s", "\N{RIGHT SINGLE QUOTATION MARK}s", "=", ")", ".", "]")
 
     def unkeepable():
-        import itertools
         emitted, bad = 0, []
         for size in range(1, 5):
             for parts in itertools.product(pieces, repeat=size):
@@ -1892,6 +1912,8 @@ SERIAL_RUN = 1 << 16
 SERIAL_BUDGET = 0.1
 STRIP_RUN = 1 << 11
 STRIP_BUDGET = 0.1
+DIGIT_RUN = 1 << 13
+DIGIT_BUDGET = 0.1
 
 
 def _cases_scan(fx):
@@ -1978,6 +2000,64 @@ def _cases_scan(fx):
     check("scan/strip-linear-work", strip_work(), ("x", "x", "a1-123", True))
     check("revert/strip-linear-off", _without("strip-linear", strip_work), ("x", "x", "a1-123", False))
     check("file/strip-linear-equals-rounds", _strip_equivalence(), (272907, 0, []))
+    # The three round patterns on a run of DIGIT_RUN zeros: with the atomic zero group each reads the run once,
+    # where "0*" before "[0-9]+" splits it every way when the lookahead after it refuses an "x". The bound is
+    # wall-clock time, so it holds only on a host that reads these lines within DIGIT_BUDGET seconds; the round
+    # keys, with an "x" and with a space after the run, are asserted with it. Each row: the work id, its revert
+    # id, the seams the line is read with, the text before the run and the key it gives.
+    for work_id, revert_id, seams, head, key in (
+            ("scan/round-digits-linear-work", "revert/digit-run-linear-off/round", (), "leg ", "leg 0"),
+            ("scan/round-loose-digits-linear-work", "revert/digit-run-linear-off/round-loose", ("round-boundary",),
+             "xleg ", "leg 0"),
+            ("scan/plan-joined-digits-linear-work", "revert/digit-run-linear-off/plan-joined", (), "plan",
+             "plan 0")):
+        def digit_work(head=head):
+            run = head + "0" * DIGIT_RUN
+            start = time.perf_counter()
+            got = tuple([found for cls, found, _written in line_tokens(run + end) if cls == "ROUND"]
+                        for end in ("x", " "))
+            return got + (time.perf_counter() - start < DIGIT_BUDGET,)
+        check(work_id, _without(seams, digit_work), ([], [key], True))
+        check(revert_id, _without(seams + ("digit-run-linear",), digit_work), ([], [key], False))
+    # Each changed pattern gives the old one's match spans, group spans included, so the same keys.
+    for equal_id, new, old in (
+            ("round/digits-linear-equals-zeros", ROUND_RE, ROUND_ZEROS_RE),
+            ("round/loose-digits-linear-equals-zeros", ROUND_LOOSE_RE, ROUND_LOOSE_ZEROS_RE),
+            ("round/plan-joined-linear-equals-zeros", PLAN_JOINED_RE, PLAN_JOINED_ZEROS_RE)):
+        check(equal_id, _digit_run_equivalence(new, old), (70108, 0, []))
+
+
+def _digit_run_lines():
+    """The lines the digit-run equivalence rows read: the self-test's lines that hold a round phrase or a near
+    miss, the static probes, every line of up to 4 pieces drawn from the round nouns, blanks, digits and the
+    characters around the boundaries, and long runs of zeros with each kind of end."""
+    named = ["It named plan 07 and gate 03 files.", "the " + RW + " 04 verifier", "the fourteenth gate legs",
+             "the fourteenth gate run", "the 14th gate run", RW + " 04 notes", RW.capitalize() + " 04 notes",
+             "see plan07 again", "named gate 03 files", "prefix 7 and aggregate 3",
+             "{}s 04, {}-04, gate #21, _plandemo07.md_, wt-demo-r4, 212\xa0lines, /srv/demo/wt r08/x".format(RW, RW),
+             "plandemo07.md\xa0back {}\xa037 copy\xa0/srv/demo/wt-r08".format(RW),
+             "A {} and {} digests, plandemo07.md, 212 lines, gate 03, /srv/demo/wt-r08 and".format(
+                 HEX40, HEX64[:12])]
+    named += [text for _cls, text, _want in STATIC_PROBES]
+    pieces = ("leg", "Legs", "PLAN", "plan", RW, "gate", "fix", " ", "\t", "0", "00", "7", "x", "-", "_", ".")
+    generated = ["".join(parts) for size in range(1, 5) for parts in itertools.product(pieces, repeat=size)]
+    run = 1000
+    long = [head + body + end for head in ("leg ", "xleg ", "plan", "gate\t ", RW + " ")
+            for body in ("0" * run, "0" * run + "7", "0" * run + "70" * run, "7" + "0" * run,
+                         "\t" * run + "0" * run)
+            for end in ("", "x", " ", "_", "-", ".", "0x")]
+    return named + generated + long
+
+
+def _digit_run_equivalence(new, old):
+    """(lines, differing count, first differing line) of a changed round pattern against its "0*" form, each line
+    read as the span of every match and of each of its groups."""
+    lines = _digit_run_lines()
+
+    def spans(pattern, line):
+        return [tuple(match.span(group) for group in range(pattern.groups + 1)) for match in pattern.finditer(line)]
+    bad = [line for line in lines if spans(new, line) != spans(old, line)]
+    return len(lines), len(bad), bad[:1]
 
 
 def _strip_equivalence():
