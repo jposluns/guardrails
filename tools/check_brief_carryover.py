@@ -2218,7 +2218,7 @@ def _line_bytes(lines):
 
 
 def _cases_output(fx):
-    """The output bounds (fix round 11): a line is cut to LINE_BYTES_MAX bytes, the report lines stop at
+    """The output bounds: a line is cut to LINE_BYTES_MAX bytes, the report lines stop at
     DIAG_LINES_MAX lines or DIAG_BYTES_MAX bytes with one left-out line, each caller path is written once, and
     the exit and summary are those of the whole report."""
     def lint(new, old, new_path=None, old_path=None, extra=()):

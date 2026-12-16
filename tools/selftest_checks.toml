@@ -6864,7 +6864,7 @@ expected-check-ids = [
   "round/loose-digits-linear-equals-zeros",
   "round/plan-joined-linear-equals-zeros",
   "stress/whole-tool-bounded",
-  # ---------- output bounds (fix round 11) ----------
+  # ---------- output bounds ----------
   "output/report-lines-cap",
   "revert/report-lines-cap-off",
   "output/report-bytes-cap",
