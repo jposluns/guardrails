@@ -28373,6 +28373,36 @@ def _main_isolated(monitor):
         # a wrapped discard whose cd target cannot be established DENIES (fail closed).
         expect("(r9f1b) 'cd - && env git reset --hard' (unresolvable cd target) DENIES",
                "cd - && env git reset --hard", "deny", cwd=str(r9_sess))
+        # (jab-A) reprojon1 class A: from a session folder that is NOT a repository, the fallback snapshot
+        # base is appended only when it resolves to a repository toplevel, so 'cd R && git switch --detach C'
+        # no longer denies on the unsnappable session folder, while every target the walk resolved is still
+        # checked. Revert the _recovery_toplevel condition and jab-A-2b flips to deny.
+        jab_n = tmp / "jab-nonrepo"                                  # a session folder, not a repository
+        jab_n.mkdir(parents=True, exist_ok=True)
+        jab_n2 = tmp / "jab-nonrepo-target"                          # a cd target, not a repository
+        jab_n2.mkdir(parents=True, exist_ok=True)
+        jab_r = _init_repo(tmp / "jab-R")                            # clean target repository
+        jab_c = subprocess.run(
+            ["git", "-C", str(jab_r), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True, timeout=30, env=git_fixture_env()).stdout.strip()
+        expect("(jab-A-2b) 'cd R && git switch --detach C' from a non-repository session folder allows",
+               "cd {} && git switch --detach {}".format(str(jab_r), jab_c), "allow-note", cwd=str(jab_n))
+        expect("(jab-A-2) the pipe form 'cd R && git switch --detach C 2>&1 | cat' still denies",
+               "cd {} && git switch --detach {} 2>&1 | cat".format(str(jab_r), jab_c), "deny", cwd=str(jab_n))
+        expect("(jab-A-A1) 'true && git checkout -- .' in a non-repository session folder still denies",
+               "true && git checkout -- .", "deny", cwd=str(jab_n))
+        expect("(jab-A-A2) 'cd <not a repo> && git checkout -- .' still denies",
+               "cd {} && git checkout -- .".format(str(jab_n2)), "deny", cwd=str(jab_n))
+        # A dirty cd target the walk resolved is still snapshotted, so a forced snapshot failure there denies.
+        jab_rd = _init_repo(tmp / "jab-R-dirty")
+        (jab_rd / "file.txt").write_text("committed line\njab dirty\n", encoding="utf-8")
+        _jab_orig_rec = aiqt_hooks._record_recovery
+        aiqt_hooks._record_recovery = lambda repo, verb: ("fail", "forced snapshot failure (self-test)")
+        try:
+            expect("(jab-A-dirty) a dirty resolved cd target whose snapshot fails still denies",
+                   "cd {} && git restore file.txt".format(str(jab_rd)), "deny", cwd=str(jab_n))
+        finally:
+            aiqt_hooks._record_recovery = _jab_orig_rec
         # (r9f2) codex finding 2 / claude MAJOR-1: every stash-destructive form - wrapped, reserved-word
         # compound, or the unparseable fallback - preserves the stash exactly as the bare form does, or
         # denies; each repo below is CLEAN with one stash entry, so worktree cleanliness proves nothing.
@@ -33531,6 +33561,27 @@ def _main_isolated(monitor):
                  "git worktree add -d /tmp/wt-shortd orphan-start", "deny")
         brexpect("(H26f) branch -lv (version-ambiguous -l) denies",
                  "git branch -lv somepattern", "deny")
+
+        # H33 (reprojon1 class B): a bare --detach (checkout and switch) or -d (switch only) checks out a
+        # commit with no branch, so it creates nothing and allows; detach combined with a creation trigger
+        # or --track still ASKs (deny). Revert the detach flag in _checkout_creation_start and H33-3, H33-3d
+        # and H33-B3 flip to deny.
+        brexpect("(H33-3) switch --detach <commit> allows (no branch created)",
+                 "git switch --detach {}".format(br_tip), "allow")
+        brexpect("(H33-3d) switch -d <commit> allows (short --detach)",
+                 "git switch -d {}".format(br_tip), "allow")
+        brexpect("(H33-B3) checkout --detach <commit> allows (no branch created)",
+                 "git checkout --detach {}".format(br_tip), "allow")
+        brexpect("(H33-3b) checkout <commit> allows (kept)",
+                 "git checkout {}".format(br_tip), "allow")
+        brexpect("(H33-3c) switch -c topic <rooted commit> allows (kept)",
+                 "git switch -c topic {}".format(br_tip), "allow")
+        brexpect("(H33-B1) switch --detach -c topic <commit> denies (detach with creation)",
+                 "git switch --detach -c topic {}".format(br_tip), "deny")
+        brexpect("(H33-B2) switch --orphan nb denies (kept)",
+                 "git switch --orphan nb", "deny")
+        brexpect("(H33-B4) checkout -b topic --detach <commit> denies (creation with detach)",
+                 "git checkout -b topic --detach {}".format(br_tip), "deny")
 
         # === L11: shared raw-aware tokenizer regression matrix (direct _lex_command assertions) =======
         # Assert the exact cleaned argv and the redirect metadata, BEFORE the handler-level vectors, so a

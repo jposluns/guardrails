@@ -16042,10 +16042,13 @@ def git_discard(data):
                 _stash_preserved.append("{} stash entr{} of {} under {}".format(
                     _st[1]["count"], "y" if _st[1]["count"] == 1 else "ies", _b, ", ".join(_st[1]["refs"])))
         # Snapshot every worktree the command discards from: each RESOLVED target the grammar accepted,
-        # PLUS the session cwd itself, which stays a best-effort catch-all. Any warranted snapshot that
-        # FAILS denies (fail closed), never a note over a target with no recovery point.
+        # PLUS the session cwd itself, which stays a best-effort catch-all only when it resolves to a
+        # repository toplevel (a session folder that is not a repository has no worktree to snapshot, so
+        # appending it would deny every 'cd <repo> && git ...' issued from such a folder). Every resolved
+        # target is still checked. Any warranted snapshot that FAILS denies (fail closed), never a note
+        # over a target with no recovery point.
         _bases = list(walk["snapshot_bases"])
-        if np_base not in _bases:
+        if np_base not in _bases and _recovery_toplevel(np_base) is not None:
             _bases.append(np_base)
         np_snap = None
         for _b in _bases:
@@ -16066,7 +16069,7 @@ def git_discard(data):
                   "tokens; command words git, cd to an absolute literal path, true and ':' only; "
                   "joins '&&', ';' and newline; redirections to /dev/null and 2>&1 only); a "
                   "recovery snapshot targets the worktree(s) it resolved plus the session directory "
-                  "before allowing"
+                  "when the session directory is inside a git repository, before allowing"
                   + ("; the stash entries it would discard were first preserved under durable refs "
                      "(not reflog-recoverable otherwise): {}; recover an entry with git stash apply using "
                      "one of the refs named above, run from its repository".format("; ".join(_stash_preserved))
@@ -18472,6 +18475,7 @@ def _checkout_creation_start(args, switch=False):
     operands = []           # positional start-point candidates
     saw_eoo = False
     track_seen = False      # a --track/-t upstream-tracking request
+    detach_seen = False     # a bare --detach (checkout/switch) or -d (switch only)
 
     i = 0
     n = len(args)
@@ -18514,8 +18518,14 @@ def _checkout_creation_start(args, switch=False):
                 track_seen = True
                 i += 1
                 continue
+            # a bare '--detach' checks out a commit with no branch, so it creates nothing by itself; it is
+            # recorded, and combined with a creation trigger or --track it still ASKs (below).
+            if name == "--detach" and not has_value:
+                detach_seen = True
+                i += 1
+                continue
             # any other long option: unknown, value-taking, negation, abbreviation,
-            # a second trigger, --orphan, --detach, --patch, ... -> ASK
+            # a second trigger, --orphan, --no-detach, --patch, ... -> ASK
             return _ASK_START
 
         if tok.startswith("-") and len(tok) > 1:
@@ -18526,6 +18536,10 @@ def _checkout_creation_start(args, switch=False):
                 if ch in _CLEAN_SHORT_LETTERS or ch == "t":  # 't' is -t (--track): enables tracking only
                     if ch == "t":
                         track_seen = True                    # a -t upstream-tracking request
+                    j += 1
+                    continue
+                if switch and ch == "d":                     # switch -d is --detach (checkout has no -d)
+                    detach_seen = True
                     j += 1
                     continue
                 if ch in short_triggers and not created:
@@ -18545,6 +18559,10 @@ def _checkout_creation_start(args, switch=False):
 
         operands.append(tok)
         i += 1
+
+    # detach combined with branch creation or --track is not confidently classifiable -> ASK
+    if detach_seen and (created or track_seen):
+        return _ASK_START
 
     if created:
         if len(operands) > 1:
