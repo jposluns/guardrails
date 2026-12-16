@@ -364,7 +364,14 @@ RESIDUAL, disclosed (disclose-guard-residuals): this gate reads the register and
 working tree; it does NOT here verify the register's append-only property across git history (that is the
 prefix-identity discipline of check_version_monotonicity.py extended to the register, 2.4/7.3) nor that a
 born row's release equals the release under build. A row mis-dated to an old release is not caught by the
-in-file legs alone; the cross-history and manifest legs cover it at the release gate.
+in-file legs, and the manifest leg does not read born-release either. When tools/check_release_delta.py
+compares a release with a recorded predecessor, its clause-text leg (clause_text_leg) requires each clause
+or corpus id new since that predecessor to carry a born row at the release under build. At genesis (the
+first recorded release, 1.1.1) there is no predecessor and that leg does not run, so no gate catches a
+[[born]] row mis-dated to another release there beyond tools/check_version_monotonicity.py's pre-release
+rules (before the cut a row appended while every base row records one never-released version must record
+that version, exit 2; the cut's one-time relabel requires every row it appends to record the version being
+cut, exit 1).
 
   check_clauses.py [--root DIR] [--rules-dir DIR] [--inventory FILE] [--register FILE]
                    [--exemptions FILE] [--prev-inventory FILE] [--genesis] [--with-manifest | --manifest FILE]

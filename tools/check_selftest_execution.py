@@ -78,9 +78,9 @@ local roster tools/run_all_checks.sh and the CI workflow .github/workflows/quali
 only, as a regular non-symlink file, through the parity gate's own validated loader
 (check_ci_parity.read_runner_text with extract_local or extract_ci, never a second parser), so a
 commented-out line is no launch line; and a roster member counts as a row's launch line only when
-it is EXACTLY that two-argument form, the one argv shape this gate's CLI accepts, so a member
-carrying any further argument, or a near-miss id, launches nothing. A suite id itself must match a
-CLOSED grammar (SUITE_ID_RE: a letter or digit first, then letters, digits, '.', '_' and '-'
+it is EXACTLY that two-argument form or, for a suite of SHARD_COUNTS only, the shard form described
+below, so a member carrying any other argument, or a near-miss id, launches nothing. A suite id
+itself must match a CLOSED grammar (SUITE_ID_RE: a letter or digit first, then letters, digits, '.', '_' and '-'
 only), refused by name otherwise, so a space-joined roster identity can never stand for a
 registered suite. A roster that is missing, not a regular file, unreadable, or drawing a loader
 diagnostic is cannot-evaluate, and so is a row whose launch line is missing from at least one of
@@ -521,9 +521,12 @@ def _unlaunched_rows(root, suites):
     roster (none when every row is launched from both), or None after printing (the caller exits 2
     and NEVER launches) when a roster is not a regular non-symlink file, cannot be read, or draws a
     diagnostic from the parity gate's loader. A roster member counts as a row's launch line only
-    when it is EXACTLY [GATE_REL, "--suite", <id>], the one argv shape main() accepts, so a member
-    carrying any further token, or a near-miss id, launches nothing. Read-only and LEXICAL: it
-    proves each row's launch line is present in each roster, not that the line runs or passes."""
+    when it is EXACTLY [GATE_REL, "--suite", <id>], the plain argv shape main() accepts, or, for an
+    <id> in SHARD_COUNTS, when the roster holds EXACTLY [GATE_REL, "--suite", <id>, "--shard", "K/N"]
+    for every K in 1..N with N that <id>'s registered count (the shard shape main() accepts); a
+    member carrying any other token, a near-miss id, a shard of another N, or a set missing any K
+    launches nothing. Read-only and LEXICAL: it proves each row's launch line or complete shard set
+    is present in each roster, not that the lines run or pass."""
     if check_ci_parity is None:
         _cannot("the parity gate's roster loaders (check_ci_parity.py beside this gate) cannot be "
                 "imported, so the launch rosters cannot be read: {}".format(PARITY_IMPORT_ERROR))

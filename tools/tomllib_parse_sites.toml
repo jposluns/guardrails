@@ -1314,6 +1314,14 @@ class = "EXEMPT"
 reason = "test-code"
 
 [[site]]
+path = "tools/check_version_monotonicity.py"
+function = "self_test_main"
+form = "call"
+count = 4
+class = "EXEMPT"
+reason = "test-code"
+
+[[site]]
 path = "tools/check_versions.py"
 function = "self_test"
 form = "call"
@@ -1390,7 +1398,7 @@ reason = "valueerror-passthrough"
 
 [[site]]
 path = "tools/gen_skill.py"
-function = "self_test_main"
+function = "_self_test_body"
 form = "alias"
 count = 2
 class = "EXEMPT"
