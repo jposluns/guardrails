@@ -6753,6 +6753,18 @@ expected-check-ids = [
   "round/loose-digits-linear-equals-zeros",
   "round/plan-joined-linear-equals-zeros",
   "stress/whole-tool-bounded",
+  # ---------- output bounds (fix round 11) ----------
+  "output/report-lines-cap",
+  "revert/report-lines-cap-off",
+  "output/report-bytes-cap",
+  "revert/report-bytes-cap-off",
+  "output/line-bytes-cap/hard",
+  "revert/line-bytes-cap-off/hard",
+  "output/line-bytes-cap/summary",
+  "revert/line-bytes-cap-off/summary",
+  "output/carried-amplification-bounded",
+  "revert/paths-once-off",
+  "revert/output-bounds-off",
   # ---------- cannot evaluate ----------
   "cannot/missing/old",
   "cannot/missing/new",
@@ -6832,6 +6844,8 @@ expected-check-ids = [
   "cannot/count-over-digit-cap/new",
   "cannot/round-over-digit-cap/new",
   "carry/count-at-digit-cap",
+  "cannot/count-one-over-digit-cap",
+  "revert/count-digits-cap-off/one-over",
   "revert/count-digits-cap-off",
   # ---------- command line ----------
   "cli/bare-ok-exit-0",

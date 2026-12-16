@@ -17,8 +17,8 @@ pin line and every pin value resolved); 1 a carried token that no keep entry exe
 2 cannot evaluate (usage, an unreadable, missing, non-regular, oversized, non-UTF-8 or blank input, a copy
 source whose digest is not the recorded one, a bad keep file, any pin failure, a count or round number over
 COUNT_DIGITS_MAX digits, an unexpected error, a summary line that stdout refuses). Exit 2 takes precedence over
-exit 1; every HARD and INFO line found is still printed, except when the arguments, an input, the keep file or
-an over-long number stops the run first.
+exit 1; every HARD and INFO line found is still printed, within the output bounds below, except when the
+arguments, an input, the keep file or an over-long number stops the run first.
 
 Bounds. A brief that names no pin label (below) runs no pin reader; one that names any runs them all, and when
 the sum of the squared lengths of its lines, in its decoded text or in its raw text, is over PIN_WORK_MAX (12
@@ -28,7 +28,11 @@ passed since resolution started; the pin value that meets either bound is a pin 
 value is resolved. After a git read that fails for the whole checkout (git not launched or timed out, or
 refusing the checkout for its ownership), no later pin value is resolved. A keep reason over
 KEEP_REASON_MAX characters is a bad keep file. A count or round number over COUNT_DIGITS_MAX digits is exit 2.
-Each kept key prints one INFO line, so the output is at most one line per HARD occurrence and one per kept key.
+Each kept key prints one INFO line, so the report is at most one line per HARD occurrence and one per kept key,
+after two lines that name the old and the new brief's paths once; HARD and INFO lines name the briefs as "old
+brief line N" and "new brief line N", never by path. Output is bounded: every line that a lint run, a usage
+error or a bare launch writes is cut to at most LINE_BYTES_MAX (8192) bytes and its newline, and report lines past DIAG_LINES_MAX (200) lines or DIAG_BYTES_MAX (65536) bytes
+in all are left out, counted by one line before the summary; the exit and the summary count them as before.
 
 Rules.
   Copy-source binding: --old-sha256 is the SHA-256 the sender recorded when it made the copy; the --old bytes
@@ -265,8 +269,9 @@ EXCERPT = 160
 # over PIN_WORK_MAX, judged on the decoded and on the raw text apart (the readers it shares with the existing
 # lint are slower than linear in a line's length, so the budget is quadratic; it is the sum for 12 lines of
 # PIN_LINE_MAX characters, no more than the earlier per-line cap of PIN_LINE_MAX allowed within the brief
-# ceiling decode_brief enforces, and PIN_LINE_MAX is now read only as that unit and by that earlier cap, which
-# the self-test's revert rows restore); a keep reason holds at most
+# ceiling decode_brief enforces, and the production code now reads PIN_LINE_MAX only as that unit and by that
+# earlier cap, which the self-test's revert rows restore; the self-test also sizes and filters its fixtures by
+# it); a keep reason holds at most
 # KEEP_REASON_MAX characters (each kept key prints it once); a count or round number holds at most
 # COUNT_DIGITS_MAX digits (640 is the least limit an interpreter can set on int() of a digit string, so int()
 # never refuses a number this tool reads). Each bound is exit 2 that names it, never a partial read.
@@ -286,6 +291,20 @@ COUNT_DIGITS_MAX = 640
 # failure at its line, which the summary names when no failure is recorded at an earlier line.
 PIN_VALUES_MAX = 64
 PIN_RESOLVE_SECONDS = 60
+# The output bounds. Every line that a lint run, a usage error or a bare launch writes (_write and _render), on
+# stdout or stderr, is cut to at most LINE_BYTES_MAX bytes of the stream's encoding (exact for an encoding without
+# state, such as UTF-8; see _render), its newline excluded; a cut line ends with a note of how many of its bytes
+# it kept, and the note counts within LINE_BYTES_MAX. The report
+# lines of a lint run (the two lines that name the old and the new brief's paths, written once before the first
+# HARD or INFO line, and the HARD and INFO lines) are printed while they number at most DIAG_LINES_MAX and their
+# bytes, newlines included, sum to at most DIAG_BYTES_MAX; from the first report line that would pass either
+# bound on, every report line is left out, and one line before the summary counts them. A line left out still
+# counts for the exit and the summary, so a cut report exits as the whole report would. No HARD or INFO line
+# repeats either path. So a lint run's stdout holds at most DIAG_BYTES_MAX bytes of report lines, then at most
+# the left-out line and the summary, each at most LINE_BYTES_MAX bytes and a newline.
+LINE_BYTES_MAX = 8192
+DIAG_LINES_MAX = 200
+DIAG_BYTES_MAX = 1 << 16
 # A text that may hold a pin line: a pin label, in any case (the case-insensitive pattern and the upper-cased
 # text, each on the text as it is and folded as label_opens folds a line), with any whitespace in REVIEWED
 # HEAD. Every reader the pin check runs needs one of these in its line, so a text with none skips the pin
@@ -378,6 +397,7 @@ MUTATIONS = frozenset((
     "summary-write-guard", "strip-linear", "digit-run-linear", "pin-skip", "pin-line-cap", "keep-reason-cap",
     "kept-once", "count-digits-cap", "bare-write-guard", "pinmode-skip-scan", "pin-work-budget",
     "pin-checkout-stop", "pin-values-cap", "pin-deadline", "report-usage-write-guard",
+    "line-bytes-cap", "report-lines-cap", "report-bytes-cap", "paths-once",
 ))
 _DISABLED = frozenset()
 
@@ -1151,7 +1171,7 @@ def _check_checkout(checkout):
 
 def lint(argv, out):
     """The lint: (exit code, summary line); HARD lines are written to out as they are found, and one INFO line
-    per kept key after the scan."""
+    per kept key after the scan, the two paths-once lines before the first of them; run()'s out bounds them."""
     options, pins_only = _parse_args(argv)
     old_path, new_path = options.get("--old"), options["--new"]
     keep_path, checkout = options.get("--keep"), options.get("--checkout")
@@ -1190,24 +1210,36 @@ def lint(argv, out):
     resolved = check_pins(text, raw, checkout, pins_only, failures)
     hard = kept = 0
     if not pins_only or not _on("pinmode-skip-scan"):
+        # Each path is written once, before the first HARD or INFO line, and those lines name the briefs by role.
+        if _on("paths-once"):
+            new_at, old_at, named = "new brief line ", "old brief line ", []
+        else:
+            new_at, old_at, named = new_path + ":", "{}:".format(old_path), [True]
+
+        def report(line):
+            if not named:
+                named.append(True)
+                out("{}: the old brief is {}".format(NAME, old_path))
+                out("{}: the new brief is {}".format(NAME, new_path))
+            out(line)
         # A kept key prints one INFO line after the scan, at its first occurrence, with its occurrence count:
         # {(keep entry, class, key): [first line, excerpt, count]} in first-occurrence order.
         groups = {}
         for number, severity, cls, key, detail, excerpt in _scan_lines(new_lines, old_index, entries, raw_lines):
             if severity == "HARD":
                 hard += 1
-                out("{}:{}: HARD CARRY-{}: {} carried from {}:{}: {}".format(
-                    new_path, number, cls, key, old_path, detail, excerpt[:EXCERPT]))
+                report("{}{}: HARD CARRY-{}: {} carried from {}{}: {}".format(
+                    new_at, number, cls, key, old_at, detail, excerpt[:EXCERPT]))
             elif _on("kept-once"):
                 kept += 1
                 groups.setdefault((id(detail), cls, key), [number, detail, excerpt, 0])[3] += 1
             else:
                 kept += 1
-                out("{}:{}: INFO KEPT-{}: {} kept ({}): {}".format(
-                    new_path, number, cls, key, detail["reason"], excerpt[:EXCERPT]))
+                report("{}{}: INFO KEPT-{}: {} kept ({}): {}".format(
+                    new_at, number, cls, key, detail["reason"], excerpt[:EXCERPT]))
         for (_entry, cls, key), (number, entry, excerpt, count) in groups.items():
-            out("{}:{}: INFO KEPT-{}: {} kept ({}): {} occurrence{}, the first: {}".format(
-                new_path, number, cls, key, entry["reason"], count, "" if count == 1 else "s", excerpt[:EXCERPT]))
+            report("{}{}: INFO KEPT-{}: {} kept ({}): {} occurrence{}, the first: {}".format(
+                new_at, number, cls, key, entry["reason"], count, "" if count == 1 else "s", excerpt[:EXCERPT]))
         for entry in entries:
             if not entry["used"]:
                 failures.add(None, "keep file line {}: the entry exempted no occurrence".format(entry["at"]),
@@ -1226,9 +1258,7 @@ def run(argv, stdout=None, stderr=None):
     """One lint run with its output written (backslash escapes for what the stream cannot carry)."""
     stdout = sys.stdout if stdout is None else stdout
     stderr = sys.stderr if stderr is None else stderr
-
-    def out(line):
-        _write(stdout, line)
+    out = _Report(stdout)
     try:
         code, summary = lint(argv, out)
     except Usage as exc:
@@ -1246,6 +1276,7 @@ def run(argv, stdout=None, stderr=None):
         code, summary = EXIT_CANNOT_EVALUATE, "CANNOT_EVALUATE: unexpected error ({}: {})".format(
             type(exc).__name__, exc)
     try:
+        out.close()
         _write(stdout, "{}: {}".format(NAME, summary))
     except Exception as exc:  # a summary the caller never received is exit 2, whatever the lint found
         if not _on("summary-write-guard"):
@@ -1283,11 +1314,54 @@ def _discard_unwritten(stream):
             os.close(null)
 
 
-def _write(stream, line):
+def _render(stream, line):
+    """(text, size): the text _write writes for one line, newline included, and its size in bytes of the stream's
+    encoding. What the encoding cannot carry is a backslash escape; a line whose bytes are over LINE_BYTES_MAX is
+    cut to its first LINE_BYTES_MAX bytes less room for the widest note (and less a character the cut splits),
+    then the note on how many bytes it kept. The sizes are exact for an ASCII-compatible encoding without state,
+    such as UTF-8 or Latin-1 (a stateful encoding, such as UTF-16 with its byte order mark, is measured per line
+    and can differ)."""
     encoding = getattr(stream, "encoding", None) or "utf-8"
-    safe = (line + "\n").encode(encoding, "backslashreplace").decode(encoding, "replace")
-    stream.write(safe)
+    data = line.encode(encoding, "backslashreplace")
+    if len(data) > LINE_BYTES_MAX and _on("line-bytes-cap"):
+        widest = " [line cut: {} of its {} bytes kept]".format(LINE_BYTES_MAX, len(data))
+        head = data[:LINE_BYTES_MAX - len(widest)].decode(encoding, "ignore").encode(encoding, "backslashreplace")
+        data = head + " [line cut: {} of its {} bytes kept]".format(len(head), len(data)).encode(encoding)
+    data += "\n".encode(encoding)
+    return data.decode(encoding, "replace"), len(data)
+
+
+def _write(stream, line):
+    stream.write(_render(stream, line)[0])
     stream.flush()
+
+
+class _Report:
+    """A lint run's report lines, written to stream while they number at most DIAG_LINES_MAX and their bytes sum
+    to at most DIAG_BYTES_MAX; from the first line that would pass either bound on, each is counted and left
+    out, and close() writes one line that says how many were."""
+
+    def __init__(self, stream):
+        self.stream, self.lines, self.size, self.left = stream, 0, 0, 0
+
+    def __call__(self, line):
+        if self.left or (_on("report-lines-cap") and self.lines >= DIAG_LINES_MAX):
+            self.left += 1
+            return
+        text, size = _render(self.stream, line)
+        if _on("report-bytes-cap") and self.size + size > DIAG_BYTES_MAX:
+            self.left += 1
+            return
+        self.stream.write(text)
+        self.stream.flush()
+        self.lines, self.size = self.lines + 1, self.size + size
+
+    def close(self):
+        if self.left:
+            _write(self.stream, "{}: {} more report line{} left out (at most {} report lines of {} bytes in all "
+                                "are printed: DIAG_LINES_MAX, DIAG_BYTES_MAX); the exit and the summary are "
+                                "those of the whole report".format(NAME, self.left, "" if self.left == 1 else "s", DIAG_LINES_MAX,
+                                              DIAG_BYTES_MAX))
 
 
 USAGE = ("usage: check_brief_carryover.py --old FILE --old-sha256 HEX --new FILE [--keep FILE] [--checkout DIR]\n"
@@ -1982,9 +2056,10 @@ def _cases_keep(fx):
     # The history line (line 1) is the kept one and the active hand-back line (line 2) the refused one.
     check("keep/history-and-active-duplicate",
           *_outcome(fx.lint(new, HANDBACK + "\n", keep=keep), 1,
-                    "new.txt:1: INFO KEPT-FILE: plandemo07.md kept (history of the earlier output): 1 occurrence, "
-                    "the first: Earlier plan: ",
-                    "new.txt:2: HARD CARRY-FILE: plandemo07.md carried from ", hard=1, info=1))
+                    "new brief line 1: INFO KEPT-FILE: plandemo07.md kept (history of the earlier output): "
+                    "1 occurrence, the first: Earlier plan: ",
+                    "new brief line 2: HARD CARRY-FILE: plandemo07.md carried from old brief line 1: ", hard=1,
+                    info=1))
     check("revert/keep-line-binding-off",
           *_outcome(_without("keep-line-binding", lambda: fx.lint(new, HANDBACK + "\n", keep=keep)), 0))
     old = "Base {} named.\n".format(HEX40)
@@ -2012,7 +2087,8 @@ def _cases_keep(fx):
     thrice = "Earlier plandemo07.md, plandemo07.md and plandemo07.md\n"
     keep = fx.keep(thrice, [("FILE", "plandemo07.md", "history", thrice.strip())])
     check("keep/kept-once-per-key", *_outcome(fx.lint(thrice, HANDBACK + "\n", keep=keep), 0,
-                                              "new.txt:1: INFO KEPT-FILE: plandemo07.md kept (history): 3 occurrences",
+                                              "new brief line 1: INFO KEPT-FILE: plandemo07.md kept (history): "
+                                              "3 occurrences",
                                               info=1))
     check("revert/kept-once-off", *_outcome(_without("kept-once", lambda: fx.lint(thrice, HANDBACK + "\n", keep=keep)),
                                             0, info=3))
@@ -2121,6 +2197,104 @@ def _cases_keep(fx):
                                              hard=0, info=0))
     check("binding/old-digest-missing",
           *_outcome(_invoke(["--old", fx.file(OLD_PLAIN), "--new", fx.file("New brief.\n")]), 2))
+
+
+def _report_lines(result):
+    """The report lines of a lint run's stdout: the two paths-once lines and the HARD and INFO lines."""
+    heads = ("{}: the old brief is ".format(NAME), "{}: the new brief is ".format(NAME))
+    return [line for line in result.out.split("\n")[:-1]
+            if line.startswith(heads) or ": HARD CARRY-" in line or ": INFO KEPT-" in line]
+
+
+def _left_out(result):
+    """The count the left-out line of a lint run gives, or 0 when it wrote none."""
+    found = re.search(r"^{}: ([0-9]+) more report lines? left out ".format(NAME), result.out, re.MULTILINE)
+    return int(found.group(1)) if found else 0
+
+
+def _line_bytes(lines):
+    """The bytes of these lines in UTF-8 (the self-test's streams), each with its newline."""
+    return sum(len(line.encode("utf-8")) + 1 for line in lines)
+
+
+def _cases_output(fx):
+    """The output bounds (fix round 11): a line is cut to LINE_BYTES_MAX bytes, the report lines stop at
+    DIAG_LINES_MAX lines or DIAG_BYTES_MAX bytes with one left-out line, each caller path is written once, and
+    the exit and summary are those of the whole report."""
+    def lint(new, old, new_path=None, old_path=None, extra=()):
+        old_bytes = old.encode("utf-8")
+        return _invoke(["--new", new_path or fx.file(new, "new.txt"), "--old", old_path or fx.file(old, "old.txt"),
+                        "--old-sha256", hashlib.sha256(old_bytes).hexdigest(), *extra])
+    # Many HARD lines of one size: the line count binds first, after the two paths-once lines; the bytes bound
+    # binds instead with the line cap off.
+    many = 1000
+    new, old = "x1.py " * many + "\n", "x1.py\n"
+    result = lint(new, old)
+    check("output/report-lines-cap", (result.code, result.hard(), _left_out(result), _summary(result)),
+          (1, DIAG_LINES_MAX - 2, many - (DIAG_LINES_MAX - 2), "{}: REFUSE: {} carried".format(NAME, many)))
+    result = _without("report-lines-cap", lambda: lint(new, old))
+    check("revert/report-lines-cap-off", (result.code, result.hard() > DIAG_LINES_MAX - 2,
+                                          _line_bytes(_report_lines(result)) <= DIAG_BYTES_MAX),
+          (1, True, True))
+    # Long HARD lines: the bytes bound binds before the line count (30 lines of about 3200 bytes; the brief stays
+    # under decode_brief's ceiling).
+    word = "x" * 3000 + "1.py"
+    count = 30
+    new, old = (word + "\n") * count, word + "\n"
+    result = lint(new, old)
+    check("output/report-bytes-cap", (result.code, _line_bytes(_report_lines(result)) <= DIAG_BYTES_MAX,
+                                      0 < result.hard() < count, _left_out(result) == count - result.hard(),
+                                      _summary(result)),
+          (1, True, True, True, "{}: REFUSE: {} carried".format(NAME, count)))
+    result = _without("report-bytes-cap", lambda: lint(new, old))
+    check("revert/report-bytes-cap-off", (result.code, result.hard(), _left_out(result),
+                                          _line_bytes(_report_lines(result)) > DIAG_BYTES_MAX),
+          (1, count, 0, True))
+    # One line over LINE_BYTES_MAX: a HARD line with a long key, and a summary that names a long --checkout.
+    word = "x" * 20000 + "1.py"
+    result = lint(word + "\n", word + "\n")
+    hard = [line for line in _report_lines(result) if ": HARD CARRY-" in line]
+    check("output/line-bytes-cap/hard", (result.code, len(hard), max(map(_line_bytes, [[line] for line in hard])),
+                                         "[line cut: " in result.out),
+          (1, 1, LINE_BYTES_MAX + 1, True))
+    result = _without("line-bytes-cap", lambda: lint(word + "\n", word + "\n"))
+    hard = [line for line in _report_lines(result) if ": HARD CARRY-" in line]
+    check("revert/line-bytes-cap-off/hard", (result.code, len(hard), _line_bytes(hard) > LINE_BYTES_MAX + 1),
+          (1, 1, True))
+    checkout = "/" + "d" * 20000
+    result = lint("New brief.\n", OLD_PLAIN, extra=("--checkout", checkout))
+    check("output/line-bytes-cap/summary", (result.code, _line_bytes([_summary(result)]) <= LINE_BYTES_MAX + 1,
+                                            "[line cut: " in _summary(result)),
+          (2, True, True))
+    result = _without("line-bytes-cap", lambda: lint("New brief.\n", OLD_PLAIN, extra=("--checkout", checkout)))
+    check("revert/line-bytes-cap-off/summary", (result.code, _line_bytes([_summary(result)]) > LINE_BYTES_MAX + 1),
+          (2, True))
+    # The gate's shape ((f)4): a 102001-byte brief of 17000 carried "x1.py" occurrences, named by paths of 1250
+    # "./" parts each. Each path is written once, and stdout holds at most DIAG_BYTES_MAX bytes of report lines,
+    # the left-out line and the summary.
+    many = 17000
+    new, old = "x1.py " * many + "\n", "x1.py\n"
+
+    def spelled(path):
+        return str(fx.base) + "/." * 1250 + "/" + Path(path).name
+    new_path, old_path = spelled(fx.file(new, "new.txt")), spelled(fx.file(old, "old.txt"))
+    result = lint(new, old, new_path, old_path)
+    check("output/carried-amplification-bounded",
+          (result.code, len(new.encode("utf-8")), result.out.count(new_path), result.out.count(old_path),
+           len(result.out.encode("utf-8")) <= DIAG_BYTES_MAX + 2 * (LINE_BYTES_MAX + 1),
+           _left_out(result), _summary(result)),
+          (1, 102001, 1, 1, True, many - (DIAG_LINES_MAX - 2), "{}: REFUSE: {} carried".format(NAME, many)))
+    few = 1000
+    new = "x1.py " * few + "\n"
+    new_path = spelled(fx.file(new, "new.txt"))
+    result = _without("paths-once", lambda: lint(new, old, new_path, old_path))
+    check("revert/paths-once-off", (result.code, result.out.count(new_path) > 1, result.out.count(old_path) > 1),
+          (1, True, True))
+    result = _without(("paths-once", "line-bytes-cap", "report-lines-cap", "report-bytes-cap"),
+                      lambda: lint(new, old, new_path, old_path))
+    check("revert/output-bounds-off", (result.code, result.hard(), _left_out(result),
+                                       len(result.out.encode("utf-8")) > few * (len(new_path) + len(old_path))),
+          (1, few, 0, True))
 
 
 def _cases_negative(fx):
@@ -2235,10 +2409,14 @@ def _cases_scan(fx):
     sizes = "".join("SIZES: {} lines\n".format(index) for index in range(1, KEEP_PAIR + 1))
     keep = fx.keep(sizes, [("LINES", str(index), "the size is unchanged", "SIZES: {} lines".format(index))
                            for index in range(1, KEEP_PAIR + 1)])
+    # The kept count is read from the summary: KEEP_PAIR INFO lines are more than DIAG_LINES_MAX lets print.
+    def kept(result):
+        found = re.search(r", ([0-9]+) kept$", _summary(result))
+        return int(found.group(1)) if found else None
     result = fx.lint(sizes, sizes, keep=keep)
-    check("scan/keep-indexed-work", (result.code, result.info(), _KEEP_WORK[0]), (0, KEEP_PAIR, KEEP_PAIR))
+    check("scan/keep-indexed-work", (result.code, kept(result), _KEEP_WORK[0]), (0, KEEP_PAIR, KEEP_PAIR))
     result = _without("keep-index", lambda: fx.lint(sizes, sizes, keep=keep))
-    check("revert/keep-index-off", (result.code, result.info(), _KEEP_WORK[0]),
+    check("revert/keep-index-off", (result.code, kept(result), _KEEP_WORK[0]),
           (0, KEEP_PAIR, KEEP_PAIR * (KEEP_PAIR + 1) // 2))
     # The index gives every verdict and origin line the traversal gives: each class, a HEX key and an old key
     # that each extend the other, a path below an old one and one above it, and a token whose first old line is
@@ -2541,6 +2719,13 @@ def _cases_cannot(fx):
         check(check_id, *_outcome(fx.lint(new_text, old_text), 2, needle, "(COUNT_DIGITS_MAX)"))
     capped = "Sized {} lines.\n".format("9" * COUNT_DIGITS_MAX)
     check("carry/count-at-digit-cap", *_outcome(fx.lint(capped, capped), 1, "HARD CARRY-LINES", hard=1))
+    # The first length past the cap, COUNT_DIGITS_MAX + 1 digits, is exit 2; with the cap off it is read.
+    over = "Sized {} lines.\n".format("9" * (COUNT_DIGITS_MAX + 1))
+    check("cannot/count-one-over-digit-cap",
+          *_outcome(fx.lint(over, over), 2, "a count or round number of {} digits".format(COUNT_DIGITS_MAX + 1),
+                    "(COUNT_DIGITS_MAX)"))
+    check("revert/count-digits-cap-off/one-over",
+          *_outcome(_without("count-digits-cap", lambda: fx.lint(over, over)), 1, "HARD CARRY-LINES", hard=1))
     check("revert/count-digits-cap-off",
           *_outcome(_without("count-digits-cap", lambda: fx.lint("New brief.\n", "Sized {} lines.\n".format(huge))),
                     2, "unexpected error (ValueError"))
@@ -2845,6 +3030,7 @@ def _self_test_cases(fx, tool):
     _cases_keep(fx)
     _cases_negative(fx)
     _cases_scan(fx)
+    _cases_output(fx)
     _cases_cannot(fx)
     _cases_cli(fx, tool)
     _cases_fixtures(fx)
