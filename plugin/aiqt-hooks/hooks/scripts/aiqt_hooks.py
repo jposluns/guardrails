@@ -23063,25 +23063,76 @@ _PSM_FILTER_OPTIONS = {
                         "--sort", "--parallel", "--batch-size", "--compress-program", "--files0-from",
                         "--random-source")), ())}
 # The bracket idiom: a pattern opening with a character class and then a literal character cannot match its
-# own text, where the class is followed by ']'.
+# own text, where the class is followed by ']', so long as the pattern holds no other alternative: in
+# '[j]ob7|job8' the plain alternative job8 is a literal on the command line and matches its own shell, so a
+# pattern holding an alternation is an idiom only when every alternative is one.
 _PSM_IDIOM_RE = re.compile(r"\[([A-Za-z0-9_]+)\]([^][.*+?(){}|^$\\]+)")
-# Each judged idiom scans the command text once, so past this many in one command the rest are not judged
-# and deny, which keeps a long command's cost linear in its length.
+# Each judged idiom alternative scans the command text once, so past this many in one command the rest are
+# not judged and deny, which keeps a long command's cost linear in its length; past this many alternatives
+# read after one word, the word takes an empty alternative, which is no idiom and denies.
 _PSM_IDIOM_LIMIT = 64
+# The text of one alternative after a '|' read as an alternation: up to a blank or an operator character.
+_PSM_ALT_RUN_RE = re.compile(r"[^\s<>|&;()`]*")
+
+
+def _psm_quoted_bars(command):
+    """The indexes, in the command with its quote characters and backslashes dropped (_PSM_UNQUOTE), of each
+    '|' that stood inside single or double quotes or right after a backslash in the raw command, read with
+    one flat quote state (a quote inside the other kind is a literal)."""
+    found, kept, single, double, escaped = set(), 0, False, False, False
+    for char in command:
+        if char == "\\":
+            escaped = not escaped and not single
+            continue
+        if char == "'" or char == '"':
+            if not escaped and char == "'" and not double:
+                single = not single
+            elif not escaped and char == '"' and not single:
+                double = not double
+            escaped = False
+            continue
+        if char == "|" and (single or double or escaped):
+            found.add(kept)
+        escaped = False
+        kept += 1
+    return found
+
+
+def _psm_alternation(text, end, quoted):
+    """The alternatives read after a word of text ending at end, as the text to append to it ('|job8', or ''
+    for none): a '|' glued to the word, or after blanks when it stood quoted (quoted, _psm_quoted_bars), is
+    read as an alternation in the pattern (the scan dropped the quotes that kept it out of the shell's
+    reading), and its alternative runs to the next blank or operator character (an empty one, as in '||' or
+    '| job8', is kept and is no idiom). Past _PSM_IDIOM_LIMIT alternatives an empty one ends the text."""
+    parts, at, n = [], end, len(text)
+    while len(parts) < _PSM_IDIOM_LIMIT:
+        bar = at
+        while bar < n and text[bar] in " \t\r\f\v":
+            bar += 1
+        if bar >= n or text[bar] != "|" or (bar != at and bar not in quoted):
+            return "".join(parts)
+        run = _PSM_ALT_RUN_RE.match(text, bar + 1)
+        parts.append("|" + run.group())
+        at = run.end()
+    return "".join(parts) + "|"
 
 
 def _psm_commands(command):
     """(commands, text): the simple commands of the raw command as (words, piped), piped when a | or |&
     follows, read from text, the command with its quote characters and backslashes dropped; a redirect's
     target word is left out, and a command with no word (between two operators, as at a '(') is skipped, a
-    pipe after it marking the command before it piped."""
+    pipe after it marking the command before it piped. A word holding '[' (a possible bracket idiom, or an
+    option glued to one) also carries the alternatives read after it (_psm_alternation), so the idiom
+    judgement sees each one; the '|' and the words after it are still read as the next command too."""
     text = command.translate(_PSM_UNQUOTE)
+    quoted = _psm_quoted_bars(command) if "|" in text else frozenset()
     commands, words, skip = [], [], False
     for match in _PSM_TOKEN_RE.finditer(text):
         kind = match.lastgroup
         if kind == "word":
             if not skip:
-                words.append(match.group())
+                word = match.group()
+                words.append(word + _psm_alternation(text, match.end(), quoted) if "[" in word else word)
             skip = False
         elif kind == "redir":
             skip = True
@@ -23295,19 +23346,23 @@ def _psm_filter_pattern(words, idiom):
 def _psm_hit(command):
     """The first process check anywhere in command's raw text that can match the shell running it, as (check,
     pattern), or None: pgrep, pkill or pidwait with -f or --full (with or without -A), unless its pattern is
-    the bracket idiom; or ps, standing as a simple command's command word (_psm_listing_at) and not selecting
-    by PID only, piped through any number of stages into a program given an argument that may carry a pattern
-    (_psm_filter_pattern). The words pgrep, pkill and pidwait are found wherever they stand as a whole word (a
-    path such as /usr/bin/pgrep included), in prose or a quoted string too. Pattern None means none was
-    named."""
+    the bracket idiom (each alternative of an alternation one); or ps, standing as a simple command's command
+    word (_psm_listing_at) and not selecting by PID only, piped through any number of stages into a program
+    given an argument that may carry a pattern (_psm_filter_pattern). The words pgrep, pkill and pidwait are
+    found wherever they stand as a whole word (a path such as /usr/bin/pgrep included), in prose or a quoted
+    string too. Pattern None means none was named."""
     commands, text = _psm_commands(command)
     lowered, judged = text.lower(), [0]
 
     def idiom(pattern):
-        if not pattern.startswith("["):
-            return False
-        judged[0] += 1
-        return judged[0] <= _PSM_IDIOM_LIMIT and _psm_bracket_idiom(pattern, lowered)
+        # Every alternative of the pattern must be a bracket idiom; each counts as one judged idiom.
+        for alternative in pattern.split("|"):
+            if not alternative.startswith("["):
+                return False
+            judged[0] += 1
+            if judged[0] > _PSM_IDIOM_LIMIT or not _psm_bracket_idiom(alternative, lowered):
+                return False
+        return True
 
     fed = False
     for words, piped in commands:
@@ -23332,11 +23387,11 @@ def pgrep_self_match(data):
     program given a pattern, found anywhere in the raw command text (inside a quoted $(...), backticks, eval and bash -c
     strings too), since the checking shell, its ancestors and the pipeline stages and subshells it forks
     carry the command text on their command lines. A pattern written as the bracket idiom ([j]ob7) is
-    allowed. Hooks never ask. BEST EFFORT: a command word built at run time is not seen; the residue in the hook
-    manifest states the shapes read and the misses. A missing tool_name takes the shared deny, and a
-    tool_input that is missing or not an object, or a command that is missing, not a string or holds a NUL,
-    denies through the reader every Bash hook shares (_bash_command, _deny_unreadable_command), as the
-    sibling deny hooks do."""
+    allowed, an alternation only when every alternative is one ('[j]ob7|job8' denies). Hooks never ask.
+    BEST EFFORT: a command word built at run time is not seen; the residue in the hook manifest states the
+    shapes read and the misses. A missing tool_name takes the shared deny, and a tool_input that is missing
+    or not an object, or a command that is missing, not a string or holds a NUL, denies through the reader
+    every Bash hook shares (_bash_command, _deny_unreadable_command), as the sibling deny hooks do."""
     if data.get("hook_event_name") != PRETOOL:
         return _hard_block("aiqt_hooks: pgrep_self_match wired to unexpected event {!r}; failing closed"
                            .format(data.get("hook_event_name")))
@@ -23358,9 +23413,11 @@ def pgrep_self_match(data):
         "command line, and the shell running this command, like each shell above it and every pipeline stage "
         "or background subshell it forks, carries the command text, so the check can match its own shell: a "
         "wait that never ends, or a presence check that always succeeds. A wait or presence check keys on a "
-        "PID or completion file captured at launch.".format(check, named),
+        "PID or completion file captured at launch. To stop work, first list the PIDs in one call (ps -eo "
+        "pid,args, or a bracket-idiom pattern such as pgrep -af '[j]ob7'), then kill those numeric PIDs in a "
+        "separate call (kill 12345).".format(check, named),
         "AIQT guardrail: denied a process check that can match its own shell (rule trkasy); key it on a PID or "
-        "completion file captured at launch.")
+        "completion file captured at launch, or list the PIDs, then kill by PID in a separate call.")
 
 
 # --- sectvl: a heredoc opener with no exactly matching terminator line ------------------------------
