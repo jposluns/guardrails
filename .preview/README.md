@@ -261,7 +261,7 @@ files are served from this repository's main branch; for a raw download, use
 | `pattern-self-match.py` | `84bcb120cc1d30df845e4c2f77d7033a1bb9af473b9a0ffd336a622ae67fe6cd` | [pattern-self-match.py](pattern-self-match.py) |
 | `record-remove-check.py` | `6ea79f2809054e1458f679e4219db8e45188f5f1f63eeccf401aa95478fce1d6` | [record-remove-check.py](record-remove-check.py) |
 | `rerun-pass-check.py` | `e61e27e2eeecca764ddccb6b0478d71e3f845c4665265020352fae5bd780295c` | [rerun-pass-check.py](rerun-pass-check.py) |
-| `stamp-truth-stop.py` | `52125faf12b7357625b37f51eea58e1d3fa69b8f0d3c63f3bbec444a039ae105` | [stamp-truth-stop.py](stamp-truth-stop.py) |
+| `stamp-truth-stop.py` | `8ac80dd74355076fca66fc9482241af0ba82a8d99c6ec4fb8819ebc7c62c1e32` | [stamp-truth-stop.py](stamp-truth-stop.py) |
 | `unbounded-wait.py` | `da1917e92cc4dc93585ee6eabac75040926ba3068e5241892dfb87fe83f40842` | [unbounded-wait.py](unbounded-wait.py) |
 | `ungated-record.py` | `5eedf3c960cdc34f35504ab6ea0935da31a0b3d9bf14126c8e8ee5a4c112b4e0` | [ungated-record.py](ungated-record.py) |
 
