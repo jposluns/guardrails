@@ -13445,7 +13445,7 @@ def _repo_gitlink_state(repo):
         return "unreadable"
     if idx.returncode != 0:
         return "unreadable"
-    if any(rec.startswith(b"160000 ") for rec in idx.stdout.split(b"\0")):
+    if any(entry.startswith(b"160000 ") for entry in idx.stdout.split(b"\0")):
         return "gitlink"
     try:
         head = _recovery_git(repo, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"], text=False)
@@ -13453,7 +13453,7 @@ def _repo_gitlink_state(repo):
         return "unreadable"
     if head.returncode != 0:
         return None
-    if any(rec.startswith(b"160000 ") for rec in head.stdout.split(b"\0")):
+    if any(entry.startswith(b"160000 ") for entry in head.stdout.split(b"\0")):
         return "gitlink"
     return None
 

@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "95139cc9d37bf56871d253534f0d000833fcbec44ef51b8ea236ad1513630885"
+tree-sha256 = "40dfb4a3f9f257bab414337c87b6664886528c342bf5aab7d563c7ae96b1e4c1"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3828889
-sha256 = "763b2b95d4f7b341ee299450fe4d7b7e33ddd904685900cd5b013245bbe1ed34"
+bytes = 3828897
+sha256 = "dba7f1c3574373081c294e58c892251e00bef7e012b329daec39da78e277f117"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -3197,8 +3197,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3828889
-sha256 = "763b2b95d4f7b341ee299450fe4d7b7e33ddd904685900cd5b013245bbe1ed34"
+bytes = 3828897
+sha256 = "dba7f1c3574373081c294e58c892251e00bef7e012b329daec39da78e277f117"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
