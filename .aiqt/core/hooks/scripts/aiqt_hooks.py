@@ -14631,7 +14631,8 @@ def _redirect_deny(kind, why, wt, sub, alts):
 #     denies naming itself, because a read-only subcommand's
 #     own options can run a program or write a file) - or a modelled lossy verb, which
 #     is then preserve-then-allowed exactly as before (stash preservation or a resolved-target
-#     snapshot first, plus the session catch-all snapshot); anything else denies;
+#     snapshot first, plus the session catch-all snapshot when the session directory resolves to a
+#     git work tree; any non-cosmetic ambient GIT_* variable denies); anything else denies;
 #   joins: the and-and operator, the semicolon and the newline only, each between two populated
 #     simple commands; a TRAILING semicolon and leading or trailing newlines are accepted (bash
 #     runs the same commands), while a trailing and-and and any doubled or misplaced operator
@@ -15813,8 +15814,10 @@ def git_discard(data):
     could be created'); an already-ASK/DENY decision is left as-is with the failure surfaced. Under the
     closed allowlist grammar, an ACCEPTED non-pristine in-scope command is snapshot-backed against EACH worktree the grammar
     resolves (a plain git segment's own literal -C chain over the '&&'-followed literal cd chain) PLUS
-    the session cwd as a best-effort catch-all for EVERY in-scope command (a verb that actually acts on
-    the session repository stays recoverable even when no segment resolved it); a resolved plain stash
+    the session cwd as a best-effort catch-all when it resolves to a git work tree (a verb that actually
+    acts on the session repository stays recoverable even when no segment resolved it; a session folder
+    that is not a work tree is not snapshotted), and DENIES under a non-cosmetic ambient GIT_* variable,
+    which may redirect git to a repository no snapshot covers; a resolved plain stash
     drop/clear first preserves its target repo's stash under durable refs or DENIES; a discard-capable
     segment whose directory the grammar cannot establish DENIES; and with NO session cwd EVERY
     non-pristine in-scope command DENIES (fail closed:
@@ -15963,10 +15966,12 @@ def git_discard(data):
         # grammar reason. An accepted command keeps the preserve-then-allow posture of the pin: every
         # resolved stash drop/clear preserves its target repository's stash under durable refs first (or
         # denies), every resolved worktree discard is snapshotted at its resolved target (or denies),
-        # and the SESSION CWD is always snapshotted as the best-effort catch-all for every in-scope
-        # command, so an in-scope verb that actually acts on the session repository stays recoverable
-        # even when no segment resolved it. With NO session cwd every non-pristine in-scope command
-        # DENIES (fail closed: the catch-all snapshot base cannot be resolved).
+        # and the SESSION CWD is added as a best-effort catch-all snapshot base only when it resolves to a
+        # git work tree (_recovery_toplevel), so an in-scope verb that actually acts on the session
+        # repository stays recoverable even when no segment resolved it; a session folder that is not a
+        # work tree is not snapshotted. Under a non-cosmetic ambient GIT_* variable the command DENIES
+        # (no snapshot of the resolved directories covers a redirected repository). With NO session cwd
+        # every non-pristine in-scope command DENIES (fail closed: no session directory to resolve).
         # A quote-fragmented `eval git re'set'` reaches here through the de-quoted scope
         # scan, and the grammar denies it (eval and a concatenated quote are outside it). A verb
         # obfuscated so thoroughly that it evades even that scan (built by an escape decoded inside
@@ -16022,6 +16027,21 @@ def git_discard(data):
             c_why = _clean_ignored_refusal(c_args, c_dir, c_cannot)
             if c_why is not None:
                 return _clean_ignored_deny(c_why, _DISCARD_ALTS)
+        # A non-cosmetic ambient GIT_* variable (a GIT_DIR or GIT_WORK_TREE redirect, for example) can make
+        # every git segment act on a repository other than the directory the grammar resolved for it, and
+        # the snapshots below are taken of the resolved directories, never of that other repository. No
+        # snapshot here can then be shown to cover what the command discards, whether or not the session
+        # directory is a repository, so the command denies before any preservation or snapshot.
+        if _ambient_repo_view_override():
+            return _deny(
+                "AIQT rule prsunc (preserve-uncommitted-work): {} runs in a compound/wrapped/redirected "
+                "command while a non-cosmetic ambient GIT_* variable (such as GIT_DIR or GIT_WORK_TREE) "
+                "shapes the repository view, so git may discard from a repository other than the directories "
+                "this guard resolved and snapshots; denied rather than run on a possibly unrecoverable "
+                "discard. Unset the variable, or re-issue it as a plain 'git <verb>' command from the target "
+                "repository, or commit or stash your work first. {}".format(kind, _DISCARD_ALTS),
+                "AIQT guardrail: denied a compound/redirected git discard under an ambient GIT_* repository "
+                "redirect (rule prsunc); unset it, or commit or stash first.")
         np_verb = next(iter(sorted(walk["subs"])), "discard")
         # Preserve the stash of every RESOLVED stash drop/clear target repo first (fail closed on a repo
         # whose stash cannot be preserved), so a resolved stash removal never notes a recovery that omits
@@ -16067,9 +16087,10 @@ def git_discard(data):
         return _discard_recovery_result(
             kind, "matches the closed allowlist grammar for a non-pristine command (bare literal "
                   "tokens; command words git, cd to an absolute literal path, true and ':' only; "
-                  "joins '&&', ';' and newline; redirections to /dev/null and 2>&1 only); a "
-                  "recovery snapshot targets the worktree(s) it resolved plus the session directory "
-                  "when the session directory is inside a git repository, before allowing"
+                  "joins '&&', ';' and newline; redirections to /dev/null and 2>&1 only); before "
+                  "allowing, a recovery snapshot is taken of each worktree it resolved for a worktree "
+                  "discard, and of the session directory when the session directory resolves to a git "
+                  "work tree, wherever that tree is not provably clean"
                   + ("; the stash entries it would discard were first preserved under durable refs "
                      "(not reflog-recoverable otherwise): {}; recover an entry with git stash apply using "
                      "one of the refs named above, run from its repository".format("; ".join(_stash_preserved))
@@ -18519,7 +18540,7 @@ def _checkout_creation_start(args, switch=False):
                 i += 1
                 continue
             # a bare '--detach' checks out a commit with no branch, so it creates nothing by itself; it is
-            # recorded, and combined with a creation trigger or --track it still ASKs (below).
+            # recorded, and combined with a creation trigger or --track/-t it still denies (_ASK_START, below).
             if name == "--detach" and not has_value:
                 detach_seen = True
                 i += 1
@@ -18560,7 +18581,8 @@ def _checkout_creation_start(args, switch=False):
         operands.append(tok)
         i += 1
 
-    # detach combined with branch creation or --track is not confidently classifiable -> ASK
+    # detach combined with branch creation or --track/-t is not confidently classifiable -> _ASK_START,
+    # which branch_root turns into a deny
     if detach_seen and (created or track_seen):
         return _ASK_START
 

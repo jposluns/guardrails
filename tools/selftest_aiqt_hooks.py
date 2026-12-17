@@ -28403,6 +28403,33 @@ def _main_isolated(monitor):
                    "cd {} && git restore file.txt".format(str(jab_rd)), "deny", cwd=str(jab_n))
         finally:
             aiqt_hooks._record_recovery = _jab_orig_rec
+        # (jab-A-M) round 1 MEDIUM-1: an ambient GIT_DIR/GIT_WORK_TREE redirect makes git act on another
+        # repository X, which no snapshot of the resolved directories covers, so the non-pristine path denies
+        # whether or not the session folder is a repository, before any snapshot. On e792a54 M1 and M3
+        # allow-note, and M2 allow-notes (as on the PR base); revert the ambient deny and all three flip.
+        jab_x = _init_repo(tmp / "jab-X")
+        (jab_x / "file.txt").write_text("committed line\njab X dirty\n", encoding="utf-8")
+        jab_d = _init_repo(tmp / "jab-D")
+        (jab_d / "file.txt").write_text("committed line\njab D dirty\n", encoding="utf-8")
+        jab_s = _init_repo(tmp / "jab-S")                            # a repository session folder
+        (jab_s / "file.txt").write_text("committed line\njab S dirty\n", encoding="utf-8")
+        _jab_m_cmd = "cd {} && git restore file.txt".format(str(jab_d))
+        os.environ["GIT_DIR"] = str(jab_x / ".git")
+        os.environ["GIT_WORK_TREE"] = str(jab_x)
+        try:
+            expect("(jab-A-M1) ambient GIT_DIR+GIT_WORK_TREE redirect, non-repository session folder denies",
+                   _jab_m_cmd, "deny", cwd=str(jab_n))
+            expect("(jab-A-M2) ambient GIT_DIR+GIT_WORK_TREE redirect, repository session folder denies",
+                   _jab_m_cmd, "deny", cwd=str(jab_s))
+            os.environ.pop("GIT_WORK_TREE", None)
+            expect("(jab-A-M3) ambient GIT_DIR redirect alone, non-repository session folder denies",
+                   _jab_m_cmd, "deny", cwd=str(jab_n))
+        finally:
+            os.environ.pop("GIT_DIR", None)
+            os.environ.pop("GIT_WORK_TREE", None)
+        if _recovery_refs(jab_d) or _recovery_refs(jab_s):
+            failures.append("(jab-A-M-snap) the ambient-redirect deny must come before any snapshot of the "
+                            "resolved directory or the session repository")
         # (r9f2) codex finding 2 / claude MAJOR-1: every stash-destructive form - wrapped, reserved-word
         # compound, or the unparseable fallback - preserves the stash exactly as the bare form does, or
         # denies; each repo below is CLEAN with one stash entry, so worktree cleanliness proves nothing.
@@ -33582,6 +33609,27 @@ def _main_isolated(monitor):
                  "git switch --orphan nb", "deny")
         brexpect("(H33-B4) checkout -b topic --detach <commit> denies (creation with detach)",
                  "git checkout -b topic --detach {}".format(br_tip), "deny")
+        # H33-T/D/V (round 1 LOW-4): detach with --track or -t denies for switch and checkout (drop
+        # 'or track_seen' in _checkout_creation_start and these flip to allow, since the rooted
+        # origin/main start then probes); switch -d with -c denies (drop 'created or' and it flips);
+        # checkout -d denies, checkout having no -d (drop 'switch and' and it flips); a valued
+        # --detach=<value> denies (drop 'and not has_value' and it flips).
+        brexpect("(H33-T1) switch --detach --track origin/main denies (detach with --track)",
+                 "git switch --detach --track origin/main", "deny")
+        brexpect("(H33-T2) switch -d -t origin/main denies (detach with -t)",
+                 "git switch -d -t origin/main", "deny")
+        brexpect("(H33-T3) checkout --detach --track origin/main denies (detach with --track)",
+                 "git checkout --detach --track origin/main", "deny")
+        brexpect("(H33-T4) checkout --detach -t origin/main denies (detach with -t)",
+                 "git checkout --detach -t origin/main", "deny")
+        brexpect("(H33-D1) switch -d -c topic <commit> denies (short detach with creation)",
+                 "git switch -d -c topic {}".format(br_tip), "deny")
+        brexpect("(H33-D2) checkout -d <commit> denies (checkout has no -d)",
+                 "git checkout -d {}".format(br_tip), "deny")
+        brexpect("(H33-V1) switch --detach=<value> <commit> denies (valued --detach)",
+                 "git switch --detach=x {}".format(br_tip), "deny")
+        brexpect("(H33-V2) checkout --detach=<value> <commit> denies (valued --detach)",
+                 "git checkout --detach=x {}".format(br_tip), "deny")
 
         # === L11: shared raw-aware tokenizer regression matrix (direct _lex_command assertions) =======
         # Assert the exact cleaned argv and the redirect metadata, BEFORE the handler-level vectors, so a
