@@ -47329,8 +47329,17 @@ def _wrtscp_lexical_tree_hit(file_path, root, root_c, floor):
     which follows the alias above and collapses the '//') and compared with each tree entry's realpath by
     component-boundary containment, the _wrtscp_target_matches idiom (realpath of the entry joined onto
     root_c, then _gensrc_within_real): a path whose resolved route passes through a frozen tree is a hit even
-    when a symlink further below resolves off it. A resolution fault is a hit (fail-closed). Only adds hits."""
+    when a symlink further below resolves off it. A resolution fault is a hit (fail-closed). Only adds hits.
+
+    COST: the ancestor walk is LINEAR in the component count. Each step extends the previous step's
+    already-resolved prefix by one component and lstats only that one new path; only a symlink step pays a
+    full os.path.realpath (of that one link). A path over the _GENSRC_MAX_TARGET byte budget after
+    normalization (the bound gensrc_guard applies before its own realpath) is not walked and is a hit
+    (fail-closed). On a non-POSIX host the walk starts at the path's own drive anchor, and a tree entry on a
+    DIFFERENT drive from the walked prefix is out (it cannot contain it), not a fault."""
     lex = os.path.normpath(file_path)
+    if len(os.fsencode(lex)) > _GENSRC_MAX_TARGET:
+        return True
     entries_c = []
     for kind, body in floor:
         if kind != "tree":
@@ -47347,14 +47356,41 @@ def _wrtscp_lexical_tree_hit(file_path, root, root_c, floor):
             return True
     if not entries_c:
         return False
-    prefix = os.sep
-    for part in [p for p in file_path.split(os.sep) if p]:
-        prefix = os.path.join(prefix, part)
-        try:
-            prefix_c = os.path.realpath(prefix)
-        except (OSError, ValueError):
-            return True
+    if os.name == "posix":
+        start, rest, seps = os.sep, file_path, (os.sep,)
+    else:
+        drive, rest = os.path.splitdrive(file_path)
+        start, seps = drive + os.sep, (os.sep, "/")
+    for sep in seps[1:]:
+        rest = rest.replace(sep, seps[0])
+    try:
+        prefix_c = os.path.realpath(start)
+    except (OSError, ValueError):
+        return True
+    for part in [p for p in rest.split(seps[0]) if p]:
+        if part == ".":
+            continue
+        if part == "..":
+            prefix_c = os.path.dirname(prefix_c)
+        else:
+            step = os.path.join(prefix_c, part)
+            try:
+                is_link = stat.S_ISLNK(os.lstat(step).st_mode)
+            except (FileNotFoundError, NotADirectoryError):
+                is_link = False          # a not-yet-existing component: realpath would append it as spelled
+            except (OSError, ValueError):
+                return True
+            if is_link:
+                try:
+                    prefix_c = os.path.realpath(step)
+                except (OSError, ValueError):
+                    return True
+            else:
+                prefix_c = step
         for entry_c in entries_c:
+            if os.name != "posix" and \
+                    os.path.splitdrive(prefix_c)[0].lower() != os.path.splitdrive(entry_c)[0].lower():
+                continue                 # a different drive cannot contain the prefix (not a fault)
             if _gensrc_within_real(prefix_c, entry_c) != "out":
                 return True
     return False
@@ -47570,8 +47606,9 @@ def _wrtscp_store_entry_absolute(item):
     parsing only (the shared _is_absolute, which also accepts a Windows drive-absolute spelling, is unchanged
     for its other callers). On a POSIX host the entry must be POSIX-absolute (a leading '/') AND carry no
     Windows drive: PureWindowsPath('1:/x').is_absolute() is True, yet os.path.realpath('1:/x') on POSIX joins
-    it onto the working directory, so a cwd symlink named '1:' could name an outside repository. A UNC-shaped
-    '//server/share' (a Windows drive too) is likewise refused. Elsewhere the stdlib os.path.isabs decides."""
+    it onto the working directory, so a cwd symlink named '1:' could name an outside repository. Every entry
+    starting with '//' ('//server/share', '//x', '///x': PureWindowsPath reads each as a UNC drive) is likewise
+    refused. Elsewhere the stdlib os.path.isabs decides."""
     if os.name != "posix":
         return os.path.isabs(item)
     return item.startswith("/") and not pathlib.PureWindowsPath(item).drive
@@ -47639,8 +47676,14 @@ def _wrtscp_target_companion_store(target, stores):
     BEFORE the toplevel test the realpath'd target must lie under at least one declared store root by
     component-boundary containment (_gensrc_within_real, never a string prefix): a toplevel equality alone
     would admit a target OUTSIDE every store, e.g. in an undeclared repository whose core.worktree names a
-    declared store. A target at or under a store's own '.git' (its config, hooks, ...) is never a store
-    write and returns None (no rule admits it). Each fault returns None (fail-closed)."""
+    declared store. A target at or under a store's git directory is never a store write and returns None (no
+    rule admits it): the lexical '<store>/.git', its realpath (a symlinked '.git'), and the git dir git itself
+    reports for the store (`rev-parse --absolute-git-dir`, which also names a separate git dir kept inside the
+    store under another name). The target's nearest existing ancestor must then resolve to the store's OWN
+    (git dir, toplevel) pair, so a repository nested inside the store whose core.worktree names the store
+    (same toplevel, different git dir) does not match. A store whose git dir sits OUTSIDE the store (a linked
+    worktree's common dir, a separate git dir elsewhere) is already outside the containment test. Each fault
+    returns None (fail-closed)."""
     if not stores:
         return None
     contained = False
@@ -47649,7 +47692,14 @@ def _wrtscp_target_companion_store(target, stores):
         if verdict == "err":
             return None
         if verdict == "in":
-            if _gensrc_within_real(target, os.path.join(store, ".git")) != "out":
+            pair = _discovered_git_target(store)
+            if pair is None:
+                return None
+            try:
+                git_dirs = (os.path.join(store, ".git"), os.path.realpath(os.path.join(store, ".git")), pair[0])
+            except (OSError, ValueError):
+                return None
+            if any(_gensrc_within_real(target, gd) != "out" for gd in git_dirs):
                 return None
             contained = True
     if not contained:
@@ -47657,14 +47707,13 @@ def _wrtscp_target_companion_store(target, stores):
     anchor = _wrtscp_nearest_existing_dir(target)
     if anchor is None:
         return None
-    top = _recovery_toplevel(anchor)
-    if top is None:
+    pair = _discovered_git_target(anchor)
+    if pair is None:
         return None
-    try:
-        top_c = os.path.realpath(top)
-    except (OSError, ValueError):
-        return None
+    top_c = pair[1]
     if top_c not in stores or _gensrc_within_real(target, top_c) != "in":
+        return None
+    if _discovered_git_target(top_c) != pair:
         return None
     return top_c
 
@@ -48053,6 +48102,16 @@ def write_scope_guard(data):
                                 "the armed slice; supply an absolute path".format(tool_name),
                                 "denied a {} with a relative file_path (armed)".format(tool_name))  # row 14
         return _allow()                                                                     # row 6
+    if os.name == "posix" and not file_path.startswith("/"):
+        # The shared _is_absolute also accepts a Windows drive spelling ('1:/x', '.:/x', 'C:/x', 'C:\\x'), which
+        # on a POSIX host os.path.realpath joins onto the HOOK's working directory, so the write target would
+        # trust that directory (a cwd entry named '1:' could alias anywhere). Inside this guard only (every other
+        # _is_absolute caller is unchanged) such a path is a cannot-evaluate and DENIES in both regimes.
+        return _wrtscp_deny(root, "drive-spelled file_path (POSIX)",
+                            "the {} file_path {!r} carries a Windows drive, which this POSIX host would resolve "
+                            "against the hook's working directory, so the write target cannot be pinned; "
+                            "supply a POSIX absolute path".format(tool_name, file_path),
+                            "denied a {} with a drive-spelled file_path".format(tool_name))
     try:
         target = os.path.realpath(file_path)
     except (OSError, ValueError):
@@ -48195,7 +48254,7 @@ def write_scope_guard(data):
     # registry file or a frozen-floor target that happens to resolve into a declared store. ---
     if within == "out":
         # SANCTIONED COMPANION-STORE path: a write into an adopter-DECLARED companion-store repo (realpath
-        # containment under the store root, outside its .git, then an exact repo-root match; e.g. the sole orchestrator's own durable store beside the code repo) is the single
+        # containment under the store root, outside its git dir, then an exact (git dir, toplevel) match; e.g. the sole orchestrator's own durable store beside the code repo) is the single
         # most routine legitimate cross-repo write, so it is ALLOWED and AUDITED rather than denied. The match
         # is fail-closed by construction (only a well-formed declaration resolving to a real git toplevel is
         # honoured), so an UNDECLARED other repo, or a bad declaration, still falls through to the denial.

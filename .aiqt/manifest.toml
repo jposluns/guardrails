@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "675054b13abef25470776bacc2316ac5bcb9f6948a298540459aac2563af718f"
+tree-sha256 = "662855e6a8356ebbd97dcdd72ad7cab100420b69cfa6a5ac18b2014751f07b5a"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -97,8 +97,8 @@ sha256 = "696f37dae7763c1fb3246c3e55dcd5ef78c1ce19287bec44381f0028ed493f91"
 
 [[sources]]
 path = ".aiqt/core/hooks/manifest.toml"
-bytes = 741556
-sha256 = "0d5c6dac6821d2a7a0399265d7297afba8aab6b67bd151d589908aed2a2db1f4"
+bytes = 742674
+sha256 = "3289dcedbf0d95b7b3cb765381d8c2f89e7f77c454baba606887050735098f73"
 
 [[sources]]
 path = ".aiqt/core/hooks/preview.toml"
@@ -107,8 +107,8 @@ sha256 = "e7343b8986439298eb8631c2130956133543422c3a476c6774268fabbcde48c4"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3810955
-sha256 = "526b42b65af5cf6cb236d673de7bf033a9a432a71f6a0d6173575717504f5814"
+bytes = 3814729
+sha256 = "786d98f9d5688c083aa848f707642e108d958e376274aca41741aba9065cb36c"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -842,8 +842,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1616020
-sha256 = "8b57310397f196dd15525408eb73254b46c1d36cd425ab34881b66f403ed6c1f"
+bytes = 1619374
+sha256 = "e179ca793ed161fdbb29cb30920a4e8053e5d8bc3aea5f4ed157f901b454ce81"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -2462,8 +2462,8 @@ sha256 = "9a674a5a647e22ec2f6db67fa6f7de16a34a1030e9761fcbf70bb087aee086fb"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 919140
-sha256 = "11ba148f1e09535bb1825a1d81740baa7da42b2041404d2359e51b7148839115"
+bytes = 920258
+sha256 = "7dbc95c0b4b820c9a40aec3a7f8730309c5f41905f17a29b2dd4869f61ac07f5"
 
 [[sources]]
 path = "GEMINI.md"
@@ -3197,8 +3197,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3810955
-sha256 = "526b42b65af5cf6cb236d673de7bf033a9a432a71f6a0d6173575717504f5814"
+bytes = 3814729
+sha256 = "786d98f9d5688c083aa848f707642e108d958e376274aca41741aba9065cb36c"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -3662,8 +3662,8 @@ sha256 = "dd0e5f2a6402329e70ad8e81e5cd63557683e24044cd3eb16686a60eaf81cae6"
 
 [[sources]]
 path = "site/enforcement.html"
-bytes = 989627
-sha256 = "2ce3e122e5a8c1a992be446c4ac49adb697faa3b0f8733413ab5e5855f6eef9d"
+bytes = 990751
+sha256 = "fdc9697e56c63eabcd4250dbe96ad903d3cff36cb3918e5aa1bd02c0b5168e71"
 
 [[sources]]
 path = "site/evidence.html"
@@ -4447,8 +4447,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3471157
-sha256 = "5b0f737d131dda9133c1349f64706a9fc74e5bcea7bc564fa8142812f52675b1"
+bytes = 3479286
+sha256 = "8d26e9e13c944a6e0a05f4a6f3a694adf060911e3cd079748c3b3b166170a6b3"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
