@@ -15644,9 +15644,7 @@ _DISCARD_GRAMMAR_DENY_TEXTS = {
         "the redirection {0!r}, which is outside the closed allowlist grammar (accepted: >/dev/null, "
         "2>/dev/null and 2>&1 only, none of which writes a file), so the redirect could read, "
         "truncate or overwrite a file this guard cannot snapshot; denied rather than run. Re-issue "
-        "it without the redirection, or commit or stash your work first. To write a file whose text "
-        "names git or a work-losing verb, use the Write tool rather than cat > FILE <<'EOF': this "
-        "guard reads every here-document body as command text. {1}",
+        "it without the redirection, or commit or stash your work first. {2}{1}",
         "AIQT guardrail: denied a git discard carrying a redirection the discard guard cannot "
         "preserve (rule prsunc); drop the redirection, or commit or stash first."),
     "dir": (
@@ -15662,6 +15660,26 @@ _DISCARD_GRAMMAR_DENY_TEXTS = {
         "first."),
 }
 
+
+
+_DISCARD_REDIR_HEREDOC_NOTE = (
+    "This guard reads every here-document body, this command's included, as command text. ")
+
+
+def _discard_redir_heredoc_note(command):
+    """The here-document sentence of the "redir" grammar deny: _DISCARD_REDIR_HEREDOC_NOTE when the shared lexer's
+    own here-document record (_lex_command's heredocs list, one entry per QUOTED here-document) holds an entry for
+    this command, else the empty string. No text match decides it: a '<<' inside quotes or a comment gives no
+    record, and a command the lexer refuses (an unquoted here-document among them) gives the empty string, so the
+    sentence is never shown for a command with no here-document. It adds reason text only and changes no
+    decision, and it names no route for writing a file: a file written any other way and run or sourced later is
+    a work-losing discard all the same."""
+    heredocs = []
+    try:
+        _lex_command(command, heredocs=heredocs)
+    except ValueError:
+        return ""
+    return _DISCARD_REDIR_HEREDOC_NOTE if heredocs else ""
 
 
 def _uncertain_line_lossy(command):
@@ -15909,8 +15927,10 @@ def git_discard(data):
     # now brings the harmless outer command in scope, where the positive grammar denies the heredoc
     # operator itself - an over-deny, the safe direction under the closed allowlist grammar. No here-document
     # form is exempt, a quoted one fed to cat or tee included: another word of the same command can run,
-    # source or rebind what such a sink writes or reads. The redirection deny names the Write tool for writing
-    # such a file instead.
+    # source or rebind what such a sink writes or reads, and a file written by any other route and run or
+    # sourced later is a discard all the same, so the redirection deny names no route for writing one; it
+    # says only that this guard reads every here-document body as command text, and only when the shared
+    # lexer records a quoted here-document in the command (_discard_redir_heredoc_note).
     # Beside the raw text the scope scan reads the JOINED text (_join_continuations,
     # continuations removed as bash removes them) and the DE-QUOTED copy (_dequoted_text: continuations
     # joined, a '$' before a quote, quote characters and backslashes removed), unstripped like the raw text
@@ -15995,7 +16015,8 @@ def git_discard(data):
         if walk["deny"] is not None:
             g_kind, g_what = walk["deny"]
             g_reason, g_banner = _DISCARD_GRAMMAR_DENY_TEXTS[g_kind]
-            return _deny(g_reason.format(g_what, _DISCARD_ALTS), g_banner)
+            g_note = _discard_redir_heredoc_note(command) if g_kind == "redir" else ""
+            return _deny(g_reason.format(g_what, _DISCARD_ALTS, g_note), g_banner)
         # Every accepted reset that moves HEAD to one commit is judged against HEAD's ancestry in the
         # directory the grammar resolved for it, before any preservation or snapshot. An earlier lossy
         # segment may move HEAD before the reset runs, and an unprovable directory names no repository, so

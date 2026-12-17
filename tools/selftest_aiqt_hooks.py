@@ -6062,8 +6062,8 @@ _GPR_ROWS = (
 # sourced or rebound what the sink wrote or read, so it was withdrawn and both scans read every body again. Each
 # row runs with a cwd that is not a git repository. "at_0e60740f" is the decision recorded by running the row on a
 # pristine 0e60740f clone; "now" is the decision this tree gives. A flip row is a bypass that removal opened (allow
-# at 0e60740f, deny now); a restore row is benign data whose disclosed over-deny returns (write such a file with the
-# Write tool); a keep row gives the same decision on both trees.
+# at 0e60740f, deny now); a restore row is benign data whose disclosed over-deny returns (the closed grammar denies
+# its redirect or here-document operator); a keep row gives the same decision on both trees.
 _SHD_ROWS = (
     # (label, handler, command, decision at 0e60740f, decision now, kind)
     ("shd-c1", "git_discard", "cat > run.sh <<'EOF'\ngit checkout -- .\nEOF\nbash run.sh", "allow", "deny", "flip"),
@@ -6111,6 +6111,19 @@ _SHD_ROWS = (
     ("shd-plain-gd", "git_discard", "cat > notes.md <<'EOF'\nhello world\nEOF", "allow", "allow", "keep"),
     ("shd-plain-gw", "gate_weakening", "cat > notes.md <<'EOF'\nhello world\nEOF", "allow", "allow", "keep"),
 )
+# The prsunc redirection deny text (shd-redir-*): git_discard's "redir" grammar deny names no route for writing a
+# file (a file written by any route and then run or sourced is a discard all the same), and it carries the
+# here-document sentence only when the shared lexer records a here-document in the command, never from a text
+# match on '<<'. Each row: (label, command, text the reason must hold, texts the reason must not hold).
+_SHD_REDIR_HEREDOC_SENTENCE = "this guard reads every here-document body, this command's included, as command text"
+_SHD_REDIR_ROWS = (
+    ("shd-redir-hd", "cat > run.sh <<'EOF'\ngit checkout -- .\nEOF\nbash run.sh", _SHD_REDIR_HEREDOC_SENTENCE,
+     ("Write tool",)),
+    ("shd-redir-plain", "git status > out.txt && git reset --hard", None,
+     (_SHD_REDIR_HEREDOC_SENTENCE, "here-document", "Write tool")),
+    ("shd-redir-quoted-lt", "echo '<<EOF' > out.txt && git reset --hard", None,
+     (_SHD_REDIR_HEREDOC_SENTENCE, "here-document", "Write tool")),
+)
 
 
 def _shd_body_strip(command):
@@ -6130,13 +6143,27 @@ def _shd_body_strip(command):
 def _test_sink_heredoc_data(failures, tmp):
     """The here-document body rows (shd-*) and their discrimination proof: each row gives its decision now, and
     with both raw scans fed the command with every quoted here-document body removed (_shd_body_strip, a
-    stand-in for the withdrawn data-sink strip) no flip or restore row keeps its decision now."""
+    stand-in for the withdrawn data-sink strip) no flip or restore row keeps its decision now; keep rows are not
+    part of that proof (see the skip below). The shd-redir-* rows pin the prsunc redirection deny text."""
     shd_cwd = tmp / "shd-nonrepo"
     shd_cwd.mkdir(parents=True, exist_ok=True)  # a plain folder, not a git repository
     for label, handler, command, _then, now, _kind in _SHD_ROWS:
         got = _decision(getattr(aiqt_hooks, handler), command, cwd=str(shd_cwd))
         if got != now:
             failures.append("({}) {}({!r}): expected {}, got {}".format(label, handler, command, now, got))
+    for label, command, must, must_not in _SHD_REDIR_ROWS:
+        _code, obj, _err = aiqt_hooks.git_discard({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                   "tool_input": {"command": command}, "cwd": str(shd_cwd)})
+        out = (obj or {}).get("hookSpecificOutput") or {}
+        reason = out.get("permissionDecisionReason", "")
+        if out.get("permissionDecision") != "deny" or "carries the redirection" not in reason:
+            failures.append("({}) git_discard({!r}) is not the redirection deny: {!r}".format(label, command, reason))
+            continue
+        if must is not None and must.lower() not in reason.lower():
+            failures.append("({}) the redirection deny lacks {!r}: {!r}".format(label, must, reason))
+        for text in must_not:
+            if text.lower() in reason.lower():
+                failures.append("({}) the redirection deny holds {!r}: {!r}".format(label, text, reason))
     saved = (aiqt_hooks._raw_scope_lossy, aiqt_hooks._gate_closed_grammar_scan)
     try:
         aiqt_hooks._raw_scope_lossy = lambda command, _f=saved[0]: _f(_shd_body_strip(command))
@@ -6145,6 +6172,11 @@ def _test_sink_heredoc_data(failures, tmp):
                                                                    heredoc_message=heredoc_message))
         for label, handler, command, _then, now, kind in _SHD_ROWS:
             if kind == "keep":
+                # Not discriminated: a keep row gives the same decision on 0e60740f (the withdrawn strip, which
+                # applied only to a quoted body fed to cat, tee or a redirect-only segment) and now, and this
+                # mutant strips every quoted body, so a change here would prove nothing about that strip and is
+                # not asserted. Each keep row guards against a regression only; no per-row feature mutation is
+                # built for it.
                 continue
             got = _decision(getattr(aiqt_hooks, handler), command, cwd=str(shd_cwd))
             if got == now:
