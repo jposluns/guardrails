@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "40dfb4a3f9f257bab414337c87b6664886528c342bf5aab7d563c7ae96b1e4c1"
+tree-sha256 = "ca7b5bbecbfc161eed53d7259474b67fccbf64405887f9b19b67d11ed8ea702f"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -1013,7 +1013,7 @@ sha256 = "592f6c7648751c99981f2bb90cdd9c8859030e4444328d8893e3d98a8cbf9088"
 [[sources]]
 path = ".aiqt/tracker-label-baseline.toml"
 bytes = 4356
-sha256 = "b398b46e4f87217ea6f7d5c2679568a83d99d285c8e2519cfc93040ec6d11bdd"
+sha256 = "fe346cbd1755603363b520349d4b637a7b5da79fcb3338e15644c1d469fb3c78"
 
 [[sources]]
 path = ".baseline/check_palette.py"
@@ -4447,8 +4447,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3515259
-sha256 = "003422172e85bf59438d90a0fc25305d114df0f1b8739c2e1aba1fa199dd4cf3"
+bytes = 3515012
+sha256 = "9897dad5ab5f9013d3a96c9a549fdb008efe472197f5880bb20c865bc46ae1b8"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
