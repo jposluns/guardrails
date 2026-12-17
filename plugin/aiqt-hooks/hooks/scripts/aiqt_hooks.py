@@ -2155,102 +2155,28 @@ def _heredoc_dq_fragment(command, k, n):
     return None
 
 
-def _skip_heredoc_bodies(command, i, n, heredocs, bodies=None, ranges=None):
+def _skip_heredoc_bodies(command, i, n, heredocs, bodies=None):
     """Advance past the bodies of a run of QUOTED heredocs (in the order their '<<' operators appeared on the
     line), each ending at a line that is EXACTLY its delimiter (leading tabs stripped for the <<- form). An
     unterminated heredoc consumes the rest of the command (bash would still be reading input). Returns the
     index just past the last consumed body. The bodies are literal data and are excluded from analysis.
     Where bodies is a list, each heredoc's body is appended to it in turn, as bash supplies it: its lines
     before the delimiter line (or to the end of the command), joined with LF, each without its leading tabs
-    for the <<- form. Where ranges is a list, each heredoc's (start, end) in the command is appended to it in
-    turn: start is the index of its body's first line and end the index where its delimiter line starts (the
-    end of the command for an unterminated one), so command[start:end] is the body text as written, its line
-    ends included (_sink_heredoc_free_text)."""
+    for the <<- form."""
     for delim, strip_tabs in heredocs:
         body = []
-        start = end = i
         while i < n:
             nl = command.find("\n", i)
             line = command[i:(nl if nl != -1 else n)]
             cand = line.lstrip("\t") if strip_tabs else line
-            line_at = i
             i = n if nl == -1 else nl + 1
             if cand == delim:
-                end = line_at
                 break
-            end = i
             if bodies is not None:
                 body.append(cand)
         if bodies is not None:
             bodies.append("\n".join(body))
-        if ranges is not None:
-            ranges.append((start, end))
     return i
-
-
-# THE DATA-SINK HERE-DOCUMENT (the raw-text scans of prsunc's _raw_scope_lossy and gatdis's
-# _gate_closed_grammar_scan). A here-document whose delimiter is QUOTED (<<'EOF', <<"EOF" or <<\EOF, as
-# _parse_heredoc_delim reads it) has a body bash supplies as literal data, with no expansion or substitution;
-# fed to a DATA SINK (a segment whose command word is exactly cat or tee, or a redirect-only segment with no
-# command word) that body is never run, so a git word or shell-like prose in it is data, not command text.
-# _sink_heredoc_free_text gives the command with each such body removed (its delimiter line kept), and those
-# two raw scans read that text instead of the raw command. Every other form keeps today's reading: an UNQUOTED
-# <<EOF (the lexer refuses it), a here-document fed to any other command word (bash, sh, python3 and the rest:
-# an interpreter runs its body), a here-string (<<<, refused by the lexer), quoted printf or echo data (no
-# here-document), and every word of the sink's own command line, which stays in the text. The removal is made
-# only where the text left around the bodies holds none of _SINK_HEREDOC_REFUSE_RE: a pipe (a sink's output, or
-# a compound command's around it, fed on to a shell), a subshell, group, substitution or comment character, a
-# compound-command reserved word, or a word that can redefine what cat or tee runs (an alias, a function, a
-# builtin switch, a PATH or startup-file variable, an eval, exec or source); there the raw command is scanned as
-# before (a disclosed over-deny, the safe direction).
-_SINK_HEREDOC_WORDS = frozenset(("cat", "tee"))
-_SINK_HEREDOC_REFUSE_RE = re.compile(
-    r"[|(){}`#]|\$\(|(?:^|[\s;&])\.(?:\s|$)|\b(?:alias|function|enable|shopt|hash|builtin|command|source|eval|"
-    r"exec|export|declare|typeset|readonly|local|unset|PATH|BASH_ENV|ENV|if|then|else|elif|fi|for|while|until|"
-    r"do|done|case|esac|select|coproc|time)\b")
-
-
-def _sink_heredoc_free_text(command):
-    """The command with the body of every QUOTED here-document fed to a data sink removed, each delimiter line
-    kept (THE DATA-SINK HERE-DOCUMENT, above), or None where no body is removed: no '<<', a command the shared
-    lexer does not read whole (an unquoted here-document, a here-string, an uncertain reading: the raw command
-    is then scanned as before), no such here-document, or text around the bodies that _SINK_HEREDOC_REFUSE_RE
-    refuses. The bodies are found by the lexer's own skip (_skip_heredoc_bodies, through _lex_command's
-    heredoc_ranges), so no second here-document parser reads them. Starts no process."""
-    if "<<" not in command:
-        return None
-    heredocs = []
-    ranges = []
-    try:
-        segments = _lex_command(command, heredocs=heredocs, heredoc_ranges=ranges)
-    except ValueError:
-        return None
-    if len(heredocs) != len(ranges):
-        return None
-    cut = []
-    for (seg_index, _before, _body), (start, end) in zip(heredocs, ranges):
-        if start >= end:
-            continue
-        if seg_index >= len(segments):
-            return None
-        seg = segments[seg_index]
-        if seg.argv and (seg.argv[0] not in _SINK_HEREDOC_WORDS or seg.argv_opaque[0]):
-            continue  # a command word that is not a data sink: its body keeps today's reading
-        if "|" in (seg.sep_after or ""):
-            continue
-        cut.append((start, end))
-    if not cut:
-        return None
-    pieces = []
-    at = 0
-    for start, end in cut:
-        pieces.append(command[at:start])
-        at = end
-    pieces.append(command[at:])
-    free = "".join(pieces)
-    if _SINK_HEREDOC_REFUSE_RE.search(free):
-        return None
-    return free
 
 
 # What makes a here-document body UNTRUSTED when it appears anywhere before the body, quoted or not (the span
@@ -3604,7 +3530,7 @@ def _empty_repeat(segments, sep):
 
 
 def _lex_command(command, partial=False, locale=False, skip_empty=False, heredocs=None, spans=None, nested=True,
-                 split_delims=False, heredoc_ranges=None):
+                 split_delims=False):
     """Lex the raw Bash command into ordered _Segment records. Raises ValueError on an unbalanced quote or
     escape, a NUL, an unsupported construct (an UNQUOTED heredoc, a here-string, a process substitution, a
     '{fd}>' redirect, or a malformed redirect), or a quoted here-document whose reading is uncertain (a '<<',
@@ -3640,11 +3566,6 @@ def _lex_command(command, partial=False, locale=False, skip_empty=False, heredoc
     gives none, and neither does a '<<' or a double quote inside quotes, after an escape or in a heredoc's
     delimiter. Only the citation check (_citechk_commands) passes it, and passing it changes nothing else
     the lexer returns.
-
-    Where heredoc_ranges is a list, one (start, end) per QUOTED heredoc is appended to it, in the same order
-    as heredocs (_skip_heredoc_bodies: command[start:end] is the body as written; (n, n) where no line
-    follows). Only _sink_heredoc_free_text passes it, always with heredocs, and passing it changes nothing
-    else the lexer returns.
 
     Where heredocs or spans is a list, nested is False or split_delims is True, the command is lexed in one
     pass as main's reading lexes it (_main_reading: each '#' as main's lexer reads it, _MAIN_HASH_READING, and
@@ -3742,7 +3663,7 @@ def _lex_command(command, partial=False, locale=False, skip_empty=False, heredoc
     budget raises _ReadingLimitError in partial mode too (COST, above _COMMAND_LEAD_WORDS)."""
     if heredocs is not None or spans is not None or not nested or split_delims:
         return _lex_pass(command, partial, _MAIN_HASH_READING, locale, None, skip_empty, heredocs=heredocs,
-                         spans=spans, nested=nested, split_delims=split_delims, heredoc_ranges=heredoc_ranges)
+                         spans=spans, nested=nested, split_delims=split_delims)
     try:
         readings = _lex_readings(command, partial, locale, skip_empty)
     except _UncertainHashError as exc:
@@ -3914,7 +3835,7 @@ def _beside_main_reading(command, partial, locale, readings, skip_empty=False):
 
 
 def _lex_pass(command, partial, hash_reading, locale, subst_heredocs, skip_empty=False, fork=None, heredocs=None,
-              spans=None, nested=True, split_delims=False, heredoc_ranges=None):
+              spans=None, nested=True, split_delims=False):
     """One pass of _lex_reading, reading a quoted here-document's body inside a command substitution through
     subst_heredocs (a _SubstHeredocs shared by the pass's substitution skips), or no body when it is None.
     skip_empty True leaves out every segment with no word and no redirect, and _SKIP_EMPTY_REPEATS only one that
@@ -4094,12 +4015,9 @@ def _lex_pass(command, partial, hash_reading, locale, subst_heredocs, skip_empty
                         raise ValueError(_HEREDOC_BACKQUOTE_CLOSED)
                     body_at = i
                     bodies = None if heredocs is None else []
-                    ranges = None if heredoc_ranges is None else []
-                    i = _skip_heredoc_bodies(command, i, n, pending_heredocs, bodies, ranges)
+                    i = _skip_heredoc_bodies(command, i, n, pending_heredocs, bodies)
                     if heredocs is not None:
                         heredocs.extend(place + (body,) for place, body in zip(pending_places, bodies))
-                    if heredoc_ranges is not None:
-                        heredoc_ranges.extend(ranges)
                     # The exact-delimiter-line skip above ends each body where bash ends it only
                     # when the body is read outside every substitution and group: inside a command
                     # or process substitution or a '${ cmd; }' or '${| cmd; }' one, bash 5.3 ends a
@@ -4343,8 +4261,6 @@ def _lex_pass(command, partial, hash_reading, locale, subst_heredocs, skip_empty
             i = j
         if heredocs is not None:
             heredocs.extend(place + ("",) for place in pending_places)  # no line follows: an empty body
-        if heredoc_ranges is not None:
-            heredoc_ranges.extend((n, n) for _place in pending_places)  # no line follows: an empty body
         end_segment("", n, n)
     except ValueError as exc:
         # partial mode recovers the COMPLETE segments lexed before the unparseable construct AND the
@@ -15728,7 +15644,9 @@ _DISCARD_GRAMMAR_DENY_TEXTS = {
         "the redirection {0!r}, which is outside the closed allowlist grammar (accepted: >/dev/null, "
         "2>/dev/null and 2>&1 only, none of which writes a file), so the redirect could read, "
         "truncate or overwrite a file this guard cannot snapshot; denied rather than run. Re-issue "
-        "it without the redirection, or commit or stash your work first. {1}",
+        "it without the redirection, or commit or stash your work first. To write a file whose text "
+        "names git or a work-losing verb, use the Write tool rather than cat > FILE <<'EOF': this "
+        "guard reads every here-document body as command text. {1}",
         "AIQT guardrail: denied a git discard carrying a redirection the discard guard cannot "
         "preserve (rule prsunc); drop the redirection, or commit or stash first."),
     "dir": (
@@ -15989,7 +15907,10 @@ def git_discard(data):
     # a real discard and widen acceptance (an earlier stripper erased a real 'git -C stash clear'
     # behind nested heredoc data). The cost is disclosed: a lossy keyword quoted inside heredoc prose
     # now brings the harmless outer command in scope, where the positive grammar denies the heredoc
-    # operator itself - an over-deny, the safe direction under the closed allowlist grammar.
+    # operator itself - an over-deny, the safe direction under the closed allowlist grammar. No here-document
+    # form is exempt, a quoted one fed to cat or tee included: another word of the same command can run,
+    # source or rebind what such a sink writes or reads. The redirection deny names the Write tool for writing
+    # such a file instead.
     # Beside the raw text the scope scan reads the JOINED text (_join_continuations,
     # continuations removed as bash removes them) and the DE-QUOTED copy (_dequoted_text: continuations
     # joined, a '$' before a quote, quote characters and backslashes removed), unstripped like the raw text
@@ -16011,12 +15932,7 @@ def git_discard(data):
     # no longer brings the command into scope while one in any other word still does (A COMMIT OR TAG
     # MESSAGE IS DATA, above _git_message_free_text). The plain value of a -C, --git-dir or --work-tree
     # option is removed on the same bounded command (A REPOSITORY PATH IS DATA TOO, above it).
-    # The body of a quoted here-document fed to a data sink (cat, tee or a redirect-only segment) is literal
-    # data bash never runs, so the scan reads the command with each such body removed (THE DATA-SINK
-    # HERE-DOCUMENT, above _sink_heredoc_free_text); every other here-document form, and every word of the
-    # sink's own command line, is scanned as before.
-    sink_free = _sink_heredoc_free_text(command)
-    raw_lossy = _raw_scope_lossy(command if sink_free is None else sink_free)
+    raw_lossy = _raw_scope_lossy(command)
     if raw_lossy:
         message_free = _git_message_free_text(command, segments)
         if message_free is not None:
@@ -19968,11 +19884,7 @@ def _gate_closed_grammar_scan(command, heredoc_message=False):
     '\\bgit\\b' occurrence is scanned, wherever it sits: bash runs git wherever the word reaches a
     command position, and this gate deliberately does not model which positions those are, so a git
     occurrence inside quoted text or a here-document body is judged as if it ran (a disclosed
-    over-deny; the roster probe is case-insensitive for the same reason). One exception is made by the
-    parsed-path caller, not here: it passes the command with the body of each quoted here-document fed to
-    a data sink (cat, tee or a redirect-only segment) removed (THE DATA-SINK HERE-DOCUMENT, above
-    _sink_heredoc_free_text), so the over-deny remains for quoted text, an unquoted here-document, one fed
-    to an interpreter or shell, a here-string, and the parse-error and doubt paths. An occurrence inside a
+    over-deny; the roster probe is case-insensitive for the same reason). An occurrence inside a
     region an earlier scan consumed is skipped: there it is literal data or an operand of an
     accepted or off-roster git command, already judged by that scan. The consumed watermark advances
     only to the lexer's data_end, which stops SHORT of a quoted span whose interior turned the
@@ -22805,15 +22717,9 @@ def gate_weakening(data):
     # suppress) the broad-tier note. The sink check judges each reading of an uncertain '#' on its own and
     # denies on the first reading that holds the shape. The lexer parsed this command, so the grammar also
     # accepts the git commit message form (_gate_heredoc_message). A parsed command that runs only grep
-    # (_gate_grep_only) names git as data alone, so the raw scan is not run on it. The body of a quoted
-    # here-document fed to a data sink (cat, tee or a redirect-only segment) is literal data bash never runs,
-    # so the scan reads the command with each such body removed (THE DATA-SINK HERE-DOCUMENT, above
-    # _sink_heredoc_free_text); every other here-document form, and the sink's own command line, is scanned
-    # as before.
-    sink_free = _sink_heredoc_free_text(command)
+    # (_gate_grep_only) names git as data alone, so the raw scan is not run on it.
     grammar_hit = (None if _gate_grep_only(command, records)
-                   else _gate_closed_grammar_scan(command if sink_free is None else sink_free,
-                                                  heredoc_message=True))
+                   else _gate_closed_grammar_scan(command, heredoc_message=True))
     if grammar_hit is not None:
         kind, what, how = grammar_hit
         reason, banner = _gate_grammar_messages(kind, what, how, False)

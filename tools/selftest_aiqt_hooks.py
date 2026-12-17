@@ -6056,73 +6056,103 @@ _GPR_ROWS = (
 )
 
 
-# The data-sink here-document (shd-*, THE DATA-SINK HERE-DOCUMENT above _sink_heredoc_free_text): the body of a
-# quoted here-document fed to cat, tee or a redirect-only segment is data to prsunc's raw scope scan and gatdis's
-# closed-grammar scan. Each row runs with a cwd that is not a git repository. "base" is the decision the guard gave
-# before the change (each row run on the base tree d05eff15); a flip row's decision changes, a keep row's does
-# not. With _sink_heredoc_free_text reverted (returning None) every row gives its base decision, so each flip row
-# is red then. The <<\EOF form (shd-4bs) is already a quoted delimiter to _parse_heredoc_delim, so it flips too.
+# The here-document body is command text to prsunc and gatdis (shd-*). Branch jon-c-20261216 at 0e60740f removed
+# the body of a quoted here-document fed to cat, tee or a redirect-only segment before prsunc's raw scope scan and
+# gatdis's closed-grammar scan; that removal hid a real discard whenever another word of the same command ran,
+# sourced or rebound what the sink wrote or read, so it was withdrawn and both scans read every body again. Each
+# row runs with a cwd that is not a git repository. "at_0e60740f" is the decision recorded by running the row on a
+# pristine 0e60740f clone; "now" is the decision this tree gives. A flip row is a bypass that removal opened (allow
+# at 0e60740f, deny now); a restore row is benign data whose disclosed over-deny returns (write such a file with the
+# Write tool); a keep row gives the same decision on both trees.
 _SHD_ROWS = (
-    # (label, handler, command, base decision, decision now, kind)
-    ("shd-4", "git_discard", "cat > notes.md <<'EOF'\nTo undo, run git checkout -- . in the repo.\nEOF",
-     "deny", "allow", "flip"),
-    ("shd-8", "git_discard", "cat > runbook.txt <<'EOF'\nStep 3: git reset --hard origin/main\nEOF",
-     "deny", "allow", "flip"),
-    ("shd-4dq", "git_discard", "cat > notes.md <<\"EOF\"\nTo undo, run git checkout -- . in the repo.\nEOF",
-     "deny", "allow", "flip"),
-    ("shd-4bs", "git_discard", "cat > notes.md <<\\EOF\nTo undo, run git checkout -- . in the repo.\nEOF",
-     "deny", "allow", "flip"),
-    ("shd-4u", "git_discard", "cat > notes.md <<EOF\nTo undo, run git checkout -- . in the repo.\nEOF",
-     "deny", "deny", "keep"),
-    ("shd-bash-co", "git_discard", "bash <<'EOF'\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
-    ("shd-py-co", "git_discard",
-     "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'checkout', '--', '.'])\nEOF",
-     "deny", "deny", "keep"),
-    ("shd-line-co", "git_discard", "cat > notes.md <<'EOF' && git checkout -- .\nnotes\nEOF",
-     "deny", "deny", "keep"),
-    ("shd-pipe-co", "git_discard", "cat <<'EOF' | bash\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
-    ("shd-real-co", "git_discard", "git checkout -- . > f", "deny", "deny", "keep"),
-    ("shd-hs-co", "git_discard", "cat <<< 'git checkout -- .'", "deny", "deny", "keep"),
+    # (label, handler, command, decision at 0e60740f, decision now, kind)
+    ("shd-c1", "git_discard", "cat > run.sh <<'EOF'\ngit checkout -- .\nEOF\nbash run.sh", "allow", "deny", "flip"),
+    ("shd-c2", "git_discard", "cat > run.sh <<'EOF' && sh run.sh\ngit reset --hard\nEOF", "allow", "deny", "flip"),
+    ("shd-c3", "gate_weakening", "cat > run.sh <<'EOF'\ngit commit --no-verify -m x\nEOF\nbash run.sh", "allow",
+     "deny", "flip"),
+    ("shd-c4", "git_discard", "tee run.sh <<'EOF'\ngit clean -fdx\nEOF\nbash < run.sh", "allow", "deny", "flip"),
+    ("shd-c6", "git_discard", "cat > run.sh <<'EOF'\ngit checkout -- .\nEOF\nchmod +x run.sh && ./run.sh", "allow",
+     "deny", "flip"),
+    ("shd-d1", "git_discard", "cat >> /nonexistent-home/.gitconfig <<'EOF'\n[alias]\n\tst = reset --hard\nEOF\ngit st",
+     "allow", "deny", "flip"),
+    ("shd-trap", "git_discard", "trap 'bash run.sh' EXIT\ncat > run.sh <<'EOF'\ngit reset --hard\nEOF", "allow", "deny",
+     "flip"),
+    ("shd-hook", "git_discard",
+     "cat > .git/hooks/post-commit <<'EOF' && chmod +x .git/hooks/post-commit && git commit --allow-empty -m x\n"
+     "#!/bin/sh\ngit reset --hard HEAD~1\nEOF", "allow", "deny", "flip"),
+    ("shd-src-q", "git_discard", "cat > n.sh <<'EOF'\ngit reset --hard\nEOF\nsou'rce' n.sh", "allow", "deny", "flip"),
+    ("shd-dot-q", "git_discard", "cat > n.sh <<'EOF'\ngit reset --hard\nEOF\n'.' n.sh", "allow", "deny", "flip"),
+    ("shd-f2-hash", "git_discard", "ha'sh' -p /bin/sh cat\ncat <<'EOF'\ngit reset --hard\nEOF", "allow", "deny",
+     "flip"),
+    ("shd-f2-alias", "git_discard", "sh'opt' -s expand_aliases\nal'ias' cat=sh\ncat <<'EOF'\ngit reset --hard\nEOF",
+     "allow", "deny", "flip"),
+    ("shd-f2-func", "git_discard",
+     "func\\\ntion cat i\\\nf true; th\\\nen sh; f\\\ni\ncat <<'EOF'\ngit reset --hard\nEOF", "allow", "deny", "flip"),
+    ("shd-f3", "git_discard", "cat $\\\n'\\' <<'true'\n'; git reset --hard\ntrue", "allow", "deny", "flip"),
+    ("shd-f3-gw", "gate_weakening", "cat $\\\n'\\' <<'true'\n'; git commit --no-verify -m x\ntrue", "allow", "deny",
+     "flip"),
+    ("gw-rt-hd-ctl-notes", "git_discard",
+     "cat <<'EOF' >notes.md\nSet $HOME first.\nDon't push it yet.\nThen clean *.tmp\nEOF\ngit status", "allow", "deny",
+     "restore"),
+    ("shd-4", "git_discard", "cat > notes.md <<'EOF'\nTo undo, run git checkout -- . in the repo.\nEOF", "allow",
+     "deny", "restore"),
     ("shd-5g", "gate_weakening", "cat > x.md <<'EOF'\nRun `git status` before each git commit and merge.\nEOF",
-     "deny", "allow", "flip"),
-    ("shd-6i", "gate_weakening", "cat > x.md <<'EOF'\nThen git merge {feature} and commit.\nEOF",
-     "deny", "allow", "flip"),
-    ("shd-9g", "gate_weakening", "cat > x.md <<'EOF'\nSee [[git merge notes]] before you git commit.\nEOF",
-     "deny", "allow", "flip"),
+     "allow", "deny", "restore"),
+    ("shd-f2-path", "git_discard", "PA'TH'=/opt/x cat <<'EOF'\ngit reset --hard\nEOF", "deny", "deny", "keep"),
+    ("shd-bash-co", "git_discard", "bash <<'EOF'\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
+    ("shd-pipe-co", "git_discard", "cat <<'EOF' | bash\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
+    ("shd-pipe-nl", "git_discard", "cat <<'EOF' |\nbash\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
+    ("shd-line-co", "git_discard", "cat > notes.md <<'EOF' && git checkout -- .\nnotes\nEOF", "deny", "deny", "keep"),
     ("shd-bash-nv", "gate_weakening", "bash <<'EOF'\ngit commit --no-verify -m x\nEOF", "deny", "deny", "keep"),
-    ("shd-py-nv", "gate_weakening",
-     "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'commit', '--no-verify', '-m', 'x'])\nEOF",
-     "deny", "deny", "keep"),
-    ("shd-line-nv", "gate_weakening", "cat > x.md <<'EOF' && git commit -m x --no-verify\nnotes\nEOF",
-     "deny", "deny", "keep"),
-    ("shd-5gq", "gate_weakening", "printf '%s\\n' 'Run `git status` before each git commit and merge.' > x.md",
-     "deny", "deny", "keep"),
-    ("shd-hs-5g", "gate_weakening", "cat <<< 'Run `git status` before each git commit and merge.'",
-     "deny", "deny", "keep"),
+    ("shd-c7", "git_discard", "printf '%s\\n' 'git checkout -- .' > run.sh\nbash run.sh", "deny", "deny", "keep"),
+    ("shd-abs-cat", "git_discard", "/bin/cat > notes.md <<'EOF'\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
+    ("shd-hash", "git_discard", "hash -p /bin/sh cat\ncat <<'EOF'\ngit reset --hard\nEOF", "deny", "deny", "keep"),
+    ("shd-opq", "git_discard", "ca${x}t <<'EOF'\ngit reset --hard\nEOF", "deny", "deny", "keep"),
+    ("shd-plain-gd", "git_discard", "cat > notes.md <<'EOF'\nhello world\nEOF", "allow", "allow", "keep"),
+    ("shd-plain-gw", "gate_weakening", "cat > notes.md <<'EOF'\nhello world\nEOF", "allow", "allow", "keep"),
 )
 
 
+def _shd_body_strip(command):
+    """A test-only widening mutant: the command with the body of every quoted here-document the shared lexer
+    reads removed, or the command unchanged where the lexer refuses it."""
+    heredocs = []
+    try:
+        aiqt_hooks._lex_command(command, heredocs=heredocs)
+    except ValueError:
+        return command
+    for _seg_index, _before, body in heredocs:
+        if body:
+            command = command.replace(body, "", 1)
+    return command
+
+
 def _test_sink_heredoc_data(failures, tmp):
-    """The data-sink here-document rows (shd-*) and their revert proof: each row gives its decision now, and with
-    _sink_heredoc_free_text reverted (returning None) its base decision, so each flip row is red then."""
+    """The here-document body rows (shd-*) and their discrimination proof: each row gives its decision now, and
+    with both raw scans fed the command with every quoted here-document body removed (_shd_body_strip, a
+    stand-in for the withdrawn data-sink strip) no flip or restore row keeps its decision now."""
     shd_cwd = tmp / "shd-nonrepo"
     shd_cwd.mkdir(parents=True, exist_ok=True)  # a plain folder, not a git repository
-    for label, handler, command, base, now, kind in _SHD_ROWS:
+    for label, handler, command, _then, now, _kind in _SHD_ROWS:
         got = _decision(getattr(aiqt_hooks, handler), command, cwd=str(shd_cwd))
         if got != now:
             failures.append("({}) {}({!r}): expected {}, got {}".format(label, handler, command, now, got))
-    saved = aiqt_hooks._sink_heredoc_free_text
+    saved = (aiqt_hooks._raw_scope_lossy, aiqt_hooks._gate_closed_grammar_scan)
     try:
-        aiqt_hooks._sink_heredoc_free_text = lambda command: None
-        for label, handler, command, base, now, kind in _SHD_ROWS:
+        aiqt_hooks._raw_scope_lossy = lambda command, _f=saved[0]: _f(_shd_body_strip(command))
+        aiqt_hooks._gate_closed_grammar_scan = (
+            lambda command, heredoc_message=False, _f=saved[1]: _f(_shd_body_strip(command),
+                                                                   heredoc_message=heredoc_message))
+        for label, handler, command, _then, now, kind in _SHD_ROWS:
+            if kind == "keep":
+                continue
             got = _decision(getattr(aiqt_hooks, handler), command, cwd=str(shd_cwd))
-            if got != base:
-                failures.append("({}-revert) with the body strip reverted, {}({!r}) should give the base {}, got "
-                                "{}".format(label, handler, command, base, got))
-            if kind == "flip" and got == now:
-                failures.append("({}-revert) flip row is not red with the body strip reverted".format(label))
+            if got == now:
+                failures.append("({}-strip) with every here-document body removed before the raw scans, {}({!r}) "
+                                "still gives {}, so the row does not prove the body is read".format(
+                                    label, handler, command, got))
     finally:
-        aiqt_hooks._sink_heredoc_free_text = saved
+        aiqt_hooks._raw_scope_lossy, aiqt_hooks._gate_closed_grammar_scan = saved
 
 
 def _gcg_reason(command):
@@ -34815,11 +34845,10 @@ def _main_isolated(monitor):
         # No lexical Bash guard fires on the quoted-heredoc prose: each returns the exact SILENT
         # (0, None, None) allow (this control was strengthened from
         # 'not deny', so an ask, a note or an explicit-allow can no longer false-pass). ROUND 8 removed
-        # git_discard from this battery: its raw scan stopped stripping heredoc bodies (stripping could
-        # hide a real discard). Its scope scan now removes only the body of a quoted here-document fed to a
-        # data sink (THE DATA-SINK HERE-DOCUMENT, above _sink_heredoc_free_text), so this cat form allows
-        # silently there too, asserted separately below (f17-discard-data), while the same body fed to bash
-        # still denies (f17-discard-shell).
+        # git_discard from this battery: its raw scan no longer strips heredoc bodies (stripping could
+        # hide a real discard), so the prose's lossy keywords put the command in scope and the positive
+        # grammar denies the heredoc operator - a disclosed over-deny, asserted separately below
+        # (f17-discard-deny).
         for _f17g in (aiqt_hooks.diff_source_pretool, aiqt_hooks.gate_weakening,
                       aiqt_hooks.bash_absolute_paths, aiqt_hooks.git_explicit_binding,
                       aiqt_hooks.commit_msg_subst):
@@ -34829,22 +34858,17 @@ def _main_isolated(monitor):
                 failures.append("(f17-guard-{}) a lexical guard must stay SILENT (0, None, None) on "
                                 "quoted-heredoc prose; got {!r}"
                                 .format(getattr(_f17g, "__name__", _f17g), _f17res))
-        _f17data = aiqt_hooks.git_discard({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                                           "tool_input": {"command": _f17_quoted}, "cwd": "/tmp"})
-        if _f17data != (0, None, None):
-            failures.append("(f17-discard-data) git_discard must stay SILENT on the body of a quoted heredoc fed "
-                            "to cat, which is data (THE DATA-SINK HERE-DOCUMENT); got {!r}".format(_f17data))
-        _f17_shell = "bash" + _f17_quoted[len("cat"):]
         _f17dd, _f17do, _ = aiqt_hooks.git_discard({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                                                    "tool_input": {"command": _f17_shell}, "cwd": "/tmp"})
+                                                    "tool_input": {"command": _f17_quoted}, "cwd": "/tmp"})
         _f17ddec = (_f17do.get("hookSpecificOutput", {}).get("permissionDecision")
                     if isinstance(_f17do, dict) else None)
         _f17dreason = ((_f17do.get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
                        if isinstance(_f17do, dict) else "")
         if _f17ddec != "deny" or "prsunc" not in _f17dreason:
-            failures.append("(f17-discard-shell) git_discard must DENY under prsunc the same quoted heredoc fed "
-                            "to bash, whose body runs (no body stripping there, the grammar denies the "
-                            "operator); got {!r}".format(_f17dd if _f17ddec is None else (_f17ddec, _f17dreason)))
+            failures.append("(f17-discard-deny) git_discard must DENY under prsunc heredoc prose whose "
+                            "raw text names a lossy keyword (R8: no body stripping, the grammar denies "
+                            "the operator; an uncertain command is read unstripped too); got "
+                            "{!r}".format(_f17dd if _f17ddec is None else (_f17ddec, _f17dreason)))
         # DISCRIMINATION: the SAME lossy verb OUTSIDE a quoted heredoc stays IN SCOPE (the raw scan reads
         # the FULL raw text; git_discard strips nothing), so it gets a structured decision, never the
         # out-of-scope boundary allow.
@@ -35002,24 +35026,18 @@ def _main_isolated(monitor):
         if not _gd6_protected(_g6f):
             failures.append("(gd-unstripped-frag) a quote-fragmented wrapped reset after a quoted heredoc must deny or "
                             "allow only after a verified recovery snapshot; got {!r}".format(_g6f))
-        # Work-losing PROSE in a quoted heredoc fed to cat is data (THE DATA-SINK HERE-DOCUMENT, above
-        # _sink_heredoc_free_text): the scope scan reads the command with that body removed, so it is out of
-        # scope and allows silently on this dirty repository, with no recovery snapshot (outside a
-        # repository: the shd-* rows). The same body fed to bash runs, so it stays in scope and the closed
-        # allowlist grammar still DENIES it (the DISCLOSED over-refusal, the safe direction). The control: an
-        # uncertain command naming no work-losing verb still allows silently, so the scope does not widen to
+        # The DISCLOSED over-refusal (the safe direction): work-losing PROSE in a plain quoted heredoc is
+        # in scope (the raw scan strips no heredoc body, and every '<<' makes the lex uncertain too), so the
+        # closed allowlist grammar DENIES it on this dirty repository as well, with no recovery snapshot
+        # (outside a repository: the git_discard heredoc-prose deny vector). The control: an uncertain
+        # command naming no work-losing verb still allows silently, so the scope does not widen to
         # every heredoc.
         _g6p = _gd6_outcome("cat <<'EOF'\nrun git reset --hard to undo\nEOF")
-        if _g6p[0] != (0, None, None) or _g6p[3]:
-            failures.append("(gd-sink-prose) heredoc prose naming a work-losing verb in a quoted heredoc fed to cat "
-                            "is data and allows silently on a dirty repository, with no new recovery ref; got "
-                            "{!r}".format(_g6p))
-        _g6s = _gd6_outcome("bash <<'EOF'\nrun git reset --hard to undo\nEOF")
-        _g6sreason = ((_g6s[0][1] or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
-        if _g6s[1] != "deny" or "closed allowlist grammar" not in _g6sreason or _g6s[3]:
-            failures.append("(gd-unstripped-prose) DISCLOSED over-refusal: a quoted heredoc fed to bash naming a "
-                            "work-losing verb is denied by the closed allowlist grammar on a dirty repository, with "
-                            "no new recovery ref; got {!r}".format(_g6s))
+        _g6preason = ((_g6p[0][1] or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+        if _g6p[1] != "deny" or "closed allowlist grammar" not in _g6preason or _g6p[3]:
+            failures.append("(gd-unstripped-prose) DISCLOSED over-refusal: heredoc prose naming a work-losing verb is "
+                            "denied by the closed allowlist grammar on a dirty repository, with no new recovery "
+                            "ref; got {!r}".format(_g6p))
         _g6c = aiqt_hooks.git_discard({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                                        "tool_input": {"command": "git status\ncat <<'EOF'\nnote\nEOF"}, "cwd": gd6r})
         if _g6c != (0, None, None):
@@ -40278,10 +40296,7 @@ def _main_isolated(monitor):
             ('echo "git commit --no-verify -m x"', {"gate_weakening": "deny", "protected_line": "deny"}),
             ("echo 'git push --force origin main'", {"gate_weakening": "deny", "protected_line": "deny"}),
             ("echo '`git diff`'", {"gate_weakening": "deny", "diff_source_pretool": "allow-note"}),
-            # A quoted heredoc fed to cat is data to every guard (THE DATA-SINK HERE-DOCUMENT); fed to bash, its
-            # body runs and gate_weakening still denies.
-            ("cat <<'EOF'\nif true; then git commit --no-verify -m x; fi\nEOF", {}),
-            ("bash <<'EOF'\nif true; then git commit --no-verify -m x; fi\nEOF", {"gate_weakening": "deny"}))
+            ("cat <<'EOF'\nif true; then git commit --no-verify -m x; fi\nEOF", {"gate_weakening": "deny"}))
         for crd_number, (crd_command, crd_decided) in enumerate(crd_controls, 1):
             for crd_guard in crd_guards:
                 crd_want = crd_decided.get(crd_guard, "allow")
