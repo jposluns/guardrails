@@ -495,7 +495,7 @@ RESIDUAL COVERAGE. MISSES: a time without an explicit zone, a
 hours ago") are not checked; an unzoned local time is not a claim at all, so it is never compared as local
 wall time or as UTC, and a fabricated unzoned local time passes (write the zone). A fabricated future time placed mid-line within three word tokens after a
 scheduling keyword passes, including everyday prose such as "the next phase at T" or "fixed by Jeff at T"
-(the line-leading status stamp is always checked); the validity words are prefixes like the others, so
+(the line-leading status stamp is always checked); the validity words match as whole words like the others, so
 only a whole word (or its plural) exempts: "validated" or "throughput" does not; "expir" alone is a stem. A fabricated stamp or footer inside a code fence, a `>`
 quote line, or an inline code span passes. An unquoted worker footer pasted AFTER the real footer is the one
 checked (quote worker output in a fence or a `>` line). A stale footer that lags true elapsed by up to the
