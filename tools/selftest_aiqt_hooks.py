@@ -27629,8 +27629,9 @@ def _main_isolated(monitor):
         # control: with no ambient GIT_* override the clean-tree pristine discard ALLOWs.
         expect("(rec-viewoverride-base) clean pristine discard allows with no ambient GIT_* override",
                "git checkout -- file.txt", "allow", cwd=str(rec_view))
-        # the three vars the old fixed list missed, plus an arbitrary UNKNOWN var: each MUST now force ASK
-        # (fail-safe), even though the tree is clean and the form is a pristine discard.
+        # the three vars the old fixed list missed, an arbitrary UNKNOWN var and GIT_NAMESPACE: each MUST
+        # take the pristine discard off its silent ALLOW to an allow-note (the snapshot-then-allow path; the
+        # tree is clean, so there is nothing to snapshot), never a silent allow and never a deny.
         for _newvar in ("GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_REFERENCE_BACKEND",
                         "GIT_FUTURE_THING", "GIT_NAMESPACE"):
             os.environ[_newvar] = "1"
@@ -27690,8 +27691,8 @@ def _main_isolated(monitor):
                 os.environ.pop(_amb2, None)
         # (rec-viewoverride-trace) Fix 1: GIT_TRACE is NO LONGER cosmetic - an absolute GIT_TRACE value makes
         # the ACTUAL command append trace output to that path (which could be a repo file), so an ambient
-        # GIT_TRACE now forces ASK even on a clean pristine discard that used to ALLOW. The recovery/probe git
-        # calls still scrub the GIT_TRACE family, so the guard itself writes no trace file.
+        # GIT_TRACE now takes even a clean pristine discard that used to ALLOW to an allow-note. The
+        # recovery/probe git calls still scrub the GIT_TRACE family, so the guard itself writes no trace file.
         trace_view = tmp / "vo-trace.log"
         os.environ["GIT_TRACE"] = str(trace_view)
         try:
@@ -28601,8 +28602,138 @@ def _main_isolated(monitor):
             if bool(_recovery_refs(_q_d)) != (_q_want == "allow-note"):
                 failures.append("{}: recovery snapshot of the dirty repository {}".format(
                     _q_label, "missing" if _q_want == "allow-note" else "taken before the deny"))
-        if _recovery_refs(_p_x):
-            failures.append("(jab-A-Q-snap) no jab-A-Q row may snapshot the redirect target X")
+        # (jab-A-Q-snap) was removed in round 5 (Carbon LOW-2): only jab-A-Q5 names X, and only as
+        # GIT_WORK_TREE with no GIT_DIR, so even an unscrubbed snapshot would land in the git directory found
+        # from D, never in X; the per-row check above (a snapshot of D taken before a deny fails the row)
+        # is the one that discriminates.
+
+        def _s_git_text(repo, *args):
+            return subprocess.run(["git", "-C", str(repo)] + list(args), capture_output=True, text=True,
+                                  timeout=60, env=git_fixture_env())
+
+        def _s_snap_holds(repo, needle):
+            """True when a refs/aiqt-recovery/ snapshot in repo (the ref, ^2 or ^3) holds needle."""
+            for _s_ref in _recovery_refs(repo):
+                for _s_rev in (_s_ref, _s_ref + "^2", _s_ref + "^3"):
+                    if _s_git_text(repo, "grep", "-q", "-F", needle, _s_rev).returncode == 0:
+                        return True
+            return False
+
+        def _s_superproject(name, dirty_sub):
+            """A dirty repository D with an initialised submodule 'sub' (its own edit uncommitted if dirty_sub)."""
+            _s_sub = _init_repo(tmp / "jab-S-sub-{}".format(name))
+            _s_d = _init_repo(tmp / "jab-S-D-{}".format(name))
+            _s_add = _s_git_text(_s_d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_s_sub),
+                                 "sub")
+            if _s_add.returncode != 0:
+                raise RuntimeError("submodule add failed: {}".format(_s_add.stderr.strip()))
+            _git(_s_d, "commit", "-q", "-m", "add sub", env_identity=True)
+            (_s_d / "file.txt").write_text("committed line\njab S D dirty\n", encoding="utf-8")
+            if dirty_sub:
+                (_s_d / "sub" / "file.txt").write_text("committed line\njab S sub dirty\n", encoding="utf-8")
+            return _s_d
+
+        # (jab-A-S) round 5 MEDIUM-A: an ambient configuration channel can set submodule.recurse=true, and
+        # git reset --hard / checkout -f then discard a submodule's uncommitted work, which the snapshot of
+        # D never holds. A destructive pristine form under such a variable now DENIES, before any snapshot,
+        # when D records a submodule. Flip rows (allow-note with a snapshot at d4073786, deny here):
+        # jab-A-S1 (GIT_CONFIG_COUNT naming submodule.recurse, reset --hard), jab-A-S2 (GIT_CONFIG_PARAMETERS,
+        # checkout -f), jab-A-S3 (GIT_CONFIG_GLOBAL file), jab-A-S4 (GIT_CONFIG_SYSTEM file reaching the key
+        # through includeIf.gitdir:/.path), jab-A-S5 (GIT_CONFIG_GLOBAL file reaching it through include.path)
+        # and jab-A-S6 (the maintenance pin alone: the guard does not read a channel's keys, so it fails
+        # closed). Preserved-outcome row: jab-A-S7 (no ambient variable, restore file.txt in the same kind of
+        # repository: allow-note with a snapshot, as at d4073786).
+        _s_cfg = tmp / "jab-S-cfg"
+        _s_cfg.mkdir(parents=True, exist_ok=True)
+        (_s_cfg / "recurse.cfg").write_text("[submodule]\n\trecurse = true\n", encoding="utf-8")
+        (_s_cfg / "incl.cfg").write_text("[include]\n\tpath = {}\n".format(_s_cfg / "recurse.cfg"),
+                                         encoding="utf-8")
+        (_s_cfg / "inclif.cfg").write_text('[includeIf "gitdir:/"]\n\tpath = {}\n'.format(_s_cfg / "recurse.cfg"),
+                                           encoding="utf-8")
+        for _s_label, _s_env, _s_cmd, _s_want in (
+                ("(jab-A-S1) reset --hard under GIT_CONFIG_COUNT naming submodule.recurse in a repository with a "
+                 "dirty submodule denies", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "submodule.recurse",
+                                            "GIT_CONFIG_VALUE_0": "true"}, "git reset --hard", "deny"),
+                ("(jab-A-S2) checkout -f under GIT_CONFIG_PARAMETERS naming submodule.recurse denies",
+                 {"GIT_CONFIG_PARAMETERS": "'submodule.recurse'='true'"}, "git checkout -f", "deny"),
+                ("(jab-A-S3) reset --hard under a GIT_CONFIG_GLOBAL file setting submodule.recurse denies",
+                 {"GIT_CONFIG_GLOBAL": str(_s_cfg / "recurse.cfg")}, "git reset --hard", "deny"),
+                ("(jab-A-S4) checkout -f under a GIT_CONFIG_SYSTEM file with includeIf.*.path denies",
+                 {"GIT_CONFIG_SYSTEM": str(_s_cfg / "inclif.cfg")}, "git checkout -f", "deny"),
+                ("(jab-A-S5) reset --hard under a GIT_CONFIG_GLOBAL file with include.path denies",
+                 {"GIT_CONFIG_GLOBAL": str(_s_cfg / "incl.cfg")}, "git reset --hard", "deny"),
+                ("(jab-A-S6) reset --hard under a GIT_CONFIG_COUNT maintenance pin in a repository with a "
+                 "submodule denies (fail closed)", _q_pin, "git reset --hard", "deny"),
+                ("(jab-A-S7) restore file.txt with no ambient variable in a repository with a submodule allows "
+                 "with a snapshot", {}, "git restore file.txt", "allow-note")):
+            _s_d = _s_superproject(_s_label[7:9].lower(), _s_want == "deny")
+            os.environ.update(_s_env)
+            try:
+                _s_got, _s_text = _rmo_text(_s_cmd, str(_s_d))
+            finally:
+                for _s_k in _s_env:
+                    os.environ.pop(_s_k, None)
+            if _s_got != _s_want:
+                failures.append("{}: expected {}, got {}".format(_s_label, _s_want, _s_got))
+            if _s_want == "deny" and ("submodule" not in _s_text or not any(_k in _s_text for _k in _s_env)):
+                failures.append("{}: the deny must name the variable and the submodule".format(_s_label))
+            if _s_want == "deny" and _recovery_refs(_s_d):
+                failures.append("{}: a snapshot of D was taken before the deny".format(_s_label))
+            if _s_want == "allow-note" and not _s_snap_holds(_s_d, "jab S D dirty"):
+                failures.append("{}: no snapshot of D holds the discarded line".format(_s_label))
+        # (jab-A-T) round 5 MEDIUM-A preserved-outcome rows: in a repository WITHOUT a submodule the ordinary
+        # pristine discards keep their d4073786 verdicts, with no ambient variable and under the maintenance
+        # pin (_q_pin, the key the harness's own pins use); every allow-note row's snapshot must hold the line
+        # the command discards. With no ambient variable a dirty whole-tree reset --hard or checkout -f denies
+        # (pristine-dirty-clobber, unchanged); under the pin all four allow with a snapshot.
+        for _t_n, (_t_env, _t_cmd, _t_want) in enumerate((
+                ({}, "git reset --hard", "deny"),
+                ({}, "git restore file.txt", "allow-note"),
+                ({}, "git checkout -- file.txt", "allow-note"),
+                ({}, "git checkout -f", "deny"),
+                (_q_pin, "git reset --hard", "allow-note"),
+                (_q_pin, "git restore file.txt", "allow-note"),
+                (_q_pin, "git checkout -- file.txt", "allow-note"),
+                (_q_pin, "git checkout -f", "allow-note")), 1):
+            _t_label = "(jab-A-T{}) {} {} in a repository without a submodule gives {}".format(
+                _t_n, "under the maintenance pin," if _t_env else "with no ambient variable,", _t_cmd, _t_want)
+            _t_d = _init_repo(tmp / "jab-T-D-{}".format(_t_n))
+            (_t_d / "file.txt").write_text("committed line\njab T D dirty\n", encoding="utf-8")
+            os.environ.update(_t_env)
+            try:
+                _t_got, _t_text = _rmo_text(_t_cmd, str(_t_d))
+            finally:
+                for _t_k in _t_env:
+                    os.environ.pop(_t_k, None)
+            if _t_got != _t_want:
+                failures.append("{}: got {}".format(_t_label, _t_got))
+            if _t_want == "allow-note" and not _s_snap_holds(_t_d, "jab T D dirty"):
+                failures.append("{}: no snapshot holds the discarded line".format(_t_label))
+        # (jab-A-H) round 5 LOW-H, compound path: GIT_SSH (the same git(1) entry as the exempt
+        # GIT_SSH_COMMAND), GIT_SSL_NO_VERIFY, GIT_PROTOCOL, GIT_DEFAULT_HASH and GIT_HTTP_LOW_SPEED_LIMIT now
+        # keep the snapshot (flip rows jab-A-H1 to H5: deny at d4073786), while GIT_EXEC_PATH, GIT_LFS_SKIP_SMUDGE
+        # and GIT_PS1_SHOWDIRTYSTATE still deny (preserved-outcome rows jab-A-H6 to H8).
+        for _h_n, (_h_var, _h_want) in enumerate((
+                ("GIT_SSH", "allow-note"), ("GIT_SSL_NO_VERIFY", "allow-note"), ("GIT_PROTOCOL", "allow-note"),
+                ("GIT_DEFAULT_HASH", "allow-note"), ("GIT_HTTP_LOW_SPEED_LIMIT", "allow-note"),
+                ("GIT_EXEC_PATH", "deny"), ("GIT_LFS_SKIP_SMUDGE", "deny"), ("GIT_PS1_SHOWDIRTYSTATE", "deny")), 1):
+            _h_label = "(jab-A-H{}) compound discard under ambient {} gives {}".format(_h_n, _h_var, _h_want)
+            _h_d = _init_repo(tmp / "jab-H-D-{}".format(_h_n))
+            (_h_d / "file.txt").write_text("committed line\njab H D dirty\n", encoding="utf-8")
+            _h_s = _init_repo(tmp / "jab-H-S-{}".format(_h_n))
+            os.environ[_h_var] = "sha1" if _h_var == "GIT_DEFAULT_HASH" else (
+                str(tmp / "jab-H-exec") if _h_var == "GIT_EXEC_PATH" else "1")
+            try:
+                _h_got, _h_text = _rmo_text("cd {} && git restore file.txt".format(str(_h_d)), str(_h_s))
+            finally:
+                os.environ.pop(_h_var, None)
+            if _h_got != _h_want:
+                failures.append("{}: got {}".format(_h_label, _h_got))
+            if _h_want == "deny" and _h_var not in _h_text:
+                failures.append("{}: the deny must name the variable".format(_h_label))
+            if bool(_recovery_refs(_h_d)) != (_h_want == "allow-note"):
+                failures.append("{}: recovery snapshot of the dirty repository {}".format(
+                    _h_label, "missing" if _h_want == "allow-note" else "taken before the deny"))
         # (r9f2) codex finding 2 / claude MAJOR-1: every stash-destructive form - wrapped, reserved-word
         # compound, or the unparseable fallback - preserves the stash exactly as the bare form does, or
         # denies; each repo below is CLEAN with one stash entry, so worktree cleanliness proves nothing.
