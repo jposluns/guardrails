@@ -28487,9 +28487,10 @@ def _main_isolated(monitor):
         if _recovery_refs(jab_d) or _recovery_refs(jab_s):
             failures.append("(jab-A-M-snap) the ambient-redirect deny must come before any snapshot of the "
                             "resolved directory or the session repository")
-        # (jab-A-N) round 3 LOW-A/LOW-B/LOW-D, as narrowed in round 4 LOW-4. The compound-path deny fires on
-        # every non-cosmetic ambient variable outside the GIT_TRACE* family, GIT_SSH_COMMAND and
-        # GIT_CONFIG_NOSYSTEM (_ambient_compound_deny_var), and names it. Flip rows (deny at
+        # (jab-A-N) round 3 LOW-A/LOW-B/LOW-D, as narrowed in round 4 LOW-4 and widened in round 5 LOW-H. The
+        # compound-path deny fires on every non-cosmetic ambient variable outside the GIT_TRACE* family and
+        # _COMPOUND_SNAPSHOT_GIT_VARS (_ambient_compound_deny_var; jab-A-H covers the round 5 additions), and
+        # names it. Flip rows (deny at
         # 6b170c07, allow-note with a snapshot of the dirty cd target here): jab-A-N1 to N3, compound from a
         # repository session folder under GIT_TRACE, GIT_SSH_COMMAND and GIT_CONFIG_NOSYSTEM. Preserved-outcome
         # rows (same decision at 6b170c07): jab-A-N4 (cosmetic GIT_PAGER, allow-note; a predicate broadened to
@@ -28734,6 +28735,134 @@ def _main_isolated(monitor):
             if bool(_recovery_refs(_h_d)) != (_h_want == "allow-note"):
                 failures.append("{}: recovery snapshot of the dirty repository {}".format(
                     _h_label, "missing" if _h_want == "allow-note" else "taken before the deny"))
+        # (jab-A-U) round 6 MEDIUM-A/NEW-1/NEW-2/NEW-3, Carbon FINDING-1 and FINDING-3: the submodule deny reads
+        # the repository the command acts on as a whole (_repo_gitlink_state: ls-files with the ':/' pathspec,
+        # ls-tree --full-tree) and reads it at a resolved -C target, which is also the snapshot base under an
+        # ambient variable. Flip rows (allow-note at 1665f0e0, deny here): jab-A-U1 (session in D/src), jab-A-U3
+        # (a HEAD-only gitlink, session in D/src), jab-A-U4 (an index-only gitlink on a born HEAD, session in
+        # D/src) and jab-A-U6 ('git -C D' from a repository with no gitlink). Flip row (deny at 1665f0e0,
+        # allow-note here with a snapshot of the -C target holding the line): jab-A-U7 ('git -C P' naming a
+        # plain repository from D). Preserved-outcome rows (deny at 1665f0e0 and here): jab-A-U2 (a HEAD-only
+        # gitlink, session at D's top level; it pins the HEAD listing) and jab-A-U5 (an index-only gitlink on an
+        # unborn HEAD). Reason rows (deny at 1665f0e0 and here, reason changed): jab-A-U8 (GIT_CONFIG alone) and
+        # jab-A-U9 (GIT_CONFIG_KEY_0 without GIT_CONFIG_COUNT), whose deny must not call the variable a
+        # configuration channel, and jab-A-U10 (a session directory outside any repository), whose deny must
+        # say the index could not be read. Preserved-outcome rows (allow-note with a snapshot holding the line
+        # at 1665f0e0 and here): jab-A-U11 to U13, a repository WITHOUT a submodule, session in D/src, with no
+        # ambient variable and under the maintenance pin.
+        _u_recurse = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "submodule.recurse", "GIT_CONFIG_VALUE_0": "true"}
+
+        def _u_unborn_superproject(name):
+            _u_sub = _init_repo(tmp / "jab-U-sub-{}".format(name))
+            _u_d = tmp / "jab-U-D-{}".format(name)
+            _u_d.mkdir(parents=True, exist_ok=True)
+            _s_git_text(_u_d, "init", "-q")
+            (_u_d / "file.txt").write_text("staged line\n", encoding="utf-8")
+            _s_git_text(_u_d, "add", "file.txt")
+            _u_add = _s_git_text(_u_d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_u_sub),
+                                 "sub")
+            if _u_add.returncode != 0:
+                raise RuntimeError("submodule add failed: {}".format(_u_add.stderr.strip()))
+            (_u_d / "sub" / "file.txt").write_text("committed line\njab U sub dirty\n", encoding="utf-8")
+            return _u_d
+
+        def _u_index_only_superproject(name):
+            _u_sub = _init_repo(tmp / "jab-U-sub-{}".format(name))
+            _u_d = _init_repo(tmp / "jab-U-D-{}".format(name))
+            _u_add = _s_git_text(_u_d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_u_sub),
+                                 "sub")
+            if _u_add.returncode != 0:
+                raise RuntimeError("submodule add failed: {}".format(_u_add.stderr.strip()))
+            (_u_d / "file.txt").write_text("committed line\njab U D dirty\n", encoding="utf-8")
+            (_u_d / "sub" / "file.txt").write_text("committed line\njab U sub dirty\n", encoding="utf-8")
+            return _u_d
+
+        _u_rows = []
+        _u_d1 = _s_superproject("u1", True)
+        (_u_d1 / "src").mkdir()
+        _u_rows.append(("(jab-A-U1) reset --hard under GIT_CONFIG_COUNT naming submodule.recurse from a "
+                        "subdirectory outside the submodule denies", _u_recurse, "git reset --hard",
+                        _u_d1 / "src", _u_d1, "deny", "submodule"))
+        _u_d2 = _s_superproject("u2", True)
+        _git(_u_d2, "rm", "-q", "--cached", "sub", env_identity=True)
+        _u_rows.append(("(jab-A-U2) reset --hard with a HEAD-only gitlink from the top level denies",
+                        _u_recurse, "git reset --hard", _u_d2, _u_d2, "deny", "submodule"))
+        _u_d3 = _s_superproject("u3", True)
+        _git(_u_d3, "rm", "-q", "--cached", "sub", env_identity=True)
+        (_u_d3 / "src").mkdir()
+        _u_rows.append(("(jab-A-U3) reset --hard with a HEAD-only gitlink from a subdirectory denies",
+                        _u_recurse, "git reset --hard", _u_d3 / "src", _u_d3, "deny", "submodule"))
+        _u_d4 = _u_index_only_superproject("u4")
+        (_u_d4 / "src").mkdir()
+        _u_rows.append(("(jab-A-U4) checkout -f with an index-only gitlink on a born HEAD from a subdirectory "
+                        "denies", _u_recurse, "git checkout -f", _u_d4 / "src", _u_d4, "deny", "submodule"))
+        _u_d5 = _u_unborn_superproject("u5")
+        _u_rows.append(("(jab-A-U5) restore . with an index-only gitlink on an unborn HEAD denies",
+                        _u_recurse, "git restore .", _u_d5, _u_d5, "deny", "submodule"))
+        _u_d6 = _s_superproject("u6", True)
+        _u_s6 = _init_repo(tmp / "jab-U-S-u6")
+        _u_rows.append(("(jab-A-U6) git -C <superproject> reset --hard from a repository with no gitlink denies",
+                        _u_recurse, "git -C {} reset --hard".format(_u_d6), _u_s6, _u_d6, "deny", "submodule"))
+        _u_d7 = _s_superproject("u7", False)
+        _u_p7 = _init_repo(tmp / "jab-U-P-u7")
+        (_u_p7 / "file.txt").write_text("committed line\njab U P dirty\n", encoding="utf-8")
+        _u_rows.append(("(jab-A-U7) git -C <plain repository> restore file.txt from a superproject under the "
+                        "maintenance pin allows with a snapshot of the -C target", _q_pin,
+                        "git -C {} restore file.txt".format(_u_p7), _u_d7, _u_p7, "allow-note", "jab U P dirty"))
+        _u_d8 = _s_superproject("u8", True)
+        _u_rows.append(("(jab-A-U8) reset --hard under GIT_CONFIG alone in a repository with a submodule denies "
+                        "without calling it a configuration channel", {"GIT_CONFIG": str(_s_cfg / "recurse.cfg")},
+                        "git reset --hard", _u_d8, _u_d8, "deny", "not a configuration channel"))
+        _u_d9 = _s_superproject("u9", True)
+        _u_rows.append(("(jab-A-U9) reset --hard under GIT_CONFIG_KEY_0 without GIT_CONFIG_COUNT denies without "
+                        "calling it a configuration channel", {"GIT_CONFIG_KEY_0": "submodule.recurse",
+                                                                "GIT_CONFIG_VALUE_0": "true"},
+                        "git reset --hard", _u_d9, _u_d9, "deny", "not a configuration channel"))
+        _u_n10 = tmp / "jab-U-nonrepo"
+        _u_n10.mkdir(parents=True, exist_ok=True)
+        _u_rows.append(("(jab-A-U10) reset --hard under GIT_CONFIG_COUNT from a directory outside any repository "
+                        "denies saying the index could not be read", _u_recurse, "git reset --hard", _u_n10, None,
+                        "deny", "could not read the index"))
+        for _u_n, (_u_env, _u_cmd) in enumerate((({}, "git restore inner.txt"), (_q_pin, "git restore inner.txt"),
+                                                 (_q_pin, "git reset --hard")), 11):
+            _u_d = _init_repo(tmp / "jab-U-D-u{}".format(_u_n))
+            (_u_d / "src").mkdir()
+            (_u_d / "src" / "inner.txt").write_text("committed inner\n", encoding="utf-8")
+            _git(_u_d, "add", "src/inner.txt", env_identity=True)
+            _git(_u_d, "commit", "-q", "-m", "inner", env_identity=True)
+            (_u_d / "src" / "inner.txt").write_text("committed inner\njab U inner dirty\n", encoding="utf-8")
+            _u_rows.append(("(jab-A-U{}) {} {} from a subdirectory of a repository without a submodule allows with "
+                            "a snapshot".format(_u_n, "under the maintenance pin," if _u_env else
+                                                "with no ambient variable,", _u_cmd),
+                            _u_env, _u_cmd, _u_d / "src", _u_d, "allow-note", "jab U inner dirty"))
+        for _u_label, _u_env, _u_cmd, _u_cwd, _u_repo, _u_want, _u_needle in _u_rows:
+            os.environ.update(_u_env)
+            try:
+                _u_got, _u_text = _rmo_text(_u_cmd, str(_u_cwd))
+            finally:
+                for _u_k in _u_env:
+                    os.environ.pop(_u_k, None)
+            if _u_got != _u_want:
+                failures.append("{}: expected {}, got {}".format(_u_label, _u_want, _u_got))
+            if _u_want == "deny" and (_u_needle not in _u_text or not any(_k in _u_text for _k in _u_env)):
+                failures.append("{}: the deny must name the variable and say {!r}".format(_u_label, _u_needle))
+            if _u_want == "deny" and _u_repo is not None and _recovery_refs(_u_repo):
+                failures.append("{}: a snapshot was taken before the deny".format(_u_label))
+            if _u_want == "allow-note" and not _s_snap_holds(_u_repo, _u_needle):
+                failures.append("{}: no snapshot holds the discarded line".format(_u_label))
+        # (jab-A-H9) Carbon FINDING-3: GIT_HTTP_LOW_SPEED_TIME, exempt on the compound path since round 5,
+        # keeps the snapshot (preserved-outcome row: allow-note at 1665f0e0 and here).
+        _h9_d = _init_repo(tmp / "jab-H-D-9")
+        (_h9_d / "file.txt").write_text("committed line\njab H D dirty\n", encoding="utf-8")
+        _h9_s = _init_repo(tmp / "jab-H-S-9")
+        os.environ["GIT_HTTP_LOW_SPEED_TIME"] = "1"
+        try:
+            _h9_got, _h9_text = _rmo_text("cd {} && git restore file.txt".format(str(_h9_d)), str(_h9_s))
+        finally:
+            os.environ.pop("GIT_HTTP_LOW_SPEED_TIME", None)
+        if _h9_got != "allow-note" or not _s_snap_holds(_h9_d, "jab H D dirty"):
+            failures.append("(jab-A-H9) compound discard under ambient GIT_HTTP_LOW_SPEED_TIME gives allow-note "
+                            "with a snapshot holding the line: got {}".format(_h9_got))
         # (r9f2) codex finding 2 / claude MAJOR-1: every stash-destructive form - wrapped, reserved-word
         # compound, or the unparseable fallback - preserves the stash exactly as the bare form does, or
         # denies; each repo below is CLEAN with one stash entry, so worktree cleanliness proves nothing.

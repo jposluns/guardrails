@@ -13390,11 +13390,14 @@ def _ambient_repo_view_override():
 # directory git finds from the session directory: GIT_CEILING_DIRECTORIES can only stop the upward search
 # earlier, while GIT_DISCOVERY_ACROSS_FILESYSTEM (git 2.56 git(1): "can be set to true to tell Git not to
 # stop at filesystem boundaries") can let git find a repository above a mount point that the scrubbed
-# snapshot, which stops there, does not find; that snapshot then fails and the pristine path denies (fail
-# closed). So the pristine path keeps its disclosed snapshot of the session directory for them (a session
-# that inherits GIT_CONFIG_COUNT maintenance pins must not be denied every plain discard), except that a
-# configuration channel can set submodule.recurse=true, so a destructive pristine form under one denies when
-# the repository records a submodule (_repo_has_gitlink, in git_discard).
+# reads, which stop there, do not find; the submodule check in git_discard then cannot read an index there
+# and the destructive pristine form denies before any snapshot (fail closed; not executed on a cross-
+# filesystem fixture). So the pristine path keeps its disclosed snapshot of the session directory for them
+# (a session that inherits GIT_CONFIG_COUNT maintenance pins must not be denied every plain discard), except
+# that a destructive pristine form under any variable the compound path fails closed on (a configuration
+# channel, which can set submodule.recurse=true, a discovery variable, GIT_NAMESPACE, GIT_EXEC_PATH, GIT_CONFIG
+# or an unknown variable) denies when the repository it acts on records a submodule or its index cannot be
+# read (_repo_gitlink_state, in git_discard).
 _REPO_MOVING_GIT_VARS = {
     "GIT_DIR": "names the git directory git uses",
     "GIT_WORK_TREE": "names the work tree git uses",
@@ -13424,28 +13427,60 @@ _COMPOUND_SNAPSHOT_GIT_VARS = frozenset((
 _COMPOUND_SNAPSHOT_GIT_PREFIXES = ("GIT_TRACE",)
 
 
-def _repo_has_gitlink(repo):
-    """True when the repository git discovers from `repo` records a submodule: a gitlink (mode 160000) in
-    its index or in its HEAD tree. Read through _recovery_git, so every ambient GIT_* variable is scrubbed
-    and the real repository is read. Fails closed: True when the index listing cannot be read. An unborn or
-    unreadable HEAD contributes nothing (the index listing still decides)."""
+def _repo_gitlink_state(repo):
+    """Whether the repository git discovers from `repo` records a submodule: "gitlink" when a gitlink (mode
+    160000) is anywhere in its index or anywhere in its HEAD tree, "unreadable" when the index listing
+    cannot be read (no repository is found from `repo`, or git fails), and None otherwise. Both listings
+    cover the WHOLE repository whatever subdirectory `repo` is: the index listing takes the top-level
+    pathspec ':/' and the HEAD listing takes --full-tree (git 2.56 git-ls-tree(1): --full-tree "Do not limit
+    the listing to the current working directory"), so a session in a subdirectory outside the submodule
+    path still sees the gitlink. Read through _recovery_git, so every ambient GIT_* variable is scrubbed and
+    the real repository is read. An unborn or unreadable HEAD contributes nothing (the index listing still
+    decides); a HEAD listing that raises reads as "unreadable"."""
     if not isinstance(repo, str) or not repo:
-        return True
+        return "unreadable"
     try:
-        idx = _recovery_git(repo, ["ls-files", "--stage", "-z"], text=False)
+        idx = _recovery_git(repo, ["ls-files", "--stage", "-z", "--", ":/"], text=False)
     except (subprocess.SubprocessError, OSError, ValueError):
-        return True
+        return "unreadable"
     if idx.returncode != 0:
-        return True
+        return "unreadable"
     if any(rec.startswith(b"160000 ") for rec in idx.stdout.split(b"\0")):
-        return True
+        return "gitlink"
     try:
-        head = _recovery_git(repo, ["ls-tree", "-r", "-z", "HEAD"], text=False)
+        head = _recovery_git(repo, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"], text=False)
     except (subprocess.SubprocessError, OSError, ValueError):
-        return True
+        return "unreadable"
     if head.returncode != 0:
-        return False
-    return any(rec.startswith(b"160000 ") for rec in head.stdout.split(b"\0"))
+        return None
+    if any(rec.startswith(b"160000 ") for rec in head.stdout.split(b"\0")):
+        return "gitlink"
+    return None
+
+
+def _repo_has_gitlink(repo):
+    """True when _repo_gitlink_state(repo) is "gitlink" or "unreadable" (fail closed)."""
+    return _repo_gitlink_state(repo) is not None
+
+
+# The ambient variables git reads configuration from for any command (git 2.56 git-config(1): with
+# GIT_CONFIG_COUNT "all environment pairs GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n> up to that number will
+# be added to the process's runtime configuration"; GIT_CONFIG_PARAMETERS carries 'git -c' settings to child
+# git processes, observed recursing on the host git). GIT_CONFIG is not one (git 2.56 git-config(1): "This variable has no
+# effect on other Git commands"), nor is a GIT_CONFIG_KEY_<n> without GIT_CONFIG_COUNT; both still fail closed
+# on the compound path and in the submodule deny as variables this guard does not exempt.
+_CONFIG_CHANNEL_GIT_VARS = ("GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_PARAMETERS",
+                            "GIT_CONFIG_SYSTEM")
+
+
+def _ambient_submodule_deny_var():
+    """(name, is_channel) for git_discard's pristine submodule deny: the first ambient configuration channel
+    in _CONFIG_CHANNEL_GIT_VARS when one is set (is_channel True), else _ambient_compound_deny_var()'s
+    variable (is_channel False), else (None, False)."""
+    for key in _CONFIG_CHANNEL_GIT_VARS:
+        if key in os.environ:
+            return key, True
+    return _ambient_compound_deny_var(), False
 
 
 def _ambient_repo_moving_var():
@@ -15924,8 +15959,11 @@ def git_discard(data):
     resolves (a plain git segment's own literal -C chain over the '&&'-followed literal cd chain) PLUS
     the session cwd as a best-effort catch-all when it resolves to a git work tree (a verb that actually
     acts on the session repository stays recoverable even when no segment resolved it; a session folder
-    that is not a work tree is not snapshotted), and DENIES under a non-cosmetic ambient GIT_* variable,
-    which may redirect git to a repository no snapshot covers; a resolved plain stash
+    that is not a work tree is not snapshotted), and DENIES under a non-cosmetic ambient GIT_* variable
+    other than the exempt GIT_TRACE* family and _COMPOUND_SNAPSHOT_GIT_VARS (GIT_SSH, GIT_SSH_COMMAND,
+    GIT_CONFIG_NOSYSTEM, GIT_SSL_NO_VERIFY, GIT_PROTOCOL, GIT_DEFAULT_HASH, GIT_HTTP_LOW_SPEED_LIMIT,
+    GIT_HTTP_LOW_SPEED_TIME), which keep the snapshots, since such a variable may redirect git to a
+    repository no snapshot covers; a resolved plain stash
     drop/clear first preserves its target repo's stash under durable refs or DENIES; a discard-capable
     segment whose directory the grammar cannot establish DENIES; and with NO session cwd EVERY
     non-pristine in-scope command DENIES (fail closed:
@@ -16078,7 +16116,8 @@ def git_discard(data):
         # git work tree (_recovery_toplevel), so an in-scope verb that actually acts on the session
         # repository stays recoverable even when no segment resolved it; a session folder that is not a
         # work tree is not snapshotted. Under a non-cosmetic ambient GIT_* variable the command DENIES
-        # (no snapshot of the resolved directories covers a redirected repository). With NO session cwd
+        # (no snapshot of the resolved directories covers a redirected repository), except under the exempt
+        # GIT_TRACE* family and _COMPOUND_SNAPSHOT_GIT_VARS, which keep the snapshots. With NO session cwd
         # every non-pristine in-scope command DENIES (fail closed: no session directory to resolve).
         # A quote-fragmented `eval git re'set'` reaches here through the de-quoted scope
         # scan, and the grammar denies it (eval and a concatenated quote are outside it). A verb
@@ -16299,7 +16338,10 @@ def git_discard(data):
         # -C keeps the session-cwd snapshot. Under an ambient GIT_* variable that names the git directory, work
         # tree, index, common directory or object store (_ambient_repo_moving_var, unreadable from the
         # command) a destructive form DENIES below; any other non-cosmetic ambient GIT_* variable keeps the
-        # disclosed best-effort session-cwd snapshot.
+        # disclosed best-effort snapshot (of a resolved -C target, else of the session directory, for a
+        # destructive form), except that one the compound path fails closed on
+        # denies a destructive form when the repository it acts on records a submodule or its index cannot
+        # be read (the submodule deny below).
         # resolve the REPO git's index/ref/stash op acts on via
         # _segment_repo_dir (-C/ambient, --work-tree treated as worktree-only), NOT _segment_redirect_worktree
         # (which returned the --work-tree VALUE and so landed the snapshot/stash/probe on the wrong repo). A
@@ -16355,7 +16397,9 @@ def git_discard(data):
         # any snapshot (a command-local path redirect beside it was denied just above, with its own reason).
         # Any other non-cosmetic ambient GIT_* variable (configuration-channel, discovery, GIT_NAMESPACE,
         # GIT_TRACE*, or an unknown one) keeps the disclosed snapshot of the session directory below, unless
-        # the repository records a submodule (the submodule deny below).
+        # it is one the compound path fails closed on (not GIT_TRACE* or _COMPOUND_SNAPSHOT_GIT_VARS) and the
+        # repository the command acts on records a submodule or its index cannot be read (the submodule deny
+        # below).
         p_move = _ambient_repo_moving_var() if ambient_override else None
         if destructive and p_move is not None:
             return _deny(
@@ -16510,28 +16554,57 @@ def git_discard(data):
                 .format(kind or "a git work-losing verb", alts),
                 "AIQT guardrail: denied a view-overridden git discard with no session directory to snapshot "
                 "(rule prsunc); run it from the target repo, or commit or stash first.")
-        # The snapshot below holds the work tree and index of the repository at target_base only, never a
-        # submodule's. An ambient configuration channel (GIT_CONFIG_COUNT with GIT_CONFIG_KEY_<n>,
-        # GIT_CONFIG_PARAMETERS, or a GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM or GIT_CONFIG file, with any
-        # include.path or includeIf.*.path such a file pulls in) can set submodule.recurse=true, which makes
+        # The snapshot below holds the work tree and index of one repository only (the -C target or the
+        # session directory's), never a submodule's. An ambient configuration channel (_CONFIG_CHANNEL_GIT_VARS: GIT_CONFIG_COUNT with its
+        # GIT_CONFIG_KEY_<n> pairs, GIT_CONFIG_PARAMETERS, or a GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM file, with
+        # any include.path or includeIf.*.path such a file pulls in) can set submodule.recurse=true, which makes
         # reset --hard, checkout and restore discard inside active submodules too, so a destructive form under
         # any ambient GIT_* variable the compound path fails closed on (_ambient_compound_deny_var: every
-        # configuration channel and every unknown variable) DENIES when that repository records a submodule (a
-        # gitlink in its index or HEAD, _repo_has_gitlink). The guard does not read the channel's content, so a
-        # file channel's includes need no parsing. With no such ambient variable the verdict is unchanged: an
-        # on-disk submodule.recurse=true stays the disclosed submodule residual.
+        # configuration channel, GIT_CONFIG, the discovery variables, GIT_NAMESPACE, GIT_EXEC_PATH and every
+        # unknown variable) DENIES when the repository the command acts on records a submodule (a gitlink
+        # anywhere in its index or HEAD tree, _repo_gitlink_state) or its index cannot be read (fail closed).
+        # That repository is read where git will act: the -C target when the command carries -C, else the
+        # session directory, from any subdirectory of it. An unresolvable -C target denies the same way.
+        # The guard does not read the channel's content, so a file channel's includes need no parsing. With no
+        # such ambient variable, or under only an exempt one (GIT_TRACE*, _COMPOUND_SNAPSHOT_GIT_VARS), the
+        # verdict is unchanged: an on-disk submodule.recurse=true stays the disclosed submodule residual.
+        # Under an ambient variable that reaches here (none names the git directory or work tree) git
+        # discovers the repository from the -C target when the command carries one, so a resolved -C target
+        # is also the base the snapshot below takes, instead of the session directory.
         if destructive and ambient_override:
-            s_var = _ambient_compound_deny_var()
-            if s_var is not None and _repo_has_gitlink(target_base):
-                return _deny(
-                    "AIQT rule prsunc (preserve-uncommitted-work): {} runs while the ambient variable {} is "
-                    "set, which can carry git configuration such as submodule.recurse=true, and the repository "
-                    "it acts on records a submodule whose uncommitted work this guard's snapshot does not hold; "
-                    "denied rather than run on a possibly unrecoverable discard. Unset {} and retry, or commit "
-                    "or stash your work (in the submodule too) first. {}"
-                    .format(kind or "a git work-losing verb", s_var, s_var, alts),
-                    "AIQT guardrail: denied a git discard under an ambient GIT_* variable in a repository with "
-                    "a submodule (rule prsunc); unset it, or commit or stash first.")
+            s_dir = _segment_repo_dir(pristine, cwd_base)
+            s_var, s_channel = _ambient_submodule_deny_var()
+            if s_var is not None:
+                if s_dir == "opaque":
+                    s_base, s_state = None, "opaque"
+                else:
+                    s_base = s_dir if isinstance(s_dir, str) else cwd_base
+                    s_state = _repo_gitlink_state(s_base)
+                if s_state is not None:
+                    s_where = ("the -C target ({})".format(s_base) if isinstance(s_dir, str) and s_dir != cwd_base
+                               else "the session directory's repository")
+                    s_why = ("which can carry git configuration such as submodule.recurse=true" if s_channel
+                             else "which is not a configuration channel this guard knows git to read "
+                                  "submodule.recurse from, but which it does not exempt, so it fails closed")
+                    if s_state == "gitlink":
+                        s_what = ("{} records a submodule (a gitlink in its index or HEAD tree) whose "
+                                  "uncommitted work this guard's snapshot does not hold".format(s_where))
+                    elif s_state == "opaque":
+                        s_what = ("its -C target cannot be resolved, so this guard cannot rule out a submodule "
+                                  "whose uncommitted work its snapshot would not hold")
+                    else:
+                        s_what = ("this guard could not read the index of {} to rule out a submodule whose "
+                                  "uncommitted work its snapshot would not hold".format(s_where))
+                    return _deny(
+                        "AIQT rule prsunc (preserve-uncommitted-work): {} runs while the ambient variable {} is "
+                        "set, {}, and {}; denied rather than run on a possibly unrecoverable discard. Unset {} "
+                        "and retry, or commit or stash your work (in any submodule too) first. {}"
+                        .format(kind or "a git work-losing verb", s_var, s_why, s_what, s_var, alts),
+                        "AIQT guardrail: denied a git discard under an ambient GIT_* variable where a submodule "
+                        "could not be ruled out (rule prsunc); unset it, or commit or stash first.")
+            if isinstance(s_dir, str) and s_dir != cwd_base:
+                target_base = s_dir
+                target_desc = "the -C target ({})".format(s_dir)
         # A non-dry-run clean is judged by its read-only listings here, after the redirect resolution and
         # its denies above and before any snapshot below (see the comment above the FAIL-SAFE branch).
         if sub == "clean" and role != "allow":
