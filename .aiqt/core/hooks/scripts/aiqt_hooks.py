@@ -47321,8 +47321,26 @@ def _wrtscp_lexical_tree_hit(file_path, root, root_c, floor):
     ROOT; this lexical match covers a symlink strictly below the entry. Fail-closed by construction: it only
     ADDS denials for a write whose lexical name is inside a frozen tree (the safe direction) and never lowers
     the floor. File entries need no lexical companion (the realpath file-equality match already closes their
-    symlink case, since both the target and the entry follow the same alias)."""
+    symlink case, since both the target and the entry follow the same alias).
+
+    The string comparison alone misses a lexical spelling that names the same tree differently: a leading
+    '//' (normpath keeps it on POSIX) or a directory alias ABOVE the entry (a symlink to the repo or to a
+    parent of the entry). So each ANCESTOR of file_path, from '/' down, is ALSO resolved (os.path.realpath,
+    which follows the alias above and collapses the '//') and compared with each tree entry's realpath by
+    component-boundary containment, the _wrtscp_target_matches idiom (realpath of the entry joined onto
+    root_c, then _gensrc_within_real): a path whose resolved route passes through a frozen tree is a hit even
+    when a symlink further below resolves off it. A resolution fault is a hit (fail-closed). Only adds hits.
+
+    COST: the ancestor walk is LINEAR in the component count. Each step extends the previous step's
+    already-resolved prefix by one component and lstats only that one new path; only a symlink step pays a
+    full os.path.realpath (of that one link). A path over the _GENSRC_MAX_TARGET byte budget after
+    normalization (the bound gensrc_guard applies before its own realpath) is not walked and is a hit
+    (fail-closed). On a non-POSIX host the walk starts at the path's own drive anchor, and a tree entry on a
+    DIFFERENT drive from the walked prefix is out (it cannot contain it), not a fault."""
     lex = os.path.normpath(file_path)
+    if len(os.fsencode(lex)) > _GENSRC_MAX_TARGET:
+        return True
+    entries_c = []
     for kind, body in floor:
         if kind != "tree":
             continue
@@ -47331,6 +47349,49 @@ def _wrtscp_lexical_tree_hit(file_path, root, root_c, floor):
                 continue
             entry = os.path.normpath(os.path.join(anchor, body))
             if lex == entry or lex.startswith(entry + os.sep):
+                return True
+        try:
+            entries_c.append(os.path.realpath(os.path.join(root_c, body)))
+        except (OSError, ValueError):
+            return True
+    if not entries_c:
+        return False
+    if os.name == "posix":
+        start, rest, seps = os.sep, file_path, (os.sep,)
+    else:
+        drive, rest = os.path.splitdrive(file_path)
+        start, seps = drive + os.sep, (os.sep, "/")
+    for sep in seps[1:]:
+        rest = rest.replace(sep, seps[0])
+    try:
+        prefix_c = os.path.realpath(start)
+    except (OSError, ValueError):
+        return True
+    for part in [p for p in rest.split(seps[0]) if p]:
+        if part == ".":
+            continue
+        if part == "..":
+            prefix_c = os.path.dirname(prefix_c)
+        else:
+            step = os.path.join(prefix_c, part)
+            try:
+                is_link = stat.S_ISLNK(os.lstat(step).st_mode)
+            except (FileNotFoundError, NotADirectoryError):
+                is_link = False          # a not-yet-existing component: realpath would append it as spelled
+            except (OSError, ValueError):
+                return True
+            if is_link:
+                try:
+                    prefix_c = os.path.realpath(step)
+                except (OSError, ValueError):
+                    return True
+            else:
+                prefix_c = step
+        for entry_c in entries_c:
+            if os.name != "posix" and \
+                    os.path.splitdrive(prefix_c)[0].lower() != os.path.splitdrive(entry_c)[0].lower():
+                continue                 # a different drive cannot contain the prefix (not a fault)
+            if _gensrc_within_real(prefix_c, entry_c) != "out":
                 return True
     return False
 
@@ -47540,6 +47601,19 @@ def _wrtscp_nested_repo(target, root_c):
         return None
 
 
+def _wrtscp_store_entry_absolute(item):
+    """Whether a companion_stores entry is absolute under the HOST's own path semantics, for companion_stores
+    parsing only (the shared _is_absolute, which also accepts a Windows drive-absolute spelling, is unchanged
+    for its other callers). On a POSIX host the entry must be POSIX-absolute (a leading '/') AND carry no
+    Windows drive: PureWindowsPath('1:/x').is_absolute() is True, yet os.path.realpath('1:/x') on POSIX joins
+    it onto the working directory, so a cwd symlink named '1:' could name an outside repository. Every entry
+    starting with '//' ('//server/share', '//x', '///x': PureWindowsPath reads each as a UNC drive) is likewise
+    refused. Elsewhere the stdlib os.path.isabs decides."""
+    if os.name != "posix":
+        return os.path.isabs(item)
+    return item.startswith("/") and not pathlib.PureWindowsPath(item).drive
+
+
 def _wrtscp_companion_stores(root):
     """The adopter-declared companion-store repo roots, read AT DECISION TIME from the orchestration
     registry's `companion_stores` key (a list of absolute paths to git repo TOPLEVELS beside the session
@@ -47557,7 +47631,10 @@ def _wrtscp_companion_stores(root):
     writes deny exactly as before. Read at decision time, never cached (the write-scope reader's discipline).
     Note the residual: this reads the registry, it does not police who WROTE the registry; the registry is
     the adopter/harness surface, exactly as `state_dir` already is (guardrail-config integrity of the
-    registry file itself is the harness's, not this path guard's, to hold)."""
+    registry file itself is the harness's, not this path guard's, to hold). An entry must be absolute under
+    THIS host's own path semantics (_wrtscp_store_entry_absolute): on a POSIX host a Windows-drive spelling
+    such as '1:/x' or '.:/x' is refused, since os.path.realpath would resolve it against the working
+    directory."""
     reg_status, reg = _orch_registry(root)
     if reg_status != "ok" or not isinstance(reg, dict):
         return []
@@ -47566,7 +47643,7 @@ def _wrtscp_companion_stores(root):
         return []
     stores = []
     for item in raw:
-        if not isinstance(item, str) or not item or not _is_absolute(item):
+        if not isinstance(item, str) or not item or not _wrtscp_store_entry_absolute(item):
             continue
         if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in item):
             continue
@@ -47594,20 +47671,51 @@ def _wrtscp_target_companion_store(target, stores):
     sibling merely beside it. `target` is already realpath'd; its repo toplevel is resolved from the nearest
     existing ancestor via the scrubbed primitive (the _wrtscp_nested_repo idiom), so a not-yet-existing file
     still resolves. A target whose repo toplevel cannot be resolved returns None (no match), leaving the
-    caller's cross-repo denial to stand (fail-closed)."""
+    caller's cross-repo denial to stand (fail-closed).
+
+    BEFORE the toplevel test the realpath'd target must lie under at least one declared store root by
+    component-boundary containment (_gensrc_within_real, never a string prefix): a toplevel equality alone
+    would admit a target OUTSIDE every store, e.g. in an undeclared repository whose core.worktree names a
+    declared store. A target at or under a store's git directory is never a store write and returns None (no
+    rule admits it): the lexical '<store>/.git', its realpath (a symlinked '.git'), and the git dir git itself
+    reports for the store (`rev-parse --absolute-git-dir`, which also names a separate git dir kept inside the
+    store under another name). The target's nearest existing ancestor must then resolve to the store's OWN
+    (git dir, toplevel) pair, so a repository nested inside the store whose core.worktree names the store
+    (same toplevel, different git dir) does not match. A store whose git dir sits OUTSIDE the store (a linked
+    worktree's common dir, a separate git dir elsewhere) is already outside the containment test. Each fault
+    returns None (fail-closed)."""
     if not stores:
+        return None
+    contained = False
+    for store in stores:
+        verdict = _gensrc_within_real(target, store)
+        if verdict == "err":
+            return None
+        if verdict == "in":
+            pair = _discovered_git_target(store)
+            if pair is None:
+                return None
+            try:
+                git_dirs = (os.path.join(store, ".git"), os.path.realpath(os.path.join(store, ".git")), pair[0])
+            except (OSError, ValueError):
+                return None
+            if any(_gensrc_within_real(target, gd) != "out" for gd in git_dirs):
+                return None
+            contained = True
+    if not contained:
         return None
     anchor = _wrtscp_nearest_existing_dir(target)
     if anchor is None:
         return None
-    top = _recovery_toplevel(anchor)
-    if top is None:
+    pair = _discovered_git_target(anchor)
+    if pair is None:
         return None
-    try:
-        top_c = os.path.realpath(top)
-    except (OSError, ValueError):
+    top_c = pair[1]
+    if top_c not in stores or _gensrc_within_real(target, top_c) != "in":
         return None
-    return top_c if top_c in stores else None
+    if _discovered_git_target(top_c) != pair:
+        return None
+    return top_c
 
 
 # git's discovery failures for a directory in no repository it can find, read under LC_ALL=C: "fatal: not a git
@@ -47860,7 +47968,8 @@ def write_scope_guard(data):
     beside the payload's transcript_path; UN-ARMED sessions only, audited, _wrtscp_memory_target), and, for
     the other-repo denial, an adopter-DECLARED COMPANION STORE: the orchestration registry's `companion_stores` names absolute git
     repo TOPLEVELS beside the session repo (e.g. the sole orchestrator's own durable store, a SECOND git repo
-    by design), and a covered write whose target resolves - by EXACT repo-root match, never a prefix - into a
+    by design), and a covered write whose target resolves - by EXACT repo-root match, never a prefix, with the
+    realpath'd target contained under that store root and outside its .git directory - into a
     declared store is ALLOWED and AUDITED (a wrtscp allow guard-event) rather than denied, so the single most
     routine legitimate cross-repo write no longer inverts to denying the audited path while the Bash residual
     stays open. The hook only HONOURS a validly-declared store, never self-widens: a malformed, unresolvable,
@@ -47993,6 +48102,16 @@ def write_scope_guard(data):
                                 "the armed slice; supply an absolute path".format(tool_name),
                                 "denied a {} with a relative file_path (armed)".format(tool_name))  # row 14
         return _allow()                                                                     # row 6
+    if os.name == "posix" and not file_path.startswith("/"):
+        # The shared _is_absolute also accepts a Windows drive spelling ('1:/x', '.:/x', 'C:/x', 'C:\\x'), which
+        # on a POSIX host os.path.realpath joins onto the HOOK's working directory, so the write target would
+        # trust that directory (a cwd entry named '1:' could alias anywhere). Inside this guard only (every other
+        # _is_absolute caller is unchanged) such a path is a cannot-evaluate and DENIES in both regimes.
+        return _wrtscp_deny(root, "drive-spelled file_path (POSIX)",
+                            "the {} file_path {!r} carries a Windows drive, which this POSIX host would resolve "
+                            "against the hook's working directory, so the write target cannot be pinned; "
+                            "supply a POSIX absolute path".format(tool_name, file_path),
+                            "denied a {} with a drive-spelled file_path".format(tool_name))
     try:
         target = os.path.realpath(file_path)
     except (OSError, ValueError):
@@ -48120,7 +48239,8 @@ def write_scope_guard(data):
         # ALSO deny when the LEXICAL (unresolved) file_path lies inside a frozen TREE
         # entry, so a symlink BELOW the entry cannot let os.path.realpath escape the entry's coverage and be
         # admitted (e.g. as a companion-store write). The realpath match above covers a symlinked ROOT; this
-        # lexical check closes the symlink-below-the-entry sibling. Fail-closed (adds denials only for a
+        # lexical check closes the symlink-below-the-entry sibling (each ancestor is also resolved, so a '//'
+        # spelling or a directory alias above the entry cannot dodge the string compare). Fail-closed (adds denials only for a
         # lexical name inside a frozen tree), evaluated BEFORE the companion-store admission below.
         if _wrtscp_lexical_tree_hit(file_path, root, root_c, floor):
             return _wrtscp_deny(root, "frozen tree (lexical)",
@@ -48133,8 +48253,8 @@ def write_scope_guard(data):
     # Reached only AFTER the frozen denials above, so the companion-store ALLOW can never override a frozen
     # registry file or a frozen-floor target that happens to resolve into a declared store. ---
     if within == "out":
-        # SANCTIONED COMPANION-STORE path: a write into an adopter-DECLARED companion-store repo (an exact
-        # repo-root match; e.g. the sole orchestrator's own durable store beside the code repo) is the single
+        # SANCTIONED COMPANION-STORE path: a write into an adopter-DECLARED companion-store repo (realpath
+        # containment under the store root, outside its git dir, then an exact (git dir, toplevel) match; e.g. the sole orchestrator's own durable store beside the code repo) is the single
         # most routine legitimate cross-repo write, so it is ALLOWED and AUDITED rather than denied. The match
         # is fail-closed by construction (only a well-formed declaration resolving to a real git toplevel is
         # honoured), so an UNDECLARED other repo, or a bad declaration, still falls through to the denial.
