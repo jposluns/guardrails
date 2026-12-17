@@ -26488,16 +26488,27 @@ def _main_isolated(monitor):
             if _dec != "deny":
                 failures.append("(go-snapshot-fail) {!r} whose snapshot fails on a dirty tree must deny, got {}"
                                 .format(_c, _dec))
-        # An ambient GIT_* override is unreadable from the command and keeps its best-effort
-        # snapshot-then-allow; the global option still changes nothing there.
-        os.environ["GIT_NAMESPACE"] = "globalopt-selftest"
+        # An ambient GIT_* override that does not name the git directory, work tree, index, common directory
+        # or object store (GIT_FUTURE_THING, unknown; GIT_NAMESPACE, the ref namespace) is unreadable from the
+        # command and keeps its best-effort snapshot-then-allow on this pristine path; the global option still
+        # changes nothing there (at 3d37e5b8 GIT_NAMESPACE denied both forms).
+        os.environ["GIT_FUTURE_THING"] = "globalopt-selftest"
         try:
             _go_amb = [(_c,) + _go_run(_c, go) for _c in ("git reset --hard", "git --no-pager reset --hard")]
         finally:
-            os.environ.pop("GIT_NAMESPACE", None)
+            os.environ.pop("GIT_FUTURE_THING", None)
         for _c, _dec, _text, _refs in _go_amb:
             if _dec != "allow-note" or _refs != 1:
-                failures.append("(go-ambient) {!r} under an ambient GIT_NAMESPACE must keep the best-effort "
+                failures.append("(go-ambient) {!r} under an ambient GIT_FUTURE_THING must keep the best-effort "
+                                "snapshot-then-allow, got {} with {} new ref(s)".format(_c, _dec, _refs))
+        os.environ["GIT_NAMESPACE"] = "globalopt-selftest"
+        try:
+            _go_amb_ns = [(_c,) + _go_run(_c, go) for _c in ("git reset --hard", "git --no-pager reset --hard")]
+        finally:
+            os.environ.pop("GIT_NAMESPACE", None)
+        for _c, _dec, _text, _refs in _go_amb_ns:
+            if _dec != "allow-note" or _refs != 1:
+                failures.append("(go-ambient-move) {!r} under an ambient GIT_NAMESPACE must keep the best-effort "
                                 "snapshot-then-allow, got {} with {} new ref(s)".format(_c, _dec, _refs))
         # The closed allowlist grammar still refuses an unknown global option in a compound command.
         _go_cmp, _go_cmp_text, _go_cmp_refs = _go_run("git --frobnicate reset --hard && true", go)
@@ -27506,10 +27517,12 @@ def _main_isolated(monitor):
         # (rec-idxfile) A: an ambient GIT_INDEX_FILE is a TARGET-REDIRECT var. The probe would scrub it and
         # read the real cwd repo, but the guard cannot scrub it from the ACTUAL command, which would discard
         # the custom index the probe never saw. So the guard CANNOT prove the command's target IS the session
-        # cwd: it ASKS (never a silent allow) and takes a BEST-EFFORT snapshot of the SESSION CWD (dirty here),
-        # while the recovery git calls scrub the ambient GIT_INDEX_FILE so the real index and the bogus ambient
-        # path stay untouched (the snapshot may not capture a redirected tree, but it recovers the common
-        # non-redirecting case).
+        # cwd. GIT_INDEX_FILE names the index git reads and writes (_REPO_MOVING_GIT_VARS), so the pristine
+        # discard DENIES before any snapshot (at 6b170c07 it allow-noted with a best-effort
+        # snapshot of the session cwd). Because the deny comes first, the snapshot scrub is pinned here by a
+        # direct _record_recovery call under the same ambient GIT_INDEX_FILE (rec-idxfile-scrub):
+        # the guard's own git calls scrub it, so the snapshot holds the REAL staged content, and the
+        # real index and the bogus ambient path stay untouched.
         rec_idx = _init_repo(tmp / "rec-idxfile")
         (rec_idx / "file.txt").write_text("committed line\nidx staged\n", encoding="utf-8")
         _git(rec_idx, "add", "file.txt")  # staged content in the REAL index
@@ -27522,16 +27535,34 @@ def _main_isolated(monitor):
             got_idx = _decision(handler, "git checkout -- file.txt", cwd=str(rec_idx))
         finally:
             os.environ.pop("GIT_INDEX_FILE", None)
-        if got_idx != "allow-note":
-            failures.append("(rec-idxfile) an ambient GIT_INDEX_FILE target-redirect snapshot-then-allows on a "
-                            "dirty cwd (best-effort snapshot taken), got {}".format(got_idx))
+        if got_idx != "deny":
+            failures.append("(rec-idxfile) an ambient GIT_INDEX_FILE target-redirect denies a pristine discard "
+                            "on a dirty cwd, got {}".format(got_idx))
         if real_index.read_bytes() != idx_before:
             failures.append("(rec-idxfile-index) the REAL .git/index changed under an ambient GIT_INDEX_FILE")
         if ambient.exists():
             failures.append("(rec-idxfile-ambient) the ambient GIT_INDEX_FILE path was written")
-        if not _recovery_refs(rec_idx):
-            failures.append("(rec-idxfile-snap) the ambient-override ASK on a dirty cwd must take a "
-                            "best-effort recovery snapshot of the session cwd")
+        if _recovery_refs(rec_idx):
+            failures.append("(rec-idxfile-snap) the ambient GIT_INDEX_FILE deny must come before any "
+                            "snapshot of the session cwd")
+        # The worktree now differs from the staged blob, so only a snapshot seeded from the REAL index (the
+        # scrubbed 'rev-parse --git-path index') holds 'idx staged' in its staged-tree second parent.
+        (rec_idx / "file.txt").write_text("committed line\nworktree only\n", encoding="utf-8")
+        os.environ["GIT_INDEX_FILE"] = str(ambient)
+        try:
+            idx_scrub = aiqt_hooks._record_recovery(str(rec_idx), "checkout")
+        finally:
+            os.environ.pop("GIT_INDEX_FILE", None)
+        idx_refs = _recovery_refs(rec_idx)
+        idx_staged = subprocess.run(["git", "-C", str(rec_idx), "show", idx_refs[0] + "^2:file.txt"],
+                                    capture_output=True, text=True, timeout=30,
+                                    env=git_fixture_env()).stdout if idx_refs else ""
+        if idx_scrub[0] != "ok" or "idx staged" not in idx_staged:
+            failures.append("(rec-idxfile-scrub) a snapshot taken under an ambient GIT_INDEX_FILE must scrub it "
+                            "and hold the REAL staged content, got {!r}".format(idx_scrub[:1]))
+        if real_index.read_bytes() != idx_before or ambient.exists():
+            failures.append("(rec-idxfile-scrub-index) a snapshot under an ambient GIT_INDEX_FILE changed the "
+                            "real index or wrote the ambient path")
 
         # (rec-ambient) an assortment of NON-redirect ambient GIT_* env vars (identity, pager) does not break
         # the decision or the snapshot isolation: a dirty-tree ASK still ASKS, a snapshot ref is created, and
@@ -27663,12 +27694,12 @@ def _main_isolated(monitor):
         # (rec-decoy) A: ambient GIT_DIR + GIT_WORK_TREE are TARGET-REDIRECT vars pointing at a CLEAN decoy.
         # The PROBE still scrubs them and reads the REAL dirty repo (so a false clean-decoy ALLOW is off the
         # table), but the guard cannot scrub them from the ACTUAL command, which would act on the redirected
-        # decoy, not the probed cwd. So the guard cannot prove the command's target IS the session cwd: it
-        # ASKS (never a DENY it cannot justify about the wrong target, never a false ALLOW), takes a
-        # BEST-EFFORT snapshot of the real session cwd (dirty here; it may not capture the redirected target),
-        # writes nothing to the decoy, and leaves the real repo untouched. (Old wrong
-        # premise: that neutralizing the probe let the guard confidently DENY on the real repo, ignoring that
-        # the real command still carries the redirect and would not even touch the probed repo.)
+        # decoy, not the probed cwd. So the guard cannot prove the command's target IS the session cwd:
+        # GIT_DIR and GIT_WORK_TREE name the git directory and work tree git uses (_REPO_MOVING_GIT_VARS), so
+        # the pristine discard DENIES before any snapshot, writes nothing to the decoy, and leaves the real
+        # repo untouched. Because the deny comes first, the snapshot scrub is pinned by a direct
+        # _record_recovery call under the same ambient pair (rec-decoy-scrub): its ref must land
+        # in the real repository and never in the decoy.
         rec_decoy = _init_repo(tmp / "rec-decoy")
         (rec_decoy / "file.txt").write_text("committed line\nreal dirty work\n", encoding="utf-8")
         decoy = _init_repo(tmp / "rec-decoy-clean")  # a CLEAN decoy the ambient env points at
@@ -27689,12 +27720,14 @@ def _main_isolated(monitor):
             failures.append("(rec-decoy-probe) with ambient GIT_DIR/GIT_WORK_TREE at a clean decoy, the probe "
                             "must still scrub them and read the REAL dirty repo (False), got {}"
                             .format(probe_decoy))
-        if got_decoy != "allow-note":
-            failures.append("(rec-decoy) an ambient GIT_DIR/GIT_WORK_TREE target-redirect snapshot-then-allows "
-                            "on a dirty cwd (best-effort snapshot on the real repo), got {}".format(got_decoy))
-        if not _recovery_refs(rec_decoy):
-            failures.append("(rec-decoy-snap) the ambient-override ASK on a dirty cwd must take a best-effort "
-                            "recovery snapshot on the real repo")
+        # GIT_DIR/GIT_WORK_TREE name the git directory and work tree, so the pristine discard
+        # denies before any snapshot (at 6b170c07 it allow-noted with a best-effort snapshot of the real repo).
+        if got_decoy != "deny":
+            failures.append("(rec-decoy) an ambient GIT_DIR/GIT_WORK_TREE target-redirect denies a pristine "
+                            "discard on a dirty cwd, got {}".format(got_decoy))
+        if _recovery_refs(rec_decoy):
+            failures.append("(rec-decoy-snap) the ambient GIT_DIR/GIT_WORK_TREE deny must come before any "
+                            "snapshot of the real repo")
         if _recovery_refs(decoy):
             failures.append("(rec-decoy-wrongwrite) a recovery ref was written to the DECOY repo")
         if (rec_decoy / ".git" / "index").read_bytes() != real_idx_bytes:
@@ -27704,21 +27737,34 @@ def _main_isolated(monitor):
                                          env=git_fixture_env()).stdout.strip()
         if real_head_after != real_head:
             failures.append("(rec-decoy-head) the real HEAD changed under an ambient GIT_DIR/GIT_WORK_TREE")
+        for _k, _v in decoy_env.items():
+            os.environ[_k] = _v
+        try:
+            decoy_scrub = aiqt_hooks._record_recovery(str(rec_decoy), "reset")
+        finally:
+            for _k in decoy_env:
+                os.environ.pop(_k, None)
+        if decoy_scrub[0] != "ok" or not _recovery_refs(rec_decoy) or _recovery_refs(decoy):
+            failures.append("(rec-decoy-scrub) a snapshot taken under an ambient GIT_DIR/GIT_WORK_TREE decoy must "
+                            "scrub them and land in the real repo only, got {!r}".format(decoy_scrub[:1]))
 
-        # (rec-viewoverride) FAIL-SAFE repository-view check (round-9): the guard no longer enumerates a
-        # FIXED list of redirecting GIT_* vars (a whack-a-mole - Codex round-8 found GIT_NO_REPLACE_OBJECTS,
-        # GIT_REPLACE_REF_BASE, and GIT_REFERENCE_BACKEND all missed by it). It now ASKS whenever ANY ambient
-        # GIT_*-prefixed var is set EXCEPT a small cosmetic allowlist, so an unknown or new var fails safe to
-        # ASK. Each case runs a clean-tree PRISTINE discard that would otherwise ALLOW, so a flip to ASK is
-        # attributable to the ambient var alone.
+        # (rec-viewoverride) FAIL-SAFE repository-view check: any ambient GIT_*-prefixed var outside
+        # a small cosmetic allowlist takes the pristine path off its plain ALLOW (it catches
+        # GIT_NO_REPLACE_OBJECTS, GIT_REPLACE_REF_BASE and GIT_REFERENCE_BACKEND, which an older fixed list
+        # missed), so an unknown or new var never wins a silent ALLOW: it snapshot-then-allows. Only the fixed
+        # _REPO_MOVING_GIT_VARS list (GIT_DIR, GIT_WORK_TREE, GIT_IMPLICIT_WORK_TREE, GIT_INDEX_FILE,
+        # GIT_OBJECT_DIRECTORY, GIT_COMMON_DIR, GIT_COMMONDIR) DENIES a destructive pristine discard. Each case
+        # runs a clean-tree PRISTINE discard that would otherwise ALLOW, so a change of outcome is attributable
+        # to the ambient var alone.
         rec_view = _init_repo(tmp / "rec-viewoverride")
         # control: with no ambient GIT_* override the clean-tree pristine discard ALLOWs.
         expect("(rec-viewoverride-base) clean pristine discard allows with no ambient GIT_* override",
                "git checkout -- file.txt", "allow", cwd=str(rec_view))
-        # the three vars the old fixed list missed, plus an arbitrary UNKNOWN var: each MUST now force ASK
-        # (fail-safe), even though the tree is clean and the form is a pristine discard.
+        # the three vars the old fixed list missed, an arbitrary UNKNOWN var and GIT_NAMESPACE: each MUST
+        # take the pristine discard off its silent ALLOW to an allow-note (the snapshot-then-allow path; the
+        # tree is clean, so there is nothing to snapshot), never a silent allow and never a deny.
         for _newvar in ("GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_REFERENCE_BACKEND",
-                        "GIT_FUTURE_THING"):
+                        "GIT_FUTURE_THING", "GIT_NAMESPACE"):
             os.environ[_newvar] = "1"
             try:
                 got_view = _decision(handler, "git checkout -- file.txt", cwd=str(rec_view))
@@ -27727,17 +27773,20 @@ def _main_isolated(monitor):
             if got_view != "allow-note":
                 failures.append("(rec-viewoverride-{}) an ambient non-cosmetic {} on a clean cwd (nothing to "
                                 "snapshot) snapshot-then-allows, got {}".format(_newvar, _newvar, got_view))
-        # the ORIGINAL six target-redirect vars still ASK under the fail-safe check.
+        # the target-naming vars name the git directory, work tree, index, common directory or object store
+        # git uses (_REPO_MOVING_GIT_VARS), so a destructive pristine discard under each DENIES even on a clean
+        # session cwd, whose cleanliness says nothing about the redirected target (at 6b170c07
+        # each allow-noted). GIT_NAMESPACE names only a ref namespace, so it is on the snapshot-then-allow list above.
         for _redir in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-                       "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
+                       "GIT_OBJECT_DIRECTORY"):
             os.environ[_redir] = "1"
             try:
                 got_redir = _decision(handler, "git checkout -- file.txt", cwd=str(rec_view))
             finally:
                 os.environ.pop(_redir, None)
-            if got_redir != "allow-note":
-                failures.append("(rec-viewoverride-{}) the redirect var {} on a clean cwd snapshot-then-allows "
-                                "(nothing to snapshot), got {}".format(_redir, _redir, got_redir))
+            if got_redir != "deny":
+                failures.append("(rec-viewoverride-{}) the redirect var {} denies a destructive pristine "
+                                "discard, got {}".format(_redir, _redir, got_redir))
         # a COSMETIC ambient var (GIT_PAGER, GIT_EDITOR) does NOT force ASK: the clean-tree pristine discard
         # still ALLOWs, so the allowlist genuinely lets the harmless UI/identity vars through.
         for _cos, _cosval in (("GIT_PAGER", "cat"), ("GIT_EDITOR", "true")):
@@ -27773,8 +27822,8 @@ def _main_isolated(monitor):
                 os.environ.pop(_amb2, None)
         # (rec-viewoverride-trace) Fix 1: GIT_TRACE is NO LONGER cosmetic - an absolute GIT_TRACE value makes
         # the ACTUAL command append trace output to that path (which could be a repo file), so an ambient
-        # GIT_TRACE now forces ASK even on a clean pristine discard that used to ALLOW. The recovery/probe git
-        # calls still scrub the GIT_TRACE family, so the guard itself writes no trace file.
+        # GIT_TRACE now takes even a clean pristine discard that used to ALLOW to an allow-note. The
+        # recovery/probe git calls still scrub the GIT_TRACE family, so the guard itself writes no trace file.
         trace_view = tmp / "vo-trace.log"
         os.environ["GIT_TRACE"] = str(trace_view)
         try:
@@ -27974,16 +28023,16 @@ def _main_isolated(monitor):
             failures.append("(rec-fd-nonsnap-snap) expected a recovery ref for a non-pristine in-scope "
                             "command on a dirty tree (accepted over-snapshot of a stash/branch form)")
 
-        # (rec-cfgcount) C5 (round-9 fail-safe): ambient GIT_CONFIG_COUNT/KEY_0/VALUE_0 injecting core.worktree
-        # at a CLEAN decoy, plus GIT_DISCOVERY_ACROSS_FILESYSTEM, are all NON-COSMETIC ambient GIT_* vars, so
-        # the fail-safe repository-view check makes the target UNRESOLVABLE: the guard cannot prove the ACTUAL
-        # command (which still carries the injected core.worktree) targets the session cwd, so reset --hard
-        # ASKS (never a DENY it cannot justify about the wrong target, never a false ALLOW) and takes a
-        # best-effort snapshot of the session cwd (dirty here), exactly like an ambient GIT_DIR/GIT_INDEX_FILE
-        # (see rec-decoy/rec-idxfile). Separately,
-        # the PROBE still scrubs every ambient GIT_* (the allowlist scrub disables the KEY/VALUE injection and
-        # the discovery-boundary override), so it reads the REAL dirty repo (False); nothing is written to the
-        # decoy and the real index/HEAD/worktree are untouched.
+        # (rec-cfgcount) C5: ambient GIT_CONFIG_COUNT/KEY_n/VALUE_n injecting core.worktree at a CLEAN decoy
+        # (and i18n.commitEncoding), plus GIT_DISCOVERY_ACROSS_FILESYSTEM, are NON-COSMETIC ambient GIT_* vars
+        # that name no git directory, work tree or index (git reads core.worktree only from the repository's own
+        # config file during discovery), so the pristine reset --hard keeps the disclosed snapshot-then-allow
+        # of the session cwd (dirty here; at 3d37e5b8 it denied). The PROBE and the snapshot
+        # scrub every ambient GIT_* (the allowlist scrub disables the KEY/VALUE injection and the
+        # discovery-boundary override), so the probe reads the REAL dirty repo (False), the snapshot lands in
+        # the real repo with no injected commit encoding (rec-cfgcount-scrub: an unscrubbed snapshot's
+        # commit-tree would honour i18n.commitEncoding and write an encoding header), nothing is written to the
+        # decoy, and the real index/HEAD/worktree are untouched.
         rec_cfg = _init_repo(tmp / "rec-cfgcount")
         (rec_cfg / "file.txt").write_text("committed line\nreal cfg work\n", encoding="utf-8")
         cfg_decoy = _init_repo(tmp / "rec-cfgcount-clean")  # a CLEAN worktree the injected config points at
@@ -27992,8 +28041,9 @@ def _main_isolated(monitor):
                                   env=git_fixture_env()).stdout.strip()
         cfg_idx_bytes = (rec_cfg / ".git" / "index").read_bytes()
         cfg_wt_bytes = (rec_cfg / "file.txt").read_bytes()
-        cfg_env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.worktree",
-                   "GIT_CONFIG_VALUE_0": str(cfg_decoy), "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"}
+        cfg_env = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.worktree",
+                   "GIT_CONFIG_VALUE_0": str(cfg_decoy), "GIT_CONFIG_KEY_1": "i18n.commitEncoding",
+                   "GIT_CONFIG_VALUE_1": "ISO-8859-1", "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"}
         for _k, _v in cfg_env.items():
             os.environ[_k] = _v
         try:
@@ -28007,12 +28057,19 @@ def _main_isolated(monitor):
                             "decoy, the probe must still read the REAL dirty repo (False), got {}"
                             .format(probe_cfg))
         if got_cfg != "allow-note":
-            failures.append("(rec-cfgcount) reset --hard under an injected core.worktree decoy via a "
-                            "non-cosmetic ambient GIT_CONFIG_COUNT snapshot-then-allows on a dirty cwd "
-                            "(best-effort snapshot on the real repo), got {}".format(got_cfg))
-        if not _recovery_refs(rec_cfg):
-            failures.append("(rec-cfgcount-snap) the ambient-override ASK on a dirty cwd must take a "
-                            "best-effort recovery snapshot on the REAL repo")
+            failures.append("(rec-cfgcount) reset --hard under an injected core.worktree decoy via an "
+                            "ambient GIT_CONFIG_COUNT snapshot-then-allows on a dirty cwd, got {}".format(got_cfg))
+        cfg_refs = _recovery_refs(rec_cfg)
+        if not cfg_refs:
+            failures.append("(rec-cfgcount-snap) expected a recovery snapshot of the REAL repo under an "
+                            "ambient GIT_CONFIG_COUNT")
+        else:
+            cfg_obj = subprocess.run(["git", "-C", str(rec_cfg), "cat-file", "commit", cfg_refs[0]],
+                                     capture_output=True, text=True, timeout=30, env=git_fixture_env())
+            if cfg_obj.returncode != 0 or "\nencoding " in cfg_obj.stdout.split("\n\n", 1)[0]:
+                failures.append("(rec-cfgcount-scrub) the snapshot commit must be written with the ambient "
+                                "GIT_CONFIG_* injection scrubbed (no encoding header), got rc {}"
+                                .format(cfg_obj.returncode))
         if _recovery_refs(cfg_decoy):
             failures.append("(rec-cfgcount-wrongwrite) a recovery ref was written to the DECOY (an injected "
                             "core.worktree leaked into the snapshot)")
@@ -28504,6 +28561,439 @@ def _main_isolated(monitor):
         # a wrapped discard whose cd target cannot be established DENIES (fail closed).
         expect("(r9f1b) 'cd - && env git reset --hard' (unresolvable cd target) DENIES",
                "cd - && env git reset --hard", "deny", cwd=str(r9_sess))
+        # (jab-A) reprojon1 class A: from a session folder that is NOT a repository, the fallback snapshot
+        # base is appended only when it resolves to a repository toplevel, so 'cd R && git switch --detach C'
+        # no longer denies on the unsnappable session folder, while every target the walk resolved is still
+        # checked. Revert the _recovery_toplevel condition and jab-A-2b flips to deny.
+        jab_n = tmp / "jab-nonrepo"                                  # a session folder, not a repository
+        jab_n.mkdir(parents=True, exist_ok=True)
+        jab_n2 = tmp / "jab-nonrepo-target"                          # a cd target, not a repository
+        jab_n2.mkdir(parents=True, exist_ok=True)
+        jab_r = _init_repo(tmp / "jab-R")                            # clean target repository
+        jab_c = subprocess.run(
+            ["git", "-C", str(jab_r), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True, timeout=30, env=git_fixture_env()).stdout.strip()
+        expect("(jab-A-2b) 'cd R && git switch --detach C' from a non-repository session folder allows",
+               "cd {} && git switch --detach {}".format(str(jab_r), jab_c), "allow-note", cwd=str(jab_n))
+        expect("(jab-A-2) the pipe form 'cd R && git switch --detach C 2>&1 | cat' still denies",
+               "cd {} && git switch --detach {} 2>&1 | cat".format(str(jab_r), jab_c), "deny", cwd=str(jab_n))
+        expect("(jab-A-A1) 'true && git checkout -- .' in a non-repository session folder still denies",
+               "true && git checkout -- .", "deny", cwd=str(jab_n))
+        expect("(jab-A-A2) 'cd <not a repo> && git checkout -- .' still denies",
+               "cd {} && git checkout -- .".format(str(jab_n2)), "deny", cwd=str(jab_n))
+        # A dirty cd target the walk resolved is still snapshotted, so a forced snapshot failure there denies.
+        jab_rd = _init_repo(tmp / "jab-R-dirty")
+        (jab_rd / "file.txt").write_text("committed line\njab dirty\n", encoding="utf-8")
+        _jab_orig_rec = aiqt_hooks._record_recovery
+        aiqt_hooks._record_recovery = lambda repo, verb: ("fail", "forced snapshot failure (self-test)")
+        try:
+            expect("(jab-A-dirty) a dirty resolved cd target whose snapshot fails still denies",
+                   "cd {} && git restore file.txt".format(str(jab_rd)), "deny", cwd=str(jab_n))
+        finally:
+            aiqt_hooks._record_recovery = _jab_orig_rec
+        # (jab-A-M) an ambient GIT_DIR/GIT_WORK_TREE redirect makes git act on another
+        # repository X, which no snapshot of the resolved directories covers, so the non-pristine path denies
+        # whether or not the session folder is a repository, before any snapshot. On e792a54 M1 and M3
+        # allow-note, and M2 allow-notes (as on the PR base); revert the ambient deny and all three flip.
+        jab_x = _init_repo(tmp / "jab-X")
+        (jab_x / "file.txt").write_text("committed line\njab X dirty\n", encoding="utf-8")
+        jab_d = _init_repo(tmp / "jab-D")
+        (jab_d / "file.txt").write_text("committed line\njab D dirty\n", encoding="utf-8")
+        jab_s = _init_repo(tmp / "jab-S")                            # a repository session folder
+        (jab_s / "file.txt").write_text("committed line\njab S dirty\n", encoding="utf-8")
+        _jab_m_cmd = "cd {} && git restore file.txt".format(str(jab_d))
+        os.environ["GIT_DIR"] = str(jab_x / ".git")
+        os.environ["GIT_WORK_TREE"] = str(jab_x)
+        try:
+            expect("(jab-A-M1) ambient GIT_DIR+GIT_WORK_TREE redirect, non-repository session folder denies",
+                   _jab_m_cmd, "deny", cwd=str(jab_n))
+            expect("(jab-A-M2) ambient GIT_DIR+GIT_WORK_TREE redirect, repository session folder denies",
+                   _jab_m_cmd, "deny", cwd=str(jab_s))
+            os.environ.pop("GIT_WORK_TREE", None)
+            expect("(jab-A-M3) ambient GIT_DIR redirect alone, non-repository session folder denies",
+                   _jab_m_cmd, "deny", cwd=str(jab_n))
+        finally:
+            os.environ.pop("GIT_DIR", None)
+            os.environ.pop("GIT_WORK_TREE", None)
+        if _recovery_refs(jab_d) or _recovery_refs(jab_s):
+            failures.append("(jab-A-M-snap) the ambient-redirect deny must come before any snapshot of the "
+                            "resolved directory or the session repository")
+        # (jab-A-N) Compound-path ambient deny and the variables exempt from it. The
+        # compound-path deny fires on every non-cosmetic ambient variable outside the GIT_TRACE* family and
+        # _COMPOUND_SNAPSHOT_GIT_VARS (_ambient_compound_deny_var; jab-A-H covers the transport and hash variables in that set), and
+        # names it. Flip rows (deny at
+        # 6b170c07, allow-note with a snapshot of the dirty cd target here): jab-A-N1 to N3, compound from a
+        # repository session folder under GIT_TRACE, GIT_SSH_COMMAND and GIT_CONFIG_NOSYSTEM. Preserved-outcome
+        # rows (same decision at 6b170c07): jab-A-N4 (cosmetic GIT_PAGER, allow-note; a predicate broadened to
+        # every GIT_* key fails it) and jab-A-N5 (GIT_CONFIG_COUNT/KEY_0/VALUE_0 setting core.worktree, deny).
+        for _n_label, _n_env in (
+                ("(jab-A-N1) compound discard under ambient GIT_TRACE allows with a snapshot",
+                 {"GIT_TRACE": "1"}),
+                ("(jab-A-N2) compound discard under ambient GIT_SSH_COMMAND allows with a snapshot",
+                 {"GIT_SSH_COMMAND": "ssh"}),
+                ("(jab-A-N3) compound discard under ambient GIT_CONFIG_NOSYSTEM allows with a snapshot",
+                 {"GIT_CONFIG_NOSYSTEM": "1"}),
+                ("(jab-A-N4) compound discard under cosmetic ambient GIT_PAGER allows with a snapshot",
+                 {"GIT_PAGER": "cat"})):
+            _n_tag = _n_label[1:9].replace("-", "").lower()
+            _n_d = _init_repo(tmp / "jab-N-D-{}".format(_n_tag))
+            (_n_d / "file.txt").write_text("committed line\njab N dirty\n", encoding="utf-8")
+            _n_s = _init_repo(tmp / "jab-N-S-{}".format(_n_tag))
+            os.environ.update(_n_env)
+            try:
+                expect(_n_label, "cd {} && git restore file.txt".format(str(_n_d)), "allow-note", cwd=str(_n_s))
+            finally:
+                for _n_k in _n_env:
+                    os.environ.pop(_n_k, None)
+            if not _recovery_refs(_n_d):
+                failures.append("{}: no recovery snapshot of the dirty cd target".format(_n_label))
+        _n5_env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.worktree", "GIT_CONFIG_VALUE_0": str(jab_x)}
+        os.environ.update(_n5_env)
+        try:
+            expect("(jab-A-N5) compound discard under ambient GIT_CONFIG_COUNT/KEY_0/VALUE_0 setting core.worktree "
+                   "still denies", _jab_m_cmd, "deny", cwd=str(jab_s))
+        finally:
+            for _n_k in _n5_env:
+                os.environ.pop(_n_k, None)
+        # Pristine path. Flip row (allow-note at 6b170c07, with only a snapshot of the session directory D
+        # while git discards from X): jab-A-P1, a plain 'git restore file.txt' from D under ambient GIT_DIR and
+        # GIT_WORK_TREE naming X, now denies before any snapshot; jab-A-P2 is the same with GIT_DIR alone.
+        # Preserved-outcome rows: jab-A-P3 (no ambient GIT_* variable) and jab-A-P4 (GIT_TRACE, which cannot
+        # move the repository) keep their allow-note with a snapshot of D.
+        _p_x = _init_repo(tmp / "jab-P-X")
+        (_p_x / "file.txt").write_text("committed line\njab P X dirty\n", encoding="utf-8")
+        for _p_label, _p_env, _p_want in (
+                ("(jab-A-P1) pristine discard under ambient GIT_DIR+GIT_WORK_TREE naming another repository "
+                 "denies before any snapshot",
+                 {"GIT_DIR": str(_p_x / ".git"), "GIT_WORK_TREE": str(_p_x)}, "deny"),
+                ("(jab-A-P2) pristine discard under ambient GIT_DIR alone denies before any snapshot",
+                 {"GIT_DIR": str(_p_x / ".git")}, "deny"),
+                ("(jab-A-P3) pristine discard with no ambient GIT_* variable allows with a snapshot", {},
+                 "allow-note"),
+                ("(jab-A-P4) pristine discard under ambient GIT_TRACE allows with a snapshot",
+                 {"GIT_TRACE": "1"}, "allow-note")):
+            _p_tag = _p_label[1:9].replace("-", "").lower()
+            _p_d = _init_repo(tmp / "jab-P-D-{}".format(_p_tag))
+            (_p_d / "file.txt").write_text("committed line\njab P D dirty\n", encoding="utf-8")
+            os.environ.update(_p_env)
+            try:
+                expect(_p_label, "git restore file.txt", _p_want, cwd=str(_p_d))
+            finally:
+                for _p_k in _p_env:
+                    os.environ.pop(_p_k, None)
+            _p_snapped = bool(_recovery_refs(_p_d))
+            if _p_snapped != (_p_want == "allow-note"):
+                failures.append("{}: recovery snapshot of the session directory {}".format(
+                    _p_label, "missing" if _p_want == "allow-note" else "taken before the deny"))
+        if _recovery_refs(_p_x):
+            failures.append("(jab-A-P-snap) no pristine row may snapshot the redirect target X")
+        # (jab-A-Q) Pristine path: only a variable that names the git directory,
+        # work tree, index, common directory or object store (_REPO_MOVING_GIT_VARS) denies; a
+        # configuration-channel or discovery variable, or GIT_NAMESPACE, keeps the snapshot of the session
+        # directory D. Flip rows (deny at 3d37e5b8): jab-A-Q1 (a GIT_CONFIG_COUNT maintenance pin, the key the
+        # harness's own pins use), jab-A-Q2 (GIT_CONFIG_GLOBAL=/dev/null), jab-A-Q3 (GIT_CEILING_DIRECTORIES)
+        # and jab-A-Q4 (GIT_NAMESPACE). Preserved-outcome rows (deny at 3d37e5b8): jab-A-Q5 (GIT_WORK_TREE
+        # alone) and jab-A-Q6 (GIT_INDEX_FILE). Compound path: jab-A-Q7 (unknown GIT_FUTURE_THING) is a flip row
+        # (allow-note with a snapshot at 3d37e5b8, deny here) and jab-A-Q8 (the same maintenance pin) is a
+        # preserved-outcome row (deny at 3d37e5b8 and here).
+        _q_pin = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
+        for _q_label, _q_env, _q_compound, _q_want in (
+                ("(jab-A-Q1) pristine discard under a GIT_CONFIG_COUNT maintenance pin allows with a snapshot",
+                 _q_pin, False, "allow-note"),
+                ("(jab-A-Q2) pristine discard under GIT_CONFIG_GLOBAL=/dev/null allows with a snapshot",
+                 {"GIT_CONFIG_GLOBAL": "/dev/null"}, False, "allow-note"),
+                ("(jab-A-Q3) pristine discard under GIT_CEILING_DIRECTORIES allows with a snapshot",
+                 {"GIT_CEILING_DIRECTORIES": str(tmp)}, False, "allow-note"),
+                ("(jab-A-Q4) pristine discard under GIT_NAMESPACE allows with a snapshot",
+                 {"GIT_NAMESPACE": "jabq"}, False, "allow-note"),
+                ("(jab-A-Q5) pristine discard under ambient GIT_WORK_TREE alone denies before any snapshot",
+                 {"GIT_WORK_TREE": str(_p_x)}, False, "deny"),
+                ("(jab-A-Q6) pristine discard under ambient GIT_INDEX_FILE denies before any snapshot",
+                 {"GIT_INDEX_FILE": str(tmp / "jab-Q-index")}, False, "deny"),
+                ("(jab-A-Q7) compound discard under an unknown ambient GIT_FUTURE_THING denies",
+                 {"GIT_FUTURE_THING": "1"}, True, "deny"),
+                ("(jab-A-Q8) compound discard under a GIT_CONFIG_COUNT maintenance pin denies",
+                 _q_pin, True, "deny")):
+            _q_tag = _q_label[1:9].replace("-", "").lower()
+            _q_d = _init_repo(tmp / "jab-Q-D-{}".format(_q_tag))
+            (_q_d / "file.txt").write_text("committed line\njab Q D dirty\n", encoding="utf-8")
+            _q_s = _init_repo(tmp / "jab-Q-S-{}".format(_q_tag)) if _q_compound else _q_d
+            os.environ.update(_q_env)
+            try:
+                if _q_compound:
+                    _q_got, _q_text = _rmo_text("cd {} && git restore file.txt".format(str(_q_d)), str(_q_s))
+                else:
+                    _q_got, _q_text = _rmo_text("git restore file.txt", str(_q_d))
+            finally:
+                for _q_k in _q_env:
+                    os.environ.pop(_q_k, None)
+            if _q_got != _q_want:
+                failures.append("{}: expected {}, got {}".format(_q_label, _q_want, _q_got))
+            if _q_want == "deny" and not any(_q_k in _q_text for _q_k in _q_env):
+                failures.append("{}: the deny must name the variable that fired".format(_q_label))
+            if bool(_recovery_refs(_q_d)) != (_q_want == "allow-note"):
+                failures.append("{}: recovery snapshot of the dirty repository {}".format(
+                    _q_label, "missing" if _q_want == "allow-note" else "taken before the deny"))
+        # (jab-A-Q-snap) is not kept as a separate check: only jab-A-Q5 names X, and only as
+        # GIT_WORK_TREE with no GIT_DIR, so even an unscrubbed snapshot would land in the git directory found
+        # from D, never in X; the per-row check above (a snapshot of D taken before a deny fails the row)
+        # is the one that discriminates.
+
+        def _s_git_text(repo, *args):
+            return subprocess.run(["git", "-C", str(repo)] + list(args), capture_output=True, text=True,
+                                  timeout=60, env=git_fixture_env())
+
+        def _s_snap_holds(repo, needle):
+            """True when a refs/aiqt-recovery/ snapshot in repo (the ref, ^2 or ^3) holds needle."""
+            for _s_ref in _recovery_refs(repo):
+                for _s_rev in (_s_ref, _s_ref + "^2", _s_ref + "^3"):
+                    if _s_git_text(repo, "grep", "-q", "-F", needle, _s_rev).returncode == 0:
+                        return True
+            return False
+
+        def _s_superproject(name, dirty_sub):
+            """A dirty repository D with an initialised submodule 'sub' (its own edit uncommitted if dirty_sub)."""
+            _s_sub = _init_repo(tmp / "jab-S-sub-{}".format(name))
+            _s_d = _init_repo(tmp / "jab-S-D-{}".format(name))
+            _s_add = _s_git_text(_s_d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_s_sub),
+                                 "sub")
+            if _s_add.returncode != 0:
+                raise RuntimeError("submodule add failed: {}".format(_s_add.stderr.strip()))
+            _git(_s_d, "commit", "-q", "-m", "add sub", env_identity=True)
+            (_s_d / "file.txt").write_text("committed line\njab S D dirty\n", encoding="utf-8")
+            if dirty_sub:
+                (_s_d / "sub" / "file.txt").write_text("committed line\njab S sub dirty\n", encoding="utf-8")
+            return _s_d
+
+        # (jab-A-S) an ambient configuration channel can set submodule.recurse=true, and
+        # git reset --hard / checkout -f then discard a submodule's uncommitted work, which the snapshot of
+        # D never holds. A destructive pristine form under such a variable now DENIES, before any snapshot,
+        # when D records a submodule. Flip rows (allow-note with a snapshot at d4073786, deny here):
+        # jab-A-S1 (GIT_CONFIG_COUNT naming submodule.recurse, reset --hard), jab-A-S2 (GIT_CONFIG_PARAMETERS,
+        # checkout -f), jab-A-S3 (GIT_CONFIG_GLOBAL file), jab-A-S4 (GIT_CONFIG_SYSTEM file reaching the key
+        # through includeIf.gitdir:/.path), jab-A-S5 (GIT_CONFIG_GLOBAL file reaching it through include.path)
+        # and jab-A-S6 (the maintenance pin alone: the guard does not read a channel's keys, so it fails
+        # closed). Preserved-outcome row: jab-A-S7 (no ambient variable, restore file.txt in the same kind of
+        # repository: allow-note with a snapshot, as at d4073786).
+        _s_cfg = tmp / "jab-S-cfg"
+        _s_cfg.mkdir(parents=True, exist_ok=True)
+        (_s_cfg / "recurse.cfg").write_text("[submodule]\n\trecurse = true\n", encoding="utf-8")
+        (_s_cfg / "incl.cfg").write_text("[include]\n\tpath = {}\n".format(_s_cfg / "recurse.cfg"),
+                                         encoding="utf-8")
+        (_s_cfg / "inclif.cfg").write_text('[includeIf "gitdir:/"]\n\tpath = {}\n'.format(_s_cfg / "recurse.cfg"),
+                                           encoding="utf-8")
+        for _s_label, _s_env, _s_cmd, _s_want in (
+                ("(jab-A-S1) reset --hard under GIT_CONFIG_COUNT naming submodule.recurse in a repository with a "
+                 "dirty submodule denies", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "submodule.recurse",
+                                            "GIT_CONFIG_VALUE_0": "true"}, "git reset --hard", "deny"),
+                ("(jab-A-S2) checkout -f under GIT_CONFIG_PARAMETERS naming submodule.recurse denies",
+                 {"GIT_CONFIG_PARAMETERS": "'submodule.recurse'='true'"}, "git checkout -f", "deny"),
+                ("(jab-A-S3) reset --hard under a GIT_CONFIG_GLOBAL file setting submodule.recurse denies",
+                 {"GIT_CONFIG_GLOBAL": str(_s_cfg / "recurse.cfg")}, "git reset --hard", "deny"),
+                ("(jab-A-S4) checkout -f under a GIT_CONFIG_SYSTEM file with includeIf.*.path denies",
+                 {"GIT_CONFIG_SYSTEM": str(_s_cfg / "inclif.cfg")}, "git checkout -f", "deny"),
+                ("(jab-A-S5) reset --hard under a GIT_CONFIG_GLOBAL file with include.path denies",
+                 {"GIT_CONFIG_GLOBAL": str(_s_cfg / "incl.cfg")}, "git reset --hard", "deny"),
+                ("(jab-A-S6) reset --hard under a GIT_CONFIG_COUNT maintenance pin in a repository with a "
+                 "submodule denies (fail closed)", _q_pin, "git reset --hard", "deny"),
+                ("(jab-A-S7) restore file.txt with no ambient variable in a repository with a submodule allows "
+                 "with a snapshot", {}, "git restore file.txt", "allow-note")):
+            _s_d = _s_superproject(_s_label[7:9].lower(), _s_want == "deny")
+            os.environ.update(_s_env)
+            try:
+                _s_got, _s_text = _rmo_text(_s_cmd, str(_s_d))
+            finally:
+                for _s_k in _s_env:
+                    os.environ.pop(_s_k, None)
+            if _s_got != _s_want:
+                failures.append("{}: expected {}, got {}".format(_s_label, _s_want, _s_got))
+            if _s_want == "deny" and ("submodule" not in _s_text or not any(_k in _s_text for _k in _s_env)):
+                failures.append("{}: the deny must name the variable and the submodule".format(_s_label))
+            if _s_want == "deny" and _recovery_refs(_s_d):
+                failures.append("{}: a snapshot of D was taken before the deny".format(_s_label))
+            if _s_want == "allow-note" and not _s_snap_holds(_s_d, "jab S D dirty"):
+                failures.append("{}: no snapshot of D holds the discarded line".format(_s_label))
+        # (jab-A-T) submodule-deny preserved-outcome rows: in a repository WITHOUT a submodule the ordinary
+        # pristine discards keep their d4073786 verdicts, with no ambient variable and under the maintenance
+        # pin (_q_pin, the key the harness's own pins use); every allow-note row's snapshot must hold the line
+        # the command discards. With no ambient variable a dirty whole-tree reset --hard or checkout -f denies
+        # (pristine-dirty-clobber, unchanged); under the pin all four allow with a snapshot.
+        for _t_n, (_t_env, _t_cmd, _t_want) in enumerate((
+                ({}, "git reset --hard", "deny"),
+                ({}, "git restore file.txt", "allow-note"),
+                ({}, "git checkout -- file.txt", "allow-note"),
+                ({}, "git checkout -f", "deny"),
+                (_q_pin, "git reset --hard", "allow-note"),
+                (_q_pin, "git restore file.txt", "allow-note"),
+                (_q_pin, "git checkout -- file.txt", "allow-note"),
+                (_q_pin, "git checkout -f", "allow-note")), 1):
+            _t_label = "(jab-A-T{}) {} {} in a repository without a submodule gives {}".format(
+                _t_n, "under the maintenance pin," if _t_env else "with no ambient variable,", _t_cmd, _t_want)
+            _t_d = _init_repo(tmp / "jab-T-D-{}".format(_t_n))
+            (_t_d / "file.txt").write_text("committed line\njab T D dirty\n", encoding="utf-8")
+            os.environ.update(_t_env)
+            try:
+                _t_got, _t_text = _rmo_text(_t_cmd, str(_t_d))
+            finally:
+                for _t_k in _t_env:
+                    os.environ.pop(_t_k, None)
+            if _t_got != _t_want:
+                failures.append("{}: got {}".format(_t_label, _t_got))
+            if _t_want == "allow-note" and not _s_snap_holds(_t_d, "jab T D dirty"):
+                failures.append("{}: no snapshot holds the discarded line".format(_t_label))
+        # (jab-A-H) compound path: GIT_SSH (the same git(1) entry as the exempt
+        # GIT_SSH_COMMAND), GIT_SSL_NO_VERIFY, GIT_PROTOCOL, GIT_DEFAULT_HASH and GIT_HTTP_LOW_SPEED_LIMIT now
+        # keep the snapshot (flip rows jab-A-H1 to H5: deny at d4073786), while GIT_EXEC_PATH, GIT_LFS_SKIP_SMUDGE
+        # and GIT_PS1_SHOWDIRTYSTATE still deny (preserved-outcome rows jab-A-H6 to H8).
+        for _h_n, (_h_var, _h_want) in enumerate((
+                ("GIT_SSH", "allow-note"), ("GIT_SSL_NO_VERIFY", "allow-note"), ("GIT_PROTOCOL", "allow-note"),
+                ("GIT_DEFAULT_HASH", "allow-note"), ("GIT_HTTP_LOW_SPEED_LIMIT", "allow-note"),
+                ("GIT_EXEC_PATH", "deny"), ("GIT_LFS_SKIP_SMUDGE", "deny"), ("GIT_PS1_SHOWDIRTYSTATE", "deny")), 1):
+            _h_label = "(jab-A-H{}) compound discard under ambient {} gives {}".format(_h_n, _h_var, _h_want)
+            _h_d = _init_repo(tmp / "jab-H-D-{}".format(_h_n))
+            (_h_d / "file.txt").write_text("committed line\njab H D dirty\n", encoding="utf-8")
+            _h_s = _init_repo(tmp / "jab-H-S-{}".format(_h_n))
+            os.environ[_h_var] = "sha1" if _h_var == "GIT_DEFAULT_HASH" else (
+                str(tmp / "jab-H-exec") if _h_var == "GIT_EXEC_PATH" else "1")
+            try:
+                _h_got, _h_text = _rmo_text("cd {} && git restore file.txt".format(str(_h_d)), str(_h_s))
+            finally:
+                os.environ.pop(_h_var, None)
+            if _h_got != _h_want:
+                failures.append("{}: got {}".format(_h_label, _h_got))
+            if _h_want == "deny" and _h_var not in _h_text:
+                failures.append("{}: the deny must name the variable".format(_h_label))
+            if bool(_recovery_refs(_h_d)) != (_h_want == "allow-note"):
+                failures.append("{}: recovery snapshot of the dirty repository {}".format(
+                    _h_label, "missing" if _h_want == "allow-note" else "taken before the deny"))
+        # (jab-A-U) the submodule deny reads
+        # the repository the command acts on as a whole (_repo_gitlink_state: ls-files with the ':/' pathspec,
+        # ls-tree --full-tree) and reads it at a resolved -C target, which is also the snapshot base under an
+        # ambient variable. Flip rows (allow-note at 1665f0e0, deny here): jab-A-U1 (session in D/src), jab-A-U3
+        # (a HEAD-only gitlink, session in D/src), jab-A-U4 (an index-only gitlink on a born HEAD, session in
+        # D/src) and jab-A-U6 ('git -C D' from a repository with no gitlink). Flip row (deny at 1665f0e0,
+        # allow-note here with a snapshot of the -C target holding the line): jab-A-U7 ('git -C P' naming a
+        # plain repository from D). Preserved-outcome rows (deny at 1665f0e0 and here): jab-A-U2 (a HEAD-only
+        # gitlink, session at D's top level; it pins the HEAD listing) and jab-A-U5 (an index-only gitlink on an
+        # unborn HEAD). Reason rows (deny at 1665f0e0 and here, reason changed): jab-A-U8 (GIT_CONFIG alone) and
+        # jab-A-U9 (GIT_CONFIG_KEY_0 without GIT_CONFIG_COUNT), whose deny must not call the variable a
+        # configuration channel, and jab-A-U10 (a session directory outside any repository), whose deny must
+        # say the index could not be read. Preserved-outcome rows (allow-note with a snapshot holding the line
+        # at 1665f0e0 and here): jab-A-U11 to U13, a repository WITHOUT a submodule, session in D/src, with no
+        # ambient variable and under the maintenance pin.
+        _u_recurse = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "submodule.recurse", "GIT_CONFIG_VALUE_0": "true"}
+
+        def _u_unborn_superproject(name):
+            _u_sub = _init_repo(tmp / "jab-U-sub-{}".format(name))
+            _u_d = tmp / "jab-U-D-{}".format(name)
+            _u_d.mkdir(parents=True, exist_ok=True)
+            _s_git_text(_u_d, "init", "-q")
+            (_u_d / "file.txt").write_text("staged line\n", encoding="utf-8")
+            _s_git_text(_u_d, "add", "file.txt")
+            _u_add = _s_git_text(_u_d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_u_sub),
+                                 "sub")
+            if _u_add.returncode != 0:
+                raise RuntimeError("submodule add failed: {}".format(_u_add.stderr.strip()))
+            (_u_d / "sub" / "file.txt").write_text("committed line\njab U sub dirty\n", encoding="utf-8")
+            return _u_d
+
+        def _u_index_only_superproject(name):
+            _u_sub = _init_repo(tmp / "jab-U-sub-{}".format(name))
+            _u_d = _init_repo(tmp / "jab-U-D-{}".format(name))
+            _u_add = _s_git_text(_u_d, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(_u_sub),
+                                 "sub")
+            if _u_add.returncode != 0:
+                raise RuntimeError("submodule add failed: {}".format(_u_add.stderr.strip()))
+            (_u_d / "file.txt").write_text("committed line\njab U D dirty\n", encoding="utf-8")
+            (_u_d / "sub" / "file.txt").write_text("committed line\njab U sub dirty\n", encoding="utf-8")
+            return _u_d
+
+        _u_rows = []
+        _u_d1 = _s_superproject("u1", True)
+        (_u_d1 / "src").mkdir()
+        _u_rows.append(("(jab-A-U1) reset --hard under GIT_CONFIG_COUNT naming submodule.recurse from a "
+                        "subdirectory outside the submodule denies", _u_recurse, "git reset --hard",
+                        _u_d1 / "src", _u_d1, "deny", "submodule"))
+        _u_d2 = _s_superproject("u2", True)
+        _git(_u_d2, "rm", "-q", "--cached", "sub", env_identity=True)
+        _u_rows.append(("(jab-A-U2) reset --hard with a HEAD-only gitlink from the top level denies",
+                        _u_recurse, "git reset --hard", _u_d2, _u_d2, "deny", "submodule"))
+        _u_d3 = _s_superproject("u3", True)
+        _git(_u_d3, "rm", "-q", "--cached", "sub", env_identity=True)
+        (_u_d3 / "src").mkdir()
+        _u_rows.append(("(jab-A-U3) reset --hard with a HEAD-only gitlink from a subdirectory denies",
+                        _u_recurse, "git reset --hard", _u_d3 / "src", _u_d3, "deny", "submodule"))
+        _u_d4 = _u_index_only_superproject("u4")
+        (_u_d4 / "src").mkdir()
+        _u_rows.append(("(jab-A-U4) checkout -f with an index-only gitlink on a born HEAD from a subdirectory "
+                        "denies", _u_recurse, "git checkout -f", _u_d4 / "src", _u_d4, "deny", "submodule"))
+        _u_d5 = _u_unborn_superproject("u5")
+        _u_rows.append(("(jab-A-U5) restore . with an index-only gitlink on an unborn HEAD denies",
+                        _u_recurse, "git restore .", _u_d5, _u_d5, "deny", "submodule"))
+        _u_d6 = _s_superproject("u6", True)
+        _u_s6 = _init_repo(tmp / "jab-U-S-u6")
+        _u_rows.append(("(jab-A-U6) git -C <superproject> reset --hard from a repository with no gitlink denies",
+                        _u_recurse, "git -C {} reset --hard".format(_u_d6), _u_s6, _u_d6, "deny", "submodule"))
+        _u_d7 = _s_superproject("u7", False)
+        _u_p7 = _init_repo(tmp / "jab-U-P-u7")
+        (_u_p7 / "file.txt").write_text("committed line\njab U P dirty\n", encoding="utf-8")
+        _u_rows.append(("(jab-A-U7) git -C <plain repository> restore file.txt from a superproject under the "
+                        "maintenance pin allows with a snapshot of the -C target", _q_pin,
+                        "git -C {} restore file.txt".format(_u_p7), _u_d7, _u_p7, "allow-note", "jab U P dirty"))
+        _u_d8 = _s_superproject("u8", True)
+        _u_rows.append(("(jab-A-U8) reset --hard under GIT_CONFIG alone in a repository with a submodule denies "
+                        "without calling it a configuration channel", {"GIT_CONFIG": str(_s_cfg / "recurse.cfg")},
+                        "git reset --hard", _u_d8, _u_d8, "deny", "not a configuration channel"))
+        _u_d9 = _s_superproject("u9", True)
+        _u_rows.append(("(jab-A-U9) reset --hard under GIT_CONFIG_KEY_0 without GIT_CONFIG_COUNT denies without "
+                        "calling it a configuration channel", {"GIT_CONFIG_KEY_0": "submodule.recurse",
+                                                                "GIT_CONFIG_VALUE_0": "true"},
+                        "git reset --hard", _u_d9, _u_d9, "deny", "not a configuration channel"))
+        _u_n10 = tmp / "jab-U-nonrepo"
+        _u_n10.mkdir(parents=True, exist_ok=True)
+        _u_rows.append(("(jab-A-U10) reset --hard under GIT_CONFIG_COUNT from a directory outside any repository "
+                        "denies saying the index could not be read", _u_recurse, "git reset --hard", _u_n10, None,
+                        "deny", "could not read the index"))
+        for _u_n, (_u_env, _u_cmd) in enumerate((({}, "git restore inner.txt"), (_q_pin, "git restore inner.txt"),
+                                                 (_q_pin, "git reset --hard")), 11):
+            _u_d = _init_repo(tmp / "jab-U-D-u{}".format(_u_n))
+            (_u_d / "src").mkdir()
+            (_u_d / "src" / "inner.txt").write_text("committed inner\n", encoding="utf-8")
+            _git(_u_d, "add", "src/inner.txt", env_identity=True)
+            _git(_u_d, "commit", "-q", "-m", "inner", env_identity=True)
+            (_u_d / "src" / "inner.txt").write_text("committed inner\njab U inner dirty\n", encoding="utf-8")
+            _u_rows.append(("(jab-A-U{}) {} {} from a subdirectory of a repository without a submodule allows with "
+                            "a snapshot".format(_u_n, "under the maintenance pin," if _u_env else
+                                                "with no ambient variable,", _u_cmd),
+                            _u_env, _u_cmd, _u_d / "src", _u_d, "allow-note", "jab U inner dirty"))
+        for _u_label, _u_env, _u_cmd, _u_cwd, _u_repo, _u_want, _u_needle in _u_rows:
+            os.environ.update(_u_env)
+            try:
+                _u_got, _u_text = _rmo_text(_u_cmd, str(_u_cwd))
+            finally:
+                for _u_k in _u_env:
+                    os.environ.pop(_u_k, None)
+            if _u_got != _u_want:
+                failures.append("{}: expected {}, got {}".format(_u_label, _u_want, _u_got))
+            if _u_want == "deny" and (_u_needle not in _u_text or not any(_k in _u_text for _k in _u_env)):
+                failures.append("{}: the deny must name the variable and say {!r}".format(_u_label, _u_needle))
+            if _u_want == "deny" and _u_repo is not None and _recovery_refs(_u_repo):
+                failures.append("{}: a snapshot was taken before the deny".format(_u_label))
+            if _u_want == "allow-note" and not _s_snap_holds(_u_repo, _u_needle):
+                failures.append("{}: no snapshot holds the discarded line".format(_u_label))
+        # (jab-A-H9) GIT_HTTP_LOW_SPEED_TIME, exempt on the compound path (_COMPOUND_SNAPSHOT_GIT_VARS),
+        # keeps the snapshot (preserved-outcome row: allow-note at 1665f0e0 and here).
+        _h9_d = _init_repo(tmp / "jab-H-D-9")
+        (_h9_d / "file.txt").write_text("committed line\njab H D dirty\n", encoding="utf-8")
+        _h9_s = _init_repo(tmp / "jab-H-S-9")
+        os.environ["GIT_HTTP_LOW_SPEED_TIME"] = "1"
+        try:
+            _h9_got, _h9_text = _rmo_text("cd {} && git restore file.txt".format(str(_h9_d)), str(_h9_s))
+        finally:
+            os.environ.pop("GIT_HTTP_LOW_SPEED_TIME", None)
+        if _h9_got != "allow-note" or not _s_snap_holds(_h9_d, "jab H D dirty"):
+            failures.append("(jab-A-H9) compound discard under ambient GIT_HTTP_LOW_SPEED_TIME gives allow-note "
+                            "with a snapshot holding the line: got {}".format(_h9_got))
         # (r9f2) codex finding 2 / claude MAJOR-1: every stash-destructive form - wrapped, reserved-word
         # compound, or the unparseable fallback - preserves the stash exactly as the bare form does, or
         # denies; each repo below is CLEAN with one stash entry, so worktree cleanliness proves nothing.
@@ -33662,6 +34152,50 @@ def _main_isolated(monitor):
                  "git worktree add -d /tmp/wt-shortd orphan-start", "deny")
         brexpect("(H26f) branch -lv (version-ambiguous -l) denies",
                  "git branch -lv somepattern", "deny")
+
+        # H33 (reprojon1 class B): a bare --detach (checkout and switch) or -d (switch only) checks out a
+        # commit with no branch, so it creates nothing and allows; detach combined with a creation trigger
+        # or --track still ASKs (deny). Revert the detach flag in _checkout_creation_start and H33-3, H33-3d
+        # and H33-B3 flip to deny.
+        brexpect("(H33-3) switch --detach <commit> allows (no branch created)",
+                 "git switch --detach {}".format(br_tip), "allow")
+        brexpect("(H33-3d) switch -d <commit> allows (short --detach)",
+                 "git switch -d {}".format(br_tip), "allow")
+        brexpect("(H33-B3) checkout --detach <commit> allows (no branch created)",
+                 "git checkout --detach {}".format(br_tip), "allow")
+        brexpect("(H33-3b) checkout <commit> allows (kept)",
+                 "git checkout {}".format(br_tip), "allow")
+        brexpect("(H33-3c) switch -c topic <rooted commit> allows (kept)",
+                 "git switch -c topic {}".format(br_tip), "allow")
+        brexpect("(H33-B1) switch --detach -c topic <commit> denies (detach with creation)",
+                 "git switch --detach -c topic {}".format(br_tip), "deny")
+        brexpect("(H33-B2) switch --orphan nb denies (kept)",
+                 "git switch --orphan nb", "deny")
+        brexpect("(H33-B4) checkout -b topic --detach <commit> denies (creation with detach)",
+                 "git checkout -b topic --detach {}".format(br_tip), "deny")
+        # H33-T/D/V (detach with track, short -d, valued --detach) are mutation pins, not flip rows: each
+        # already passes on e792a54, and each fails only when its pinned condition is removed. Detach with
+        # --track or -t denies for switch and checkout (drop
+        # 'or track_seen' in _checkout_creation_start and these flip to allow, since the rooted
+        # origin/main start then probes); switch -d with -c denies (drop 'created or' and it flips);
+        # checkout -d denies, checkout having no -d (drop 'switch and' and it flips); a valued
+        # --detach=<value> denies (drop 'and not has_value' and it flips).
+        brexpect("(H33-T1) switch --detach --track origin/main denies (detach with --track)",
+                 "git switch --detach --track origin/main", "deny")
+        brexpect("(H33-T2) switch -d -t origin/main denies (detach with -t)",
+                 "git switch -d -t origin/main", "deny")
+        brexpect("(H33-T3) checkout --detach --track origin/main denies (detach with --track)",
+                 "git checkout --detach --track origin/main", "deny")
+        brexpect("(H33-T4) checkout --detach -t origin/main denies (detach with -t)",
+                 "git checkout --detach -t origin/main", "deny")
+        brexpect("(H33-D1) switch -d -c topic <commit> denies (short detach with creation)",
+                 "git switch -d -c topic {}".format(br_tip), "deny")
+        brexpect("(H33-D2) checkout -d <commit> denies (checkout has no -d)",
+                 "git checkout -d {}".format(br_tip), "deny")
+        brexpect("(H33-V1) switch --detach=<value> <commit> denies (valued --detach)",
+                 "git switch --detach=x {}".format(br_tip), "deny")
+        brexpect("(H33-V2) checkout --detach=<value> <commit> denies (valued --detach)",
+                 "git checkout --detach=x {}".format(br_tip), "deny")
 
         # === L11: shared raw-aware tokenizer regression matrix (direct _lex_command assertions) =======
         # Assert the exact cleaned argv and the redirect metadata, BEFORE the handler-level vectors, so a
