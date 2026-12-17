@@ -6098,7 +6098,7 @@ _SHD_ROWS = (
      "deny", "restore"),
     ("shd-5g", "gate_weakening", "cat > x.md <<'EOF'\nRun `git status` before each git commit and merge.\nEOF",
      "allow", "deny", "restore"),
-    ("shd-f2-path", "git_discard", "PA'TH'=/opt/x cat <<'EOF'\ngit reset --hard\nEOF", "deny", "deny", "keep"),
+    ("shd-f2-path", "git_discard", "PA'TH'=/usr/x cat <<'EOF'\ngit reset --hard\nEOF", "deny", "deny", "keep"),
     ("shd-bash-co", "git_discard", "bash <<'EOF'\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
     ("shd-pipe-co", "git_discard", "cat <<'EOF' | bash\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
     ("shd-pipe-nl", "git_discard", "cat <<'EOF' |\nbash\ngit checkout -- .\nEOF", "deny", "deny", "keep"),
