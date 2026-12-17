@@ -26357,10 +26357,10 @@ def _main_isolated(monitor):
             if _dec != "deny":
                 failures.append("(go-snapshot-fail) {!r} whose snapshot fails on a dirty tree must deny, got {}"
                                 .format(_c, _dec))
-        # An ambient GIT_* override that cannot move the repository or work tree (GIT_FUTURE_THING, unknown)
-        # is unreadable from the command and keeps its best-effort snapshot-then-allow; the global option
-        # still changes nothing there. One that can (GIT_NAMESPACE, _ambient_repo_moving_var) denies both
-        # forms before any snapshot (round 3 LOW-B; at 6b170c07 these allow-noted with one ref).
+        # An ambient GIT_* override that does not name the git directory, work tree, index, common directory
+        # or object store (GIT_FUTURE_THING, unknown; GIT_NAMESPACE, the ref namespace) is unreadable from the
+        # command and keeps its best-effort snapshot-then-allow on this pristine path; the global option still
+        # changes nothing there (round 4 MEDIUM-1/HIGH-1: at 3d37e5b8 GIT_NAMESPACE denied both forms).
         os.environ["GIT_FUTURE_THING"] = "globalopt-selftest"
         try:
             _go_amb = [(_c,) + _go_run(_c, go) for _c in ("git reset --hard", "git --no-pager reset --hard")]
@@ -26376,9 +26376,9 @@ def _main_isolated(monitor):
         finally:
             os.environ.pop("GIT_NAMESPACE", None)
         for _c, _dec, _text, _refs in _go_amb_ns:
-            if _dec != "deny" or _refs != 0 or "GIT_NAMESPACE" not in _text:
-                failures.append("(go-ambient-move) {!r} under an ambient GIT_NAMESPACE must deny naming it, "
-                                "with no snapshot, got {} with {} new ref(s)".format(_c, _dec, _refs))
+            if _dec != "allow-note" or _refs != 1:
+                failures.append("(go-ambient-move) {!r} under an ambient GIT_NAMESPACE must keep the best-effort "
+                                "snapshot-then-allow, got {} with {} new ref(s)".format(_c, _dec, _refs))
         # The closed allowlist grammar still refuses an unknown global option in a compound command.
         _go_cmp, _go_cmp_text, _go_cmp_refs = _go_run("git --frobnicate reset --hard && true", go)
         if _go_cmp != "deny" or "--frobnicate" not in _go_cmp_text or "closed allowlist grammar" not in _go_cmp_text:
@@ -27386,10 +27386,12 @@ def _main_isolated(monitor):
         # (rec-idxfile) A: an ambient GIT_INDEX_FILE is a TARGET-REDIRECT var. The probe would scrub it and
         # read the real cwd repo, but the guard cannot scrub it from the ACTUAL command, which would discard
         # the custom index the probe never saw. So the guard CANNOT prove the command's target IS the session
-        # cwd. GIT_INDEX_FILE is one of the variables that can move what git acts on, as read by
-        # _ambient_repo_moving_var, so the pristine discard DENIES before any snapshot (round 3 LOW-B; at
-        # 6b170c07 it allow-noted with a best-effort snapshot of the session cwd), and the guard's own git
-        # calls scrub the ambient GIT_INDEX_FILE, so the real index and the bogus ambient path stay untouched.
+        # cwd. GIT_INDEX_FILE names the index git reads and writes (_REPO_MOVING_GIT_VARS), so the pristine
+        # discard DENIES before any snapshot (round 3 LOW-B; at 6b170c07 it allow-noted with a best-effort
+        # snapshot of the session cwd). Because the deny comes first, the snapshot scrub is pinned here by a
+        # direct _record_recovery call under the same ambient GIT_INDEX_FILE (rec-idxfile-scrub, round 4
+        # LOW-3): the guard's own git calls scrub it, so the snapshot holds the REAL staged content, and the
+        # real index and the bogus ambient path stay untouched.
         rec_idx = _init_repo(tmp / "rec-idxfile")
         (rec_idx / "file.txt").write_text("committed line\nidx staged\n", encoding="utf-8")
         _git(rec_idx, "add", "file.txt")  # staged content in the REAL index
@@ -27412,6 +27414,24 @@ def _main_isolated(monitor):
         if _recovery_refs(rec_idx):
             failures.append("(rec-idxfile-snap) the ambient GIT_INDEX_FILE deny must come before any "
                             "snapshot of the session cwd")
+        # The worktree now differs from the staged blob, so only a snapshot seeded from the REAL index (the
+        # scrubbed 'rev-parse --git-path index') holds 'idx staged' in its staged-tree second parent.
+        (rec_idx / "file.txt").write_text("committed line\nworktree only\n", encoding="utf-8")
+        os.environ["GIT_INDEX_FILE"] = str(ambient)
+        try:
+            idx_scrub = aiqt_hooks._record_recovery(str(rec_idx), "checkout")
+        finally:
+            os.environ.pop("GIT_INDEX_FILE", None)
+        idx_refs = _recovery_refs(rec_idx)
+        idx_staged = subprocess.run(["git", "-C", str(rec_idx), "show", idx_refs[0] + "^2:file.txt"],
+                                    capture_output=True, text=True, timeout=30,
+                                    env=git_fixture_env()).stdout if idx_refs else ""
+        if idx_scrub[0] != "ok" or "idx staged" not in idx_staged:
+            failures.append("(rec-idxfile-scrub) a snapshot taken under an ambient GIT_INDEX_FILE must scrub it "
+                            "and hold the REAL staged content, got {!r}".format(idx_scrub[:1]))
+        if real_index.read_bytes() != idx_before or ambient.exists():
+            failures.append("(rec-idxfile-scrub-index) a snapshot under an ambient GIT_INDEX_FILE changed the "
+                            "real index or wrote the ambient path")
 
         # (rec-ambient) an assortment of NON-redirect ambient GIT_* env vars (identity, pager) does not break
         # the decision or the snapshot isolation: a dirty-tree ASK still ASKS, a snapshot ref is created, and
@@ -27543,12 +27563,12 @@ def _main_isolated(monitor):
         # (rec-decoy) A: ambient GIT_DIR + GIT_WORK_TREE are TARGET-REDIRECT vars pointing at a CLEAN decoy.
         # The PROBE still scrubs them and reads the REAL dirty repo (so a false clean-decoy ALLOW is off the
         # table), but the guard cannot scrub them from the ACTUAL command, which would act on the redirected
-        # decoy, not the probed cwd. So the guard cannot prove the command's target IS the session cwd: it
-        # ASKS (never a DENY it cannot justify about the wrong target, never a false ALLOW), takes a
-        # BEST-EFFORT snapshot of the real session cwd (dirty here; it may not capture the redirected target),
-        # writes nothing to the decoy, and leaves the real repo untouched. (Old wrong
-        # premise: that neutralizing the probe let the guard confidently DENY on the real repo, ignoring that
-        # the real command still carries the redirect and would not even touch the probed repo.)
+        # decoy, not the probed cwd. So the guard cannot prove the command's target IS the session cwd:
+        # GIT_DIR and GIT_WORK_TREE name the git directory and work tree git uses (_REPO_MOVING_GIT_VARS), so
+        # the pristine discard DENIES before any snapshot, writes nothing to the decoy, and leaves the real
+        # repo untouched. Because the deny comes first, the snapshot scrub is pinned by a direct
+        # _record_recovery call under the same ambient pair (rec-decoy-scrub, round 4 LOW-3): its ref must land
+        # in the real repository and never in the decoy.
         rec_decoy = _init_repo(tmp / "rec-decoy")
         (rec_decoy / "file.txt").write_text("committed line\nreal dirty work\n", encoding="utf-8")
         decoy = _init_repo(tmp / "rec-decoy-clean")  # a CLEAN decoy the ambient env points at
@@ -27569,8 +27589,8 @@ def _main_isolated(monitor):
             failures.append("(rec-decoy-probe) with ambient GIT_DIR/GIT_WORK_TREE at a clean decoy, the probe "
                             "must still scrub them and read the REAL dirty repo (False), got {}"
                             .format(probe_decoy))
-        # Round 3 LOW-B: GIT_DIR/GIT_WORK_TREE can move the repository, so the pristine discard now denies
-        # before any snapshot (at 6b170c07 it allow-noted with a best-effort snapshot of the real repo).
+        # Round 3 LOW-B: GIT_DIR/GIT_WORK_TREE name the git directory and work tree, so the pristine discard
+        # denies before any snapshot (at 6b170c07 it allow-noted with a best-effort snapshot of the real repo).
         if got_decoy != "deny":
             failures.append("(rec-decoy) an ambient GIT_DIR/GIT_WORK_TREE target-redirect denies a pristine "
                             "discard on a dirty cwd, got {}".format(got_decoy))
@@ -27586,13 +27606,25 @@ def _main_isolated(monitor):
                                          env=git_fixture_env()).stdout.strip()
         if real_head_after != real_head:
             failures.append("(rec-decoy-head) the real HEAD changed under an ambient GIT_DIR/GIT_WORK_TREE")
+        for _k, _v in decoy_env.items():
+            os.environ[_k] = _v
+        try:
+            decoy_scrub = aiqt_hooks._record_recovery(str(rec_decoy), "reset")
+        finally:
+            for _k in decoy_env:
+                os.environ.pop(_k, None)
+        if decoy_scrub[0] != "ok" or not _recovery_refs(rec_decoy) or _recovery_refs(decoy):
+            failures.append("(rec-decoy-scrub) a snapshot taken under an ambient GIT_DIR/GIT_WORK_TREE decoy must "
+                            "scrub them and land in the real repo only, got {!r}".format(decoy_scrub[:1]))
 
-        # (rec-viewoverride) FAIL-SAFE repository-view check (round-9): the guard no longer enumerates a
-        # FIXED list of redirecting GIT_* vars (a whack-a-mole - Codex round-8 found GIT_NO_REPLACE_OBJECTS,
-        # GIT_REPLACE_REF_BASE, and GIT_REFERENCE_BACKEND all missed by it). It now ASKS whenever ANY ambient
-        # GIT_*-prefixed var is set EXCEPT a small cosmetic allowlist, so an unknown or new var fails safe to
-        # ASK. Each case runs a clean-tree PRISTINE discard that would otherwise ALLOW, so a flip to ASK is
-        # attributable to the ambient var alone.
+        # (rec-viewoverride) FAIL-SAFE repository-view check (round-9): any ambient GIT_*-prefixed var outside
+        # a small cosmetic allowlist takes the pristine path off its plain ALLOW (Codex round-8 found
+        # GIT_NO_REPLACE_OBJECTS, GIT_REPLACE_REF_BASE and GIT_REFERENCE_BACKEND missing from an older fixed
+        # list), so an unknown or new var never wins a silent ALLOW: it snapshot-then-allows. Only the fixed
+        # _REPO_MOVING_GIT_VARS list (GIT_DIR, GIT_WORK_TREE, GIT_IMPLICIT_WORK_TREE, GIT_INDEX_FILE,
+        # GIT_OBJECT_DIRECTORY, GIT_COMMON_DIR, GIT_COMMONDIR) DENIES a destructive pristine discard. Each case
+        # runs a clean-tree PRISTINE discard that would otherwise ALLOW, so a change of outcome is attributable
+        # to the ambient var alone.
         rec_view = _init_repo(tmp / "rec-viewoverride")
         # control: with no ambient GIT_* override the clean-tree pristine discard ALLOWs.
         expect("(rec-viewoverride-base) clean pristine discard allows with no ambient GIT_* override",
@@ -27600,7 +27632,7 @@ def _main_isolated(monitor):
         # the three vars the old fixed list missed, plus an arbitrary UNKNOWN var: each MUST now force ASK
         # (fail-safe), even though the tree is clean and the form is a pristine discard.
         for _newvar in ("GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_REFERENCE_BACKEND",
-                        "GIT_FUTURE_THING"):
+                        "GIT_FUTURE_THING", "GIT_NAMESPACE"):
             os.environ[_newvar] = "1"
             try:
                 got_view = _decision(handler, "git checkout -- file.txt", cwd=str(rec_view))
@@ -27609,11 +27641,12 @@ def _main_isolated(monitor):
             if got_view != "allow-note":
                 failures.append("(rec-viewoverride-{}) an ambient non-cosmetic {} on a clean cwd (nothing to "
                                 "snapshot) snapshot-then-allows, got {}".format(_newvar, _newvar, got_view))
-        # the ORIGINAL six target-redirect vars can move what git acts on (_ambient_repo_moving_var), so a
-        # destructive pristine discard under each DENIES even on a clean session cwd, whose cleanliness says
-        # nothing about the redirected target (round 3 LOW-B; at 6b170c07 each allow-noted).
+        # the target-naming vars name the git directory, work tree, index, common directory or object store
+        # git uses (_REPO_MOVING_GIT_VARS), so a destructive pristine discard under each DENIES even on a clean
+        # session cwd, whose cleanliness says nothing about the redirected target (round 3 LOW-B; at 6b170c07
+        # each allow-noted). GIT_NAMESPACE moved to the snapshot-then-allow list above in round 4.
         for _redir in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-                       "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
+                       "GIT_OBJECT_DIRECTORY"):
             os.environ[_redir] = "1"
             try:
                 got_redir = _decision(handler, "git checkout -- file.txt", cwd=str(rec_view))
@@ -27858,16 +27891,16 @@ def _main_isolated(monitor):
             failures.append("(rec-fd-nonsnap-snap) expected a recovery ref for a non-pristine in-scope "
                             "command on a dirty tree (accepted over-snapshot of a stash/branch form)")
 
-        # (rec-cfgcount) C5 (round-9 fail-safe): ambient GIT_CONFIG_COUNT/KEY_0/VALUE_0 injecting core.worktree
-        # at a CLEAN decoy, plus GIT_DISCOVERY_ACROSS_FILESYSTEM, are all NON-COSMETIC ambient GIT_* vars, so
-        # the fail-safe repository-view check makes the target UNRESOLVABLE: the guard cannot prove the ACTUAL
-        # command (which still carries the injected core.worktree) targets the session cwd, so reset --hard
-        # ASKS (never a DENY it cannot justify about the wrong target, never a false ALLOW) and takes a
-        # best-effort snapshot of the session cwd (dirty here), exactly like an ambient GIT_DIR/GIT_INDEX_FILE
-        # (see rec-decoy/rec-idxfile). Separately,
-        # the PROBE still scrubs every ambient GIT_* (the allowlist scrub disables the KEY/VALUE injection and
-        # the discovery-boundary override), so it reads the REAL dirty repo (False); nothing is written to the
-        # decoy and the real index/HEAD/worktree are untouched.
+        # (rec-cfgcount) C5: ambient GIT_CONFIG_COUNT/KEY_n/VALUE_n injecting core.worktree at a CLEAN decoy
+        # (and i18n.commitEncoding), plus GIT_DISCOVERY_ACROSS_FILESYSTEM, are NON-COSMETIC ambient GIT_* vars
+        # that name no git directory, work tree or index (git reads core.worktree only from the repository's own
+        # config file during discovery), so the pristine reset --hard keeps the disclosed snapshot-then-allow
+        # of the session cwd (dirty here; round 4 MEDIUM-1: at 3d37e5b8 it denied). The PROBE and the snapshot
+        # scrub every ambient GIT_* (the allowlist scrub disables the KEY/VALUE injection and the
+        # discovery-boundary override), so the probe reads the REAL dirty repo (False), the snapshot lands in
+        # the real repo with no injected commit encoding (rec-cfgcount-scrub: an unscrubbed snapshot's
+        # commit-tree would honour i18n.commitEncoding and write an encoding header), nothing is written to the
+        # decoy, and the real index/HEAD/worktree are untouched.
         rec_cfg = _init_repo(tmp / "rec-cfgcount")
         (rec_cfg / "file.txt").write_text("committed line\nreal cfg work\n", encoding="utf-8")
         cfg_decoy = _init_repo(tmp / "rec-cfgcount-clean")  # a CLEAN worktree the injected config points at
@@ -27876,8 +27909,9 @@ def _main_isolated(monitor):
                                   env=git_fixture_env()).stdout.strip()
         cfg_idx_bytes = (rec_cfg / ".git" / "index").read_bytes()
         cfg_wt_bytes = (rec_cfg / "file.txt").read_bytes()
-        cfg_env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.worktree",
-                   "GIT_CONFIG_VALUE_0": str(cfg_decoy), "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"}
+        cfg_env = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.worktree",
+                   "GIT_CONFIG_VALUE_0": str(cfg_decoy), "GIT_CONFIG_KEY_1": "i18n.commitEncoding",
+                   "GIT_CONFIG_VALUE_1": "ISO-8859-1", "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"}
         for _k, _v in cfg_env.items():
             os.environ[_k] = _v
         try:
@@ -27890,14 +27924,20 @@ def _main_isolated(monitor):
             failures.append("(rec-cfgcount-probe) with GIT_CONFIG_COUNT injecting core.worktree at a clean "
                             "decoy, the probe must still read the REAL dirty repo (False), got {}"
                             .format(probe_cfg))
-        # Round 3 LOW-B: GIT_CONFIG_COUNT can set core.worktree, so the pristine reset --hard now denies
-        # before any snapshot (at 6b170c07 it allow-noted with a best-effort snapshot of the real repo).
-        if got_cfg != "deny":
+        if got_cfg != "allow-note":
             failures.append("(rec-cfgcount) reset --hard under an injected core.worktree decoy via an "
-                            "ambient GIT_CONFIG_COUNT denies on a dirty cwd, got {}".format(got_cfg))
-        if _recovery_refs(rec_cfg):
-            failures.append("(rec-cfgcount-snap) the ambient GIT_CONFIG_COUNT deny must come before any "
-                            "snapshot of the REAL repo")
+                            "ambient GIT_CONFIG_COUNT snapshot-then-allows on a dirty cwd, got {}".format(got_cfg))
+        cfg_refs = _recovery_refs(rec_cfg)
+        if not cfg_refs:
+            failures.append("(rec-cfgcount-snap) expected a recovery snapshot of the REAL repo under an "
+                            "ambient GIT_CONFIG_COUNT")
+        else:
+            cfg_obj = subprocess.run(["git", "-C", str(rec_cfg), "cat-file", "commit", cfg_refs[0]],
+                                     capture_output=True, text=True, timeout=30, env=git_fixture_env())
+            if cfg_obj.returncode != 0 or "\nencoding " in cfg_obj.stdout.split("\n\n", 1)[0]:
+                failures.append("(rec-cfgcount-scrub) the snapshot commit must be written with the ambient "
+                                "GIT_CONFIG_* injection scrubbed (no encoding header), got rc {}"
+                                .format(cfg_obj.returncode))
         if _recovery_refs(cfg_decoy):
             failures.append("(rec-cfgcount-wrongwrite) a recovery ref was written to the DECOY (an injected "
                             "core.worktree leaked into the snapshot)")
@@ -28446,8 +28486,9 @@ def _main_isolated(monitor):
         if _recovery_refs(jab_d) or _recovery_refs(jab_s):
             failures.append("(jab-A-M-snap) the ambient-redirect deny must come before any snapshot of the "
                             "resolved directory or the session repository")
-        # (jab-A-N) round 3 LOW-A/LOW-B/LOW-D. The compound-path deny fires only on an ambient variable that
-        # can move the repository or work tree (_ambient_repo_moving_var), and names it. Flip rows (deny at
+        # (jab-A-N) round 3 LOW-A/LOW-B/LOW-D, as narrowed in round 4 LOW-4. The compound-path deny fires on
+        # every non-cosmetic ambient variable outside the GIT_TRACE* family, GIT_SSH_COMMAND and
+        # GIT_CONFIG_NOSYSTEM (_ambient_compound_deny_var), and names it. Flip rows (deny at
         # 6b170c07, allow-note with a snapshot of the dirty cd target here): jab-A-N1 to N3, compound from a
         # repository session folder under GIT_TRACE, GIT_SSH_COMMAND and GIT_CONFIG_NOSYSTEM. Preserved-outcome
         # rows (same decision at 6b170c07): jab-A-N4 (cosmetic GIT_PAGER, allow-note; a predicate broadened to
@@ -28513,6 +28554,55 @@ def _main_isolated(monitor):
                     _p_label, "missing" if _p_want == "allow-note" else "taken before the deny"))
         if _recovery_refs(_p_x):
             failures.append("(jab-A-P-snap) no pristine row may snapshot the redirect target X")
+        # (jab-A-Q) round 4 MEDIUM-1/HIGH-1/LOW-4. Pristine path: only a variable that names the git directory,
+        # work tree, index, common directory or object store (_REPO_MOVING_GIT_VARS) denies; a
+        # configuration-channel or discovery variable, or GIT_NAMESPACE, keeps the snapshot of the session
+        # directory D. Flip rows (deny at 3d37e5b8): jab-A-Q1 (a GIT_CONFIG_COUNT maintenance pin, the key the
+        # harness's own pins use), jab-A-Q2 (GIT_CONFIG_GLOBAL=/dev/null), jab-A-Q3 (GIT_CEILING_DIRECTORIES)
+        # and jab-A-Q4 (GIT_NAMESPACE). Preserved-outcome rows (deny at 3d37e5b8): jab-A-Q5 (GIT_WORK_TREE
+        # alone) and jab-A-Q6 (GIT_INDEX_FILE). Compound path: jab-A-Q7 (unknown GIT_FUTURE_THING) is a flip row
+        # (allow-note with a snapshot at 3d37e5b8, deny here) and jab-A-Q8 (the same maintenance pin) is a
+        # preserved-outcome row (deny at 3d37e5b8 and here).
+        _q_pin = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"}
+        for _q_label, _q_env, _q_compound, _q_want in (
+                ("(jab-A-Q1) pristine discard under a GIT_CONFIG_COUNT maintenance pin allows with a snapshot",
+                 _q_pin, False, "allow-note"),
+                ("(jab-A-Q2) pristine discard under GIT_CONFIG_GLOBAL=/dev/null allows with a snapshot",
+                 {"GIT_CONFIG_GLOBAL": "/dev/null"}, False, "allow-note"),
+                ("(jab-A-Q3) pristine discard under GIT_CEILING_DIRECTORIES allows with a snapshot",
+                 {"GIT_CEILING_DIRECTORIES": str(tmp)}, False, "allow-note"),
+                ("(jab-A-Q4) pristine discard under GIT_NAMESPACE allows with a snapshot",
+                 {"GIT_NAMESPACE": "jabq"}, False, "allow-note"),
+                ("(jab-A-Q5) pristine discard under ambient GIT_WORK_TREE alone denies before any snapshot",
+                 {"GIT_WORK_TREE": str(_p_x)}, False, "deny"),
+                ("(jab-A-Q6) pristine discard under ambient GIT_INDEX_FILE denies before any snapshot",
+                 {"GIT_INDEX_FILE": str(tmp / "jab-Q-index")}, False, "deny"),
+                ("(jab-A-Q7) compound discard under an unknown ambient GIT_FUTURE_THING denies",
+                 {"GIT_FUTURE_THING": "1"}, True, "deny"),
+                ("(jab-A-Q8) compound discard under a GIT_CONFIG_COUNT maintenance pin denies",
+                 _q_pin, True, "deny")):
+            _q_tag = _q_label[1:9].replace("-", "").lower()
+            _q_d = _init_repo(tmp / "jab-Q-D-{}".format(_q_tag))
+            (_q_d / "file.txt").write_text("committed line\njab Q D dirty\n", encoding="utf-8")
+            _q_s = _init_repo(tmp / "jab-Q-S-{}".format(_q_tag)) if _q_compound else _q_d
+            os.environ.update(_q_env)
+            try:
+                if _q_compound:
+                    _q_got, _q_text = _rmo_text("cd {} && git restore file.txt".format(str(_q_d)), str(_q_s))
+                else:
+                    _q_got, _q_text = _rmo_text("git restore file.txt", str(_q_d))
+            finally:
+                for _q_k in _q_env:
+                    os.environ.pop(_q_k, None)
+            if _q_got != _q_want:
+                failures.append("{}: expected {}, got {}".format(_q_label, _q_want, _q_got))
+            if _q_want == "deny" and not any(_q_k in _q_text for _q_k in _q_env):
+                failures.append("{}: the deny must name the variable that fired".format(_q_label))
+            if bool(_recovery_refs(_q_d)) != (_q_want == "allow-note"):
+                failures.append("{}: recovery snapshot of the dirty repository {}".format(
+                    _q_label, "missing" if _q_want == "allow-note" else "taken before the deny"))
+        if _recovery_refs(_p_x):
+            failures.append("(jab-A-Q-snap) no jab-A-Q row may snapshot the redirect target X")
         # (r9f2) codex finding 2 / claude MAJOR-1: every stash-destructive form - wrapped, reserved-word
         # compound, or the unparseable fallback - preserves the stash exactly as the bare form does, or
         # denies; each repo below is CLEAN with one stash entry, so worktree cleanliness proves nothing.

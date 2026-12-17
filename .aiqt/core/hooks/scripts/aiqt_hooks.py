@@ -13373,41 +13373,72 @@ def _ambient_repo_view_override():
     return False
 
 
-# The ambient GIT_* variables that can make a git discard act on a repository, work tree, index or object
-# store other than the one git discovers from the directory it runs in, or set core.worktree through
-# configuration. Taken from the environment-variable names the host git binary (2.53.0) carries; the git
-# manual pages are not installed on this host. Every other non-cosmetic GIT_* variable (GIT_TRACE*,
-# GIT_SSH_COMMAND, GIT_CONFIG_NOSYSTEM, the pathspec and attribute variables) leaves the target where git
-# discovers it, so it does not fire here. Only git_discard's compound-path deny and its pristine-path deny
-# read this set; every other caller keeps the broader _ambient_repo_view_override.
-_REPO_MOVING_GIT_VARS = frozenset((
-    "GIT_DIR",                          # names the git dir outright
-    "GIT_WORK_TREE",                    # names the work tree outright
-    "GIT_IMPLICIT_WORK_TREE",           # internal: whether a work tree is implied beside GIT_DIR
-    "GIT_INDEX_FILE",                   # names the index a restore or reset reads and writes
-    "GIT_OBJECT_DIRECTORY",             # names the object store
-    "GIT_COMMON_DIR",                   # names the common dir (refs, config) of a linked worktree
-    "GIT_COMMONDIR",                    # older spelling git still reads
-    "GIT_NAMESPACE",                    # moves the ref namespace
-    "GIT_CEILING_DIRECTORIES",          # changes where repository discovery stops
-    "GIT_DISCOVERY_ACROSS_FILESYSTEM",  # changes whether discovery crosses a filesystem boundary
-    "GIT_CONFIG",                       # names a config file (git config); failed closed
-    "GIT_CONFIG_GLOBAL",                # names the global config file, which can set core.worktree
-    "GIT_CONFIG_SYSTEM",                # names the system config file, which can set core.worktree
-    "GIT_CONFIG_COUNT",                 # with GIT_CONFIG_KEY_<n>/VALUE_<n>, can set core.worktree
-    "GIT_CONFIG_PARAMETERS",            # the -c channel, which can set core.worktree
-))
-_REPO_MOVING_GIT_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+# The ambient GIT_* variables that name the git directory, work tree, index, common directory or object
+# store a git discard uses, in place of the ones git discovers from the directory it runs in, each mapped to
+# what it does (the deny reasons quote it). Source: the host git 2.53.0's own list of repository-local
+# variables, 'git rev-parse --local-env-vars' (the git manual pages are not installed on this host), which
+# names GIT_DIR, GIT_WORK_TREE, GIT_IMPLICIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY and
+# GIT_COMMON_DIR among others; GIT_COMMONDIR is not on that list and is kept only as a fail-closed spelling.
+# A destructive PRISTINE discard denies under any of these, because the only base that path snapshots is
+# the session directory. The configuration-channel variables (GIT_CONFIG, GIT_CONFIG_GLOBAL,
+# GIT_CONFIG_SYSTEM, GIT_CONFIG_COUNT with GIT_CONFIG_KEY_<n>/GIT_CONFIG_VALUE_<n>, GIT_CONFIG_PARAMETERS),
+# the discovery variables (GIT_CEILING_DIRECTORIES, GIT_DISCOVERY_ACROSS_FILESYSTEM) and GIT_NAMESPACE (the
+# ref namespace a server-side command serves) are NOT here: they do not name another work tree or index, a
+# discard under them acts on the repository git discovers from the session directory (observed on the host
+# git for core.worktree set through GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS and GIT_CONFIG_GLOBAL, which git
+# reads only from the repository's own config file during discovery), and a discovery variable can only
+# stop git finding that repository, never point it at another one, so the pristine path keeps its disclosed
+# snapshot of the session directory for them (a session that inherits GIT_CONFIG_COUNT maintenance pins must
+# not be denied every plain discard).
+_REPO_MOVING_GIT_VARS = {
+    "GIT_DIR": "names the git directory git uses",
+    "GIT_WORK_TREE": "names the work tree git uses",
+    "GIT_IMPLICIT_WORK_TREE": "is git's internal switch for whether a work tree is implied beside GIT_DIR",
+    "GIT_INDEX_FILE": "names the index file git reads and writes",
+    "GIT_OBJECT_DIRECTORY": "names the object store git reads and writes",
+    "GIT_COMMON_DIR": "names the common directory (refs, config) git uses",
+    "GIT_COMMONDIR": "is an older spelling of GIT_COMMON_DIR, denied here fail closed",
+}
+
+# The non-cosmetic ambient GIT_* variables the COMPOUND path keeps on its snapshots: each changes only
+# trace output, the ssh transport or whether the system config file is read, and leaves the repository,
+# work tree and index where git discovers them. Every other non-cosmetic GIT_* variable, an unknown or new
+# one included (GIT_FUTURE_THING), fails closed on the compound path, in line with the whack-a-mole argument
+# above _COSMETIC_GIT_VARS.
+_COMPOUND_SNAPSHOT_GIT_VARS = frozenset(("GIT_SSH_COMMAND", "GIT_CONFIG_NOSYSTEM"))
+_COMPOUND_SNAPSHOT_GIT_PREFIXES = ("GIT_TRACE",)
 
 
 def _ambient_repo_moving_var():
-    """The name (lowest in sort order) of an ambient GIT_* variable in _REPO_MOVING_GIT_VARS or the
-    GIT_CONFIG_KEY_<n>/GIT_CONFIG_VALUE_<n> families, or None when none is set. Narrower than
-    _ambient_repo_view_override, which stays as it is for its other callers."""
+    """The name (lowest in sort order) of an ambient GIT_* variable in _REPO_MOVING_GIT_VARS, or None when
+    none is set. Read by git_discard's pristine-path deny; every other caller keeps the broader
+    _ambient_repo_view_override."""
     for key in sorted(os.environ):
-        if key in _REPO_MOVING_GIT_VARS or key.startswith(_REPO_MOVING_GIT_PREFIXES):
+        if key in _REPO_MOVING_GIT_VARS:
             return key
     return None
+
+
+def _ambient_compound_deny_var():
+    """The name (lowest in sort order) of an ambient non-cosmetic GIT_* variable that git_discard's compound
+    path denies under: any GIT_*-prefixed key outside _COSMETIC_GIT_VARS, _COMPOUND_SNAPSHOT_GIT_VARS and
+    the GIT_TRACE* family. None when there is none."""
+    for key in sorted(os.environ):
+        if not key.startswith("GIT_") or key in _COSMETIC_GIT_VARS:
+            continue
+        if key in _COMPOUND_SNAPSHOT_GIT_VARS or key.startswith(_COMPOUND_SNAPSHOT_GIT_PREFIXES):
+            continue
+        return key
+    return None
+
+
+def _ambient_var_claim(key):
+    """What the ambient variable `key` does, for a deny reason: the _REPO_MOVING_GIT_VARS text for a
+    variable there, otherwise the fail-closed wording, which claims nothing about where it points git."""
+    if key in _REPO_MOVING_GIT_VARS:
+        return _REPO_MOVING_GIT_VARS[key]
+    return ("is not one this guard knows to leave the repository, work tree and index where git discovers "
+            "them, so it is failed closed")
 
 
 def _segment_dir_simple(tokens):
@@ -14669,8 +14700,8 @@ def _redirect_deny(kind, why, wt, sub, alts):
 #     own options can run a program or write a file) - or a modelled lossy verb, which
 #     is then preserve-then-allowed exactly as before (stash preservation or a resolved-target
 #     snapshot first, plus the session catch-all snapshot when the session directory resolves to a
-#     git work tree; an ambient GIT_* variable that can move the repository or work tree,
-#     _ambient_repo_moving_var, denies); anything else denies;
+#     git work tree; a non-cosmetic ambient GIT_* variable outside the GIT_TRACE* family,
+#     GIT_SSH_COMMAND and GIT_CONFIG_NOSYSTEM, _ambient_compound_deny_var, denies); anything else denies;
 #   joins: the and-and operator, the semicolon and the newline only, each between two populated
 #     simple commands; a TRAILING semicolon and leading or trailing newlines are accepted (bash
 #     runs the same commands), while a trailing and-and and any doubled or misplaced operator
@@ -16065,25 +16096,25 @@ def git_discard(data):
             c_why = _clean_ignored_refusal(c_args, c_dir, c_cannot)
             if c_why is not None:
                 return _clean_ignored_deny(c_why, _DISCARD_ALTS)
-        # An ambient GIT_* variable that can move the repository, the work tree, the index or the object
-        # store, or set core.worktree through configuration (_ambient_repo_moving_var: GIT_DIR or
-        # GIT_WORK_TREE, for example) can make every git segment act on a repository other than the
-        # directory the grammar resolved for it, and the snapshots below are taken of the resolved
-        # directories, never of that other repository. No snapshot here can then be shown to cover what the
-        # command discards, whether or not the session directory is a repository, so the command denies
-        # before any preservation or snapshot. Any other non-cosmetic GIT_* variable (GIT_TRACE,
-        # GIT_SSH_COMMAND or GIT_CONFIG_NOSYSTEM, for example) leaves the target where git discovers it, and
-        # the command goes on to the snapshots below.
-        g_move = _ambient_repo_moving_var()
+        # An ambient GIT_* variable that names the git directory, work tree, index, common directory or
+        # object store (_REPO_MOVING_GIT_VARS: GIT_DIR or GIT_WORK_TREE, for example) can make every git
+        # segment act on a repository other than the directory the grammar resolved for it, and the snapshots
+        # below are taken of the resolved directories, never of that other repository; any other non-cosmetic
+        # GIT_* variable outside the GIT_TRACE* family, GIT_SSH_COMMAND and GIT_CONFIG_NOSYSTEM (a
+        # configuration-channel or discovery variable, GIT_NAMESPACE, or an unknown or new one) is failed
+        # closed here (_ambient_compound_deny_var). Either way the command denies before any preservation or
+        # snapshot, naming the variable. GIT_TRACE*, GIT_SSH_COMMAND and GIT_CONFIG_NOSYSTEM leave the target
+        # where git discovers it, and the command goes on to the snapshots below.
+        g_move = _ambient_compound_deny_var()
         if g_move is not None:
             return _deny(
                 "AIQT rule prsunc (preserve-uncommitted-work): {} runs in a compound/wrapped/redirected "
-                "command while the ambient variable {} can move the repository or work tree git acts on, so "
-                "git may discard from a repository other than the directories this guard resolved and "
-                "snapshots; denied rather than run on a possibly unrecoverable discard. Unset {} and "
-                "retry, or commit or stash your work first. {}".format(kind, g_move, g_move, _DISCARD_ALTS),
-                "AIQT guardrail: denied a compound/redirected git discard under an ambient GIT_* repository "
-                "redirect (rule prsunc); unset it, or commit or stash first.")
+                "command while the ambient variable {} is set, which {}, so this guard cannot show that the "
+                "directories it resolved and snapshots hold what git would discard; denied rather than run "
+                "on a possibly unrecoverable discard. Unset {} and retry, or commit or stash your work "
+                "first. {}".format(kind, g_move, _ambient_var_claim(g_move), g_move, _DISCARD_ALTS),
+                "AIQT guardrail: denied a compound/redirected git discard under an ambient GIT_* variable "
+                "(rule prsunc); unset it, or commit or stash first.")
         np_verb = next(iter(sorted(walk["subs"])), "discard")
         # Preserve the stash of every RESOLVED stash drop/clear target repo first (fail closed on a repo
         # whose stash cannot be preserved), so a resolved stash removal never notes a recovery that omits
@@ -16226,10 +16257,10 @@ def git_discard(data):
         # session directory read here stays a floor, snapshotted as well (when not provably clean) whenever it
         # lies in another repository; a failed snapshot there DENIES unless the repository git resolved was
         # probed and is provably clean or was snapshotted successfully. A -c or other global option with no
-        # -C keeps the session-cwd snapshot. Under an ambient GIT_* variable that can move the repository or
-        # work tree (_ambient_repo_moving_var, unreadable from the command) a destructive form DENIES below,
-        # as the compound path does; any other non-cosmetic ambient GIT_* variable keeps the disclosed
-        # best-effort session-cwd snapshot.
+        # -C keeps the session-cwd snapshot. Under an ambient GIT_* variable that names the git directory, work
+        # tree, index, common directory or object store (_ambient_repo_moving_var, unreadable from the
+        # command) a destructive form DENIES below; any other non-cosmetic ambient GIT_* variable keeps the
+        # disclosed best-effort session-cwd snapshot.
         # resolve the REPO git's index/ref/stash op acts on via
         # _segment_repo_dir (-C/ambient, --work-tree treated as worktree-only), NOT _segment_redirect_worktree
         # (which returned the --work-tree VALUE and so landed the snapshot/stash/probe on the wrong repo). A
@@ -16279,18 +16310,20 @@ def git_discard(data):
             if plan[0] == "deny":
                 return _redirect_deny(kind or "a git work-losing verb", plan[1], plan[2], sub, alts)
             redirect_base = plan[1]
-        # A destructive form under an ambient variable that can move the repository or work tree may discard
-        # from a repository other than the session directory, which is the only base this branch could
-        # snapshot for it, so it denies before any snapshot, as the compound path does (a command-local path
-        # redirect beside it was denied just above, with its own reason).
+        # A destructive form under an ambient variable that names the git directory, work tree, index,
+        # common directory or object store (_REPO_MOVING_GIT_VARS) may discard from a target other than the
+        # session directory, which is the only base this branch could snapshot for it, so it denies before
+        # any snapshot (a command-local path redirect beside it was denied just above, with its own reason).
+        # Any other non-cosmetic ambient GIT_* variable (configuration-channel, discovery, GIT_NAMESPACE,
+        # GIT_TRACE*, or an unknown one) keeps the disclosed snapshot of the session directory below.
         p_move = _ambient_repo_moving_var() if ambient_override else None
         if destructive and p_move is not None:
             return _deny(
-                "AIQT rule prsunc (preserve-uncommitted-work): {} runs while the ambient variable {} can move "
-                "the repository or work tree git acts on, so git may discard from a repository other than the "
-                "session directory this guard could snapshot; denied rather than run on a possibly "
-                "unrecoverable discard. Unset {} and retry, or commit or stash your work first. {}"
-                .format(kind or "a git work-losing verb", p_move, p_move, alts),
+                "AIQT rule prsunc (preserve-uncommitted-work): {} runs while the ambient variable {} is set, "
+                "which {}, so git may discard from a target other than the session directory this guard "
+                "could snapshot; denied rather than run on a possibly unrecoverable discard. Unset {} and "
+                "retry, or commit or stash your work first. {}"
+                .format(kind or "a git work-losing verb", p_move, _REPO_MOVING_GIT_VARS[p_move], p_move, alts),
                 "AIQT guardrail: denied a git discard under an ambient GIT_* repository redirect (rule "
                 "prsunc); unset it, or commit or stash first.")
         # The two denies below decided these redirects before git resolved them, and they still DENY when
