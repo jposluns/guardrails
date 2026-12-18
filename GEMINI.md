@@ -305,7 +305,7 @@ The same discipline applies before independent verification is dispatched over a
 
 For example, build a non-root commit's review copy from a snapshot bound to the authoritative task revision, diff the commit against its first parent, not a moving main branch, and keep the reviewer's context files from that snapshot, not only selected changed files.
 
-This reconciliation answers only what the declaration and the repository can answer. It does not catch a declaration whose author omitted a path the change semantically needs (the under-scoped-declaration residual: a planned-but-uncommitted path, absent from both the commit and the declaration, leaves the equality check no divergence to surface), an undeclared context file, a submodule whose working tree diverges behind a clean gitlink, content a checkout filter materializes differently from the committed bytes, a merge reviewed by a combined or non-first-parent diff, which can present a different path set than intended, earlier series commits outside the pinned commit's first-parent diff, or a later commit that supersedes the reviewed revision; and a review of an older revision is sound only when the verifier reads a checkout or snapshot bound to it. Base derivation reads the raw parent headers with replacement-ref and graft resolution disabled, and in a shallow or partial clone lacking a needed parent object the reconciliation is a cannot-evaluate, not a review against a wrong or empty base. These bounds are disclosed here, not implied covered.
+This reconciliation answers only what the declaration and the repository can answer. It does not catch a declaration whose author omitted a path the change semantically needs (the under-scoped-declaration residual: a planned-but-uncommitted path, absent from both the commit and the declaration, leaves the equality check no divergence to surface), an undeclared context file, a submodule whose working tree diverges behind a clean gitlink, content a checkout filter materializes differently from the committed bytes, a merge reviewed by a combined or non-first-parent diff, which can present a different path set than intended, earlier series commits outside the pinned commit's first-parent diff, or a later commit that supersedes the reviewed revision; and a review of an older revision is sound only when the verifier reads a checkout or snapshot bound to it. These bounds are disclosed here, not implied covered.
 
 ## Anything wrong is fixed first
 
@@ -571,10 +571,8 @@ ways and recorded; no check the change must pass is relaxed.
 ## A launched task stays observable
 
 A unit of work whose result or completion the caller depends on is launched so its outcome stays observable,
-never discarded at the moment it starts. A task started and abandoned, a background process whose completion
-is neither collected nor monitored, an asynchronous result neither awaited nor otherwise observed, or a queued
-job whose outcome no one reads, hides any failure it carries and leaves a later claim that it finished
-ungrounded. Such work is launched through a mechanism that tracks it to completion and surfaces both its
+never discarded at the moment it starts.
+Such work is launched through a mechanism that tracks it to completion and surfaces both its
 result and its failures; a launch that drops the completion signal is not a safe way to start work the caller
 relies on. Where neither its result nor its completion is genuinely needed, running the task without tracking
 it is a deliberate, recorded choice, not the default.
@@ -1140,6 +1138,12 @@ verbatim, with the options that were offered. Any reading drawn from that verbat
 labelled as interpretation; a brief or review that cites the ruling as evidence quotes the verbatim record and
 may discuss a labelled interpretation; and a verbatim record alone does not make a ruling count, since the
 decision-classification rule's test of the store it is recorded in still applies.
+
+When a recorded ruling is amended, corrected, withdrawn or superseded in a way that alters what a consumer of
+it acts on, any result such a consumer produced under the earlier ruling, finished or not, that was not
+relied on before then is relied on only if checked and found consistent with the change; and whoever directs
+each such unfinished consumer that can receive the change, such as a delegate whose brief carried the ruling,
+passes the change to that consumer, stops it or discards its result before that result is relied on.
 
 ## Close each session on green
 
