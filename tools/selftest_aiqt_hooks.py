@@ -229,6 +229,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tokenize
 import types
 from pathlib import Path
 
@@ -1275,7 +1276,8 @@ def _duplicate_label_failures(source_path=None):
     call's label only as that case's own judgement, written within 12 lines after the call (the run-then-
     judge pattern); anywhere else it is a second case under the same name. A failure-only label (one no
     case call opens) must open exactly one failures.append message. Labels built at run time (with a {}
-    placeholder) are outside this static check."""
+    placeholder) are outside this static check. Called with no source_path, it also carries the static
+    (part-list-order) row (see _part_list_order_failures), which reads this file's own source."""
     path = Path(source_path or __file__)
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     case_calls = collections.defaultdict(list)
@@ -1309,6 +1311,8 @@ def _duplicate_label_failures(source_path=None):
         if len(lines) > 1:
             out.append("(label-unique-{}) the failure-only label ({}) opens {} failure messages, at lines {}"
                        .format(label, label, len(lines), ", ".join(str(n) for n in sorted(lines))))
+    if source_path is None:
+        out.extend(_part_list_order_failures())
     return out
 
 
@@ -24480,6 +24484,256 @@ def _skill_copy_notice_failures():
     return out
 
 
+# Part labels of _main_isolated in source order, each with its part 1 to PART_COUNT; no block is guarded yet.
+PART_COUNT = 5
+PART_BLOCKS = [
+    ("battery-head", 2),
+    ("battery-gate-weakening", 3),
+    ("battery-gensrc", 4),
+    ("tail-calls-head", 5),
+    ("deadline-posture", 1),
+    ("tail-calls-rest", 5),
+    ("write-scope-guard", 5),
+    ("decision-sweep", 5),
+    ("static-rows-head", 5),
+    ("static-rows-tail", 5),
+]
+# The part of each label above, in the same order, a second copy. The row first refuses a part not of type int in
+# either table (a bool or a float included) and a PART_COUNT not of type int, and then stops, so no part is compared
+# with ==. Of type int throughout, a change of parts made in PART_BLOCKS alone is seen by this pin; a change of
+# parts alone made here as well passes it, and the row then refuses it only when a part lies outside 1 to
+# PART_COUNT (the range check) or a part from 1 to PART_COUNT is dealt no name (the empty check). PART_COUNT itself
+# is not pinned. A name dealt to a second part is a change of the names too, refused by the repeated-name check.
+_PART_DEALING = (2, 3, 4, 5, 1, 5, 5, 5, 5, 5)
+# The stripped first source line of the statement each label above stands before, in the same order, so a
+# label moved before a statement whose stripped first line differs is seen.
+_PART_LABEL_FIRST_LINES = (
+    'expect("(bound-a) non-git command allows", "ls -la {}".format(rp), "allow")',
+    "gwg = aiqt_hooks.gate_weakening",
+    "def _gs_init(name):",
+    "_test_git_stash_ref(failures)",
+    "_test_deadline_posture(failures, tmp)",
+    "_test_cannot_evaluate_paths(failures, tmp)",
+    'def wsdecide(tool, file_path, cwd, extra=None, event="PreToolUse", with_tool=True,',
+    "def _decision_any(handler, data):",
+    "failures.extend(_skill_copy_notice_failures())",
+    "failures.extend(_ask_label_failures())",
+)
+# At most 640 digits each: 640 is the lowest limit sys.set_int_max_str_digits accepts, so int() never refuses them.
+_LIST_PART_RE = re.compile(r"\A([0-9]{1,640})/([0-9]{1,640})\Z")
+_PART_LABEL_RE = re.compile(r"\A# PART-BLOCK: ([a-z0-9]+(?:-[a-z0-9]+)*)\Z")
+_PART_DIRECTIVE_RE = re.compile(r"#\s*PART-BLOCK")
+_LIST_PART_MAIN_BLOCK = ('if sys.argv[1:2] == ["--list-part"]:\n'
+                         "    sys.exit(_list_part_cli(sys.argv[2:]))\n"
+                         'if sys.argv[1:2] and sys.argv[1].startswith("--list-part"):\n'
+                         "    sys.exit(_list_part_cli(sys.argv[1:]))\n"
+                         "sys.exit(main())\n")
+
+
+def _list_part_cli(args):
+    """--list-part K/N: print the label names PART_BLOCKS deals to part K, in source order, one per line, and
+    return 0. It runs no check, builds no fixture and makes no temporary directory. A missing or extra
+    argument or a value not of the form K/N with K and N of 1 to 640 decimal digits each, an N other than
+    PART_COUNT, or a K outside 1 to N prints one cannot-evaluate line naming the value and returns 2, the
+    first before any int conversion. The __main__ block passes the arguments after an
+    exact --list-part, and for another first argument that starts with --list-part (such as --list-part=K/N)
+    that argument and the rest, which it refuses as not of the form K/N."""
+    value = args[0] if len(args) == 1 else " ".join(args)
+    match = _LIST_PART_RE.match(value) if len(args) == 1 else None
+    if match is None:
+        print("SELF-TEST CANNOT EVALUATE: --list-part {!r} is not one value of the form K/N".format(value))
+        return 2
+    k, n = int(match.group(1)), int(match.group(2))
+    if n != PART_COUNT:
+        print("SELF-TEST CANNOT EVALUATE: --list-part {!r}: N must be PART_COUNT, {}".format(value, PART_COUNT))
+        return 2
+    if not 1 <= k <= n:
+        print("SELF-TEST CANNOT EVALUATE: --list-part {!r}: K must be 1 to {}".format(value, n))
+        return 2
+    for name, part in PART_BLOCKS:
+        if part == k:
+            print(name)
+    return 0
+
+
+def _part_label_sites(fn):
+    """The top-level statement boundaries of _main_isolated where a part label may stand, as a list of
+    (low, high, statement, required): a label line L stands before statement when low < L < high. They are
+    the boundaries before the fourth to the next-to-last top-level statement of the battery try (S15; T0004
+    to T4613 today), never before its first three or its last (T4614 today), and before S17 to S38 of the
+    function body, never before S33, the coverage
+    statement, which so ends the block before it and belongs to none. Required: T0004, S17, S31 and S34, the
+    first statement of each group and the statement after S33. None when the shape is not the expected one."""
+    body = fn.body
+    if not (len(body) == 43 and isinstance(body[14], ast.Try) and isinstance(body[32], ast.Expr)
+            and "_note_site_coverage_failures" in ast.dump(body[32]) and isinstance(body[38], ast.Assign)
+            and len(body[14].body) > 4):
+        return None
+    sites = []
+    for group, first, stop, required, skip in ((body[14].body, 3, len(body[14].body) - 1, {3}, ()),
+                                               (body, 16, 38, {16, 30, 33}, (32,))):
+        for index in range(first, stop):
+            if index in skip:
+                continue
+            stmt, prev = group[index], group[index - 1]
+            start = min([stmt.lineno] + [d.lineno for d in getattr(stmt, "decorator_list", [])])
+            sites.append((prev.end_lineno, start, stmt, index in required))
+    return sites
+
+
+def _part_list_order_failures():
+    """(part-list-order) Static, no fixture. Read by tokenize and ast from this file's own source: every
+    comment that begins with "#", optional whitespace and PART-BLOCK must be a "# PART-BLOCK: NAME" label alone
+    on its line, NAME one or more runs of a to z and 0 to 9 joined by single hyphens (_PART_LABEL_RE); a comment
+    that only mentions the word later is not read. When _main_isolated is not one top-level def or
+    _part_label_sites returns None, the row ends with the (part-list-order-shape) line and the checks below it do
+    not run. The labels, in source order, must
+    equal the names of PART_BLOCKS in order, no name twice; each must stand at the indentation of the next
+    statement, at a boundary _part_label_sites permits, one label per boundary, every required boundary
+    labelled. PART_COUNT and each part of PART_BLOCKS and _PART_DEALING must be of type int; when one is not,
+    the row ends with that line and the checks below it do not run. The parts of PART_BLOCKS, in order, must
+    equal _PART_DEALING, each must lie in 1 to PART_COUNT, and each K in 1 to PART_COUNT must be dealt at least
+    one name. Each label must stand before the statement whose stripped first line (the stripped first line of its
+    first decorator when it has decorators) _PART_LABEL_FIRST_LINES names. The
+    __main__ block, the one top-level if whose test has the ast.dump of __name__ == "__main__" (exactly one
+    must), must have no else and a body whose ast.dump equals that of _LIST_PART_MAIN_BLOCK (comments and
+    layout are not compared). In-process, with tempfile.mkdtemp, tempfile.mkstemp, tempfile.TemporaryDirectory and
+    _fixture_tmpdir replaced by one that records and refuses: --list-part K/PART_COUNT for each K prints exactly
+    the names PART_BLOCKS deals to K and returns 0, and seven refused forms (a malformed value, a wrong N, a K of
+    PART_COUNT + 1, a K of 0, no value, an extra argument and the --list-part=K/N spelling) each print one
+    cannot-evaluate line naming the value and return 2; none calls a replaced name."""
+    out = []
+    path = Path(__file__)
+    text = path.read_text(encoding="utf-8")
+    tree = ast.parse(text, filename=str(path))
+    labels = []
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type != tokenize.COMMENT or not _PART_DIRECTIVE_RE.match(tok.string):
+            continue
+        match = _PART_LABEL_RE.match(tok.string.rstrip())
+        if match is None or tok.line.strip() != tok.string.strip():
+            out.append("(part-list-order-form) line {}: {!r} is not a part label alone on its line"
+                       .format(tok.start[0], tok.line.strip()))
+            continue
+        labels.append((match.group(1), tok.start[0], tok.start[1]))
+    fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_main_isolated"]
+    sites = _part_label_sites(fns[0]) if len(fns) == 1 else None
+    if sites is None:
+        return out + ["(part-list-order-shape) _main_isolated is not one top-level def with a body of 43 statements, "
+                      "a try (ast.Try) of more than four statements at S15, an expression statement whose ast.dump "
+                      "contains _note_site_coverage_failures at S33 and a plain assignment (ast.Assign) at S39, so "
+                      "the label boundaries cannot be read"]
+    lines = text.split("\n")
+    used = {}
+    for name, line, col in labels:
+        site = [s for s in sites if s[0] < line < s[1]]
+        if not site:
+            out.append("(part-list-order-boundary) the label {!r} at line {} is not at a permitted top-level statement "
+                       "boundary of _main_isolated".format(name, line))
+            continue
+        low, high, stmt, _required = site[0]
+        if col != stmt.col_offset:
+            out.append("(part-list-order-column) the label {!r} at line {} is at column {}, the statement after it at "
+                       "{}".format(name, line, col, stmt.col_offset))
+        if (low, high) in used:
+            out.append("(part-list-order-shared) the labels {!r} and {!r} stand at the same boundary, before line {}"
+                       .format(used[(low, high)], name, high))
+        used[(low, high)] = name
+    for low, high, stmt, required in sites:
+        if required and (low, high) not in used:
+            out.append("(part-list-order-required) the boundary before line {} must carry a part label".format(high))
+    names = [name for name, _part in PART_BLOCKS]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        out.append("(part-list-order-repeated) PART_BLOCKS names {} more than once".format(", ".join(repeated)))
+    found = [name for name, _line, _col in labels]
+    if found != names:
+        out.append("(part-list-order-names) the part labels in source order are {!r}, PART_BLOCKS names {!r}"
+                   .format(found, names))
+    if type(PART_COUNT) is not int:
+        return out + ["(part-list-order-count) PART_COUNT is {!r} of type {}, not of type int"
+                      .format(PART_COUNT, type(PART_COUNT).__name__)]
+    not_int = [(name, part) for name, part in PART_BLOCKS if type(part) is not int]
+    pin_not_int = [part for part in _PART_DEALING if type(part) is not int]
+    if not_int or pin_not_int:
+        return out + ["(part-list-order-range) PART_BLOCKS deals {!r} of types {} and _PART_DEALING names {!r} of "
+                      "types {}, not of type int".format(not_int, [type(part).__name__ for _name, part in not_int],
+                                                        pin_not_int, [type(part).__name__ for part in pin_not_int])]
+    parts = tuple(part for _name, part in PART_BLOCKS)
+    if parts != _PART_DEALING:
+        out.append("(part-list-order-dealing) PART_BLOCKS deals the parts {!r}, _PART_DEALING names {!r}"
+                   .format(parts, _PART_DEALING))
+    outside = [(name, part) for name, part in PART_BLOCKS if not 1 <= part <= PART_COUNT]
+    if outside:
+        out.append("(part-list-order-range) PART_BLOCKS deals {!r} outside 1 to PART_COUNT, {}"
+                   .format(outside, PART_COUNT))
+    empty = [k for k in range(1, PART_COUNT + 1) if k not in parts]
+    if empty:
+        out.append("(part-list-order-empty) PART_BLOCKS deals no name to part {} of PART_COUNT, {}"
+                   .format(", ".join(str(k) for k in empty), PART_COUNT))
+    firsts = []
+    for name, line, _col in labels:
+        site = [s for s in sites if s[0] < line < s[1]]
+        firsts.append(lines[site[0][1] - 1].strip() if site else None)
+    if tuple(firsts) != _PART_LABEL_FIRST_LINES:
+        out.append("(part-list-order-first) the statements after the part labels begin {!r}, _PART_LABEL_FIRST_LINES "
+                   "names {!r}".format(firsts, list(_PART_LABEL_FIRST_LINES)))
+    want_main = [ast.dump(s) for s in ast.parse(_LIST_PART_MAIN_BLOCK).body]
+    mains = [n for n in tree.body if isinstance(n, ast.If) and ast.dump(n.test) == ast.dump(
+        ast.parse('__name__ == "__main__"', mode="eval").body)]
+    if len(mains) != 1 or mains[0].orelse or [ast.dump(s) for s in mains[0].body] != want_main:
+        out.append("(part-list-order-main) the __main__ block must have no else and a body whose ast.dump equals "
+                   "that of: {!r}".format(_LIST_PART_MAIN_BLOCK))
+    asked = []
+
+    def refuse(*args, **kwargs):
+        asked.append((args, kwargs))
+        raise OSError("part-list-order: a temporary directory was asked for")
+    names_here = globals()
+    saved = (tempfile.mkdtemp, tempfile.mkstemp, tempfile.TemporaryDirectory, names_here["_fixture_tmpdir"])
+    try:
+        tempfile.mkdtemp = tempfile.mkstemp = tempfile.TemporaryDirectory = names_here["_fixture_tmpdir"] = refuse
+        for k in range(1, PART_COUNT + 1):
+            value = "{}/{}".format(k, PART_COUNT)
+            printed = io.StringIO()
+            want = None
+            try:
+                want = "".join("{}\n".format(name) for name, part in PART_BLOCKS if part == k)
+                with contextlib.redirect_stdout(printed):
+                    code = _list_part_cli([value])
+            except Exception as exc:  # an Exception raised building want or listing is a red row, not a crash
+                code = "raised {!r}".format(exc)
+            if code != 0 or printed.getvalue() != want:
+                # want is None only when building it raised, and code then names that raise
+                shown = "the names PART_BLOCKS deals to it, which could not be built," if want is None else repr(want)
+                out.append("(part-list-order-listing) --list-part {} must print {} and exit 0, got exit {} and {!r}"
+                           .format(value, shown, code, printed.getvalue()))
+        for args, why in ((["two/five"], "is not one value of the form K/N"),
+                          (["1/{}".format(PART_COUNT - 1)], "N must be PART_COUNT"),
+                          (["{}/{}".format(PART_COUNT + 1, PART_COUNT)], "K must be 1 to"),
+                          (["0/{}".format(PART_COUNT)], "K must be 1 to"),
+                          ([], "is not one value of the form K/N"),
+                          (["1/{}".format(PART_COUNT), "x"], "is not one value of the form K/N"),
+                          (["--list-part=1/{}".format(PART_COUNT)], "is not one value of the form K/N")):
+            value = " ".join(args)
+            printed = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(printed):
+                    code = _list_part_cli(list(args))
+            except Exception as exc:  # an Exception raised here is a red row, not a crash of the self-test
+                code = "raised {!r}".format(exc)
+            got = printed.getvalue()
+            if (code != 2 or got.count("\n") != 1 or not got.startswith("SELF-TEST CANNOT EVALUATE: ")
+                    or repr(value) not in got or why not in got):
+                out.append("(part-list-order-refusal) --list-part {} must print one cannot-evaluate line naming it ({}) "
+                           "and exit 2, got exit {} and {!r}".format(value, why, code, got))
+    finally:
+        tempfile.mkdtemp, tempfile.mkstemp, tempfile.TemporaryDirectory, names_here["_fixture_tmpdir"] = saved
+    if asked:
+        out.append("(part-list-order-tmpdir) --list-part asked for a temporary directory: {!r}".format(asked))
+    return out
+
+
 def main():
     # The lifecycle applies the git fixture scrub itself after saving the caller's environment; a
     # scrub before it would make it save, and so restore, the already scrubbed values.
@@ -25646,6 +25900,7 @@ def _main_isolated(monitor):
         tracked = repo / "file.txt"
         rp = str(repo)
 
+        # PART-BLOCK: battery-head
         # === boundary: the true fail-open boundary ALLOWS ====================================
         expect("(bound-a) non-git command allows", "ls -la {}".format(rp), "allow")
         # An UNPARSEABLE command (unbalanced quote) is not a free ALLOW: a raw scan finds git AND a lossy
@@ -36485,6 +36740,7 @@ def _main_isolated(monitor):
             failures.append("(pl239-limits-restored) after the protected_line cases the hook commit limits are "
                             "{!r}, not the production {!r}".format(_pl_limits_now, _pl_production_limits))
 
+        # PART-BLOCK: battery-gate-weakening
         # gatdis (EN-5 PR-B): decision-signal battery for the gate-weakening guard.
         # === gate_weakening (gatdis): a git hook bypass + a swallowed or truncated checker ============
         # Purely lexical: no repo fixture and no probe, so no cwd is passed (the handler never reads it).
@@ -43758,6 +44014,7 @@ def _main_isolated(monitor):
             if _cs_any_hit(_pl) != (aiqt_hooks._scan_secret(_pl) is not None):
                 failures.append("(ss-gd121-parity) gate/hook disagree on a GD-121 line")
 
+        # PART-BLOCK: battery-gensrc
         # === gensrc_guard (gensrc): a Write/Edit/MultiEdit onto a REGISTERED generated artefact DENIES =
         # A registry-driven PATH guard: the handler reads the per-repo .aiqt/gensrc.json at decision
         # time and DENIES on a kind=file or kind=tree match. Judged by the STRUCTURED decision, never by
@@ -46802,6 +47059,7 @@ def _main_isolated(monitor):
             failures.append("(pf-modes) FLOOR_FAIL_OPEN_MODES {!r} differs from the fail-open handlers in "
                             "HANDLER_EVENT {!r}".format(aiqt_hooks.FLOOR_FAIL_OPEN_MODES, _pf_want))
 
+        # PART-BLOCK: tail-calls-head
         _test_git_stash_ref(failures)
         _test_malformed_bash_payload(failures)
         _test_nul_bash_command(failures)
@@ -46830,7 +47088,9 @@ def _main_isolated(monitor):
         _test_stdin_locale_decoding(failures, tmp)
         _test_stdin_read_once(failures)
         _test_stop_field_claim_check(failures, tmp)
+        # PART-BLOCK: deadline-posture
         _test_deadline_posture(failures, tmp)
+        # PART-BLOCK: tail-calls-rest
         _test_cannot_evaluate_paths(failures, tmp)
         _test_reset_ancestry(failures, tmp)
         _test_cmtidn_oracle(failures, tmp)
@@ -46843,6 +47103,7 @@ def _main_isolated(monitor):
         _test_wrtmem4_rows(failures, tmp)
         _test_wrtmem5_rows(failures, tmp)
 
+        # PART-BLOCK: write-scope-guard
         # === write_scope_guard (wrtscp, EN-8): confine guarded-tool writes to a per-slice scope =========
         # declaration; hard-deny writes to the frozen floor and to other/nested repos as an un-lowerable
         # floor; inert on absence for slice confinement, fail-closed on cannot-evaluate once armed. Judged
@@ -47529,6 +47790,7 @@ def _main_isolated(monitor):
                         "{!r}, not the production {!r}".format(
                             _pl_limits_after_battery, _pl_production_limits))
 
+    # PART-BLOCK: decision-sweep
     # === GLOBAL NO-ASK INVARIANT (maintainer directive) =========================================
     # These enforcement hooks must NEVER return permissionDecision "ask": an unattended orchestrator must
     # never stall waiting on a human. This invariant sweeps every PreToolUse guard over a broad battery of
@@ -47778,6 +48040,7 @@ def _main_isolated(monitor):
         if _f18_tmp is not None:
             shutil.rmtree(str(_f18_tmp), ignore_errors=True)
 
+    # PART-BLOCK: static-rows-head
     # (note-shape) every note is built inside the declared constructor set, (an-coverage) every
     # `return <constructor>(...)` site in the hook source ran at least once above, and
     # (label-unique) no case label names two cases, and (stop-field-claim) a bounded regression check:
@@ -47786,6 +48049,7 @@ def _main_isolated(monitor):
     failures.extend(_skill_copy_notice_failures())
     failures.extend(_note_constructor_shape_failures())
     failures.extend(_note_site_coverage_failures(monitor))
+    # PART-BLOCK: static-rows-tail
     failures.extend(_ask_label_failures())
     failures.extend(_duplicate_label_failures())
     failures.extend(_stop_field_claim_failures())
@@ -47933,4 +48197,8 @@ def _main_isolated(monitor):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--list-part"]:
+        sys.exit(_list_part_cli(sys.argv[2:]))
+    if sys.argv[1:2] and sys.argv[1].startswith("--list-part"):
+        sys.exit(_list_part_cli(sys.argv[1:]))
     sys.exit(main())
