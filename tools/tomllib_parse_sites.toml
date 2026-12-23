@@ -1390,7 +1390,7 @@ reason = "test-code"
 # MemoryError are mapped into it at the parse locus, so no bare parser error escapes
 [[site]]
 path = "tools/gen_skill.py"
-function = "plugin_identity"
+function = "_read_identity_manifest"
 form = "call"
 count = 1
 class = "EXEMPT"

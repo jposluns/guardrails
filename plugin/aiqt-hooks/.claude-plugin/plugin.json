@@ -1,6 +1,6 @@
 {
   "name": "aiqt-hooks",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus.",
   "author": {
     "name": "Jeff Posluns",

@@ -17,6 +17,8 @@ guard passes does it import the rest of the stdlib and the sibling generator who
 SCANNED SURFACES (the declared set, resolved from the repo root):
   - the generated plugin hook config plugin/aiqt-hooks/hooks/hooks.json (required; the scan
     path is taken from gen_hooks so it tracks the generator),
+  - the skill plugin's core carrier hook config plugin/aiqt/hooks/hooks.json (scanned when present, a
+    dangling symlink included; gen_hooks --check is what requires it in the authoring tree),
   - tools/run_all_checks.sh (required),
   - every *.yml/*.yaml candidate under .github/workflows/ (required directory); only a regular file is
     scanned, and a candidate that is anything else (a symlink of any kind, never followed; a directory;
@@ -420,6 +422,9 @@ except Exception:  # noqa: BLE001  an import failure is a cannot-evaluate, not a
     os._exit(2)
 
 HOOKS_JSON_REL = gen_hooks.HOOKS_JSON_REL
+# The skill plugin's core carrier hook config, scanned when present: gen_hooks renders it in the authoring tree
+# only, and gen_hooks --check, not this gate, is what fails when it is missing there.
+SKILL_HOOKS_JSON_REL = gen_hooks.SKILL_HOOKS_JSON_REL
 RUN_ALL_REL = "tools/run_all_checks.sh"
 WORKFLOWS_REL = ".github/workflows"
 OPTIONAL_SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
@@ -2555,6 +2560,8 @@ def scan(root):
     errors, failures = [], []
     hook_launches = []
     _scan_json_file(root, HOOKS_JSON_REL, errors, failures, hook_launches)
+    if _present(root / SKILL_HOOKS_JSON_REL):
+        _scan_json_file(root, SKILL_HOOKS_JSON_REL, errors, failures, hook_launches)
     _scan_shell_file(root, RUN_ALL_REL, errors, failures)
     _scan_workflows(root, errors, failures)
     _scan_pysource_isolation(root, errors, failures)
@@ -3026,6 +3033,20 @@ def self_test_main():
         # 3. A bare python3 launcher in hooks.json fails (exit 1).
         if run_quiet(_build(tmp / "bare", hooks_args=(SCRIPT, "h_one"))) != 1:
             failures.append("a bare python3 launcher in hooks.json expected exit 1")
+
+        # 3b. The skill plugin's core carrier hooks.json is scanned when present: a bare python3 launcher there
+        #     fails (exit 1); the same file with -I first passes (exit 0).
+        core_script = "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/aiqt_core.py"
+        for label, args, want in (("bare", (core_script, "session", "0" * 64), 1),
+                                  ("isolated", ("-I", core_script, "session", "0" * 64), 0)):
+            core_tree = _build(tmp / ("skill-core-" + label))
+            (core_tree / SKILL_HOOKS_JSON_REL).parent.mkdir(parents=True)
+            (core_tree / SKILL_HOOKS_JSON_REL).write_text(_hooks_json(list(args)), encoding="utf-8")
+            stub = core_tree / _resolve_hook_script(SKILL_HOOKS_JSON_REL, core_script)[0]
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text(_HOOK_STUB_TEXT, encoding="utf-8")
+            if run_quiet(core_tree) != want:
+                failures.append("3b: a {} launcher in {} expected exit {}".format(label, SKILL_HOOKS_JSON_REL, want))
 
         # 4. The -I, -PEs, and -P -E -s forms each pass.
         for label, args in (("dash-I", ("-I", SCRIPT, "h_one")),

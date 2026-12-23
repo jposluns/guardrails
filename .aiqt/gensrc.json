@@ -371,6 +371,37 @@
       "target": "plugin/aiqt/NOTICE"
     },
     {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        ".aiqt/core/skill/skill-source.md",
+        ".aiqt/core/rules/",
+        ".aiqt/core/hooks/manifest.toml"
+      ],
+      "target": "plugin/aiqt/hooks/core/aiqt-core.md"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        ".aiqt/core/skill/skill-source.md",
+        ".aiqt/core/rules/",
+        ".aiqt/core/hooks/manifest.toml"
+      ],
+      "target": "plugin/aiqt/hooks/hooks.json"
+    },
+    {
+      "kind": "file",
+      "regenerate": "python3 tools/gen_hooks.py",
+      "scope": "authoring",
+      "sources": [
+        ".aiqt/core/hooks/scripts/aiqt_core.py"
+      ],
+      "target": "plugin/aiqt/hooks/scripts/aiqt_core.py"
+    },
+    {
       "kind": "tree",
       "regenerate": "python3 tools/gen_skill.py",
       "sources": [

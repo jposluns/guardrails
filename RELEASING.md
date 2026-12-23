@@ -261,7 +261,7 @@ within the windows above.
    "VERSION N-dev is a development version and there is no [unreleased] table").
 
    Version bump checklist. The skill and the two plugins are versioned independently before the 1.1.1
-   pack release (skill 1.0.6 under pack release 1.0.5, and both plugins at 0.7.1 on main before the 1.1.1
+   pack release (skill 1.0.6 under pack release 1.0.5, and both plugins at 0.8.0 on main before the 1.1.1
    cut); from the 1.1.1 pack release on,
    the skill version and both plugin versions equal the pack version, so this checklist runs with each
    release cut, in this order:
@@ -271,7 +271,8 @@ within the windows above.
         plugin's version and of both marketplace entry versions: `gen_hooks.py` renders all of them from it.
      2. Make the skill bump below (spots b to e, then `gen_skill.py` and the zip index changes).
      3. Run `python3 tools/gen_hooks.py`. It writes `plugin/aiqt-hooks/.claude-plugin/plugin.json`,
-        `plugin/aiqt/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`.
+        `plugin/aiqt/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
+        `plugin/aiqt/hooks/core/aiqt-core.md` and `plugin/aiqt/hooks/hooks.json`.
      4. Continue with the install pages, the hand-written condensations and the generator sweep below.
 
    `gen_skill.build_outputs` enforces the skill rule: once `VERSION` is at or above
@@ -279,8 +280,10 @@ within the windows above.
    closed (exit 2). The hooks plugin follows the same rule from the same release: `gen_hooks.py` fails
    closed (exit 2) when the `[plugin]` `version` in `.aiqt/core/hooks/manifest.toml` differs from `VERSION`,
    so the release cut also sets that value to the pack version and regenerates
-   `plugin/aiqt-hooks/.claude-plugin/plugin.json`, `plugin/aiqt/.claude-plugin/plugin.json` and
-   `.claude-plugin/marketplace.json` (all three carry that one version) with `python3 tools/gen_hooks.py`.
+   `plugin/aiqt-hooks/.claude-plugin/plugin.json`, `plugin/aiqt/.claude-plugin/plugin.json`,
+   `.claude-plugin/marketplace.json` and `plugin/aiqt/hooks/core/aiqt-core.md` (all four carry that one
+   version) and `plugin/aiqt/hooks/hooks.json` (it carries the sha256 of `aiqt-core.md`) with
+   `python3 tools/gen_hooks.py`.
    `gen_hooks.py` also judges what it renders, in both modes: from 1.1.1 on it refuses (exit 2, nothing
    written) a skill plugin `plugin.json` version or a marketplace entry version that differs from `VERSION`,
    and in every tree state a marketplace entry version that differs from the `plugin.json` its source names. The root
