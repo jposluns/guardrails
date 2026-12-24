@@ -463,6 +463,26 @@ REQUIRED_SECTIONS = ("meta", "description", "instructions-preamble", "body-aiqt"
                      "security-intro", "security-unconditional", "security-conditional",
                      "security-capability-note")
 REQUIRED_META = ("name", "version", "license", "date", "apex-id")
+# The always-on core carrier of the aiqt plugin (tools/gen_hooks.py core_carrier_files writes it to
+# plugin/aiqt/hooks/core/aiqt-core.md). Its one source is this optional section of skill-source.md: the
+# corpus-ids, one per line, whose skill paragraphs it carries. Every paragraph is taken from the same resolve()
+# data as SKILL.md and appears there verbatim (core_problems), in SKILL.md's order. The section is optional
+# here, so a skill source without it renders the skill as before; tools/gen_hooks.py requires it (core_text)
+# wherever it renders the carrier. The text as injected (this render plus the script's end line, CORE_END_CHARS
+# long) is at most CORE_MAX_CHARS characters, inside the platform's 10,000-character cap on one hook output; a
+# longer render is a ValueError (exit 2), never split. The size leg renders with CORE_VERSION_PROBE, a version
+# longer than any real one, so the check is conservative.
+CORE_SECTION = "core-carrier"
+CORE_MAX_CHARS = 8000
+CORE_END_FORMAT = "AIQT-CORE-END 1/1 sha256:{}"
+CORE_END_CHARS = len(CORE_END_FORMAT.format("0" * 64))
+CORE_VERSION_PROBE = "999.999.999"
+CORE_FOOTER = "End of the AIQT Guardrails core."
+CORE_HEADER = ("AIQT Guardrails core, version {version}. A start hook of the AIQT Guardrails plugin aiqt, which "
+               "is enabled in this session, added this text. The paragraphs below are a fixed excerpt of the aiqt "
+               "skill the plugin ships, not the whole standard. Corpus-ids: {ids}. Where a project rule file with "
+               "the same corpus-id exists (as under .claude/rules/), it holds the full text of that rule.")
+_CORE_ID = re.compile(r"[a-z0-9]{6,}")
 
 
 def _split_sections(text):
@@ -566,7 +586,25 @@ def parse_source_text(text):
         "conduct_conditional": _parse_entries(sections["conduct-conditional"], "conduct-conditional"),
         "unconditional": _parse_entries(sections["security-unconditional"], "security-unconditional"),
         "conditional": _parse_entries(sections["security-conditional"], "security-conditional"),
+        "core_ids": _parse_core_ids(sections[CORE_SECTION]) if CORE_SECTION in sections else None,
     }
+
+
+def _parse_core_ids(block):
+    """The corpus-ids of the core-carrier section, one per non-blank line, in source order. A line that is not
+    one id, a duplicate and an empty section are each a ValueError (exit 2)."""
+    ids = []
+    for line in block.splitlines():
+        if not line.strip():
+            continue
+        if not _CORE_ID.fullmatch(line):
+            raise ValueError("bad {} line {!r} in skill source".format(CORE_SECTION, line))
+        if line in ids:
+            raise ValueError("{} names '{}' more than once".format(CORE_SECTION, line))
+        ids.append(line)
+    if not ids:
+        raise ValueError("the {} section names no corpus-id".format(CORE_SECTION))
+    return ids
 
 
 def _rule_body(path):
@@ -618,12 +656,16 @@ def resolve(source, corpus):
                                  "accept that facet".format(_cid, _facet or "none", group))
         # Deterministic facet order (per the passed facet_order), then slug, matching gen_agents.
         out.sort(key=lambda e: (facet_order[e[2]], e[3]))
-        return [text for _cid, text, _f, _s in out]
+        return [(cid, text) for cid, text, _f, _s in out]
 
-    conduct_uncond_texts = resolve_group(source["conduct_unconditional"], "conduct-unconditional", AIQT_FACET_ORDER)
-    conduct_cond_texts = resolve_group(source["conduct_conditional"], "conduct-conditional", AIQT_FACET_ORDER)
-    uncond_texts = resolve_group(source["unconditional"], "unconditional", CIA_FACET_ORDER)
-    cond_texts = resolve_group(source["conditional"], "conditional", CIA_FACET_ORDER)
+    conduct_uncond = resolve_group(source["conduct_unconditional"], "conduct-unconditional", AIQT_FACET_ORDER)
+    conduct_cond = resolve_group(source["conduct_conditional"], "conduct-conditional", AIQT_FACET_ORDER)
+    uncond = resolve_group(source["unconditional"], "unconditional", CIA_FACET_ORDER)
+    cond = resolve_group(source["conditional"], "conditional", CIA_FACET_ORDER)
+    conduct_uncond_texts = [t for _c, t in conduct_uncond]
+    conduct_cond_texts = [t for _c, t in conduct_cond]
+    uncond_texts = [t for _c, t in uncond]
+    cond_texts = [t for _c, t in cond]
 
     digest = hashlib.sha256()
     for cid in sorted(included):
@@ -644,6 +686,10 @@ def resolve(source, corpus):
         "cond_texts": cond_texts,
         "included_ids": sorted(included),
         "corpus_hash": "sha256:" + digest.hexdigest(),
+        # The (corpus-id, paragraph) pairs in SKILL.md order, and the core-carrier selection (None when the
+        # source has no such section): render_core's inputs.
+        "rendered_entries": conduct_uncond + conduct_cond + uncond + cond,
+        "core_ids": source.get("core_ids"),
     }
 
 
@@ -709,6 +755,58 @@ def render_skill(data):
         "---\n\n" + data["attribution"],
     ]
     return "\n\n".join(blocks) + "\n"
+
+
+def render_core(data, version):
+    """The core carrier text (the file plugin/aiqt/hooks/core/aiqt-core.md): CORE_HEADER with the version and the
+    corpus-ids, the skill's body-aiqt and body-rules, then the paragraph of each core-carrier id in SKILL.md's
+    order, then CORE_FOOTER, paragraphs joined by one blank line, ending in one newline. The hook script adds the
+    end line. A source without the core-carrier section, an id with no skill paragraph, and a text that with its
+    end line is over CORE_MAX_CHARS characters are each a ValueError (exit 2)."""
+    wanted = data.get("core_ids")
+    if not wanted:
+        raise ValueError("the skill source has no {} section, which the core carrier needs".format(CORE_SECTION))
+    known = [cid for cid, _t in data["rendered_entries"]]
+    for cid in wanted:
+        if cid not in known:
+            raise ValueError("{} names '{}', which has no paragraph in the skill".format(CORE_SECTION, cid))
+    chosen = [(cid, text) for cid, text in data["rendered_entries"] if cid in set(wanted)]
+    ids = ", ".join([data["meta"]["apex-id"]] + [cid for cid, _t in chosen])
+    paras = [data["body_aiqt"], data["body_rules"]] + [text for _c, text in chosen]
+    text = (CORE_HEADER.format(version=version, ids=ids) + "\n\n" + "\n\n".join(paras)
+            + "\n\n" + CORE_FOOTER + "\n")
+    if len(text) + CORE_END_CHARS > CORE_MAX_CHARS:
+        raise ValueError("the core carrier is {} characters with its end line, over {}".format(
+            len(text) + CORE_END_CHARS, CORE_MAX_CHARS))
+    return text
+
+
+def core_problems(data, skill_md):
+    """Each paragraph of render_core(data, CORE_VERSION_PROBE), the header (first) and the footer (last) left out
+    by position, that is not a verbatim substring of skill_md, the rendered SKILL.md (empty when all are)."""
+    pieces = render_core(data, CORE_VERSION_PROBE).rstrip("\n").split("\n\n")
+    return [p for p in pieces[1:-1] if p not in skill_md]
+
+
+def core_text(root, version):
+    """The core carrier text for the tree at root, rendered with version (tools/gen_hooks.py passes the [plugin]
+    version): the corpus and skill source read as build_outputs reads them, the same resolve() data as SKILL.md,
+    and the verbatim leg (core_problems) against SKILL.md rendered from that data. Raises ValueError or OSError,
+    which the caller maps to exit 2."""
+    root_fd = _open_root(root)
+    try:
+        corpus = load_corpus(root.joinpath(*CORPUS_PARTS))
+        data = resolve(parse_source_text(_read_input(root_fd, root, SKILL_SRC_PARTS)), corpus)
+        name, homepage = plugin_identity(root, root_fd)
+    finally:
+        os.close(root_fd)
+    data["identity_name"] = name
+    data["identity_homepage"] = homepage
+    data["attribution"] = attribution_string(name)
+    missing = core_problems(data, render_skill(data))
+    if missing:
+        raise ValueError("core carrier paragraph not in SKILL.md: {!r}".format(missing[0][:80]))
+    return render_core(data, version)
 
 
 # The version-numbered skill zip's name prefix, one spelling for every skill version: aiqt-skill-<version>.zip,
@@ -1328,21 +1426,14 @@ def render_provenance(data):
     return "\n".join(lines) + "\n"
 
 
-def plugin_identity(root, root_fd=None):
-    """Read the operator NAME and HOMEPAGE from the [plugin] table of the canonical identity manifest, so
-    neither is ever a literal in a scanned source file. Returns (name, homepage). The manifest is read
-    through the descriptor-anchored reader from root_fd (opened here when None), so a link or FIFO at it is
-    refused. An absent, unparseable, name-less, or homepage-less manifest is fail-closed (OSError/ValueError,
-    which build_outputs surfaces as exit 2)."""
-    if root_fd is None:
-        own_fd = _open_root(root)
-        try:
-            return plugin_identity(root, own_fd)
-        finally:
-            os.close(own_fd)
+def _read_identity_manifest(root, root_fd):
+    """The canonical identity manifest (IDENTITY_MANIFEST_PARTS) parsed as TOML, read through the
+    descriptor-anchored reader (_read_input) from root_fd, so a link or FIFO at it is refused. The one reader
+    plugin_identity and renders_skill_plugin share. Raises OSError or ValueError, which build_outputs surfaces
+    as exit 2: a parser overflow (RecursionError) or a memory failure (MemoryError) is mapped into ValueError."""
     path = root.joinpath(*IDENTITY_MANIFEST_PARTS)
     try:
-        data = tomllib.loads(_read_input(root_fd, root, IDENTITY_MANIFEST_PARTS))
+        return tomllib.loads(_read_input(root_fd, root, IDENTITY_MANIFEST_PARTS))
     except (ValueError, RecursionError, MemoryError) as exc:
         # A ValueError (a TOMLDecodeError or an over-long integer literal) is already the family
         # build_outputs surfaces as exit 2 and passes unchanged. tomllib raises RecursionError (a RuntimeError)
@@ -1355,6 +1446,21 @@ def plugin_identity(root, root_fd=None):
         if isinstance(exc, MemoryError):
             raise ValueError("{}: out of memory parsing TOML ({})".format(path, exc)) from exc
         raise ValueError("{}: TOML nesting is too deep to parse ({})".format(path, exc)) from exc
+
+
+def plugin_identity(root, root_fd=None):
+    """Read the operator NAME and HOMEPAGE from the [plugin] table of the canonical identity manifest, so
+    neither is ever a literal in a scanned source file. Returns (name, homepage). The manifest is read
+    through the descriptor-anchored reader from root_fd (opened here when None), so a link or FIFO at it is
+    refused. An absent, unparseable, name-less, or homepage-less manifest is fail-closed (OSError/ValueError,
+    which build_outputs surfaces as exit 2)."""
+    if root_fd is None:
+        own_fd = _open_root(root)
+        try:
+            return plugin_identity(root, own_fd)
+        finally:
+            os.close(own_fd)
+    data = _read_identity_manifest(root, root_fd)
     plugin = data.get("plugin") if isinstance(data, dict) else None
     name = plugin.get("author-name") if isinstance(plugin, dict) else None
     homepage = plugin.get("homepage") if isinstance(plugin, dict) else None
@@ -1372,6 +1478,19 @@ def attribution_string(name):
     so the maintainer's name is never a literal in a scanned source file. The exact string must match the
     portability gate's exempt line."""
     return "AIQT Guardrails by {}, {}, Apache License 2.0".format(name, ATTRIBUTION_SOURCE_URL)
+
+
+def renders_skill_plugin(root, root_fd):
+    """True when tools/gen_hooks.py renders the skill plugin, and with it the core carrier, for the tree at root:
+    the authoring tree (gen_hooks.authoring_tree) whose hooks manifest, read through the descriptor-anchored
+    reader from root_fd, has a [skill-plugin] table. build_outputs asks only when the skill source has no
+    core-carrier section. Raises ValueError or OSError (exit 2)."""
+    # Lazy by design, as in _authoring_scope: gen_hooks imports this module at load.
+    import gen_hooks  # noqa: PLC0415
+    if not gen_hooks.authoring_tree(root):
+        return False
+    manifest = _read_identity_manifest(root, root_fd)
+    return isinstance(manifest, dict) and "skill-plugin" in manifest
 
 
 def build_outputs(root, root_fd=None):
@@ -1423,6 +1542,18 @@ def build_outputs(root, root_fd=None):
         "manifest.json": render_manifest(data),
         "provenance.md": render_provenance(data),
     }
+    # The core carrier legs, when the source declares the core-carrier section: the size leg (render_core, a
+    # ValueError over CORE_MAX_CHARS) and the verbatim leg (every carrier paragraph a substring of SKILL.md). Both
+    # run in --check and in a write run; no output of this generator changes.
+    # A source without the section is refused by name where the tree renders the skill plugin, whose core carrier
+    # needs it (renders_skill_plugin); any other tree renders as before.
+    if data["core_ids"] is not None:
+        missing = core_problems(data, reserved_map["SKILL.md"])
+        if missing:
+            raise ValueError("core carrier paragraph not in SKILL.md: {!r}".format(missing[0][:80]))
+    elif renders_skill_plugin(root, root_fd):
+        raise ValueError("{} has no {} section, which the core carrier of the skill plugin needs".format(
+            "/".join(SKILL_SRC_PARTS), CORE_SECTION))
     standalone = [(root.joinpath(*INSTRUCTIONS_PARTS), render_instructions(data))]
     # Both zips are written from the SAME bytes, so the version-numbered copy and the stable "latest" alias
     # are byte-identical by construction; gen_skill --check compares each to disk, so a divergence is caught.
@@ -2874,6 +3005,205 @@ def self_test_main():
         g["RETAINED_DOWNLOADS"], g["PUBLISHED_CURRENT"] = shipped_pins
 
 
+def _core_carrier_failures():
+    """GS-CORE, the core carrier (render_core, core_problems, _parse_core_ids, core_text). GS-CORE-1: an id with no
+    skill paragraph is a ValueError naming it. GS-CORE-2: a duplicate id, a malformed line and an empty section are
+    ValueErrors. GS-CORE-3: a source without the section parses (core_ids None; this repository's source with the
+    section cut out) and render_core refuses it with words saying the section is missing. GS-CORE-4: a text over
+    CORE_MAX_CHARS with its end line is a ValueError naming the cap; the same data without the long paragraph
+    renders; a text exactly at CORE_MAX_CHARS with its end line renders, and one character more is refused naming
+    its size. GS-CORE-5: core_problems is empty when every paragraph is in the skill text and names the one
+    paragraph that is not. GS-CORE-6: both chosen paragraphs are there and follow the skill's order, not the
+    section's. GS-CORE-7: this repository's own carrier (core_text) renders within CORE_MAX_CHARS with its end
+    line, holds every core-carrier id, its version line names the version passed, and between its header and
+    footer it holds exactly body-aiqt, body-rules and each chosen rule's paragraph, one by one, in order. Where
+    this repository's skill source is absent, the parse half of GS-CORE-3 and GS-CORE-7 cannot run, and that is a
+    failure naming both rows and the path. GS-CORE-8: build_outputs refuses a source without the section by name
+    where the tree renders the skill plugin, and still renders it where the tree does not, an adopter tree whose
+    hooks manifest has a [skill-plugin] table included."""
+    failures = []
+    data = {"meta": {"apex-id": "apex01"}, "body_aiqt": "Body aiqt.", "body_rules": "Body rules.",
+            "rendered_entries": [("aaaaaa", "Para A."), ("bbbbbb", "Para B."), ("cccccc", "Para C.")],
+            "core_ids": ["cccccc", "aaaaaa"]}
+    try:
+        render_core(dict(data, core_ids=["zzzzzz"]), "1.0.0")
+        failures.append("GS-CORE-1: an id with no skill paragraph expected a ValueError")
+    except ValueError as exc:
+        if "zzzzzz" not in str(exc) or "has no paragraph in the skill" not in str(exc):
+            failures.append("GS-CORE-1: the refusal must name the id, got {!r}".format(str(exc)))
+    for label, block in (("a duplicate id", "aaaaaa\naaaaaa\n"), ("a malformed line", "aaaaaa extra\n"),
+                         ("an empty section", "\n\n")):
+        try:
+            _parse_core_ids(block)
+            failures.append("GS-CORE-2: {} expected a ValueError".format(label))
+        except ValueError:
+            pass
+    if _parse_core_ids("aaaaaa\n\nbbbbbb\n") != ["aaaaaa", "bbbbbb"]:
+        failures.append("GS-CORE-2: a well-formed section expected ['aaaaaa', 'bbbbbb']")
+    try:
+        render_core(dict(data, core_ids=None), "1.0.0")
+        failures.append("GS-CORE-3: a source without the core-carrier section expected a ValueError")
+    except ValueError as exc:
+        if "has no {} section".format(CORE_SECTION) not in str(exc):
+            failures.append("GS-CORE-3: the refusal must say the source has no {} section, got {!r}".format(
+                CORE_SECTION, str(exc)))
+    except Exception as exc:  # a missing refusal must fail by this row's name, not by a crash
+        failures.append("GS-CORE-3: a source without the core-carrier section expected a ValueError, got {}".format(
+            type(exc).__name__))
+    long_data = dict(data, rendered_entries=data["rendered_entries"] + [("dddddd", "x" * CORE_MAX_CHARS)],
+                     core_ids=["aaaaaa", "dddddd"])
+    try:
+        render_core(long_data, "1.0.0")
+        failures.append("GS-CORE-4: a carrier over {} characters expected a ValueError".format(CORE_MAX_CHARS))
+    except ValueError as exc:
+        if "over {}".format(CORE_MAX_CHARS) not in str(exc):
+            failures.append("GS-CORE-4: the size refusal must name the cap, got {!r}".format(str(exc)))
+    try:
+        text = render_core(data, "1.0.0")
+    except ValueError as exc:
+        failures.append("GS-CORE-4: the well-sized carrier expected to render, got {!r}".format(str(exc)))
+        text = ""
+    # GS-CORE-4 at the edge: exactly CORE_MAX_CHARS with the end line renders; one character more is refused,
+    # naming its size (so the end line's room in the size test is held).
+    small = len(render_core(dict(long_data, rendered_entries=data["rendered_entries"] + [("dddddd", "")]),
+                            "1.0.0"))
+    fill = CORE_MAX_CHARS - CORE_END_CHARS - small
+    for extra, label in ((0, "exactly at the cap"), (1, "one character over the cap")):
+        edge = dict(long_data, rendered_entries=data["rendered_entries"] + [("dddddd", "x" * (fill + extra))])
+        try:
+            got = len(render_core(edge, "1.0.0")) + CORE_END_CHARS
+            if extra:
+                failures.append("GS-CORE-4: a carrier {} expected a ValueError, it rendered {}".format(label, got))
+            elif got != CORE_MAX_CHARS:
+                failures.append("GS-CORE-4: the edge carrier expected {} characters, got {}".format(
+                    CORE_MAX_CHARS, got))
+        except ValueError as exc:
+            if not extra:
+                failures.append("GS-CORE-4: a carrier {} expected to render, got {!r}".format(label, str(exc)))
+            elif "is {} characters".format(CORE_MAX_CHARS + 1) not in str(exc):
+                failures.append("GS-CORE-4: a carrier {} must be refused naming its size {}, got {!r}".format(
+                    label, CORE_MAX_CHARS + 1, str(exc)))
+    skill_md = "Body aiqt.\n\nBody rules.\n\nPara A.\n\nPara B.\n\nPara C.\n"
+    if core_problems(data, skill_md):
+        failures.append("GS-CORE-5: every paragraph in the skill expected no problem, got {!r}".format(
+            core_problems(data, skill_md)))
+    if core_problems(data, skill_md.replace("Para C.", "Para Z.")) != ["Para C."]:
+        failures.append("GS-CORE-5: a paragraph missing from the skill expected ['Para C.'], got {!r}".format(
+            core_problems(data, skill_md.replace("Para C.", "Para Z."))))
+    if ("Corpus-ids: apex01, aaaaaa, cccccc." not in text or "Para A." not in text or "Para C." not in text
+            or text.find("Para A.") > text.find("Para C.")):
+        failures.append("GS-CORE-6: the carrier must hold Para A. and Para C., in the skill's order (apex01, "
+                        "aaaaaa, cccccc)")
+    real = Path(__file__).resolve().parent.parent
+    # An absent skill source fails the real-tree rows by name and path; any other error (an unreadable folder) is
+    # read below and fails GS-CORE-7 by name, never taken for absence as Path.is_file would take it.
+    try:
+        os.lstat(real / Path(*SKILL_SRC_PARTS))
+        src_there = True
+    except FileNotFoundError:
+        src_there = False
+    except OSError:
+        src_there = True
+    if not src_there:
+        failures.append("GS-CORE-3 and GS-CORE-7: the skill source {} is absent, so the parse half of GS-CORE-3 "
+                        "and GS-CORE-7 cannot run".format(real / Path(*SKILL_SRC_PARTS)))
+    if src_there:
+        try:
+            src_text = (real / Path(*SKILL_SRC_PARTS)).read_text(encoding="utf-8")
+            src = parse_source_text(src_text)
+            # GS-CORE-3, the parse half: the real source with its core-carrier section cut out parses, core_ids None.
+            kept, skipping = [], False
+            for line in src_text.splitlines(keepends=True):
+                m = _SECTION.match(line.rstrip("\r\n"))
+                if m:
+                    skipping = m.group(1) == CORE_SECTION
+                if not skipping:
+                    kept.append(line)
+            if src["core_ids"] is None or parse_source_text("".join(kept))["core_ids"] is not None:
+                failures.append("GS-CORE-3: a source without the {} section expected to parse with core_ids "
+                                "None".format(CORE_SECTION))
+            real_text = core_text(real, "1.2.3")
+            # GS-CORE-7, paragraph by paragraph: body-aiqt, body-rules, then each chosen rule's paragraph in the
+            # skill's order, each found after the one before it, and nothing else between header and footer.
+            root_fd = _open_root(real)
+            try:
+                rdata = resolve(parse_source_text(_read_input(root_fd, real, SKILL_SRC_PARTS)),
+                                load_corpus(real.joinpath(*CORPUS_PARTS)))
+            finally:
+                os.close(root_fd)
+            chosen_ids = set(rdata["core_ids"])
+            want = [rdata["body_aiqt"], rdata["body_rules"]] + [t for c, t in rdata["rendered_entries"]
+                                                                  if c in chosen_ids]
+            pos = 0
+            for i, para in enumerate(want):
+                at = real_text.find("\n\n" + para + "\n\n", pos)
+                if at < 0:
+                    failures.append("GS-CORE-7: the real carrier lacks paragraph {} of {} in its place: {!r}".format(
+                        i + 1, len(want), para[:60]))
+                    break
+                pos = at + len(para) + 2
+            if real_text.split("\n\n", 1)[-1] != "\n\n".join(want) + "\n\n" + CORE_FOOTER + "\n":
+                failures.append("GS-CORE-7: the real carrier's paragraphs must be exactly body-aiqt, body-rules "
+                                "and the {} chosen rules, in order".format(len(want) - 2))
+            if len(real_text) + CORE_END_CHARS > CORE_MAX_CHARS:
+                failures.append("GS-CORE-7: the real carrier is {} characters with its end line".format(
+                    len(real_text) + CORE_END_CHARS))
+            if not real_text.startswith("AIQT Guardrails core, version 1.2.3. "):
+                failures.append("GS-CORE-7: the real carrier's first line must name the version passed")
+            missing = [cid for cid in (src["core_ids"] or ["(no core-carrier section)"]) if cid not in real_text]
+            if missing:
+                failures.append("GS-CORE-7: the real carrier lacks the ids {!r}".format(missing))
+        except Exception as exc:  # any failure to render is this row's, by name
+            failures.append("GS-CORE-7: the real carrier expected to render, got {}: {!r}".format(
+                type(exc).__name__, str(exc)))
+    return failures
+
+
+def _core_carrier_build_failures(good_src):
+    """GS-CORE-8: build_outputs on three fixture trees (_write_fixture, each in its own folder of a fresh temporary
+    directory) whose skill source, good_src, has no core-carrier section. With no [skill-plugin] table in the hooks
+    manifest the tree renders; with one appended it is a ValueError naming the skill source and the section; with
+    one appended and the authoring marker removed (an adopter tree, which renders no skill plugin) it renders, so
+    the adopter guard in renders_skill_plugin is held."""
+    import shutil
+    import tempfile
+    marker = "=== {} ===".format(CORE_SECTION)
+    if marker in good_src:
+        return ["GS-CORE-8: the fixture skill source must have no {} section".format(CORE_SECTION)]
+    failures = []
+    table = '\n[skill-plugin]\nname = "selftest-skill"\n'
+    tmp = Path(tempfile.mkdtemp(prefix="aiqt-gen-skill-core8-"))
+    try:
+        for label, tail, adopter in (("a tree with no skill plugin", "", False),
+                                     ("a tree rendering the skill plugin", table, False),
+                                     ("an adopter tree with a [skill-plugin] table", table, True)):
+            root = tmp / ("adopter" if adopter else "plugin" if tail else "plain")
+            _write_fixture(root, good_src)
+            if adopter:
+                (root / ".aiqt" / "authoring.toml").unlink()
+            manifest = root.joinpath(*IDENTITY_MANIFEST_PARTS)
+            manifest.write_text(manifest.read_text(encoding="utf-8") + tail, encoding="utf-8")
+            refuse = bool(tail) and not adopter
+            try:
+                build_outputs(root)
+                if refuse:
+                    failures.append("GS-CORE-8: a source without the {} section in {} expected a ValueError "
+                                    "naming it".format(CORE_SECTION, label))
+            except ValueError as exc:
+                if not refuse:
+                    failures.append("GS-CORE-8: a source without the {} section in {} expected to render, got "
+                                    "{!r}".format(CORE_SECTION, label, str(exc)))
+                elif ("has no {} section".format(CORE_SECTION) not in str(exc)
+                      or "/".join(SKILL_SRC_PARTS) not in str(exc)):
+                    failures.append("GS-CORE-8: the refusal in {} must name {} and the {} section, got {!r}".format(
+                        label, "/".join(SKILL_SRC_PARTS), CORE_SECTION, str(exc)))
+    except Exception as exc:  # a fixture that cannot be built fails this row by name
+        failures.append("GS-CORE-8: stopped by {}: {}".format(type(exc).__name__, exc))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return failures
+
+
 def _self_test_body(shipped_pins):
     import io
     import shutil
@@ -2962,6 +3292,40 @@ def _self_test_body(shipped_pins):
             failures.append("an identity manifest memory failure let a bare MemoryError escape plugin_identity")
         finally:
             tomllib.loads, tomllib.load = real_loads, real_load
+
+        # renders_skill_plugin leg: the same two injections through renders_skill_plugin, which reads the
+        # same manifest through the shared reader (_read_identity_manifest). The fixture has the authoring
+        # marker, so the call reaches the parse; each failure must arrive as the same ValueError.
+        plugin_deep = tmp / "deep-identity-plugin"
+        plugin_deep.joinpath(*IDENTITY_MANIFEST_PARTS[:-1]).mkdir(parents=True)
+        plugin_deep.joinpath(*IDENTITY_MANIFEST_PARTS).write_text("[plugin]\ndeep = 1  # injected-overflow\n",
+                                                                  encoding="utf-8")
+        (plugin_deep / ".aiqt" / "authoring.toml").write_text(_AUTHORING_MARKER_TEXT, encoding="utf-8")
+        for kind, fake, words in (
+                ("parser overflow", overflowing_loads, "TOML nesting is too deep to parse (injected parser overflow)"),
+                ("memory failure", oom_loads, "out of memory parsing TOML (injected memory exhaustion)")):
+            tomllib.loads = fake
+            tomllib.load = lambda fp, fake=fake, **kwargs: fake(fp.read().decode("utf-8"), **kwargs)
+            plugin_fd = None
+            try:
+                plugin_fd = _open_root(plugin_deep)
+                renders_skill_plugin(plugin_deep, plugin_fd)
+                failures.append("an identity manifest {} in renders_skill_plugin must fail closed (ValueError -> "
+                                "exit 2), but nothing was raised".format(kind))
+            except ValueError as exc:
+                if words not in str(exc):
+                    failures.append("an identity manifest {} in renders_skill_plugin failed without its finding "
+                                    "({})".format(kind, exc))
+            except (RecursionError, MemoryError) as exc:
+                failures.append("an identity manifest {} let a bare {} escape renders_skill_plugin".format(
+                    kind, type(exc).__name__))
+            except OSError as exc:
+                failures.append("an identity manifest {} in renders_skill_plugin: the fixture could not be "
+                                "read ({})".format(kind, exc))
+            finally:
+                tomllib.loads, tomllib.load = real_loads, real_load
+                if plugin_fd is not None:
+                    os.close(plugin_fd)
 
         good = tmp / "good"
         good.mkdir()
@@ -4610,6 +4974,8 @@ def _self_test_body(shipped_pins):
     # gen_rules._argv_guard_failures drives main() with run_gen and repo_root stood in for, touching no file.
     from gen_rules import _argv_guard_failures
     failures.extend(_argv_guard_failures(globals(), "gen_skill.py", "run_gen"))
+    failures.extend(_core_carrier_failures())
+    failures.extend(_core_carrier_build_failures(good_src))
 
     if failures:
         print("SELF-TEST FAIL:")

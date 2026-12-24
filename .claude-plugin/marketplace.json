@@ -8,14 +8,14 @@
     {
       "name": "aiqt",
       "source": "./plugin/aiqt",
-      "description": "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules.",
-      "version": "0.7.1"
+      "description": "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules. In Claude Code it also loads a fixed core of these rules as context when a session or subagent starts (not the web-fetch subagent), through one hook script that only reads a file. The core needs python3 to be Python 3.14 or newer; with an older one or none it is not loaded, and what you then see was not tested.",
+      "version": "0.8.0"
     },
     {
       "name": "aiqt-hooks",
       "source": "./plugin/aiqt-hooks",
       "description": "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus.",
-      "version": "0.7.1"
+      "version": "0.8.0"
     }
   ]
 }

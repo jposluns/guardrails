@@ -36,9 +36,9 @@ statically like the declarations) gains the optional key "scope": "authoring". g
 entry only in a tree whose root carries the authoring marker .aiqt/authoring.toml, so an adopter tree holding
 this registry keeps its own .claude/settings.json. An entry on the authoring-scoped roster (tools/gen_hooks.py
 AUTHORING_SCOPED_REL: shipped files gen_hooks generates only in the authoring tree, the LICENSE and NOTICE
-copies) is scoped the same way, so an adopter tree's copies are not treated as generated there either. The
-registry stays version 1: a guard that predates the
-key tolerates it as an unknown key and honours the entry in every tree, as before it.
+copies, the skill plugin manifest, the marketplace file and the three core carrier files) is scoped the same
+way, so an adopter tree's copies are not treated as generated there either. The registry stays version 1: a
+guard that predates the key tolerates it as an unknown key and honours the entry in every tree, as before it.
 
   gen_gensrc.py            regenerate .aiqt/gensrc.json
   gen_gensrc.py --check    fail (exit 1) on drift; exit 2 on a bad declaration or a read/write error
@@ -88,8 +88,9 @@ SELF = "gen_gensrc"  # this module's stem, excluded from discovery (it declares 
 ROSTER_GEN = "gen_hooks.py"
 ROSTER_NAME = "AUTHORING_ONLY_REL"
 # The authoring-SCOPED roster: tools/gen_hooks.py AUTHORING_SCOPED_REL names SHIPPED paths that gen_hooks
-# generates and drift-checks only in the authoring tree (the plugin and .aiqt/ LICENSE and NOTICE copies; in an
-# adopter tree gen_hooks never writes, compares or deletes them). Their registry entries are scoped "authoring"
+# generates and drift-checks only in the authoring tree (the plugin and .aiqt/ LICENSE and NOTICE copies, the
+# skill plugin manifest, the marketplace file and the three core carrier files; in an adopter tree gen_hooks
+# never writes, compares or deletes them). Their registry entries are scoped "authoring"
 # exactly like the never-shipped roster's, so gensrc_guard leaves an adopter tree's copies alone as gen_hooks
 # does. Unlike AUTHORING_ONLY_REL this roster carries NO never-ship duty: gen_manifest.check_authoring_only reads
 # AUTHORING_ONLY_REL alone, so these paths keep their release class, and gen_manifest.cross_check_exclusions
@@ -1124,9 +1125,9 @@ def self_test_main():
         failures.extend(linked_dir_failures(tmp, "aiqt", lambda base: _build_from(
             base, "gen_selftestgood.py", _FAKE_GOOD), run, ".aiqt", REGISTRY_REL))
 
-        # (u) The shipped LICENSE and NOTICE copies, the skill plugin manifest and the marketplace file
-        #     (tools/gen_hooks.py AUTHORING_SCOPED_REL), which gen_hooks generates only in the authoring tree: the
-        #     REAL registry built from this repository scopes each "authoring", and none is on the never-ship
+        # (u) The shipped LICENSE and NOTICE copies, the skill plugin manifest, the marketplace file and the
+        #     three core carrier files (tools/gen_hooks.py AUTHORING_SCOPED_REL), which gen_hooks generates only in
+        #     the authoring tree: the REAL registry built from this repository scopes each "authoring", and none is on the never-ship
         #     AUTHORING_ONLY_REL roster (they ship). An adopter-shaped
         #     tree (this registry and those files, no authoring marker) does not treat any as generated:
         #     gensrc_guard's own registry loader and matcher (the shipped aiqt_hooks.py) find no entry for it, and
@@ -1136,7 +1137,9 @@ def self_test_main():
         real_root = Path(__file__).resolve().parent.parent
         copy_rels = (".aiqt/LICENSE", ".aiqt/NOTICE", "plugin/aiqt-hooks/LICENSE",
                      "plugin/aiqt-hooks/NOTICE", "plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE",
-                     "plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
+                     "plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+                     "plugin/aiqt/hooks/hooks.json", "plugin/aiqt/hooks/scripts/aiqt_core.py",
+                     "plugin/aiqt/hooks/core/aiqt-core.md")
         try:
             real_registry = build_registry(real_root)
             real_scopes = {e["target"]: e.get("scope", "no scope key")
@@ -1279,8 +1282,9 @@ def self_test_main():
           "MemoryError into the byte parse alone) fails closed (exit 2) naming its cause; and a target with a "
           ".working component (an OPF store path) fails closed (exit 2); the AUTHORING_SCOPED_REL roster scopes "
           "its declared entry \"authoring\" and an undeclared, tree-covered or rebound one fails closed (exit 2); "
-          "and the real registry scopes the six shipped LICENSE and NOTICE copies, the skill plugin manifest "
-          "and the marketplace file \"authoring\" (off the never-ship roster), so gensrc_guard's file matcher "
+          "and the real registry scopes the six shipped LICENSE and NOTICE copies, the skill plugin manifest, "
+          "the marketplace file and the three core carrier files \"authoring\" (off the never-ship roster), so "
+          "gensrc_guard's file matcher "
           "treats none as generated in an adopter-shaped tree and matches each in the authoring tree, as do "
           "_gensrc_holds and _gensrc_mentions given each file's own entry; with the full registry in the "
           "adopter-shaped tree, _gensrc_mentions still matches a command naming the .aiqt or hooks plugin "

@@ -440,7 +440,8 @@ def cross_check_exclusions(root, exclusions):
     authoring-only roster (root/tools/gen_hooks.py AUTHORING_ONLY_REL, read with gen_gensrc.read_authoring_roster,
     the reader collect_entries uses): that file is generated and drift-gated in this repository but never
     ships, so excluding it is the point (check_authoring_only binds the rest). An entry scoped "authoring" only
-    through the authoring-scoped roster (AUTHORING_SCOPED_REL: the shipped LICENSE and NOTICE copies) ships, so
+    through the authoring-scoped roster (AUTHORING_SCOPED_REL: the shipped LICENSE and NOTICE copies, the skill
+    plugin manifest, the marketplace file and the three core carrier files) ships, so
     an exclusion of it is refused like any other. A pattern exclusion, any other gensrc target, and every
     portability surface stay refused."""
     import gen_gensrc      # reuse the validated loader, never a second parser (house pattern)
@@ -1496,7 +1497,8 @@ def _self_test_main_isolated():
             (gone / ".aiqt" / "authoring.toml").unlink()
         if gone is None or run_quiet(gone, check=False) != 2:
             failures.append("authoring-only roster: a tracked marker missing on disk expected exit 2")
-        # The authoring-SCOPED roster (AUTHORING_SCOPED_REL, the shipped licence copies) scopes its entries
+        # The authoring-SCOPED roster (AUTHORING_SCOPED_REL, the shipped licence copies, the skill plugin
+        # manifest, the marketplace file and the three core carrier files) scopes its entries
         # "authoring" but carries no never-ship exemption: a fixture rostering local-out.txt there, with that
         # target excluded by an exact literal, exits 2 naming the swallowed target (it exited 0 when the swallow
         # guard exempted every "authoring"-scoped entry); its twin, the same roster with local-out.txt given a

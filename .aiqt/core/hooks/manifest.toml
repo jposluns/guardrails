@@ -11,8 +11,9 @@
 # scripts/ tree beside it are the single edit point, the generated surface is never hand-edited. In the
 # authoring tree it also renders, from the [skill-plugin] and [marketplace] tables below, the skill
 # plugin's manifest (plugin/aiqt/.claude-plugin/plugin.json) and the repository's plugin marketplace
-# (.claude-plugin/marketplace.json); tools/gen_skill.py writes the one rendered SKILL.md into the skill plugin
-# only, and the hooks plugin carries no copy of it.
+# (.claude-plugin/marketplace.json), and, where the tree holds the skill source, the skill plugin's core carrier
+# (the three files under plugin/aiqt/hooks/ that the [skill-plugin] comment below names); tools/gen_skill.py
+# writes the one rendered SKILL.md into the skill plugin only, and the hooks plugin carries no copy of it.
 #
 # Fields per [[hook]]:
 #   id       a stable, unique control identifier (kebab-case slug)
@@ -86,7 +87,7 @@
 
 [plugin]
 name = "aiqt-hooks"
-version = "0.7.1"
+version = "0.8.0"
 description = "Mechanical enforcement of AIQT Guardrails rules for Claude Code, generated from the rule corpus."
 author-name = "Jeff Posluns"
 author-email = "jeff@posluns.ca"
@@ -123,13 +124,16 @@ on-failure-render = false
 # manifest reference documents, a bare name resolving against the declaring plugin's own marketplace (read from
 # the published documentation on 2026-11-28 and 2026-11-29; how the CLI loads it, and how it reports a name it
 # cannot resolve, await the pinned-CLI validation). This table needs the [marketplace] table below, and that
-# table needs this one. The skill plugin carries no hooks: it holds only that manifest, the LICENSE and NOTICE
-# copies and skills/aiqt/SKILL.md (tools/gen_skill.py). A standalone copy of the skill (personal, project or
+# table needs this one. The skill plugin carries one set of hooks, its core carrier (the owner's layout ruling of
+# 2026-12-22; tools/gen_hooks.py core_carrier_files): hooks/hooks.json registering SessionStart and SubagentStart,
+# hooks/scripts/aiqt_core.py, which only reads hooks/core/aiqt-core.md and prints it as context, and that text,
+# drawn from the core-carrier section of the skill source. Beside them it holds only that manifest, the LICENSE
+# and NOTICE copies and skills/aiqt/SKILL.md (tools/gen_skill.py). A standalone copy of the skill (personal, project or
 # organization-synced) still loads beside the plugin's, since no plugin field can disable another skill; the
 # skill-copy-notice control below names such a copy at session start.
 [skill-plugin]
 name = "aiqt"
-description = "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules."
+description = "The AIQT Guardrails chat skill for Claude Code: the apex principle, the four facets and the chat security rules. In Claude Code it also loads a fixed core of these rules as context when a session or subagent starts (not the web-fetch subagent), through one hook script that only reads a file. The core needs python3 to be Python 3.14 or newer; with an older one or none it is not loaded, and what you then see was not tested."
 
 # The plugin marketplace this repository publishes. tools/gen_hooks.py renders it, in the authoring tree
 # only, as .claude-plugin/marketplace.json at the repository root, listing exactly the two plugins above

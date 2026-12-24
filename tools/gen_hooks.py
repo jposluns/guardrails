@@ -15,8 +15,12 @@ This tool renders them into the shipped, NESTED plugin surface under plugin/aiqt
   .aiqt/LICENSE, .aiqt/NOTICE                    the same two copies for the .aiqt/ set
                                                  (all three pairs in the authoring tree only)
   plugin/aiqt/.claude-plugin/plugin.json         the skill plugin's manifest, from the [skill-plugin] table
-                                                 (the authoring tree only; it registers no hooks)
-  .claude-plugin/marketplace.json                the repository's plugin marketplace, from the [marketplace]
+                                                 (the authoring tree only; it carries no hooks key)
+  plugin/aiqt/hooks/hooks.json, scripts/aiqt_core.py, core/aiqt-core.md
+                                                 the skill plugin's core carrier: its only hooks (SessionStart
+                                                 and SubagentStart), the script, and the text from the skill
+                                                 source (the authoring tree only)
+  .claude-plugin/marketplace.json               the repository's plugin marketplace, from the [marketplace]
                                                  table, listing exactly the two plugins (the authoring tree only)
   .claude/settings.json                          this repository's own project hook registration
                                                  (the authoring tree only, never an adopter tree)
@@ -89,6 +93,7 @@ if tuple(sys.version_info[:2]) < (3, 14):
     os._exit(2)
 
 import ast
+import hashlib
 import json
 import math
 import os
@@ -106,6 +111,8 @@ from _standards import dir_chain_or_absent, dir_or_absent, dir_present  # noqa: 
 from gen_rules import load_corpus  # noqa: E402
 # The pack-version alignment rule shared with the chat skill: one first-version constant for both components.
 from gen_skill import PACK_ALIGN_FIRST_VERSION, pack_alignment_problem, resolve_pack_version  # noqa: E402
+# The core carrier text of the skill plugin: rendered by gen_skill from the same resolve() data as SKILL.md.
+from gen_skill import CORE_END_FORMAT, CORE_MAX_CHARS, SKILL_SRC_PARTS, core_text  # noqa: E402
 
 # The nested plugin surface, as repo-root-relative forward-slash paths. hooks/ under the plugin root is
 # the reserved subtree (fully generated, orphan-scanned); .claude-plugin/ is NOT walked, only its
@@ -122,8 +129,10 @@ PLUGIN_JSON_REL = PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
 # aiqt-guardrails; packaging_problems refuses a marketplace named other than the skill plugin). Both are rendered by run() only, and only in the
 # authoring tree when the manifest carries the [skill-plugin] and [marketplace] tables, like the licence copies:
 # build_desired() never carries them, so conformance.py C5 never requires them of an adopter, and an adopter
-# tree never gets, loses or changes one. The skill plugin's manifest registers no hooks (no hooks key, and this
-# generator never writes a hooks/ directory under its root); its skills/ tree is tools/gen_skill.py's. The
+# tree never gets, loses or changes one. The skill plugin's manifest carries no hooks key, and the only hooks the
+# skill plugin registers are its core carrier's (SKILL_CORE_RELS below, the owner's layout ruling of 2026-12-22):
+# this generator writes exactly those three files under its hooks/ directory and refuses any other entry there;
+# its skills/ tree is tools/gen_skill.py's. The
 # marketplace's plugin sources are the plugin roots' paths relative to the repository root, never a branch, tag
 # or commit. This is the relative-source layout; the hosted archive marketplace is a later change. The hooks
 # plugin's dependency on the skill plugin is NOT authoring-only: build_desired() renders it in every tree whose
@@ -137,15 +146,37 @@ PLUGIN_JSON_REL = PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
 SKILL_PLUGIN_ROOT_PARTS = ("plugin", "aiqt")
 SKILL_PLUGIN_ROOT_REL = "/".join(SKILL_PLUGIN_ROOT_PARTS)
 SKILL_PLUGIN_JSON_REL = SKILL_PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
+# The skill plugin's core carrier (the owner's layout ruling of 2026-12-22: the aiqt plugin carries the script
+# that loads the always-on core, and the build check allows only this script and its two files). run() renders
+# the three files in the authoring tree only, when the manifest carries the [skill-plugin] table and the tree
+# holds the skill source (core_carrier_files); build_desired() never carries them, so conformance.py C5 never
+# requires them of an adopter. hooks.json registers SessionStart with NO matcher, so the core is injected at
+# startup, resume, clear, compact and fork (a measured live run found that startup text is gone after a
+# compaction unless the hook fires again there, and that a resumed or forked session keeps its first copy and
+# gets a second: that second copy is accepted), and SubagentStart, whose additionalContext a live run of a test
+# plugin on Claude Code 2.1.355 found in a general-purpose, an Explore and a plugin-defined subagent (other
+# subagent kinds were not measured). Each launcher is python3 -I with the script and its mode and the sha256 of
+# aiqt-core.md, which the script checks before it injects the text. aiqt-hooks emits no core, and it depends on aiqt, so an install
+# of either plugin gets the core once per hook firing. No [[hook]] entry describes it: the carrier is not an
+# enforcement control, has no handler in aiqt_hooks.py, and is not counted on the site.
+CORE_SCRIPT_NAME = "aiqt_core.py"
+CORE_SCRIPT_SRC_PARTS = (".aiqt", "core", "hooks", "scripts", CORE_SCRIPT_NAME)
+SKILL_HOOKS_JSON_REL = SKILL_PLUGIN_ROOT_REL + "/hooks/hooks.json"
+SKILL_CORE_SCRIPT_REL = SKILL_PLUGIN_ROOT_REL + "/hooks/scripts/" + CORE_SCRIPT_NAME
+SKILL_CORE_TEXT_REL = SKILL_PLUGIN_ROOT_REL + "/hooks/core/aiqt-core.md"
+SKILL_CORE_RELS = (SKILL_HOOKS_JSON_REL, SKILL_CORE_SCRIPT_REL, SKILL_CORE_TEXT_REL)
+CORE_EVENTS = (("SessionStart", "session"), ("SubagentStart", "subagent"))
 MARKETPLACE_JSON_REL = ".claude-plugin/marketplace.json"
 SKILL_PLUGIN_KEYS = ("name", "description")
 MARKETPLACE_KEYS = ("name",)
 # The plugin.json key the hooks plugin declares its dependency under, a list of plugin names. The form is
 # documented: the Claude Code plugin manifest reference (Fields, dependencies) and its Plugin dependencies page
 # give "dependencies" as an array whose entries may be bare plugin names, and a bare name resolves against the
-# declaring plugin's own marketplace (read from the published documentation on 2026-11-28). How the CLI
-# actually loads it has not been observed here; the pinned-CLI validation (a later change) is that test. It is
-# one constant so a correction is one edit plus regeneration.
+# declaring plugin's own marketplace (read from the published documentation on 2026-11-28). One live run on
+# Claude Code 2.1.355, with test plugins loaded from folders, saw the CLI read the field: the dependent plugin
+# alone was listed as disabled with a "not installed" error, and with both loaded a session held both. A
+# dependency resolved or installed from a marketplace has not been observed here; the pinned-CLI validation (a
+# later change) is that test. It is one constant so a correction is one edit plus regeneration.
 DEPENDENCIES_KEY = "dependencies"
 SCRIPT_NAME = "aiqt_hooks.py"
 # ${CLAUDE_PLUGIN_ROOT} resolves to the installed plugin dir, so the script path is relative to it
@@ -197,8 +228,8 @@ PACK_VERSION_REL = "VERSION"
 LICENCE_FILES = ("LICENSE", "NOTICE")
 LICENCE_HOMES = (PLUGIN_ROOT_REL, SKILL_PLUGIN_ROOT_REL, ".aiqt")
 # The authoring-SCOPED roster: SHIPPED paths this tool generates and drift-checks ONLY in the authoring tree, the
-# licence copies above (every LICENCE_HOMES x LICENCE_FILES path) plus the skill plugin's manifest and the
-# marketplace file (self-test case 36 pins the equality). Unlike
+# licence copies above (every LICENCE_HOMES x LICENCE_FILES path) plus the skill plugin's manifest, the
+# marketplace file and the three core carrier files (self-test case 36 pins the equality). Unlike
 # AUTHORING_ONLY_REL these ship: they keep their release class, because gen_manifest.check_authoring_only (the
 # never-ship check) reads AUTHORING_ONLY_REL alone, so they are never on that roster. gen_gensrc reads this
 # roster statically (read_authoring_roster with SCOPED_ROSTER_NAME) and scopes their registry entries
@@ -209,7 +240,9 @@ LICENCE_HOMES = (PLUGIN_ROOT_REL, SKILL_PLUGIN_ROOT_REL, ".aiqt")
 # once by one plain top-level assignment.
 AUTHORING_SCOPED_REL = (".aiqt/LICENSE", ".aiqt/NOTICE", "plugin/aiqt-hooks/LICENSE",
                         "plugin/aiqt-hooks/NOTICE", "plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE",
-                        "plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
+                        "plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+                        "plugin/aiqt/hooks/hooks.json", "plugin/aiqt/hooks/scripts/aiqt_core.py",
+                        "plugin/aiqt/hooks/core/aiqt-core.md")
 
 # The event whitelist, in the fixed render order (doc-confirmed event names, 2026-08-17; SessionStart
 # and TeammateIdle re-confirmed against the hooks reference 2026-08-29). PostToolUseFailure, the tool
@@ -332,6 +365,15 @@ GENSRC_OUTPUTS = (
     {"target": ".aiqt/NOTICE", "kind": "file",
      "sources": ("NOTICE",),
      "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": "plugin/aiqt/hooks/hooks.json", "kind": "file",
+     "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/", ".aiqt/core/hooks/manifest.toml"),
+     "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": "plugin/aiqt/hooks/scripts/aiqt_core.py", "kind": "file",
+     "sources": (".aiqt/core/hooks/scripts/aiqt_core.py",),
+     "regenerate": "python3 tools/gen_hooks.py"},
+    {"target": "plugin/aiqt/hooks/core/aiqt-core.md", "kind": "file",
+     "sources": (".aiqt/core/skill/skill-source.md", ".aiqt/core/rules/", ".aiqt/core/hooks/manifest.toml"),
+     "regenerate": "python3 tools/gen_hooks.py"},
 )
 
 
@@ -365,6 +407,18 @@ def _leaf_exists(path):
     if not stat.S_ISREG(st.st_mode):
         raise OSError("{} is not a regular file; a generated target or orphan candidate that is a directory, FIFO, "
                       "socket or device is never read, written or deleted (cannot evaluate)".format(path))
+    return True
+
+
+def _lstat_present(path):
+    """Whether path is there, by os.lstat, never followed: absent (FileNotFoundError) -> False; there, whatever
+    it is -> True; any other error (an unreadable parent, a parent that is not a directory, a loop) -> OSError,
+    which the caller's fail-closed try turns into exit 2, as _exists and _leaf_exists do. os.path.lexists is
+    not used: it answers False for every OSError, so it would read an unreadable parent as absence."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
     return True
 
 
@@ -813,7 +867,8 @@ def render_plugin_json(plugin, depends=()):
 def render_skill_plugin_json(plugin, skill):
     """The skill plugin's plugin.json: the [skill-plugin] name and description, with the [plugin] version,
     author, homepage, repository and license, so both plugins carry one version (check_plugin_version covers
-    both) and the STANDARD_PLUGIN_FIELDS. No hooks key and no dependency: the skill plugin registers no hooks."""
+    both) and the STANDARD_PLUGIN_FIELDS. No hooks key and no dependency: the only hooks the skill plugin registers
+    are its core carrier's, from its default hooks/hooks.json (render_skill_hooks_json)."""
     obj = {"name": skill["name"],
            "version": plugin["version"],
            "description": skill["description"],
@@ -822,6 +877,39 @@ def render_skill_plugin_json(plugin, skill):
            "repository": plugin["repository"],
            "license": plugin["license"]}
     return json.dumps(obj, indent=2) + "\n"
+
+
+def render_skill_hooks_json(core_sha256):
+    """The skill plugin's hooks/hooks.json, the core carrier's registration, deterministic: one entry per
+    CORE_EVENTS event, none with a matcher (so SessionStart fires on every source), each with exactly one
+    launcher in the render_hooks_json form: python3 with "-I" first, the script by its plugin path, the mode and
+    core_sha256, and the default TIMEOUT. No onFailure key: the carrier never blocks."""
+    events = {}
+    for event, mode in CORE_EVENTS:
+        events[event] = [{"hooks": [{"type": "command",
+                                     "command": "python3",
+                                     "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/" + CORE_SCRIPT_NAME,
+                                              mode, core_sha256],
+                                     "timeout": TIMEOUT}]}]
+    obj = {"description": "AIQT Guardrails always-on core of the aiqt plugin: one script that reads "
+                          "hooks/core/aiqt-core.md and prints it as context. Generated by tools/gen_hooks.py; "
+                          "do not hand-edit.",
+           "hooks": events}
+    return json.dumps(obj, indent=2) + "\n"
+
+
+def core_carrier_files(root, plugin):
+    """{rel: text} of the three core carrier files for the tree at root: the text (gen_skill.core_text, with the
+    [plugin] version), the script copied from its source with LF line ends (an empty, blank or absent source
+    fails closed), and hooks.json carrying the text's sha256. Raises ValueError or OSError (exit 2 in run())."""
+    text = core_text(root, plugin["version"])
+    script = root.joinpath(*CORE_SCRIPT_SRC_PARTS).read_text(encoding="utf-8")
+    if not script.strip():
+        raise ValueError("{} is empty or blank".format("/".join(CORE_SCRIPT_SRC_PARTS)))
+    script = script.replace("\r\n", "\n").replace("\r", "\n")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return {SKILL_CORE_TEXT_REL: text, SKILL_CORE_SCRIPT_REL: script,
+            SKILL_HOOKS_JSON_REL: render_skill_hooks_json(digest)}
 
 
 def render_marketplace_json(plugin, skill, market):
@@ -848,7 +936,7 @@ def packaging_problems(desired, skill_name):
     relative to the repository root that resolves to a plugin root whose .claude-plugin/plugin.json this run
     renders, with the entry's name; the hooks plugin's DEPENDENCIES_KEY is exactly [skill_name] and that name
     is a marketplace entry; the skill plugin's plugin.json carries no hooks key and no desired path lies under
-    its hooks/ directory. From the fleet distribution standard of 2026-11-15: the marketplace is named as the
+    its hooks/ directory but the core carrier's (SKILL_CORE_RELS). From the fleet distribution standard of 2026-11-15: the marketplace is named as the
     skill plugin, the project name (section 1; aiqt here), and each of the two plugin manifests carries every
     STANDARD_PLUGIN_FIELDS member as a non-empty value (section 2). A JSON document that does not parse is itself
     a problem."""
@@ -911,12 +999,12 @@ def packaging_problems(desired, skill_name):
         problems.append("{}: not a readable plugin manifest ({!r})".format(SKILL_PLUGIN_JSON_REL, exc))
         skill_doc = {}
     if not isinstance(skill_doc, dict) or "hooks" in skill_doc:
-        problems.append("{}: the skill plugin must register no hooks (no hooks key)".format(SKILL_PLUGIN_JSON_REL))
+        problems.append("{}: the skill plugin's manifest must carry no hooks key".format(SKILL_PLUGIN_JSON_REL))
     hooks_prefix = SKILL_PLUGIN_ROOT_REL + "/hooks/"
     for rel in sorted(desired):
-        if rel.startswith(hooks_prefix):
-            problems.append("{}: the skill plugin must register no hooks, but {} is rendered".format(
-                SKILL_PLUGIN_ROOT_REL, rel))
+        if rel.startswith(hooks_prefix) and rel not in SKILL_CORE_RELS:
+            problems.append("{}: the skill plugin may render only its core carrier ({}), but {} is rendered".format(
+                SKILL_PLUGIN_ROOT_REL, ", ".join(SKILL_CORE_RELS), rel))
     return problems
 
 
@@ -1130,6 +1218,37 @@ def build_desired(root, src_dir):
             PLUGIN_JSON_REL: render_plugin_json(plugin, (skill["name"],) if skill is not None else ())}
 
 
+def skill_hooks_strays(root, skill_hooks_dir, desired):
+    """The sorted repository-relative paths under the skill plugin's hooks/ directory that are not the core
+    carrier as rendered in desired: the directory itself when it is a symlink or not a directory, or when desired
+    holds no carrier file at all (so an existing hooks/ directory, an empty one included, is refused as main
+    refused it); every subdirectory that is a symlink or holds no desired carrier file (an empty one included);
+    every file entry that is not a SKILL_CORE_RELS member in desired, or is not a regular file (a symlink, a
+    FIFO, a socket or a device). Where a carrier is rendered, an empty hooks/ directory, or one that lacks some
+    carrier files, is no stray: run() writes the missing files. It reads names and lstat results only, never a
+    file's contents. An unlistable directory raises OSError (exit 2 in run())."""
+    rel_dir = skill_hooks_dir.relative_to(root).as_posix()
+    if not stat.S_ISDIR(os.lstat(skill_hooks_dir).st_mode):
+        return [rel_dir]
+    carrier = {rel for rel in desired if rel in SKILL_CORE_RELS}
+    strays = [] if carrier else [rel_dir]
+
+    def _raise(exc):
+        raise exc
+    for dirpath, dirnames, filenames in os.walk(skill_hooks_dir, onerror=_raise):
+        for dn in sorted(dirnames):
+            d = Path(dirpath) / dn
+            drel = d.relative_to(root).as_posix()
+            if stat.S_ISLNK(os.lstat(d).st_mode) or not any(rel.startswith(drel + "/") for rel in carrier):
+                strays.append(drel)
+        for fn in sorted(filenames):
+            f = Path(dirpath) / fn
+            rel = f.relative_to(root).as_posix()
+            if rel not in carrier or not stat.S_ISREG(os.lstat(f).st_mode):
+                strays.append(rel)
+    return sorted(strays)
+
+
 def run(root, check, project_ids=PROJECT_HOOK_IDS):
     """Reconcile the generated plugin surface under root; the gen_cursor.py reconcile idiom. With the hooks
     source present AND root the authoring tree (authoring_tree), the repository-local PROJECT_SETTINGS_REL
@@ -1138,7 +1257,9 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
     and it is never pruned: .claude/ is not a reserved subtree. The self-test's synthetic manifests carry
     no project control, so its plugin-surface cases pass project_ids=(). In the authoring tree the licence
     copies (licence_copies) are reconciled too, whatever project_ids holds, compared and written as bytes; in
-    any other tree they are never written, compared or deleted."""
+    any other tree they are never written, compared or deleted. The same holds for the skill plugin's manifest,
+    the marketplace file and the three core carrier files (SKILL_CORE_RELS), each rendered only where the hooks
+    manifest carries its table and, for the carrier, the tree holds the skill source."""
     src_dir = root / ".aiqt" / "core" / "hooks"
     desired = {}
     authoring = False
@@ -1158,7 +1279,8 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
             return 2
         # The authoring test does not depend on the hooks source: with the source directory removed from the
         # authoring tree, the skill plugin manifest and the marketplace file it rendered are still reconciled
-        # below as orphans.
+        # below as orphans: named under --check, and pruned by a write run once the skill plugin's hooks/ folder
+        # is gone (until then that run is refused below, exit 2).
         authoring = authoring_tree(root)
         if dir_present(src_dir, root=root):
             desired = build_desired(root, src_dir)
@@ -1178,6 +1300,12 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
                 plugin, skill, market = load_packaging(src_dir / "manifest.toml")
                 if skill is not None:
                     desired[SKILL_PLUGIN_JSON_REL] = render_skill_plugin_json(plugin, skill)
+                    # The core carrier, where the tree holds the skill source it is drawn from (the authoring
+                    # repository does; a tree without it renders none, and any file under the skill plugin's
+                    # hooks/ is then refused below). gen_skill --check fails closed on an absent skill source.
+                    # _lstat_present: only absence reads as absent; an unreadable parent is exit 2 (case 41j).
+                    if _lstat_present(root.joinpath(*SKILL_SRC_PARTS)):
+                        desired.update(core_carrier_files(root, plugin))
                 if market is not None:
                     desired[MARKETPLACE_JSON_REL] = render_marketplace_json(plugin, skill, market)
                     # The pack version the unified-version checks (version_alignment_problems) compare with,
@@ -1229,7 +1357,7 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
         plugin_json = root / PLUGIN_JSON_REL
         # In the authoring tree the skill plugin manifest and the marketplace file are reconciled (rendered or,
         # once undeclared, pruned as orphans), so their directories are judged too, with the skill plugin's
-        # hooks/ directory, which must be absent (the skill plugin registers no hooks).
+        # hooks/ directory, which may hold only the core carrier files this run renders (SKILL_CORE_RELS).
         authored = ((root / SKILL_PLUGIN_JSON_REL, root / MARKETPLACE_JSON_REL) if authoring else ())
         skill_hooks_dir = root.joinpath(*SKILL_PLUGIN_ROOT_PARTS, "hooks")
         probed = {}
@@ -1240,18 +1368,25 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
             if problem is not None:
                 print(_shown("error: {} {} (cannot evaluate)".format(path, problem)))
                 return 2
-        # A hooks/ directory under the skill plugin root would register hooks from the skill plugin, which the
-        # ruled layout forbids. This generator never writes or deletes it, so it is named in both modes: drift
-        # (exit 1) under --check, and a refusal (exit 2) before any write in a normal run.
-        if authoring and (probed[skill_hooks_dir] or os.path.lexists(skill_hooks_dir)):
-            msg = "{}/hooks: the skill plugin must register no hooks; remove it (git rm -r if tracked)".format(
-                SKILL_PLUGIN_ROOT_REL)
-            if not check:
-                # Printed as it is: msg is built from the constant SKILL_PLUGIN_ROOT_REL alone, so it holds no
-                # character a strict UTF-8 stdout refuses (see the note at the end of run()).
-                print("error: " + msg)
-                return 2
-            drift.append(msg)
+        # The skill plugin's hooks/ directory may hold the core carrier files this run renders (SKILL_CORE_RELS,
+        # each in desired) and the two directories they sit in, and nothing else: any other file, any other or
+        # empty directory, a symlink in place of the directory, of a subdirectory or of a file, and a file that is
+        # not regular register or could register hooks the ruled layout does not allow. With no carrier rendered
+        # (no [skill-plugin] table, or no skill source in the tree) the directory itself, even empty, and every
+        # entry in it are such strays. This generator never deletes a stray, so it is named in both modes: under
+        # --check as drift (exit 1), unless the target pass below refuses a carrier path first (a symlink or a
+        # non-regular entry in place of a carrier file, exit 2); in a normal run as a refusal (exit 2) before any
+        # write or delete. The probe above has already refused a hooks/ path it cannot judge, so
+        # _lstat_present here sees only absence or presence.
+        if authoring and (probed[skill_hooks_dir] or _lstat_present(skill_hooks_dir)):
+            strays = skill_hooks_strays(root, skill_hooks_dir, desired)
+            if strays:
+                msg = ("{}/hooks: not part of the skill plugin's core carrier ({}); remove it (git rm if "
+                       "tracked)".format(SKILL_PLUGIN_ROOT_REL, ", ".join(strays)))
+                if not check:
+                    print(_shown("error: " + msg))
+                    return 2
+                drift.append(msg)
         # Every target and every orphan candidate is judged here, before the first write or delete. A target is
         # read: a leaf symlink, a leaf that is not a regular file, a target that cannot be read and a non-UTF-8 str
         # target are refused. An orphan candidate is judged by lstat alone and never read: a leaf symlink, a leaf
@@ -1275,7 +1410,8 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
                 drift.append(rel)
                 writes.append((target, data))
         # Orphan scan, scoped to the RESERVED plugin hooks/ subtree (100% generated) plus the one
-        # managed .claude-plugin/plugin.json; nothing else is ever walked, written, or deleted. The writes below
+        # managed .claude-plugin/plugin.json and, in the authoring tree, the skill plugin manifest and the
+        # marketplace file; this scan walks no other directory, and nothing else is ever deleted. The writes below
         # only create desired files, so walking before them finds the same orphans.
         deletes = []
         orphan_dirs = []
@@ -1333,9 +1469,9 @@ def run(root, check, project_ids=PROJECT_HOOK_IDS):
         # ValueError catches UnicodeDecodeError from the strict decode of a non-utf-8 str target during the
         # drift comparison; fail closed (exit 2), never a traceback. Every line run() prints that carries a path,
         # a problem text or an exception text goes through _shown, so a path byte that is not UTF-8 is printed as
-        # its backslash escape: eight lines, each with its own row (the drift line and this one, case 38m; the
-        # other six, case 38n). The two lines built from constants alone (the skill plugin hooks/ refusal and the
-        # regenerate hint below) are printed as they are.
+        # its backslash escape (the drift line and this one, case 38m; six others, case 38n; the skill plugin
+        # hooks/ refusal, which names stray paths, case 41k); the one line built from constants alone (the
+        # regenerate hint below) is printed as it is.
         print(_shown("error: {}".format(exc)))
         return 2
     if check and drift:
@@ -1525,10 +1661,11 @@ def main():
 #  38. the two-plugin layout (_packaging_failures): the marketplace and the skill plugin manifest render to
 #      spelled-out bytes in the authoring tree only, the hooks plugin manifest declares the dependency there
 #      and in an adopter tree alike, and packaging_problems names a third, missing or duplicate plugin, an
-#      unresolved, escaping or crossed source, a wrong or missing dependency and a hooks registration in the
-#      skill plugin; run() fails closed on any such problem; hand edits and CRLF line ends are drift, a hooks/
-#      directory under the skill plugin root is drift or a refusal, malformed tables (a [skill-plugin] without
-#      a [marketplace] included) exit 2, undeclared files are orphans, and this repository's manifest renders
+#      unresolved, escaping or crossed source, a wrong or missing dependency, and in the skill plugin a hooks key
+#      or a rendered hooks/ path outside the core carrier; run() fails closed on any such problem; hand edits and
+#      CRLF line ends are drift, a hooks/ directory under the root of a skill plugin with no core carrier is
+#      drift or a refusal, malformed tables (a [skill-plugin] without a [marketplace] included) exit 2,
+#      undeclared files are orphans, and this repository's manifest renders
 #      exactly aiqt and aiqt-hooks in the marketplace aiqt. Under the fleet distribution standard of 2026-11-15:
 #      the marketplace is named as the skill plugin, both plugin manifests carry name, version, description,
 #      author, homepage, repository and an SPDX license, and no plugin or marketplace name starts with claude-,
@@ -1547,6 +1684,21 @@ def main():
 #      exit 2 in both modes, load_manifest naming the [bridge] reason; in an adopter tree (40d) a well-formed table
 #      is accepted and not read (exit 0, both modes) and a malformed one, a reserved-prefix bridge plugin name and a
 #      digit-leading one are exit 2.
+#  41. the skill plugin's core carrier (_core_carrier_failures): an authoring tree with a [skill-plugin] table and
+#      a skill source renders exactly the three carrier files, clean on --check; a hand edit of each is drift that
+#      a write run restores; beside them another file, a folder, an empty folder or a FIFO, and a symlink in place
+#      of the hooks/ folder, of a subfolder or of a file, is refused (--check exit 1 or 2, a write run exit 2, the
+#      entry kept); with no [skill-plugin] table the three files, and an empty hooks/ folder, are refused too,
+#      while an empty one where the carrier is rendered is drift that a write run fills; skill_hooks_strays names a
+#      FIFO in place of a carrier file; an unreadable folder above the skill source is exit 2 in both modes, and a
+#      stray whose name is not UTF-8 is printed escaped; an adopter tree gets none of the three and keeps three
+#      planted ones; packaging_problems accepts the three and names another rendered path under that hooks/; and an
+#      empty or blank script source fails closed, while one with CRLF and a lone CR renders with LF line ends. In a
+#      tree that renders the carrier (any other is named in the PASS NOTE), its hooks.json registers SessionStart
+#      and SubagentStart with the digest of the rendered text, which is within CORE_MAX_CHARS with its end line; the
+#      script, run with those arguments, prints that text at each start and changes nothing in its plugin folder; a
+#      damaged core file or a bad argument is exit 0 with a NOT loaded report, a standard input left open is not
+#      waited on, and a closed, abandoned or full stdout is exit 1.
 # Every vector that removes the entries its own faults caused (cases 20b, 21b, 27 and 28)
 # does so by PROVENANCE, never by message text: each named entry from the staged cleanup,
 # the removal and absence helpers and the launch diagnostic carries its stage and the
@@ -1840,15 +1992,511 @@ def _bridge_failures(tmp, run_project):
     return failures
 
 
+_CORE_STUB_TEXT = "Self-test core text.\n"
+
+
+def _core_stub(root, plugin):
+    """A stand-in for core_carrier_files in the case 41 run() rows: the synthetic trees carry no skill corpus."""
+    return {SKILL_CORE_TEXT_REL: _CORE_STUB_TEXT, SKILL_CORE_SCRIPT_REL: "# self-test core script\n",
+            SKILL_HOOKS_JSON_REL: render_skill_hooks_json(hashlib.sha256(_CORE_STUB_TEXT.encode()).hexdigest())}
+
+
+def _json_keys(obj):
+    """Every key at any depth of a parsed JSON value."""
+    if isinstance(obj, dict):
+        return set(obj) | set().union(*(_json_keys(v) for v in obj.values()))
+    if isinstance(obj, list):
+        return set().union(set(), *(_json_keys(v) for v in obj))
+    return set()
+
+
+# Seconds the script gets with a standard input left open (case 41i): interpreter start measured at about 0.02 s
+# on a loaded host, well under this, and this well under the 10-second hook timeout.
+CORE_STDIN_BOUND = 2
+
+
+def _core_carrier_failures(tmp, run_project, skipped):
+    """Self-test case 41, the skill plugin's core carrier and the narrowed refusal under its hooks/.
+    41a: an authoring tree with the [skill-plugin] table and a skill source renders exactly SKILL_CORE_RELS, clean
+    on --check. 41b: a hand edit of each of the three is --check drift (exit 1) and a write run restores it.
+    41c: beside the three, another file, another folder, an empty folder, a FIFO, a symlink in place of the hooks/
+    folder, of a subfolder and of a file are each refused: --check non-zero (1, or 2 where the probe already
+    refuses the symlinked path), a write run exit 2, the entry kept; removed, --check is 0 again. 41d: the three
+    in a tree whose manifest has no [skill-plugin] table are refused the same way, and so is an empty hooks/
+    folder there (--check exit 1, a write run exit 2 writing nothing, each naming the folder); where the carrier
+    is rendered, an empty hooks/ folder is --check drift (exit 1) that a write run fills; and skill_hooks_strays
+    names a FIFO in place of a carrier file. 41j: an unreadable folder above the skill source is exit 2 in both
+    modes, nothing written (named in the PASS NOTE when run as root). 41k: a stray whose name holds a byte that
+    is not UTF-8 is a write run exit 2 printing its backslash escape. 41e: an adopter tree renders
+    none of the three and leaves three planted ones alone. 41f: packaging_problems lets the three through and
+    names any other rendered path under the skill plugin's hooks/. 41g to 41i run where the tree says it renders
+    the carrier (the authoring marker, a [skill-plugin] table and a skill source); there a missing hooks.json,
+    script or text is a failure by name, and any other tree is named in the PASS NOTE. 41g: this repository's rendered
+    hooks.json registers SessionStart and SubagentStart, each one entry with no matcher and exactly one handler, "-I" first,
+    no onFailure, and the digest of the rendered aiqt-core.md as the fourth argument; that text is within 8,000
+    characters with its end line. 41h: python3, the command 41g requires, with the arguments of each rendered
+    entry, with a folder holding a copy of the plugin's hooks/ folder in place of ${CLAUDE_PLUGIN_ROOT}, run for
+    each SessionStart source and for SubagentStart: exit 0, the event's name, the text plus its end line, no
+    systemMessage and no decision, permissionDecision, continue or stopReason key, and the copied folder is byte for byte as it was.
+    41i: a missing, altered, over-long,
+    non-UTF-8 or non-regular core file and bad arguments each give exit 0, a systemMessage beginning
+    "AIQT core NOT loaded:" and naming the reason, a context line beginning "The AIQT Guardrails core was not
+    loaded:", never the text or its end marker, and no decision, permissionDecision, continue or stopReason key; a standard input whose writer stays open gives
+    exit 0 with the text within CORE_STDIN_BOUND seconds (the script never reads it); a closed stdout, a stdout
+    pipe whose reader has gone, and a full stdout (/dev/full) with and without a failing stderr are each exit
+    1, never another code; where the platform has no /dev/full those two rows are named in the PASS NOTE.
+    41h and 41i run the python3 on PATH, which must be Python 3.14 or newer: with an older one they fail by name
+    (the script's floor exits 2), and the PASS line notes the need; they are never skipped for it. 41c's FIFO
+    entry and 41d's FIFO row are named in the PASS NOTE where the platform has no os.mkfifo. 41l: see
+    _core_carrier_source_failures. A sub-case that raises is a named failure, and the failures named before it
+    are kept."""
+    failures = []
+    real_stub = globals()["core_carrier_files"]
+    globals()["core_carrier_files"] = _core_stub
+    try:
+        _core_carrier_tree_failures(tmp, run_project, failures, skipped)
+    except Exception as exc:
+        failures.append("41a-41f: stopped by {}: {}".format(type(exc).__name__, exc))
+    finally:
+        globals()["core_carrier_files"] = real_stub
+    try:
+        _core_carrier_source_failures(tmp, failures)
+    except Exception as exc:
+        failures.append("41l: stopped by {}: {}".format(type(exc).__name__, exc))
+    try:
+        _core_carrier_real_failures(tmp, failures, skipped)
+    except Exception as exc:
+        failures.append("41g-41i: stopped by {}: {}".format(type(exc).__name__, exc))
+    return failures
+
+
+def _core_carrier_tree_failures(tmp, run_project, failures, skipped):
+    base = tmp / "core-carrier"
+    base.mkdir()
+    _build_project_tree(base)
+    manifest = base / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    plain = manifest.read_text(encoding="utf-8")
+    manifest.write_text(plain + _PACKAGING_TAIL, encoding="utf-8")
+    (base / Path(*SKILL_SRC_PARTS)).parent.mkdir(parents=True)
+    (base / Path(*SKILL_SRC_PARTS)).write_text("self-test skill source\n", encoding="utf-8")
+    want = _core_stub(base, None)
+    hooks_dir = base / SKILL_PLUGIN_ROOT_REL / "hooks"
+
+    def on_disk():
+        return {rel: (base / rel).read_text(encoding="utf-8") for rel in SKILL_CORE_RELS if (base / rel).is_file()}
+
+    # 41a.
+    if run_project(base, check=False) != 0 or run_project(base, check=True) != 0 or on_disk() != want:
+        failures.append("41a: an authoring tree with a skill source expected exactly the three carrier files, clean")
+    # 41b.
+    for rel in SKILL_CORE_RELS:
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(want[rel] + " ", encoding="utf-8")
+        if run_project(base, check=True) != 1:
+            failures.append("41b: a hand-edited {} expected --check exit 1".format(rel))
+        if run_project(base, check=False) != 0 or run_project(base, check=True) != 0 or on_disk() != want:
+            failures.append("41b: a write run after a hand-edited {} expected it restored".format(rel))
+
+    # 41c.
+    def plant_file():
+        (hooks_dir / "extra.json").write_text('{"hooks": {}}\n', encoding="utf-8")
+        return hooks_dir / "extra.json"
+
+    def plant_folder():
+        (hooks_dir / "other").mkdir()
+        (hooks_dir / "other" / "x.json").write_text("{}\n", encoding="utf-8")
+        return hooks_dir / "other"
+
+    def plant_empty():
+        (hooks_dir / "empty").mkdir()
+        return hooks_dir / "empty"
+
+    def plant_fifo():
+        os.mkfifo(hooks_dir / "core" / "pipe")
+        return hooks_dir / "core" / "pipe"
+
+    def plant_dir_link():
+        os.rename(hooks_dir, base / "hooks-real")
+        os.symlink(base / "hooks-real", hooks_dir)
+        return hooks_dir
+
+    def plant_subdir_link():
+        os.rename(hooks_dir / "core", base / "core-real")
+        os.symlink(base / "core-real", hooks_dir / "core")
+        return hooks_dir / "core"
+
+    def plant_file_link():
+        target = base / "text-copy.md"
+        target.write_text(want[SKILL_CORE_TEXT_REL], encoding="utf-8")
+        (base / SKILL_CORE_TEXT_REL).unlink()
+        os.symlink(target, base / SKILL_CORE_TEXT_REL)
+        return base / SKILL_CORE_TEXT_REL
+
+    def undo(path):
+        if os.path.islink(path):
+            os.unlink(path)
+            for moved, home in ((base / "hooks-real", hooks_dir), (base / "core-real", hooks_dir / "core")):
+                if moved.exists() and not os.path.lexists(home):
+                    os.rename(moved, home)
+        elif path.is_dir():
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+
+    plants = [("another file", plant_file), ("another folder", plant_folder), ("an empty folder", plant_empty),
+              ("a symlink in place of the hooks/ folder", plant_dir_link),
+              ("a symlink in place of a subfolder", plant_subdir_link),
+              ("a symlink in place of a file", plant_file_link)]
+    if hasattr(os, "mkfifo"):
+        plants.append(("a FIFO", plant_fifo))
+    else:
+        skipped.append("41c fifo-beside-the-carrier no-mkfifo-on-this-platform")
+    for label, plant in plants:
+        path = plant()
+        if run_project(base, check=True) not in (1, 2):
+            failures.append("41c: {} expected --check exit 1 or 2".format(label))
+        if run_project(base, check=False) != 2 or not os.path.lexists(path):
+            failures.append("41c: {} expected a write run exit 2, the entry kept".format(label))
+        undo(path)
+        if os.path.lexists(base / "text-copy.md"):
+            os.unlink(base / "text-copy.md")
+            run_project(base, check=False)
+        if run_project(base, check=True) != 0:
+            failures.append("41c: {} removed expected --check exit 0".format(label))
+
+    # 41d. No [skill-plugin] table: the three are strays.
+    bare = tmp / "core-carrier-bare"
+    bare.mkdir()
+    _build_project_tree(bare)
+    for rel, text in want.items():
+        (bare / rel).parent.mkdir(parents=True, exist_ok=True)
+        (bare / rel).write_text(text, encoding="utf-8")
+    if run_project(bare, check=True) != 1:
+        failures.append("41d: the three with no [skill-plugin] table expected --check exit 1")
+    if run_project(bare, check=False) != 2 or any(not (bare / rel).is_file() for rel in want):
+        failures.append("41d: the three with no [skill-plugin] table expected a write run exit 2, kept")
+    # 41d, the empty folder: no carrier rendered and an empty hooks/ folder is refused by name, as on main.
+    import io
+    from contextlib import redirect_stdout
+
+    def run_said(root, check):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = run(root, check)
+        return rc, buf.getvalue()
+    bare_hooks = bare / SKILL_PLUGIN_ROOT_REL / "hooks"
+    shutil.rmtree(bare_hooks)
+    bare_hooks.mkdir()
+    folder = SKILL_PLUGIN_ROOT_REL + "/hooks"
+    rc, said = run_said(bare, True)
+    if rc != 1 or "(" + folder not in said:
+        failures.append("41d: an empty hooks/ folder with no carrier rendered expected --check exit 1 naming it, "
+                        "got rc {}".format(rc))
+    rc, said = run_said(bare, False)
+    if rc != 2 or not bare_hooks.is_dir() or any(bare_hooks.iterdir()) or "(" + folder not in said:
+        failures.append("41d: an empty hooks/ folder with no carrier rendered expected a write run exit 2 naming "
+                        "it, nothing written, got rc {}".format(rc))
+    # 41d, beside it: with a carrier rendered, an empty hooks/ folder is no stray, and a write run fills it.
+    shutil.rmtree(hooks_dir)
+    hooks_dir.mkdir()
+    if run_project(base, check=True) != 1 or run_project(base, check=False) != 0 or on_disk() != want:
+        failures.append("41d: an empty hooks/ folder with a carrier rendered expected --check exit 1 and a write "
+                        "run that renders the three")
+    # 41d, the regular-file test alone: a carrier path that is a FIFO. The function's own answer is judged, since
+    # run() would refuse the same path again in its target pass (exit 2).
+    if hasattr(os, "mkfifo"):
+        os.unlink(base / SKILL_CORE_TEXT_REL)
+        os.mkfifo(base / SKILL_CORE_TEXT_REL)
+        try:
+            got = skill_hooks_strays(base, hooks_dir, want)
+        finally:
+            os.unlink(base / SKILL_CORE_TEXT_REL)
+            (base / SKILL_CORE_TEXT_REL).write_text(want[SKILL_CORE_TEXT_REL], encoding="utf-8")
+        if got != [SKILL_CORE_TEXT_REL]:
+            failures.append("41d: a FIFO in place of a carrier file expected skill_hooks_strays to name it, "
+                            "got {!r}".format(got))
+    else:
+        skipped.append("41d carrier-path-fifo no-mkfifo-on-this-platform")
+    # 41j. An unreadable folder above the skill source is exit 2 in both modes, never read as an absent source.
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        skipped.append("41j unreadable-skill-source running-as-root-reads-a-mode-000-folder")
+    else:
+        locked = tmp / "core-carrier-locked"
+        locked.mkdir()
+        _build_project_tree(locked)
+        lm = locked / ".aiqt" / "core" / "hooks" / "manifest.toml"
+        lm.write_text(lm.read_text(encoding="utf-8") + _PACKAGING_TAIL, encoding="utf-8")
+        src_parent = (locked / Path(*SKILL_SRC_PARTS)).parent
+        src_parent.mkdir(parents=True)
+        (locked / Path(*SKILL_SRC_PARTS)).write_text("self-test skill source\n", encoding="utf-8")
+        os.chmod(src_parent, 0)
+        try:
+            got = (run_project(locked, check=True), run_project(locked, check=False))
+        finally:
+            os.chmod(src_parent, 0o755)
+        if got != (2, 2) or os.path.lexists(locked / SKILL_PLUGIN_ROOT_REL / "hooks"):
+            failures.append("41j: an unreadable folder above the skill source expected exit 2 in both modes and "
+                            "nothing written, got {!r}".format(got))
+    # 41k. A stray whose name holds a byte that is not UTF-8 is printed as its backslash escape.
+    if os.path.supports_unicode_filenames or sys.platform == "darwin":
+        skipped.append("41k non-utf8-stray-name filesystem-refuses-such-names")
+    else:
+        odd = os.fsencode(str(hooks_dir)) + b"/odd-\xff.json"
+        with open(odd, "wb") as fh:
+            fh.write(b"{}\n")
+        try:
+            rc, said = run_said(base, False)
+        finally:
+            os.unlink(odd)
+        if rc != 2 or "odd-\\udcff.json" not in said:
+            failures.append("41k: a stray named with a non-UTF-8 byte expected exit 2 and its backslash escape, "
+                            "got rc {}".format(rc))
+
+    # 41e. An adopter tree (no authoring marker).
+    adopter = tmp / "core-carrier-adopter"
+    adopter.mkdir()
+    _build_project_tree(adopter, authoring=False)
+    am = adopter / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    am.write_text(am.read_text(encoding="utf-8") + _PACKAGING_TAIL, encoding="utf-8")
+    (adopter / Path(*SKILL_SRC_PARTS)).parent.mkdir(parents=True)
+    (adopter / Path(*SKILL_SRC_PARTS)).write_text("self-test skill source\n", encoding="utf-8")
+    if run_project(adopter, check=False) != 0 or any((adopter / rel).exists() for rel in want):
+        failures.append("41e: an adopter tree expected none of the three rendered")
+    for rel, text in want.items():
+        (adopter / rel).parent.mkdir(parents=True, exist_ok=True)
+        (adopter / rel).write_text(text + "adopter's own\n", encoding="utf-8")
+    if run_project(adopter, check=True) != 0 or run_project(adopter, check=False) != 0 or any(
+            (adopter / rel).read_text(encoding="utf-8") != want[rel] + "adopter's own\n" for rel in want):
+        failures.append("41e: an adopter tree expected three planted files left alone")
+
+    # 41f. The rendered set of the 41a tree, as run() judges it.
+    rels = (MARKETPLACE_JSON_REL, PLUGIN_JSON_REL, SKILL_PLUGIN_JSON_REL) + SKILL_CORE_RELS
+    absent = [rel for rel in rels if not (base / rel).is_file()]
+    if absent:
+        failures.append("41f: the 41a tree lacks the rendered {!r}".format(absent))
+        return failures
+    rendered = {rel: (base / rel).read_text(encoding="utf-8") for rel in rels}
+    if packaging_problems(rendered, "selftest-skill"):
+        failures.append("41f: the three carrier files expected no packaging problem, got {!r}".format(
+            packaging_problems(rendered, "selftest-skill")))
+    rendered[SKILL_PLUGIN_ROOT_REL + "/hooks/other.json"] = "{}"
+    if not [p for p in packaging_problems(rendered, "selftest-skill") if "hooks/other.json" in p]:
+        failures.append("41f: another rendered path under the skill plugin's hooks/ expected a named problem")
+    return failures
+
+
+def _core_carrier_source_failures(tmp, failures):
+    """Self-test case 41l: the real core_carrier_files on script sources of its own. Each row writes its own
+    tree under tmp (core-src-empty, core-src-blank, core-src-crlf) holding only the script source at
+    CORE_SCRIPT_SRC_PARTS; those trees carry no skill corpus, so core_text is stood in for by _CORE_STUB_TEXT
+    while the rows run and put back after. An empty source and a source of only blanks and line ends are each a
+    ValueError naming the source; a source with CRLF and a lone CR renders a script with LF line ends only, the
+    text unchanged, and hooks.json carrying the sha256 of the text."""
+    src_rel = "/".join(CORE_SCRIPT_SRC_PARTS)
+    plugin = {"version": "1.0.0"}
+
+    def tree_with(label, body):
+        tree = tmp / ("core-src-" + label)
+        src = tree.joinpath(*CORE_SCRIPT_SRC_PARTS)
+        src.parent.mkdir(parents=True)
+        src.write_bytes(body)
+        return tree
+    real_text = globals()["core_text"]
+    globals()["core_text"] = lambda _root, _version: _CORE_STUB_TEXT
+    try:
+        for label, body in (("an empty", b""), ("a blank", b" \n\t\r\n \r")):
+            try:
+                core_carrier_files(tree_with(label.split()[-1], body), plugin)
+                failures.append("41l: {} script source expected a ValueError naming {}".format(label, src_rel))
+            except ValueError as exc:
+                if src_rel not in str(exc):
+                    failures.append("41l: {} script source expected a refusal naming {}, got {!r}".format(
+                        label, src_rel, str(exc)))
+        got = core_carrier_files(tree_with("crlf", b"# one\r\n# two\r# three\n"), plugin)
+        if got.get(SKILL_CORE_SCRIPT_REL) != "# one\n# two\n# three\n":
+            failures.append("41l: a script source with CRLF and a lone CR expected the rendered script with LF "
+                            "line ends only, got {!r}".format(got.get(SKILL_CORE_SCRIPT_REL)))
+        digest = hashlib.sha256(_CORE_STUB_TEXT.encode("utf-8")).hexdigest()
+        if (got.get(SKILL_CORE_TEXT_REL) != _CORE_STUB_TEXT
+                or got.get(SKILL_HOOKS_JSON_REL) != render_skill_hooks_json(digest)):
+            failures.append("41l: a script source with CRLF and a lone CR expected the text unchanged and hooks.json "
+                            "carrying the sha256 of the text")
+    finally:
+        globals()["core_text"] = real_text
+
+
+def _core_json(raw):
+    """The JSON object a case 41 run printed, or {} when it printed none (so a broken script fails a row by
+    name, never by a crash in the self-test)."""
+    try:
+        out = json.loads(raw.decode("utf-8") or "{}")
+    except ValueError:
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
+def _core_carrier_real_failures(tmp, failures, skipped):
+    real = Path(__file__).resolve().parent.parent
+    hooks_json = real / SKILL_HOOKS_JSON_REL
+    text_path = real / SKILL_CORE_TEXT_REL
+    # Whether this tree must carry the core is read from what the tree says (the authoring marker, a [skill-plugin]
+    # table and a skill source, as run() decides it), never from the files themselves: in such a tree a missing
+    # hooks.json, script or text is a failure by name; a tree that rightly renders none (an adopter's, one
+    # without the skill plugin) is named in the PASS NOTE.
+    src_manifest = real / ".aiqt" / "core" / "hooks" / "manifest.toml"
+    if not (authoring_tree(real) and _lstat_present(src_manifest)
+            and load_packaging(src_manifest)[1] is not None and _lstat_present(real.joinpath(*SKILL_SRC_PARTS))):
+        skipped.append("41g-41i this-tree-renders-no-core-carrier")
+        return failures
+    missing = [rel for rel in (SKILL_HOOKS_JSON_REL, SKILL_CORE_SCRIPT_REL, SKILL_CORE_TEXT_REL)
+               if not _leaf_exists(real / rel)]
+    if missing:
+        failures.append("41g-41i: this tree renders the core carrier but lacks {!r}".format(missing))
+        return failures
+    # 41g.
+    doc = json.loads(hooks_json.read_text(encoding="utf-8"))
+    blob = text_path.read_bytes()
+    digest = hashlib.sha256(blob).hexdigest()
+    if sorted(doc.get("hooks", {})) != sorted(e for e, _m in CORE_EVENTS):
+        failures.append("41g: hooks.json expected exactly the events {!r}".format([e for e, _m in CORE_EVENTS]))
+    for event, mode in CORE_EVENTS:
+        entries = doc.get("hooks", {}).get(event, [])
+        if len(entries) != 1 or "matcher" in entries[0] or len(entries[0].get("hooks", [])) != 1:
+            failures.append("41g: {} expected one entry with no matcher and exactly one handler".format(event))
+            continue
+        h = entries[0]["hooks"][0]
+        args = h.get("args") if isinstance(h.get("args"), list) else []
+        if (h.get("command") != "python3" or args[:1] != ["-I"] or "onFailure" in h
+                or args[2:] != [mode, digest]):
+            failures.append("41g: {} expected python3 -I, the mode {!r} and the text's digest, no onFailure".format(
+                event, mode))
+    # The end line's form and the cap are tools/gen_skill.py's own (CORE_END_FORMAT, CORE_MAX_CHARS), imported at
+    # the top of this module with the rest of gen_skill, so a change there is judged here too.
+    if len(blob.decode("utf-8")) + len(CORE_END_FORMAT.format(digest)) > CORE_MAX_CHARS:
+        failures.append("41g: the rendered core text is over {} characters with its end line".format(CORE_MAX_CHARS))
+    # 41h.
+    plug = tmp / "core-plugin"
+    shutil.copytree(real / SKILL_PLUGIN_ROOT_REL / "hooks", plug / "hooks", symlinks=True)
+    cwd = tmp / "core-cwd"
+    cwd.mkdir()
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp)}
+
+    def run_entry(event, payload, root=plug, stdout=subprocess.PIPE):
+        h = doc["hooks"][event][0]["hooks"][0]
+        argv = ["python3"] + [a.replace("${CLAUDE_PLUGIN_ROOT}", str(root)) for a in h["args"]]
+        return subprocess.run(argv, input=json.dumps(payload).encode(), stdout=stdout, stderr=subprocess.PIPE,
+                              cwd=str(cwd), env=env, timeout=60)
+
+    before = _tree_bytes(plug, ())
+    want_ctx = blob.decode("utf-8") + "AIQT-CORE-END 1/1 sha256:" + digest
+    forbidden = {"decision", "permissionDecision", "continue", "stopReason"}
+    payloads = [("SessionStart", {"hook_event_name": "SessionStart", "source": s})
+                for s in ("startup", "resume", "clear", "compact", "fork")]
+    payloads.append(("SubagentStart", {"hook_event_name": "SubagentStart", "agent_type": "Explore"}))
+    for event, payload in payloads:
+        proc = run_entry(event, payload)
+        out = _core_json(proc.stdout)
+        spec = out.get("hookSpecificOutput", {})
+        spec = spec if isinstance(spec, dict) else {}
+        if (proc.returncode != 0 or spec.get("hookEventName") != event or spec.get("additionalContext") != want_ctx
+                or "systemMessage" in out or _json_keys(out) & forbidden):
+            failures.append("41h: {} {!r} expected exit 0 with the core text and no other key (rc {})".format(
+                event, payload.get("source", payload.get("agent_type")), proc.returncode))
+    if _tree_bytes(plug, ()) != before:
+        failures.append("41h: running the script changed its plugin folder")
+    # 41i.
+    core = plug / "hooks" / "core" / "aiqt-core.md"
+    rows = (("missing", lambda: core.unlink(), "missing"),
+            ("altered", lambda: core.write_bytes(blob.replace(b"A", b"B", 1)), "do not match"),
+            ("over-long", lambda: core.write_bytes(b"x" * 32001), "over 32000 bytes"),
+            ("non-regular", lambda: (core.unlink(), core.mkdir()), "not a regular file"))
+    for label, damage, reason in rows:
+        damage()
+        proc = run_entry("SessionStart", {"source": "startup"})
+        out = _core_json(proc.stdout)
+        spec = out.get("hookSpecificOutput", {})
+        ctx = str(spec.get("additionalContext", "")) if isinstance(spec, dict) else ""
+        if (proc.returncode != 0 or not str(out.get("systemMessage", "")).startswith("AIQT core NOT loaded:")
+                or reason not in out.get("systemMessage", "") or "AIQT-CORE-END" in ctx
+                or not ctx.startswith("The AIQT Guardrails core was not loaded:") or _json_keys(out) & forbidden):
+            failures.append("41i: a {} core file expected exit 0 and a NOT loaded report naming {!r}".format(
+                label, reason))
+        if core.is_dir():
+            core.rmdir()
+        core.write_bytes(blob)
+    # Non-UTF-8 with its own digest passed, and bad arguments.
+    core.write_bytes(b"\xff\xfe")
+    h = doc["hooks"]["SessionStart"][0]["hooks"][0]
+    script = h["args"][1].replace("${CLAUDE_PLUGIN_ROOT}", str(plug))
+    for label, args, reason in (("non-UTF-8", ["session", hashlib.sha256(b"\xff\xfe").hexdigest()], "not UTF-8"),
+                                ("no arguments", [], "the core handler failed"),
+                                ("a bad digest argument", ["session", "x"], "the core handler failed"),
+                                ("another valid digest argument", ["session", "0" * 64], "do not match")):
+        proc = subprocess.run(["python3", "-I", script] + args, input=b"{}", capture_output=True, cwd=str(cwd),
+                              env=env, timeout=60)
+        out = _core_json(proc.stdout)
+        spec = out.get("hookSpecificOutput", {})
+        ctx = str(spec.get("additionalContext", "")) if isinstance(spec, dict) else ""
+        said = str(out.get("systemMessage", ""))
+        if (proc.returncode != 0 or not said.startswith("AIQT core NOT loaded:") or reason not in said
+                or "AIQT-CORE-END" in ctx or not ctx.startswith("The AIQT Guardrails core was not loaded:")
+                or _json_keys(out) & forbidden):
+            failures.append("41i: {} expected exit 0 and a NOT loaded report naming {!r}".format(label, reason))
+    core.write_bytes(blob)
+    argv = ["python3", "-I", script, "session", digest]
+    # A standard input whose writer stays open: the script never reads it, so it ends with the text at once.
+    rfd, wfd = os.pipe()
+    try:
+        held = subprocess.run(argv, stdin=rfd, capture_output=True, cwd=str(cwd), env=env,
+                              timeout=CORE_STDIN_BOUND)
+        held_ctx = _core_json(held.stdout).get("hookSpecificOutput", {})
+        if held.returncode != 0 or not isinstance(held_ctx, dict) or held_ctx.get("additionalContext") != want_ctx:
+            failures.append("41i: a stdin left open expected exit 0 with the core text, got rc {}".format(
+                held.returncode))
+    except subprocess.TimeoutExpired:
+        failures.append("41i: a stdin left open expected exit 0 with the core text within {} s; it was still "
+                        "running".format(CORE_STDIN_BOUND))
+    finally:
+        os.close(rfd)
+        os.close(wfd)
+    closed = subprocess.run(["python3", "-I", "-c", "import os, subprocess, sys; os.close(1); "
+                             "sys.exit(subprocess.run(sys.argv[1:], stdin=subprocess.DEVNULL).returncode)"]
+                            + argv, capture_output=True, cwd=str(cwd), env=env, timeout=60)
+    if closed.returncode != 1:
+        failures.append("41i: a closed stdout expected exit 1, got {}".format(closed.returncode))
+    gone_rfd, gone_wfd = os.pipe()
+    os.close(gone_rfd)
+    try:
+        gone = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=gone_wfd, stderr=subprocess.PIPE, cwd=str(cwd),
+                              env=env, timeout=60)
+    finally:
+        os.close(gone_wfd)
+    if gone.returncode != 1:
+        failures.append("41i: a stdout pipe whose reader has gone expected exit 1, got {}".format(gone.returncode))
+    if not os.path.exists("/dev/full"):
+        skipped.append("41i full-stdout no-/dev/full-on-this-platform")
+        skipped.append("41i full-stdout-and-stderr no-/dev/full-on-this-platform")
+        return failures
+    for label, err in (("a full stdout (/dev/full)", subprocess.PIPE),
+                       ("a full stdout and a full stderr (/dev/full)", "full")):
+        with open("/dev/full", "wb") as full:
+            proc = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=full,
+                                  stderr=full if err == "full" else err, cwd=str(cwd), env=env, timeout=60)
+        if proc.returncode != 1:
+            failures.append("41i: {} expected exit 1, got {}".format(label, proc.returncode))
+    return failures
+
+
 def _packaging_failures(tmp, run_project):
     """Self-test case 38, the two-plugin layout. 38a: an authoring tree with the [skill-plugin] and
     [marketplace] tables renders the marketplace and the skill plugin manifest to spelled-out bytes, the hooks
     plugin manifest declaring the dependency, and packaging_problems finds nothing. 38b: each break of the ruled
     layout, made in the rendered set, is a named problem: a third plugin, a missing plugin, a duplicate, a source
     that resolves nowhere, outside the repository or to the other plugin, a dependency on another name or none,
-    a hooks key in the skill plugin and a rendered path under its hooks/. 38c: on disk, a hand-edited marketplace
-    or skill plugin manifest is --check drift (exit 1), and a hooks/ directory under the skill plugin root is
-    drift under --check and a refusal (exit 2) in a normal run. 38d: malformed tables fail closed (exit 2), a
+    a hooks key in the skill plugin and a rendered path under its hooks/ outside the core carrier. 38c: on disk,
+    a hand-edited marketplace or skill plugin manifest is --check drift (exit 1), and a hooks/ directory under
+    the root of a skill plugin with no core carrier is drift under --check and a refusal (exit 2) in a normal
+    run. 38d: malformed tables fail closed (exit 2), a
     [skill-plugin] without a [marketplace] among them. 38e: tables removed, the two files are orphans (exit 1)
     and a write run prunes them. 38f: an adopter tree never gets either file, build_desired() never carries
     them, and the adopter's hooks plugin manifest declares the dependency, on disk and in build_desired(). 38h: run()
@@ -1931,8 +2579,8 @@ def _packaging_failures(tmp, run_project):
          json.dumps({k: v for k, v in hooks_doc.items() if k != DEPENDENCIES_KEY}, indent=2) + "\n"),
         ("a hooks key in the skill plugin", SKILL_PLUGIN_JSON_REL,
          _WANT_SKILL_PLUGIN[:-2] + ',\n  "hooks": "./hooks/hooks.json"\n}\n'),
-        ("a rendered path under the skill plugin's hooks/", SKILL_PLUGIN_ROOT_REL + "/hooks/hooks.json",
-         '{"hooks": {}}\n'),
+        ("a rendered path under the skill plugin's hooks/ outside its core carrier",
+         SKILL_PLUGIN_ROOT_REL + "/hooks/other.json", '{"hooks": {}}\n'),
         # The fleet distribution standard of 2026-11-15: the marketplace carries the project name (section 1),
         # and each plugin manifest carries repository and license (section 2).
         ("a marketplace not named as the skill plugin", MARKETPLACE_JSON_REL,
@@ -1962,10 +2610,12 @@ def _packaging_failures(tmp, run_project):
     stray = base / SKILL_PLUGIN_ROOT_REL / "hooks"
     stray.mkdir(parents=True)
     (stray / "hooks.json").write_text('{"hooks": {}}\n', encoding="utf-8")
+    # This tree holds no skill source, so no core carrier is rendered and every entry under that hooks/ is a stray.
     if run_project(base, check=True) != 1:
-        failures.append("38c: a hooks/ directory under the skill plugin root expected --check exit 1")
+        failures.append("38c: a hooks/ directory under a skill plugin with no core carrier expected --check exit 1")
     if run_project(base, check=False) != 2 or not (stray / "hooks.json").is_file():
-        failures.append("38c: a hooks/ directory under the skill plugin root expected a normal run exit 2, kept")
+        failures.append("38c: a hooks/ directory under a skill plugin with no core carrier expected a normal run "
+                        "exit 2, kept")
     shutil.rmtree(stray)
     if run_project(base, check=True) != 0:
         failures.append("38c: the stray hooks/ removed expected --check exit 0")
@@ -5851,18 +6501,21 @@ def self_test_main(_nested=False):
         copy_rels = ("plugin/aiqt-hooks/LICENSE", "plugin/aiqt-hooks/NOTICE",
                      "plugin/aiqt/LICENSE", "plugin/aiqt/NOTICE", ".aiqt/LICENSE", ".aiqt/NOTICE")
         # The authoring-scoped roster (gen_gensrc scopes these registry entries "authoring") names exactly the
-        # copies plus the skill plugin manifest and the marketplace file, which run() generates only in the
-        # authoring tree, each a declared GENSRC_OUTPUTS file, and none is on the never-ship AUTHORING_ONLY_REL
-        # roster (they ship).
-        packaging_rels = ("plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
+        # copies plus the skill plugin manifest, the marketplace file and the three core carrier files, which
+        # run() generates only in the authoring tree, each a declared GENSRC_OUTPUTS file, and none is on the
+        # never-ship AUTHORING_ONLY_REL roster (they ship).
+        packaging_rels = ("plugin/aiqt/.claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+                          "plugin/aiqt/hooks/hooks.json", "plugin/aiqt/hooks/scripts/aiqt_core.py",
+                          "plugin/aiqt/hooks/core/aiqt-core.md")
         declared_files = {d["target"] for d in GENSRC_OUTPUTS if d["kind"] == "file"}
         if (sorted(AUTHORING_SCOPED_REL) != sorted(copy_rels + packaging_rels)
                 or sorted(copy_rels) != sorted("{}/{}".format(home, name) for home in LICENCE_HOMES
                                                for name in LICENCE_FILES)
                 or not set(AUTHORING_SCOPED_REL) <= declared_files
                 or set(AUTHORING_SCOPED_REL) & set(AUTHORING_ONLY_REL)):
-            failures.append("licence copies: AUTHORING_SCOPED_REL must name exactly the six declared copies and "
-                            "the two packaging files, off AUTHORING_ONLY_REL, got {!r}".format(AUTHORING_SCOPED_REL))
+            failures.append("licence copies: AUTHORING_SCOPED_REL must name exactly the six declared copies, "
+                            "the two packaging files and the three core carrier files, off AUTHORING_ONLY_REL, got "
+                            "{!r}".format(AUTHORING_SCOPED_REL))
         lic = tmp / "licence-copies"
         lic.mkdir()
         _build_project_tree(lic)
@@ -6212,7 +6865,8 @@ def self_test_main(_nested=False):
 
         # 37c. The pack version source changes no output byte, so no GENSRC_OUTPUTS entry declares it (the same in
         #      gen_skill); the content-bearing hooks manifest stays declared for every output rendered from it,
-        #      which is every output except the licence copies (case 36), whose sources are LICENSE and NOTICE.
+        #      which is every output except the licence copies (case 36), whose sources are LICENSE and NOTICE, and
+        #      the core carrier's script, whose source is .aiqt/core/hooks/scripts/aiqt_core.py.
         for out_decl in GENSRC_OUTPUTS:
             if {"VERSION", ".aiqt/manifest.toml"} & set(out_decl["sources"]):
                 failures.append("GENSRC_OUTPUTS {}: the pack version source is a check input, not a content "
@@ -6223,6 +6877,7 @@ def self_test_main(_nested=False):
                     out_decl["target"]))
 
         failures.extend(_packaging_failures(tmp, run_project))
+        failures.extend(_core_carrier_failures(tmp, run_project, skipped))
         failures.extend(_version_alignment_failures(tmp, run_project))
         failures.extend(_bridge_failures(tmp, run_project))
     finally:
@@ -6255,15 +6910,22 @@ def self_test_main(_nested=False):
         except BaseException:
             pass
 
+    # A need, not a skip: 41h and 41i run the python3 on PATH, so they stay red where it is older than 3.14.
+    core_py_note = (" NOTE: cases 41h and 41i need a python3 of 3.14 or newer on PATH and fail on an older "
+                    "one; they are never skipped for it.")
     if failures:
         print("SELF-TEST FAIL:")
         for failure in failures:
             print("  - " + failure)
+        if any(f.startswith(("41h", "41i", "41g-41i")) for f in failures):
+            print(core_py_note.strip())
         return 1
+    if any(s.startswith("41g-41i ") for s in skipped):
+        core_py_note = ""
     note = ("" if not skipped else
             " NOTE: skipped {} case(s) the runner cannot exercise (a chmod-0 path the runner can still "
-            "read, a DAC bypass such as root, or a platform with no os.killpg, which no fixture can "
-            "construct around): {}"
+            "read, a DAC bypass such as root, or a platform with no os.killpg or no /dev/full, which no "
+            "fixture can construct around): {}"
             .format(len(skipped), ", ".join(skipped)))
     # Each proof clause is claimed ONLY when the checks behind it (cases 22 to 29) actually
     # ran: a nested suite skips them all, so its PASS line claims none of their proof, and a
@@ -6359,8 +7021,8 @@ def self_test_main(_nested=False):
           "minimum (just below, at and just above the boundary, on a PreToolUse and a Stop hook and "
           "under a moved margin), a warn hook, a bake-stage hook and a second hook each refused at 9 "
           "and generating at 11, while with it off or absent 9, 10 and 11 still render the default; "
-          "in the authoring tree the root LICENSE and NOTICE are copied byte for byte under the plugin "
-          "root and .aiqt/, each copy missing, one byte different or with its line ends flipped fails "
+          "in the authoring tree the root LICENSE and NOTICE are copied byte for byte under both plugin "
+          "roots and .aiqt/, each copy missing, one byte different or with its line ends flipped fails "
           "the check and is restored by a write run, an absent or symlinked root source fails closed, "
           "build_desired() never carries them, and an adopter-shaped tree never gets, loses or changes them; "
           "from pack 1.1.1 on a plugin version that differs from VERSION fails closed (exit 2, nothing "
@@ -6377,11 +7039,13 @@ def self_test_main(_nested=False):
           "and no GENSRC_OUTPUTS entry declares the pack version source; the two-plugin layout renders the "
           "marketplace and the skill plugin manifest to spelled-out bytes in the authoring tree only, the hooks "
           "plugin declaring its dependency on the skill plugin, a third, missing or duplicate plugin, an "
-          "unresolved, escaping or crossed source, a wrong or missing dependency and a hooks registration in the "
-          "skill plugin are each named, run() fails closed (exit 2, nothing written) on a layout packaging_problems "
-          "refuses, hand edits and CRLF line ends are drift, a hooks/ directory under the skill plugin root is "
+          "unresolved, escaping or crossed source, a wrong or missing dependency, and in the skill plugin a hooks key "
+          "or a rendered hooks/ path outside the core carrier are each named, run() fails closed (exit 2, nothing "
+          "written) on a layout packaging_problems refuses, hand edits and CRLF line ends are drift, a hooks/ "
+          "directory under the root of a skill plugin with no core carrier is "
           "drift or a refusal, malformed tables (a skill plugin without a marketplace included) exit 2, "
-          "undeclared files are pruned as orphans, an adopter tree never gets them and its hooks plugin manifest "
+          "undeclared files are pruned as orphans where the skill plugin has no hooks/ folder on disk, an "
+          "adopter tree never gets them and its hooks plugin manifest "
           "declares the dependency, and this repository's manifest renders exactly aiqt and aiqt-hooks in the "
           "marketplace aiqt; a marketplace not named as the skill plugin, a plugin manifest lacking a standard "
           "field, a reserved name prefix and a missing or malformed repository or SPDX license are refused; "
@@ -6399,8 +7063,14 @@ def self_test_main(_nested=False):
           "keeping its bytes; a directory symlink anywhere under that hooks/ subtree (hooks/scripts/ included, "
           "with or without the hooks source) is refused (exit 2) with nothing written or deleted, and an empty "
           "or orphan-only directory there is drift that a write run removes; a path, problem or exception text that is not UTF-8 is printed escaped on a strict UTF-8 "
-          "stdout by each of the eight lines that can carry one"
-          + note)
+          "stdout by each line that can carry one; case 41: the skill plugin's core carrier "
+          "renders exactly its three files in the authoring tree only, any other entry under its hooks/ "
+          "is refused, so is that hooks/ folder itself, even empty, where no carrier is rendered, an unreadable "
+          "folder above the skill source is exit 2, and the core script, run as hooks.json registers it, injects the shipped text at each "
+          "start, reports a damaged core file or a bad argument as NOT loaded with exit 0, does not wait on a "
+          "standard input left open, and ends 1 on a closed or abandoned stdout"
+          + ("" if any(s.startswith("41i ") for s in skipped) else " and on a full one (/dev/full)")
+          + note + core_py_note)
     return 0
 
 
