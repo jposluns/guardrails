@@ -5,12 +5,16 @@
 # The generator fails closed (exit 2) on a row missing any of these, on an unknown key, on a bad href,
 # on a duplicate id, or on an en/em dash, so a claim can never ship without its paired limitation and
 # its pointer. Rows LINK to the values on /evidence and /mappings; they never restate a value, so there
-# is no second copy to drift. All wording below is DRAFT, owed to the maintainer's review (D7).
+# is no second copy to drift. Two keys are optional: items (a bulleted list after the claim) and detail (the
+# paragraphs of the row's own "the full list" section at the end of DISCLOSURE.md, which the page links).
+# The page's source, site/draft-src/disclosure.toml, says the same in every entry, except the detail
+# paragraphs, which only DISCLOSURE.md carries (gen_disclosure.py compares all other parts).
+# All wording below is DRAFT, owed to the maintainer's review (D7).
 #
 # The [[code]] and [[noncode]] tables at the end declare, by path prefix, every file the release
 # manifest (.aiqt/manifest.toml) ships (a prefix ending in / declares a tree; one without declares exactly that
-# file). gen_disclosure.py renders the shipped-code list in the what-it-is-made-of claim from the
-# [[code]] labels (the [[CODE-PATHS]] marker), and tools/check_reference_facts.py requires every
+# file). gen_disclosure.py renders the shipped-code list from the [[code]] labels, where a detail paragraph
+# of the what-it-is-made-of row is the [[CODE-PATHS]] marker, and tools/check_reference_facts.py requires every
 # release-manifest path to fall under a declared prefix (the longest declared prefix classifies a
 # path) and runs an independent code detector (executable suffixes, script-holding HTML, shebang
 # files) that refuses a detected code path under a [[noncode]] prefix, so the public list cannot
@@ -33,11 +37,29 @@ evidence = [
 [[row]]
 id = "what-it-is-made-of"
 topic = "What the product is made of"
-claim = "The chat artefacts, the Claude Skill and the portable instruction files, are prose instructions and reference material only, with no executable code and no network calls. The repository that ships them also carries code, each file listed in the release manifest: [[CODE-PATHS]]. This repository's own CI code under .github/, outside that manifest, runs the quality gates on GitHub on each push to main and on a pull request targeting main when a label is added to it, which the maintainer's merge process does only for the merge-train pull request that carries a batch of changes (a process rule the workflow does not enforce), so the gates run on each batch before it merges rather than on each change in it; a message-leak scan runs on every pull request targeting main and each push to main, and a separate scheduled workflow runs the offline standards-currency audit monthly and on manual dispatch. On your machine none of it runs on its own: each piece runs only when you run a tool or check, install the plugin or an enforcement hook, or open the site in a browser."
+claim = "The Claude Skill and the portable instruction files are text: they hold no code and make no network calls. Each of the two Claude Code plugins runs one script on your machine: aiqt when a session or most subagents start, aiqt-hooks throughout a session. Code in the repository also runs on your machine when you run a tool or check, when a hook you installed runs, when you open the site in a browser, and when you work in a clone of the repository in Claude Code: there one check runs before a file edit or a Bash command. The repository holds this code:"
+items = [
+  "Tools and checks, in Python and shell: they build and check this project and run the OPFiles commands.",
+  "The two Claude Code plugins: aiqt brings the skill and a script that loads the AIQT core; aiqt-hooks brings a script that runs its hooks when a session starts, when you send a prompt, before and after tool use, and when the assistant stops or a teammate agent goes idle.",
+  "Preview hooks for Claude Code, which you can download and switch on by hand.",
+  "Enforcement hooks for projects that use OPFiles: a pre-commit hook with its installer, a Claude Code hook that can deny a tool call, and a CI template with its script.",
+  "The pages of this site and their scripts, with the page shell some of them are built from.",
+  "CI code: with it GitHub runs this repository's own checks, on GitHub's servers.",
+]
 limitation = "Instructions cannot do anything your assistant platform cannot already do. The 1.2.0 design adds a guided install and a setup doctor around that tooling, each documented before it ships."
 evidence = [
-  { text = "What the files are", href = "/install#pick" },
+  { text = "What the files are", href = "https://github.com/jposluns/guardrails/blob/main/site/downloads/aiqt/SKILL.md" },
+  { text = "The full list of the code", href = "https://github.com/jposluns/guardrails/blob/main/DISCLOSURE.md#what-the-product-is-made-of-the-full-list" },
   { text = "The 1.2.0 directory", href = "/tech-details#directory" },
+]
+detail = [
+  "The chat artefacts, the Claude Skill and the portable instruction files, are prose instructions and reference material only, with no executable code and no network calls. The repository that ships them also carries code, each file listed in the release manifest:",
+  "[[CODE-PATHS]]",
+  "On your machine a piece of this code runs when you run a tool or check, when Claude Code runs the script of an installed plugin (aiqt or aiqt-hooks), when a hook you installed runs, when you open a clone of this repository in Claude Code (its project settings run the aiqt-hooks check for generated files, gensrc_guard, before a file edit or a Bash command), or when you open the site in a browser.",
+  "Some of the checks and tools make network requests when run. Among them: the link-liveness check that verifies published framework URLs, the CWE importer (tools/import_cwe.py), which fetches the catalogue it vendors, and tools/ci-status.sh, which reads CI results through the GitHub CLI.",
+  "This repository's own CI code under .github/ is outside that manifest. It runs the quality gates on GitHub on each push to main, on manual dispatch, and on a pull request targeting main when a label is added to it. The maintainer's merge process adds that label only to the merge-train pull request that carries a batch of changes (a process rule the workflow does not enforce), so the gates run on each batch before it merges rather than on each change in it.",
+  "A message-leak scan runs on every pull request targeting main and each push to main. A separate scheduled workflow runs the offline standards-currency audit monthly and on manual dispatch.",
+  "One workflow file under opf/.github/ is also outside that manifest, and GitHub does not run it here.",
 ]
 
 [[row]]
@@ -72,20 +94,20 @@ evidence = [
 [[row]]
 id = "how-aiqt-is-verified"
 topic = "How AIQT itself is verified, and its change record"
-claim = "Substantive changes to the pack are reviewed before they land by independent verifiers from different model families, each briefed to refute rather than confirm. This project holds its own pack to a standing floor of three families; the pack's portable rule for adopters is two families for substantive work, and a third for critical changes. Every substantive change is recorded; the public change log is a curated release-level view."
+claim = "Substantive changes to the pack are reviewed before they land by independent verifiers from different model families, each briefed to refute rather than confirm. This project has two model families review each substantive change, first when it is new and again as a whole before it lands; the rounds of repair between them normally use one. A third family joins only at that last review, for rule text or a named critical change. The pack's portable rule for adopters is two families for substantive work, and a third for critical changes. Every substantive change is recorded; the public change log is a curated release-level view."
 limitation = "This describes how the AIQT project verifies its own pack; it says nothing about whether changes you make with AIQT installed receive the same review. Routine bookkeeping changes run the mechanical gates only."
 evidence = [
-  { text = "One QA standard, whichever model checks", href = "/tech-details#qa-standard" },
+  { text = "One QA standard, whichever model checks", href = "https://github.com/jposluns/guardrails/blob/main/CLAUDE.md#operating-decisions-repo-specific" },
   { text = "The change log", href = "https://github.com/jposluns/guardrails/blob/main/CHANGELOG.md" },
 ]
 
 [[row]]
 id = "data-handling"
 topic = "Data handling"
-claim = "The chat artefacts send nothing anywhere: they are instructions your assistant reads, with no code and no network calls. The release is wider than those artefacts: its repository ships code, each file listed in the release manifest and named under What the product is made of, and on your machine none of it runs on its own. What you type still goes to your assistant's vendor under that vendor's terms, exactly as it would without AIQT. In the 1.2.0 design, routine checks run locally and send nothing to a model."
-limitation = "The shipped repository code is not network-free when run: some of the checks and tools make network requests when run. Among them: the link-liveness check that verifies published framework URLs, the CWE importer (tools/import_cwe.py), which fetches the catalogue it vendors, and tools/ci-status.sh, which reads CI results through the GitHub CLI. The 1.2.0 substantive and delicate review tiers will send content to model providers. The providers, credentials, retention, and cost stay marked pending until they are documented before 1.2.0 ships. AIQT cannot intercept, encrypt, or block data that your assistant platform itself sends."
+claim = "What you type goes to your assistant's vendor under that vendor's terms, exactly as it would without AIQT. The Claude Skill and the portable instruction files send nothing anywhere: they are text your assistant reads, with no code and no network calls. The two Claude Code plugins and the rest of the repository do hold code: What the product is made of says when it runs on your machine. In the 1.2.0 design, routine checks run locally and send nothing to a model."
+limitation = "Some of the repository's checks and tools use the network when run. Among them: a check that opens the framework links we publish, an importer that downloads the CWE catalogue, and a tool that reads CI results from GitHub. In the 1.2.0 design, the substantive and delicate review tiers will send content to model providers. The providers, credentials, retention, and cost stay marked pending until they are documented before 1.2.0 ships. AIQT cannot intercept, encrypt, or block data that your assistant platform itself sends."
 evidence = [
-  { text = "What the chat files are", href = "/install#pick" },
+  { text = "What the chat files are", href = "https://github.com/jposluns/guardrails/blob/main/site/downloads/aiqt/SKILL.md" },
   { text = "The data flow, by tier", href = "/tech-details#qa-where" },
 ]
 
@@ -119,8 +141,8 @@ evidence = [
 
 # Shipped-path declaration: every path in the release manifest falls under one of these
 # prefixes (the longest declared prefix classifies a path; a prefix ending in / declares a tree, one
-# without declares exactly that file). [[code]] rows carry the public label the what-it-is-made-of
-# claim renders; [[noncode]] rows account for the prose, data, and configuration the release also
+# without declares exactly that file). [[code]] rows carry the public label the full list in
+# DISCLOSURE.md renders; [[noncode]] rows account for the prose, data, and configuration the release also
 # ships, and the gate's code detector refuses executable content classified under them.
 
 [[code]]
@@ -149,11 +171,11 @@ label = "the preview hook scripts under .preview/"
 
 [[code]]
 prefix = "plugin/"
-label = "the generated Claude Code hooks plugin under plugin/ and its source under .aiqt/core/hooks/"
+label = "the two generated Claude Code plugins under plugin/ (aiqt, whose script loads the AIQT core when a session or most subagents start, and aiqt-hooks, whose script runs its hooks) and the source of their scripts under .aiqt/core/hooks/"
 
 [[code]]
 prefix = ".aiqt/core/hooks/"
-label = "the generated Claude Code hooks plugin under plugin/ and its source under .aiqt/core/hooks/"
+label = "the two generated Claude Code plugins under plugin/ (aiqt, whose script loads the AIQT core when a session or most subagents start, and aiqt-hooks, whose script runs its hooks) and the source of their scripts under .aiqt/core/hooks/"
 
 [[code]]
 prefix = ".baseline/check_palette.py"

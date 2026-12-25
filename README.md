@@ -14,13 +14,14 @@ Gates and CI section of [CLAUDE.md](CLAUDE.md) has the detail. Open source, and 
 **133 rules. 135 CI gates in the [gate manifest](.aiqt/core/gates/manifest.toml). 41 Claude Code hooks shipped as an opt-in plugin. Mapped to 17 frameworks.**
 <!-- COUNTS-PROOF:END -->
 
-The full pack and per-assistant setup guides live at [aiqt.ai](https://aiqt.ai).
+The full pack lives in this repository. The [install page](https://aiqt.ai/install/) of
+[aiqt.ai](https://aiqt.ai) says how to add AIQT to your assistant.
 
 ## 01. Two ways to run it.
 
 | Where | What you get | Tag |
 | --- | --- | --- |
-| **In a chat assistant** | Add AIQT to Claude, ChatGPT, Gemini, or Copilot in the form each assistant supports: a skill, a Gem, an agent, or an uploaded instruction file. The standard guides every conversation: instructions are context the assistant follows, not an enforcement mechanism. | Available |
+| **In a chat assistant** | Add AIQT to Claude, ChatGPT, Gemini, or Copilot as a skill, or as an instruction file where the assistant accepts no skills. The standard guides every conversation: instructions are context the assistant follows, not an enforcement mechanism. | Available |
 | **In a coding assistant** | For Claude Code, Codex, Cursor, or Copilot in the editor, the governance core is published to inspect and use as preview instructions today, and the repository ships its Claude Code enforcement hooks as a generated plugin. The generated adapters, a guided install, and a setup doctor arrive with the 1.2.0 developer release, in development. | Preview |
 
 ## 02. What is inside.
@@ -36,10 +37,27 @@ The full pack and per-assistant setup guides live at [aiqt.ai](https://aiqt.ai).
 
 ## 03. Get started.
 
-- **In chat**: pick your assistant at [aiqt.ai](https://aiqt.ai), download the skill or instruction
-  file, and add it the way your assistant expects. Using AIQT in a chat assistant needs no Python.
+- **In chat**: open the [install page](https://aiqt.ai/install/), download the skill or the instruction
+  file, and add it as your assistant's help page says. Using AIQT in a chat assistant needs no Python.
   The instruction files are Markdown files now; an old `.txt` address, such as
   [aiqt-instructions.txt](https://aiqt.ai/downloads/aiqt-instructions.txt), redirects to the `.md` file.
+- **In Claude Code**: run `/plugin marketplace add jposluns/plugins`, then `/plugin install aiqt@jposluns`.
+  If you have `aiqt@aiqt` and no hooks, uninstall it first. If you have the hooks, keep it and do not run
+  these two commands: `aiqt-hooks` requires it. The two commands add the `aiqt` plugin: the skill, and a
+  script that loads the AIQT core when a session or most subagents start. If Claude Code shows the skill
+  twice, it may also have a copy that is not the plugin's. The plugin's copy is named `aiqt:aiqt`; if you
+  added the other one yourself, you can remove it. The line that installs the hooks comes after release
+  1.1.1.
+- **To remove the hooks in Claude Code**: they are a plugin of their own, `aiqt-hooks`. If you turned on
+  `console-prefix-pretool`, first delete the entry and the value you added to your settings file;
+  uninstalling does not remove them. If you installed `aiqt-hooks` from this repository's plugin list,
+  which is named `aiqt`, run `/plugin uninstall aiqt-hooks@aiqt`. The plugin `aiqt` came with it and may
+  stay; to remove that too, run `/plugin uninstall aiqt@aiqt`. For another list, put that list's name
+  after the `@`.
+- **The opt-in hook**: one hook in `aiqt-hooks`, `console-prefix-pretool`, stays off until you turn it on.
+  [Its entry in the register](https://aiqt.ai/enforcement#mechanism-hook-console-prefix-pretool) says what
+  to add to a Claude Code settings file. To turn it off, delete what you added: the `PreToolUse` hook entry
+  and the `AIQT_CONSOLE_PREFIX_RE` value.
 - **In a repository**: clone this repository and read the governance core under `.aiqt/core/`; the
   rules are plain Markdown, and the controls are Python scripts under `tools/` that you can read and
   run. The pack's tools and hooks require Python 3.14 or newer.

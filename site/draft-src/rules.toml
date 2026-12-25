@@ -96,5 +96,5 @@ html = '''<p>An assistant can overlook a written rule. It cannot overlook a hook
 
 [[body]]
 component = "next"
-text = "Set up in chat"
+text = "Install AIQT"
 href = "install/"

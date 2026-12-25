@@ -12,7 +12,7 @@ entrypoint = "tools/gen_agents.py"
 semantics-revision = 2
 targets = ["AGENTS.md"]
 closure = ["tools/gen_agents.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/gen_adapters.py", "tools/gen_rules.py"]
-code-digest = "820660f06f564b28db4b724747894e90b2075339da74d1b376a340fcd0cc26ed"
+code-digest = "c4a2df2e8a0efd6d00e6b3487c1412674b743de6e270bab3ca35a012c7c0c131"
 
 [[renderer]]
 renderer-id = "adapters"
@@ -20,7 +20,7 @@ entrypoint = "tools/gen_adapters.py"
 semantics-revision = 2
 targets = ["GEMINI.md", ".github/copilot-instructions.md"]
 closure = ["tools/gen_adapters.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/gen_agents.py", "tools/gen_rules.py"]
-code-digest = "d2b7f654492df054533d300aa2dbea9d9ca9848e8f1314fac03b50fc5ba546fb"
+code-digest = "ba74e1230798c82be735bf216060c3fab2b69461a4377c7c3b6ed996e378ff6a"
 
 [[renderer]]
 renderer-id = "claude"
@@ -28,7 +28,7 @@ entrypoint = "tools/gen_claude.py"
 semantics-revision = 1
 targets = [".claude/RULES-INDEX.md", "CLAUDE.md"]
 closure = ["tools/gen_claude.py", "tools/_adapter_compose.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_standards.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_rules.py"]
-code-digest = "bb647e5a74c521daf7fe274ac83848cae6d1261f28dbba22e3fa95e6d74273ce"
+code-digest = "90398824541cf60ee638f5018b9f27a92f34372951bef1ce26bd85639ac3624a"
 
 [[renderer]]
 renderer-id = "cursor"
@@ -36,7 +36,7 @@ entrypoint = "tools/gen_cursor.py"
 semantics-revision = 1
 targets = [".cursor/rules/aiqt-guardrails/"]
 closure = ["tools/gen_cursor.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_standards.py", "tools/gen_rules.py"]
-code-digest = "3e0dad0e6668946e20255854f8e2e9f3262c76f6bf6bd05ff6ffc4bb29aedcc8"
+code-digest = "00164abe9dc974c60f8a7278e8c9bf44a5f6a9dca407575efa7393d3256bdfa3"
 
 [[renderer]]
 renderer-id = "rules"
@@ -44,7 +44,7 @@ entrypoint = "tools/gen_rules.py"
 semantics-revision = 1
 targets = [".claude/rules/aiqt/", ".claude/rules/security/"]
 closure = ["tools/gen_rules.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_standards.py"]
-code-digest = "06244bdd13c2a7f2ea7a2942c0177ca91be07c8d1d879b9ea24b451ce23a0dcf"
+code-digest = "4ea976e12e3ad2aad4a4f411d5eabb0c8eaf5d0aaf5f4cc17773dc308f74448e"
 
 [[renderer]]
 renderer-id = "skill"
@@ -52,7 +52,7 @@ entrypoint = "tools/gen_skill.py"
 semantics-revision = 2
 targets = ["site/downloads/aiqt/", "site/downloads/aiqt-instructions.md", "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.6.zip", "plugin/aiqt/skills/"]
 closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_close_selftest.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_plugin_release_model.py", "tools/_selftest_exit_report.py", "tools/_standards.py", "tools/build_plugin_release.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
-code-digest = "a0b15cf09e50c0a144b96235ccd06afe9ac6200e822c4ea20a3db6602942a787"
+code-digest = "6f2add63bde1f37099e79627043a741700e40feab308b794460e62a9113bb35a"
 
 [[renderer]]
 renderer-id = "worker-pack"
@@ -60,4 +60,4 @@ entrypoint = "tools/gen_worker_pack.py"
 semantics-revision = 1
 targets = [".claude/worker-pack.md"]
 closure = ["tools/gen_worker_pack.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_standards.py", "tools/gen_rules.py"]
-code-digest = "defbbf4a47b44a9b91c9069f372a086ba83cde753c3b4038c8709a555df512e5"
+code-digest = "22909c1a1745f628d0ed578b8b552a4663c8071b0f9df97ed20c5ef65fcde0a5"

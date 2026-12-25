@@ -9254,10 +9254,11 @@ def self_test():
             ("self_test", "splitlines"): 2,
         },
         "tools/selftest_git_fixture_env.py": {
-            ("_archive_reads_use_caller_env", "read_text"): 1,
             ("_binding_calls", "read_text"): 1,
-            ("_caller_env_archive_only", "read_text"): 1,
             ("_calls_any", "read_text"): 1,
+            ("_checkout_reads_only_shared", "read_text"): 1,
+            ("_checkout_reads_pinned", "read_text"): 1,
+            ("_fixture_launches_use_fixture_env", "read_text"): 1,
             # The suite's own source, parsed for ast to classify the
             # registry-lock acquisitions in _close_members: no runner
             # text. The path is _close_members.__code__.co_filename, the
@@ -9293,6 +9294,9 @@ def self_test():
             ("run", "splitlines"): 1,
         },
         "tools/selftest_git_fixture_env_core.py": {
+            # The sources of the tools that read the checkout and of their shared
+            # helper, parsed with ast to refuse changed forms: no runner text.
+            ("_checkout_read_checks", "read_text"): 2,
             ("_manifest_extra_setup_failures", "read_text"): 1,
             # The member-timeout control's fixture pid file: no runner text.
             ("_member_timeout_controls", "read_text"): 1,

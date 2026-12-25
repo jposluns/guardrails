@@ -65,3 +65,14 @@ suite = "orch-behaviour-selftest"
 id = "rdp/label-screen-linear-time-mutant"
 state = "disclosed"
 authorization = "D-2727 (2026-12-14)"
+
+# env/caller-env-restores-trust-config: it proved that caller_env_without_git() handed a self-test the user's own
+# git configuration for a read of the real checkout. That helper is gone: those reads now go through
+# checkout_index_tar, which reads no user configuration, and trust/caller-env-archive-only fails if any .py file
+# under tools/ or opf/tools/ names the helper again.
+[[removal]]
+suite = "git-fixture-env-core"
+id = "env/caller-env-restores-trust-config"
+state = "unreachable"
+capability-removed = "tools/_git_fixture_env.py no longer defines caller_env_without_git; the release-build, release-delta and rules self-tests read the real checkout through checkout_index_tar, without the user's git configuration"
+observed = "A walk over the parsed .py files under tools/ and opf/tools/ finds no name, attribute, import or definition of caller_env_without_git"

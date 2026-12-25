@@ -7,10 +7,9 @@ independently of fixture writes. The lane builds the shared poison tree and cont
 (_config_poison_fixture), removes the hook/ignore/attributes poison, proves the fsmonitor and
 malformed-config controls discriminate (config/fsmonitor-control, config/malformed-control,
 config/xdg-malformed-control), runs the four fsmonitor member probes, then runs every registered
-member except the two real-checkout archive readers and the two bare tracked-file listing gates
-(which retain caller config by contract) under malformed HOME and XDG configuration and asserts
-each member rc. Malformed HOME/XDG config also covers reads such as rev-parse, which hooks/ignore
-poison cannot see.
+member except the two bare tracked-file listing gates (which retain caller config by contract)
+under malformed HOME and XDG configuration and asserts each member rc. Malformed HOME/XDG config
+also covers reads such as rev-parse, which hooks/ignore poison cannot see.
 
   selftest_git_fixture_env_config_malformed.py                              exit 0 pass, 1 failure
   selftest_git_fixture_env_config_malformed.py --execution-report ABS_PATH  also write check IDs
@@ -19,13 +18,12 @@ poison cannot see.
 
 SHARDS: --shard K/N (1 <= K <= N <= 64; it may stand beside --execution-report) runs the lane's
 controls and only the members of shard K, the entries at zero-based positions i with
-i mod N = K - 1 in this lane's roster (the sorted registered roster less the four members named
-here, CONFIG_EXCLUSIONS["malformed"]: tools/check_release_build.py --self-test and
-tools/check_release_delta.py --self-test, the archive readers, and bare
-tools/check_python_floor.py and tools/check_child_status_coverage.py, the listing gates;
-_config_lane_roster; dealt by _shard_members), so shards 1..N together run each member
-exactly once (roster/shard-partition-real). The malformed checks and fsmonitor probes of a member
-another shard runs are left to that shard; a pass covers this shard's members only.
+i mod N = K - 1 in this lane's roster (the sorted registered roster less the two members named
+here, CONFIG_EXCLUSIONS["malformed"]: bare tools/check_python_floor.py and
+tools/check_child_status_coverage.py, the listing gates; _config_lane_roster; dealt by
+_shard_members), so shards 1..N together run each member exactly once
+(roster/shard-partition-real). The malformed checks and fsmonitor probes of a member another shard
+runs are left to that shard; a pass covers this shard's members only.
 --list-shard K/N prints the members shard K runs, one command per line, and runs nothing. A
 malformed or out-of-range value, or a shard holding no member in a run, is exit 2, never a full
 or an empty run. Without --shard the lane runs every member as before. RESIDUAL: a shard is

@@ -1347,9 +1347,9 @@ reason = "test-code"
 
 [[site]]
 path = "tools/gen_draft_site.py"
-function = "_self_test_cases"
+function = "_install_self_test"
 form = "call"
-count = 1
+count = 2
 class = "EXEMPT"
 reason = "test-code"
 

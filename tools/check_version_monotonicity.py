@@ -1283,7 +1283,7 @@ def _precut_born_refusal(root, base_commit, base_born, head_born, head):
     return ("id-history [[born]] row #{} ({!r}) is appended with born-release {!r}, but every base "
             "[[born]] row records the never-released {!r} and {} records no release at base or head: "
             "before the first recorded release a new [[born]] row must record {!r}, because the one-time "
-            "relabel (made in the freeze pull request; RELEASING.md step 1 does not name it) moves every row "
+            "relabel (made in the freeze pull request, as RELEASING.md step 1 says) moves every row "
             "from one shared version, so a row at another "
             "version would leave it unreachable for good ({} such appended row(s); record {!r})".format(
                 number, row.get("id"), row.get("born-release"), version, RELEASES_REL, version,
@@ -3396,9 +3396,8 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                         "REL-111-TAG-KEY must name its four files")
     # The tracker states the evidence page's artefact line naming the four 1.1.1 files, and the first-pin
     # demonstration as tracked already, not committed by the freeze. RELEASING.md steps 1 and 4 do not yet
-    # state the artefact line, and steps 1 and 5b name the demonstration only as the file the step 5b
-    # evidence references, committed before the freeze, not by its path; the rows say so, and the runbook
-    # item covers the rest.
+    # state the artefact line; the publish row says so, and the runbook item covers it. Step 1 names the
+    # demonstration by its path.
     if todo_rows and ("the artefact line, which names the two 1.0.5 files and must name the four 1.1.1 files"
                       not in publish_row
                       or "commit the first-pin demonstration" in publish_row
@@ -3427,9 +3426,12 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                       or "a bare version above 1.1.1" in reopen_row):
         failures.append("TODO.md: REL-111-REOPEN must state the M6 bound after 1.1.1 ({}, naming M6), never "
                         "only 'a bare version above 1.1.1'".format(reopen_bound))
-    # The tracker cites a RELEASING.md step only for what that step says: step 5b gives neither the QA
-    # object's shape nor the evidence keys, step 6a names no merge-tool mode, step 7 names no channel (the
-    # Integrity model does), and no step lands steps 1 to 5 as one pull request.
+    # The tracker cites a RELEASING.md step only for what that step says: step 5b says how to fill the QA
+    # object in, but sends the reader to the docstring of tools/check_release_build.py for the full schema, so
+    # the exact shape is cited from there; step 5b does not list the evidence keys, step 6a gives the merge
+    # tool's release-cut command but not the list of conditions the tool checks (its docstring does), the
+    # Integrity model, not step 7, requires the independent channel, and no step lands steps 1 to 5 as one
+    # pull request.
     attest_row = todo_rows.get("REL-111-ATTEST", "")
     announce_row = todo_rows.get("REL-111-ANNOUNCE", "")
     if todo_rows and ("in the exact shape RELEASING.md step 5b gives" in qa_row
@@ -3439,24 +3441,27 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                       or "one pull request (RELEASING.md steps 1 to 5)" in publish_row
                       or "(RELEASING.md step 7)" in announce_row
                       or "Integrity model at the top of RELEASING.md" not in announce_row):
-        failures.append("TODO.md: the cut rows must not cite RELEASING.md step 5b for the QA shape or the "
-                        "evidence keys, step 6a for the merge tool's conditions, step 7 for the independent "
-                        "channel, or steps 1 to 5 as one pull request")
-    # ... nor step 1 for the relabel, the first-pin demonstration's path or the evidence page edits beside
-    # the Skill sentence, nor step 6 for the v1.0.5 exemption: at this branch RELEASING.md does not state
-    # those, so each row says the step does not yet state it and that the runbook item covers it.
-    if todo_rows and ("(REL-111-PUBLISH, RELEASING.md step 1), never under this row" in declare_row
-                      or "but does not yet name the relabel, and the runbook item covers it" not in declare_row
-                      or "under REL-111-PUBLISH (RELEASING.md step 1), and on" in qa_row
-                      or "it does not yet name this path, and the runbook item covers it" not in qa_row
+        failures.append("TODO.md: the cut rows must not cite RELEASING.md step 5b for the QA object's exact "
+                        "shape (step 5b says how to fill it in; the docstring of tools/check_release_build.py "
+                        "gives the full schema) or for the evidence keys, step 6a for the merge tool's "
+                        "conditions, step 7 for the independent channel, or steps 1 to 5 as one pull request")
+    # ... and cites step 1 for the relabel and the first-pin demonstration's path, which that step states. It
+    # must not cite step 1 for the evidence page edits, nor step 6 for the v1.0.5
+    # exemption: RELEASING.md does not state those yet, so each row says so and that the runbook item
+    # covers it.
+    if todo_rows and ("does not yet name the relabel" in declare_row
+                      or "RELEASING.md step 1 puts the declaration, the fold and the relabel in the freeze pull "
+                         "request), never under this row" not in declare_row
+                      or "does not yet name this path" in qa_row
+                      or "RELEASING.md step 1 names this path as the demonstration file" not in qa_row
                       or "1.1.1.\" (RELEASING.md step 1, version bump checklist) (H, M)" in publish_row
                       or "RELEASING.md does not yet state the evidence page's release heading, Version line, "
                          "test-status text or artefact line edits" not in publish_row
                       or "RELEASING.md step 6 states the exemption" in tag_row
                       or "RELEASING.md step 6 does not yet state the exemption" not in tag_row):
-        failures.append("TODO.md: the cut rows must not cite RELEASING.md step 1 for the relabel, the first-pin "
-                        "demonstration's path or the evidence page edits, or step 6 for the v1.0.5 exemption; "
-                        "each row must say the step does not yet state it")
+        failures.append("TODO.md: the cut rows must cite RELEASING.md step 1 for the relabel and the first-pin "
+                        "demonstration's path, which it states, and must say that RELEASING.md does not yet "
+                        "state the evidence page edits or, in step 6, the v1.0.5 exemption")
     # The workflow comment states the same push constraint and the empty before OID.
     if workflow_text and ("a push that carries an earlier commit changing changelog.toml" not in workflow_text
                           or "an empty before OID skips it too" not in workflow_text):
@@ -3507,15 +3512,17 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
              "block last", "step 3 says the builder keeps it byte for byte;"),
             # The QA attestation object schema in check_release_build.py's docstring states what
             # validate_qa_obj and success_findings enforce: finished-signal the boolean true (never "truthy"),
-            # the exact family set once each, timestamps-utc a non-empty list of integers, and no extra keys
-            # at either level.
+            # the family set counted by the vendor of each observed-model, timestamps-utc a non-empty list of
+            # integers, and no extra keys at either level.
             ("check_release_build.py", "finished-signal, which must be the boolean true",
              "finished-signal (truthy)"),
-            ("check_release_build.py", "The family names are exactly the set FAMILIES (claude, codex, gemini), "
-             "each once", "an array of [[family]] tables, each with name,"),
+            ("check_release_build.py", "The family set is counted by vendor, never by name",
+             "an array of [[family]] tables, each with name,"),
+            ("check_release_build.py", "The family set is counted by vendor, never by name",
+             "The family names are exactly the set FAMILIES"),
             ("check_release_build.py", "timestamps-utc, a non-empty list of integer UTC epoch seconds",
              "timestamps-utc (a list of UTC epoch seconds)"),
-            ("check_release_build.py", "a TOML table with exactly two top-level keys, candidate-sha",
+            ("check_release_build.py", "a TOML table whose top-level keys are exactly candidate-sha",
              "a TOML object carrying candidate-sha and an array"),
             ("check_release_build.py", "Each [[family]] table carries exactly the FAMILY_KEYS, no more and no "
              "fewer", "finished-signal (truthy)")):
@@ -4302,9 +4309,9 @@ def self_test_main(_git_probe=None, _mkdtemp=None, _vectors=True):
                                 "merge expected exit 1 with the declaration's digest refusal (the premise of "
                                 "the HEAD^1 pull-request leg; got exit {} and {!r})".format(rc2c, out2c))
 
-            # R13 the order this gate requires (RELEASING.md step 1 gives the fold and the declaration but
-            # not the relabel; that runbook gap is left to the maintainer, and the cut tracker's
-            # REL-111-PUBLISH row carries the relabel): the relabel lands IN the change that appends
+            # R13 the order this gate requires (RELEASING.md step 1 puts the fold, the declaration and the
+            # relabel in the freeze pull request, and the cut tracker's REL-111-PUBLISH row carries all
+            # three): the relabel lands IN the change that appends
             # the release and writes its declaration (R1, R2a). Reversed, the cut lands first with the
             # rows still at the never-released version (that change alone passes: no row changed),
             # and the relabel that follows is refused for good with the plain append-only findings,

@@ -2872,14 +2872,18 @@ def _selftest_env():
     return env
 
 
-def _archive_head(real):
-    # A REAL-repository read reached from the scrubbed self-test: the caller's env (minus GIT_*)
-    # keeps the safe.directory trust the in-place fixture scrub drops, so a foreign-owned checkout
-    # does not silently skip the real full-pack cases.
-    from _git_fixture_env import caller_env_without_git
-    arch = subprocess.run(["git", "-C", str(real), "-c", "core.attributesFile=/dev/null", "archive", "HEAD"], capture_output=True,
-                          env=caller_env_without_git())
-    return arch.stdout if arch.returncode == 0 and arch.stdout else None
+def _index_tree(real):
+    # A REAL-repository read reached from the scrubbed self-test: checkout_index_tar reads no git
+    # configuration of the user or the system and names this checkout as its one trust entry, so a
+    # foreign-owned checkout is read too. The tar holds the checkout's STAGED tree
+    # (its index), so a change is judged before it is committed; on a clean commit it is HEAD's.
+    # A sparse index is refused (the reason says so), never read as the whole tree.
+    # Returns (tar bytes, None), or (None, the helper's reason) so a NOT RUN failure names the cause.
+    from _git_fixture_env import checkout_index_tar
+    arch, reason = checkout_index_tar(real)
+    if not arch:
+        return None, reason or "the index tree read returned no bytes"
+    return arch, None
 
 
 def _extract(arch_bytes, dest):
@@ -3585,15 +3589,15 @@ def _real_pack_not_run_vectors(tmp, failures):
             return True
         return _pin
 
-    # Saved by name, so _archive_head is referenced only as _archive_head(repo_root()) (the git-fixture-env
+    # Saved by name, so _index_tree is referenced only as _index_tree(repo_root()) (the git-fixture-env
     # trust check pins that one call shape); each globals() key is a constant string, since gen_renderers.py
     # refuses a computed key (one could name RENDERER_DECL at run time).
-    saved = {"_archive_head": globals()["_archive_head"],
+    saved = {"_index_tree": globals()["_index_tree"],
              "_pin_fixture_version": globals()["_pin_fixture_version"]}
     for name, lock_index, want in (("not-run-commit", True, "could not build the fixture git repo"),
                                    ("not-run-clause", False, "no sole-coverer clause to edit")):
         got = []
-        globals()["_archive_head"] = lambda _root: stub_arch
+        globals()["_index_tree"] = lambda _root: (stub_arch, None)
         globals()["_pin_fixture_version"] = _stub_pin(lock_index)
         try:
             with redirect_stderr(io.StringIO()):
@@ -3733,9 +3737,9 @@ def _real_pack_fault_vectors(tmp, failures):
          "could not create the symlink"),
     )
     # Saved and rebound by name: each globals() key is a constant string (gen_renderers.py refuses
-    # a computed key), and _archive_head is referenced only through its string key (the
+    # a computed key), and _index_tree is referenced only through its string key (the
     # git-fixture-env trust check pins its one direct call shape).
-    saved = {"_archive_head": globals()["_archive_head"],
+    saved = {"_index_tree": globals()["_index_tree"],
              "_pin_fixture_version": globals()["_pin_fixture_version"],
              "_extract": globals()["_extract"],
              "_regen_fixture_manifest": globals()["_regen_fixture_manifest"],
@@ -3746,7 +3750,7 @@ def _real_pack_fault_vectors(tmp, failures):
         if preplant is not None:
             preplant(vtmp)
         got = []
-        globals()["_archive_head"] = lambda _root: stub_arch
+        globals()["_index_tree"] = lambda _root: (stub_arch, None)
         globals()["_pin_fixture_version"] = _fault_pin(pin_fail)
         globals()["_extract"] = _fault_extract(raise_name, lock_name)
         globals()["_regen_fixture_manifest"] = lambda _root, _case, _failures, _env: True
@@ -3991,7 +3995,7 @@ def _not_run_net_vectors(tmp, failures):
 
 
 def _real_pack_e2e(tmp, failures):
-    """Build REAL full-pack two-release git repos from `git archive HEAD` of THIS repo and drive the real
+    """Build REAL full-pack two-release git repos from the staged tree (the index) of THIS repo and drive the real
     run() through the delta path: a clean CONSISTENTLY-edited id-keyed PATCH (finding 2), malformed-loader
     variants (findings 1/3), a wrong-version disposition (round-3 finding 3), and a smudge-filter predecessor
     renderer-closure attack that the raw-blob materialization defeats (round-4 findings 1/4), and genesis
@@ -4007,11 +4011,11 @@ def _real_pack_e2e(tmp, failures):
     neutralized identity."""
     import re
     env = _selftest_env()
-    arch = _archive_head(repo_root())
+    arch, arch_reason = _index_tree(repo_root())
     if arch is None:
         failures.append("NOT RUN: the real full-pack run() cases (findings 1/2, rounds 3-5): "
-                        "`git archive HEAD` is unavailable; coverage that did not run FAILS the "
-                        "self-test, never a silent PASS (QA round-4 codex R4-3 / claude m4)")
+                        "the index tree of this checkout is unavailable ({}); coverage that did not run FAILS the "
+                        "self-test, never a silent PASS".format(arch_reason))
         return False
     repo = tmp / "real-pack"
     try:
@@ -4855,11 +4859,11 @@ def _post_release_e2e(tmp, failures, only=None):
     RUN failure of this self-test on that host; that fails closed, and is resolved by porting the case,
     never by skipping it."""
     env = _selftest_env()
-    arch = _archive_head(repo_root())
+    arch, arch_reason = _index_tree(repo_root())
     if arch is None:
         failures.append("NOT RUN: the POST-RELEASE head cases (RELEASING 6a/6b, rounds 2-4): "
-                        "`git archive HEAD` is unavailable; coverage that did not run FAILS the "
-                        "self-test, never a silent PASS (QA round-4 codex R4-3 / claude m4)")
+                        "the index tree of this checkout is unavailable ({}); coverage that did not run FAILS the "
+                        "self-test, never a silent PASS".format(arch_reason))
         return False
 
     def _sel(label):
@@ -8728,7 +8732,7 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent cl
                 gate_ran.append(_GIT_GATE_LABELS[3])
 
             # === REAL FULL-PACK TWO-RELEASE run() (finding 9, findings 1 + 2) =========================
-            # A COMPLETE pack tree (a `git archive HEAD` of this repo) is committed as the predecessor
+            # A COMPLETE pack tree (the staged tree of this repo) is committed as the predecessor
             # release; the working tree then carries a real PATCH change (one clause's canonical-text) with
             # its id-keyed behaviour-neutral disposition, a 1.0.1 changelog, and a one-row releases record
             # pointing at the predecessor commit. Every OTHER surface stays valid, so the delta legs

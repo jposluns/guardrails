@@ -409,7 +409,7 @@ path = "site/install/index.html"
 class = "pack-immutable"
 
 [[release-class]]
-path = "site/install/details/index.html"
+path = "site/assets/aiqt.css"
 class = "pack-immutable"
 
 [[release-class]]

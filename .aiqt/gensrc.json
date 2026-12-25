@@ -551,21 +551,10 @@
       "regenerate": "python3 tools/gen_draft_site.py",
       "sources": [
         "tools/gen_draft_site.py",
-        "site/draft-src/install-details.toml",
-        ".aiqt/core/hooks/manifest.toml",
-        "VERSION",
-        "changelog.toml",
-        ".aiqt/core/skill/skill-source.md",
+        "site/draft-src/install.toml",
+        "site/downloads/",
+        "tools/_plugin_release_model.py",
         "tools/gen_skill.py"
-      ],
-      "target": "site/install/details/index.html"
-    },
-    {
-      "kind": "file",
-      "regenerate": "python3 tools/gen_draft_site.py",
-      "sources": [
-        "tools/gen_draft_site.py",
-        "site/draft-src/install.toml"
       ],
       "target": "site/install/index.html"
     },

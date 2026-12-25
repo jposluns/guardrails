@@ -7,21 +7,20 @@ git init/add/commit into the CALLER's repository. This suite locks the fix in fo
 unit checks on the shared scrub itself: every GIT_-prefixed variable is dropped (allowlist, so a
 variable outside the enumerated family cannot slip through), the config pins and the scratch
 HOME / XDG_CONFIG_HOME are applied, an explicit override survives, a non-git variable is preserved,
-the in-place form is exercised in a child interpreter under a poisoned environment, and the
-caller-env companion (caller_env_without_git()) is proven to KEEP the caller's HOME and global
-config (the safe.directory trust surface a REAL-repository read needs) while still dropping every
-GIT_* variable and leaving the process environment scrubbed. Second, ROUTING checks: each member of
-the fixture class is statically confirmed to call its scrub (per member, so removing one member's
-routing fails at that member's own named check), tightened by function-SCOPED checks (the named
-self-test entry itself calls the in-place scrub as a top-level statement with no process-launching
-call before it, or, for an entry wrapped in fixture_git_lifecycle(), matches a closed allowlist:
+and the in-place form is exercised in a child interpreter under a poisoned environment. Second,
+ROUTING checks: each member of the fixture class is statically confirmed to call its scrub (per
+member, so removing one member's routing fails at that member's own named check), tightened by
+function-SCOPED checks (the named self-test entry itself calls the in-place scrub as a top-level
+statement with no process-launching call before it, or, for an entry wrapped in
+fixture_git_lifecycle(), matches a closed allowlist:
 no decorator, annotation, type parameter or non-constant default, only permitted statements before
 a top-level with that enters the lifecycle alone and returns the isolated main's call on the
 entry's own parameters or constants, and nothing after it), explicit hook-fixture env checks, an
 OPF inherited-env probe, and TRUST checks
-(every literal `git ... archive ...` launch in the two members that read the checkout under test
-passes env=caller_env_without_git(), so the scrub cannot regress
-a foreign-owned checkout to a rc=128 refusal). Third, an end-to-end leak probe: the originally
+(the three members that read the checkout under test do so only through
+_git_fixture_env.checkout_index_tar, whose body is pinned: the fixture environment and one trust
+entry naming that checkout, so no configuration of the user is read and a foreign-owned checkout is
+still read). Third, an end-to-end leak probe: the originally
 defective fixture suite (tools/selftest_aiqt_corpus.py) runs to green under a poisoned
 GIT_INDEX_FILE and under a poisoned GIT_DIR, through the direct __main__ run AND the imported
 run_self_test() surface (which bypasses the entry-point scrub), each aimed at a decoy caller
@@ -49,10 +48,14 @@ config-injection lane derives registered self-test commands and runs them under 
 files, attributes and fsmonitor, with separate malformed-config probes. Selection is by
 selftest_ script name or --self-test/--selftest/--suite flag, not by behaviour: a
 registered gate that builds fixtures only through another entry mode is outside this roster;
-the repository-selector lanes below exercise the corpus member. The trust check covers LITERAL
-subprocess.run launches (a launch built
-through a variable is outside its reach); and the end-to-end probe poisons two representative
-variables, the allowlist unit checks covering the rest of the GIT_-prefixed family.
+the repository-selector lanes below exercise the corpus member. The trust checks are syntactic:
+they refuse the old forms of the checkout read and any other set of checkout_index_tar calls than
+the ones listed, while an alias, a decorator, a rebound name and a git read beside those calls are
+outside their reach and left to config/checkout-read-observed-clean, which observes the shared
+read, release-delta's reader and the rules copy (release-build's own calls are not run there), and
+to the config lanes; that row and the lanes look for the user's or the system's configuration,
+not for a read of HEAD; and the end-to-end probe poisons two representative variables, the
+allowlist unit checks covering the rest of the GIT_-prefixed family.
 
 This module is the suite family's SHARED ENGINE: the checks run through four registered runners, each
 of which assigns SUITE_ID and hands its lane callable to main(). tools/selftest_git_fixture_env_core.py
@@ -519,50 +522,112 @@ def _lifecycle_scoped_first(owner, func_name, isolated, member=""):
     return True
 
 
-def _archive_reads_use_caller_env(member_path, fixture_calls=False):
-    """True when EVERY literal subprocess.run(["git", ..., "archive", ...]) launch in the member
-    passes env=caller_env_without_git(): the REAL-repository reads must carry the caller's trust
-    configuration (a safe.directory entry in the caller's global config), which the member's
-    in-place fixture scrub drops from the process environment. A member with no such launch, or
-    a launch with a missing or different env, is a loud failure value, never a silent pass.
-    With fixture_calls=True, check literal git launches and the hook suite's _git cmd
-    builder for git_fixture_env() instead. Other computed commands remain outside coverage."""
+def _fixture_launches_use_fixture_env(member_path):
+    """True when every literal git launch of the member, and the hook suite's _git cmd builder,
+    passes env=git_fixture_env(...). A member with no such launch, or a launch with a missing or
+    different env, is a loud failure value, never a silent pass. Other computed commands remain
+    outside coverage."""
     try:
         tree = ast.parse(member_path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError, ValueError) as exc:
         return "unreadable or unparseable: {}".format(exc)
     found = 0
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else (
-            func.attr if isinstance(func, ast.Attribute) else None)
-        if name != "run" or not node.args:
+        if not isinstance(node, ast.Call) or _call_name(node) != "run" or not node.args:
             continue
         head = node.args[0]
-        if fixture_calls and isinstance(head, ast.Name) and head.id == "cmd":
-            pass  # selftest_aiqt_hooks._git constructs its fixture command here.
-        elif isinstance(head, (ast.List, ast.Tuple)) and head.elts:
-            first = head.elts[0]
-            if not (isinstance(first, ast.Constant) and first.value == "git"):
-                continue
-            if not fixture_calls and not any(
-                    isinstance(e, ast.Constant) and e.value == "archive" for e in head.elts):
-                continue
-        else:
+        # selftest_aiqt_hooks._git constructs its fixture command in the name cmd.
+        if not (isinstance(head, ast.Name) and head.id == "cmd") and not _literal_git(head):
             continue
         found += 1
         env_kw = next((kw for kw in node.keywords if kw.arg == "env"), None)
         if env_kw is None or not isinstance(env_kw.value, ast.Call):
             return "a matching git launch without an env= call"
-        env_func = env_kw.value.func
-        env_name = env_func.id if isinstance(env_func, ast.Name) else (
-            env_func.attr if isinstance(env_func, ast.Attribute) else None)
-        expected = "git_fixture_env" if fixture_calls else "caller_env_without_git"
-        if env_name != expected:
-            return "a git launch whose env is not {}()".format(expected)
+        if _call_name(env_kw.value) != "git_fixture_env":
+            return "a git launch whose env is not git_fixture_env()"
     return True if found else "no matching git launch found"
+
+
+def _literal_git(argv):
+    """True when argv (an AST node) is a list or tuple literal whose first item is "git"."""
+    return (isinstance(argv, (ast.List, ast.Tuple)) and bool(argv.elts)
+            and isinstance(argv.elts[0], ast.Constant) and argv.elts[0].value == "git")
+
+
+# The reads of the real checkout each tool makes, whole and exact.
+_CHECKOUT_READS = {
+    "tools/check_release_build.py": ["checkout_index_tar(repo_root())"] * 2,
+    "tools/check_release_delta.py": ["checkout_index_tar(real)"],
+    "tools/gen_rules.py": ["_git_fixture_env.checkout_index_tar(root, **overrides)"],
+}
+# The body of the one shared read, _git_fixture_env.checkout_index_tar, docstring aside.
+_SHARED_READ_PARAMETERS = "root, **overrides"
+_SHARED_READ_BODY = (
+    "value, problem = safe_directory_value(root)\n"
+    "if problem:\n"
+    "    return (None, problem)\n"
+    "return index_tree_tar(root, env=git_fixture_env(**overrides), trust=value)")
+
+
+def _names_caller_env(node):
+    """True when node names caller_env_without_git (a reference, an attribute, an import alias or
+    a definition), the environment that kept the user's own git configuration."""
+    name = "caller_env_without_git"
+    return (isinstance(node, (ast.Name, ast.Attribute)) and _call_name(node) == name
+            or isinstance(node, ast.alias) and node.name == name
+            or isinstance(node, ast.FunctionDef) and node.name == name)
+
+
+def _checkout_read_problem(tree, reads):
+    """None when the parsed tool holds none of the old forms of the checkout read and exactly the
+    checkout_index_tar calls reads, else the problem: a `git archive` launch or a call passing
+    "archive" and "HEAD"; a use of the user's own environment (_names_caller_env); a direct
+    index_tree_tar read, without a trust entry or naming its own environment or trust; or any
+    other set of checkout_index_tar calls."""
+    nodes = list(ast.walk(tree))
+    calls = [node for node in nodes if isinstance(node, ast.Call)]
+    if any(_archive_head_call(node) or _call_name(node) == "run" and node.args
+           and _literal_git(node.args[0])
+           and any(isinstance(e, ast.Constant) and e.value == "archive" for e in node.args[0].elts)
+           for node in calls):
+        return "a git archive read is left"
+    if any(_names_caller_env(node) for node in nodes):
+        return "the user's own git configuration is used"
+    direct = [node for node in calls if _call_name(node) == "index_tree_tar"]
+    if any("trust" not in [kw.arg for kw in node.keywords] for node in direct):
+        return "an index read without the trust entry"
+    if direct:
+        return "an index read that names its own environment or trust"
+    found = [ast.unparse(node) for node in calls if _call_name(node) == "checkout_index_tar"]
+    if sorted(found) != sorted(reads):
+        return "the checkout reads are {!r}, want {!r}".format(found, reads)
+    return None
+
+
+def _shared_read_problem(tree):
+    """None when the parsed tools/_git_fixture_env.py defines checkout_index_tar once, with
+    exactly the parameters and body pinned above, else the problem."""
+    found = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+             and node.name == "checkout_index_tar"]
+    if len(found) != 1:
+        return "{} definitions of checkout_index_tar, want 1".format(len(found))
+    body = found[0].body[1:] if ast.get_docstring(found[0]) is not None else found[0].body
+    if (ast.unparse(found[0].args) != _SHARED_READ_PARAMETERS
+            or "\n".join(ast.unparse(stmt) for stmt in body) != _SHARED_READ_BODY):
+        return "the shared read is not the pinned form"
+    return None
+
+
+def _checkout_reads_pinned(member_rel):
+    """True when the tool member_rel holds none of the old forms of the checkout read and exactly
+    the checkout_index_tar calls _CHECKOUT_READS gives for it (_checkout_read_problem; its limits
+    are in _checkout_reads_only_shared), else the problem, never a silent pass."""
+    try:
+        tree = ast.parse((ROOT / member_rel).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError) as exc:
+        return "unreadable or unparseable: {}".format(exc)
+    problem = _checkout_read_problem(tree, _CHECKOUT_READS[member_rel])
+    return True if problem is None else problem
 
 
 def _call_name(node):
@@ -619,16 +684,36 @@ def _binding_calls(member_path, owner_name, binding, factory, launches=False):
                                for n in found)
 
 
-def _caller_env_archive_only():
-    """Reject caller-env uses outside literal archives of the real checkout, across both trees.
-    Direct name/attribute references and ImportFrom aliases are checked. Dynamic getattr,
-    exec strings and rebinding repo_root itself remain outside this syntactic check's coverage.
-    The child-code trust probe intentionally uses a string, not an operational call site."""
+def _archive_head_call(node):
+    """True when node is a call passing the constants "archive" and "HEAD", as direct
+    arguments, as keyword values, or inside a list or tuple given either way."""
+    if not isinstance(node, ast.Call):
+        return False
+    words = [e for arg in list(node.args) + [kw.value for kw in node.keywords] for e in (
+        arg.elts if isinstance(arg, (ast.List, ast.Tuple)) else [arg])]
+    values = {e.value for e in words if isinstance(e, ast.Constant)}
+    return "archive" in values and "HEAD" in values
+
+
+def _checkout_reads_only_shared():
+    """True when, across both trees, no .py file names caller_env_without_git (_names_caller_env),
+    the three tools of _CHECKOUT_READS hold none of the old forms of the checkout read and exactly
+    their checkout_index_tar calls there (_checkout_read_problem), the shared read has its pinned
+    form (_shared_read_problem), and check_release_delta's _index_tree reads its own parameter and
+    is called only as _index_tree(repo_root()); else the problem, naming the file.
+    Limit: the walk reads the .py files under tools/ and opf/tools/ only, not every tracked
+    .py file (the two hook scripts alone hold over 50,000 lines each, and a walk of the whole
+    folder would also parse untracked files). Aliases, decorators, rebound names (repo_root
+    too), git reads beside the pinned calls, dynamic getattr and exec strings remain outside this
+    syntactic check's coverage; they are left to config/checkout-read-observed-clean, which
+    observes the shared read, release-delta's reader and the rules copy (release-build's own calls
+    are not run there), and to the config lanes; that row and the lanes look for the user's or the
+    system's configuration, not for a read of HEAD."""
     def fail_walk(exc):
         raise exc
 
     try:
-        found = []
+        seen = set()
         for directory in (ROOT / "tools", ROOT / "opf" / "tools"):
             for base, dirs, files in os.walk(directory, onerror=fail_walk):
                 for filename in files:
@@ -636,58 +721,43 @@ def _caller_env_archive_only():
                         continue
                     path = Path(base) / filename
                     tree = ast.parse(path.read_text(encoding="utf-8"))
-                    parents = {child: node for node in ast.walk(tree)
-                               for child in ast.iter_child_nodes(node)}
-                    for node in ast.walk(tree):
-                        if isinstance(node, ast.ImportFrom) and any(
-                                alias.name == "caller_env_without_git" and alias.asname is not None
-                                for alias in node.names):
-                            return False
-                        if not isinstance(node, (ast.Name, ast.Attribute)):
-                            continue
-                        if _call_name(node) != "caller_env_without_git":
-                            continue
-                        call = parents.get(node)
-                        kw = parents.get(call)
-                        launch = parents.get(kw)
-                        if not (isinstance(call, ast.Call) and call.func is node
-                                and not call.args and not call.keywords
-                                and isinstance(kw, ast.keyword) and kw.arg == "env"
-                                and isinstance(launch, ast.Call)
-                                and ast.unparse(launch.func) == "subprocess.run"
-                                and launch.args):
-                            return False
-                        argv = ast.unparse(launch.args[0])
-                        rel = path.relative_to(ROOT).as_posix()
-                        if rel == "tools/check_release_build.py":
-                            if argv != "['git', '-C', str(repo_root()), '-c', 'core.attributesFile=/dev/null', 'archive', 'HEAD']":
-                                return False
-                        elif rel == "tools/check_release_delta.py":
-                            if argv != "['git', '-C', str(real), '-c', 'core.attributesFile=/dev/null', 'archive', 'HEAD']":
-                                return False
-                            owner = launch
-                            while owner in parents and not isinstance(owner, ast.FunctionDef):
-                                owner = parents[owner]
-                            if not isinstance(owner, ast.FunctionDef) or owner.name != "_archive_head":
-                                return False
-                            if [a.arg for a in owner.args.args] != ["real"]:
-                                return False
-                            if any(isinstance(n, ast.Name) and n.id == "real"
-                                   and isinstance(n.ctx, ast.Store) for n in ast.walk(owner)):
-                                return False
-                            refs = [n for n in ast.walk(tree) if isinstance(n, ast.Name)
-                                    and n.id == "_archive_head"]
-                            if not refs or any(not isinstance(parents.get(n), ast.Call)
-                                               or ast.unparse(parents[n]) != "_archive_head(repo_root())"
-                                               for n in refs):
-                                return False
-                        else:
-                            return False
-                        found.append(rel)
-        return sorted(found) == ["tools/check_release_build.py", "tools/check_release_build.py",
-                                 "tools/check_release_delta.py"]
+                    rel = path.relative_to(ROOT).as_posix()
+                    if any(_names_caller_env(node) for node in ast.walk(tree)):
+                        return rel + ": the user's own git configuration is used"
+                    problem = None
+                    if rel in _CHECKOUT_READS:
+                        seen.add(rel)
+                        problem = _checkout_read_problem(tree, _CHECKOUT_READS[rel])
+                    elif rel == "tools/_git_fixture_env.py":
+                        seen.add(rel)
+                        problem = _shared_read_problem(tree)
+                    if problem is None and rel == "tools/check_release_delta.py":
+                        problem = _index_tree_problem(tree)
+                    if problem is not None:
+                        return "{}: {}".format(rel, problem)
+        missing = sorted((set(_CHECKOUT_READS) | {"tools/_git_fixture_env.py"}) - seen)
+        return "not found: {!r}".format(missing) if missing else True
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
-        return "cannot inspect caller-env uses: {}".format(exc)
+        return "cannot inspect the checkout reads: {}".format(exc)
+
+
+def _index_tree_problem(tree):
+    """None when check_release_delta's one _index_tree(real) makes that tool's shared read, never
+    rebinds real, and is named only in the calls _index_tree(repo_root()); else the problem."""
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    owners = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+              and node.name == "_index_tree"]
+    if (len(owners) != 1 or [a.arg for a in owners[0].args.args] != ["real"]
+            or not any(isinstance(node, ast.Call) and _call_name(node) == "checkout_index_tar"
+                       for node in ast.walk(owners[0]))
+            or any(isinstance(node, ast.Name) and node.id == "real"
+                   and isinstance(node.ctx, ast.Store) for node in ast.walk(owners[0]))):
+        return "_index_tree(real) does not make the shared read of its own parameter"
+    refs = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "_index_tree"]
+    if not refs or any(not isinstance(parents.get(node), ast.Call)
+                       or ast.unparse(parents[node]) != "_index_tree(repo_root())" for node in refs):
+        return "_index_tree is used other than as _index_tree(repo_root())"
+    return None
 
 
 CONFIG_EXCLUSIONS = {
@@ -787,17 +857,7 @@ CONFIG_EXCLUSIONS = {
             " CONFIG_DIRECT_SELFTESTS keeps, so each poisoned lane still enters that self-test's own"
             " entry point without any launcher sanitizing the environment first.",
     },
-    "archive": {
-        ("tools/check_release_build.py", "--self-test"):
-            "Only the exact real-root archive launch may retain caller configuration.",
-        ("tools/check_release_delta.py", "--self-test"):
-            "Only the exact real-root archive launch may retain caller configuration.",
-    },
     "malformed": {
-        ("tools/check_release_build.py", "--self-test"):
-            "Real-checkout archives intentionally retain caller trust configuration.",
-        ("tools/check_release_delta.py", "--self-test"):
-            "Real-checkout archives intentionally retain caller trust configuration.",
         ("tools/check_python_floor.py",):
             "A bare launch is the real gate over this checkout, whose tracked-file listing (git"
             " ls-files) drops the GIT_* environment and pins PATH but deliberately keeps the"
@@ -1098,7 +1158,6 @@ def _config_results(roster, env, marker, monitor_marker, system=False):
     The shim covers basename launches and executables resolved through this PATH.
     Hardcoded absolute executables and descendants replacing PATH are residuals.
     Exact git --version is exempt: it does not discover repository configuration.
-    Real-root archives have the exact-command exception documented above.
     Every file a child process EXECUTES (each observer wrapper, each tripwire,
     the copied caller hooks and fsmonitor) is fully written and closed in the
     sequential preparation pass BEFORE the worker pool starts, so no fork can
@@ -1152,18 +1211,13 @@ def _config_results(roster, env, marker, monitor_marker, system=False):
         wrapper.write_text(
             '#!/bin/sh\n'
             'if [ "$#" = 1 ] && [ "$1" = --version ]; then exec {git} "$@"; fi\n'
-            'if [ {archive} = yes ] && [ "$#" = 6 ] && [ "$1" = -C ] && '
-            '[ "$2" = {root} ] && [ "$3" = -c ] && '
-            '[ "$4" = core.attributesFile=/dev/null ] && '
-            '[ "$5" = archive ] && [ "$6" = HEAD ]; then exec {git} "$@"; fi\n'
             '[ "${{HOME:-}}" != {home} ] || printf "home\\n" >> {log}\n'
             '[ "${{XDG_CONFIG_HOME:-}}" != {xdg} ] || printf "xdg\\n" >> {log}\n'
             'if [ {system} = yes ] && [ "${{GIT_CONFIG_NOSYSTEM:-}}" != 1 ] && '
             '[ "${{GIT_CONFIG_SYSTEM+x}}" != x ]; then printf "system\\n" >> {log}; fi\n'
             'exec {git} "$@"\n'.format(
                 git=shlex.quote(real_git),
-                archive="yes" if _command_identity(argv) in CONFIG_EXCLUSIONS["archive"] else "no",
-                root=shlex.quote(str(ROOT)), home=shlex.quote(member_env["HOME"]),
+                home=shlex.quote(member_env["HOME"]),
                 xdg=shlex.quote(member_env["XDG_CONFIG_HOME"]), log=shlex.quote(str(exposure)),
                 system="yes" if system else "no"), encoding="utf-8")
         wrapper.chmod(0o700)
@@ -1843,7 +1897,8 @@ CONFIG_MEMBER_BOUNDS = {
     # (malformed). ESTIMATED: 265.55 * 20 / 3 = 1770.3, so 1800 s.
     ("opf/tools/_opf_adopt_observe.py", "--self-test"): 1800,
     # MEASURED lane times (see SIZING): 214.08 s, 243.45 s and 189.62 s (whole roster); the
-    # malformed lane excludes this member. ESTIMATED then: 243.45 * 20 / 3 = 1623.0, so 1800 s.
+    # malformed lane excluded this member then (SIZING_MALFORMED_ENTERED_LATER). ESTIMATED then:
+    # 243.45 * 20 / 3 = 1623.0, so 1800 s.
     # Set since, outside SIZING, at the CHOICE cap and not by the SIZING formula (see CHOICE); no
     # figure above sizes it now, and no later run of known length is recorded to feed the formula.
     # REPORTED, not reproduced here (2026-12-15, CI, the job "Git-fixture-env system config lane,
@@ -1943,7 +1998,7 @@ CONFIG_MEMBER_BOUNDS = {
     # after the other on one worker: at their entries that is at least 8100 + 9600 = 17700 s (the
     # two smallest, c and e), after whatever that worker ran before them. On the malformed-config
     # lane's roster (every member outside CONFIG_EXCLUSIONS["malformed"]), with every member at its
-    # bound, that lane's four workers alone run 65100 s in roster order (56700 s with these five at
+    # bound, that lane's four workers alone run 75300 s in roster order (66900 s with these five at
     # 3600 s): a schedule of this table's entries, not a measured time, and the other lanes' rosters
     # differ. A lane that reaches the job limit is ended by it and fails with no member named.
     # HISTORY (no entry is sized from these figures now).
@@ -2081,7 +2136,7 @@ CONFIG_MEMBER_BOUNDS = {
     # whether it is among the 75 it reports, unnamed, as 62.42 s or less is not known; that account
     # predates the generator class check (tools/gen_rules.py, _gen_argv_class_check_failures) this
     # self-test now runs, which launches every tools/gen_*.py several times in a throwaway copy of
-    # HEAD, so no account figure sizes it now.
+    # the staged tree, so no account figure sizes it now.
     # REPORTED, not reproduced here: two earlier runs of this self-test with the class check took
     # 155 s (standalone) and 232 s wall. REPORTED times are not fed to the formula (SIZING).
     # MEASURED (2026-11-17, 16:32:59 to 16:40:51 UTC, 96-CPU host, load5 about 29.0 to 30.5,
@@ -2240,6 +2295,12 @@ SIZING_MALFORMED_MEASURED = frozenset({
     ("opf/tools/check_opf_homes.py", "--self-test"),
     ("opf/tools/check_opf_doctor.py", "--self-test"),
 })
+# The SIZING_MEASURED members the malformed lane excluded when that run was made and has run since:
+# no malformed-lane time of theirs is recorded here, and _roster_figures counts each among the
+# malformed-lane members not measured in that lane.
+SIZING_MALFORMED_ENTERED_LATER = frozenset({
+    ("tools/check_release_delta.py", "--self-test"),
+})
 # Measurements taken after the account: registered argv -> a one-line citation of where that
 # measurement, and its config-lane times when any are known, are recorded (normally the bound
 # entry's own comment). A CONFIG_MEMBER_BOUNDS key needs its argv here or in SIZING_MEASURED.
@@ -2313,9 +2374,11 @@ def _roster_figures(roster):
     this order: an account member no longer registered (the account's counts no longer say which
     registered members they cover); a measured member outside the account, or a malformed-lane
     measurement outside SIZING_MEASURED; a measured member whose malformed-lane membership
-    differs from what was measured; a stale or unreasoned SIZING_LATER_MEASURED entry (not
-    registered, or its citation not one nonblank line); a CONFIG_MEMBER_BOUNDS key in neither
-    SIZING_MEASURED nor SIZING_LATER_MEASURED."""
+    differs from what was measured, but for one SIZING_MALFORMED_ENTERED_LATER names, which must
+    be in that lane; a SIZING_MALFORMED_ENTERED_LATER name that is not registered, then one that is
+    outside SIZING_MEASURED, then one that stands in SIZING_MALFORMED_MEASURED too; a stale or
+    unreasoned SIZING_LATER_MEASURED entry (not registered, or its citation not one nonblank
+    line); a CONFIG_MEMBER_BOUNDS key in neither SIZING_MEASURED nor SIZING_LATER_MEASURED."""
     members = {tuple(argv) for argv in roster}
     malformed = {argv for argv in members
                  if _command_identity(argv) not in CONFIG_EXCLUSIONS["malformed"]}
@@ -2328,7 +2391,13 @@ def _roster_figures(roster):
     problems += ["malformed-lane membership changed on a measured member: {!r}".format(argv)
                  for argv in sorted(SIZING_MEASURED)
                  if (_command_identity(argv) not in CONFIG_EXCLUSIONS["malformed"])
-                 != (argv in SIZING_MALFORMED_MEASURED)]
+                 != (argv in SIZING_MALFORMED_MEASURED or argv in SIZING_MALFORMED_ENTERED_LATER)]
+    problems += ["later malformed-lane entry not registered: {!r}".format(argv)
+                 for argv in sorted(SIZING_MALFORMED_ENTERED_LATER - members)]
+    problems += ["later malformed-lane entry outside SIZING_MEASURED: {!r}".format(argv)
+                 for argv in sorted(SIZING_MALFORMED_ENTERED_LATER - SIZING_MEASURED)]
+    problems += ["later malformed-lane entry already measured in that lane: {!r}".format(argv)
+                 for argv in sorted(SIZING_MALFORMED_ENTERED_LATER & SIZING_MALFORMED_MEASURED)]
     # One nonblank line means no line-boundary character at all, not just LF and CR: splitlines
     # recognizes the full set (VT, FF, FS, GS, RS, NEL and the Unicode separators), and the
     # padding makes a leading or trailing boundary split too.

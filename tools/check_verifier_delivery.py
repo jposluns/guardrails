@@ -382,8 +382,10 @@ a line of one repeated reference is decoded once per reading and a "[](" run wit
 destination (a decode per copy or a read per "](" fails those checks on any host). A capped child that
 sleeps past the CPU bound before its scan still passes, so the runtime cases are judged by CPU time (a
 judge reading elapsed time fails that check on any host); seams on the child's wait and on the clock
-pin the CPU bound's edge (a run exactly at it passes), the wall guard's refusal and its edge, and the
-kill and reap of a child whose wait fails. The prefix form
+pin the CPU bound's edge (a run exactly at it passes), an end by SIGXCPU read as a timeout (one by
+SIGKILL is not), the wall guard's refusal and its edge, and the kill and reap of a child whose wait
+fails, and a read-back of the limits in all three kinds of child pins the kernel CPU stop one second past
+the bound, its hard limit five more and the address limit at CHILD_ADDRESS_LIMIT. The prefix form
 of the QA-COMPLETE test has a CLI fixture whose
 letters run past the word ("QA COMPLETED tasks:"), which an exact test would pass, but no flip/
 check. These have a fixture but no flip/ check, since they
@@ -3212,7 +3214,7 @@ def _self_test_cases(fx):
     check("flip/runtime-backtick-run-backtracking", _capped_run(fx, backticks, "backtracking"), "timeout")
     # The judge applies a bound at all: with the bound set below the linear scan's own CPU cost, the
     # same linear run is judged over the bound, so a pass above can never come from a judge that
-    # measures nothing or always passes. Which clock it reads is pinned by the next check.
+    # applies none or always passes. Which clock it reads is pinned by the next check.
     check("flip/runtime-cpu-bound-discriminates",
           _patched("RUNTIME_CPU_CAP_SECONDS", 0, lambda: _capped_run(fx, backticks, "linear")), "timeout")
     # The judge reads the child's CPU time, not elapsed time: a child that sleeps past the CPU bound
@@ -3237,6 +3239,34 @@ def _self_test_cases(fx):
           [_waits_through(_WaitSeam(cpu=cpu), lambda: _capped_run(fx, short_delivery, "linear"))
            for cpu in ((bound - 0.01, 0.0), (bound, 0.0), (bound - 0.5, 0.5), (bound + 0.01, 0.0), (bound - 0.5, 0.51))],
           [(0, "PASS")] * 3 + ["timeout"] * 2)
+    # An end by the child's own CPU stop is a timeout whatever was measured, with the reaped child's
+    # wait status replaced as well (_WaitSeam): SIGXCPU exactly at the bound, the same with the
+    # core-dump bit (0x80), and SIGXCPU at half a second. SIGKILL exactly at the bound is no timeout.
+    ended = [_waits_through(_WaitSeam(cpu=(cpu, 0.0), status=status),
+                            lambda: _capped_run(fx, short_delivery, "linear"))
+             for status, cpu in ((signal.SIGXCPU, bound), (signal.SIGXCPU | 0x80, bound),
+                                 (signal.SIGKILL, bound), (signal.SIGXCPU, 0.5))]
+    check("runtime/cpu-stop-signal-is-timeout", ended,
+          ["timeout", "timeout", (-signal.SIGKILL, "PASS"), "timeout"])
+    # In all three kinds of child the kernel CPU stop is one whole second past the judged bound (a lower stop
+    # would still be read as a timeout), its hard limit five more, the address limit CHILD_ADDRESS_LIMIT. The
+    # child's last statement still runs, only its tool.main call replaced by a print of these limits; that call
+    # not found exactly once is red, never skipped. It does not see every wrong limit. Among those it misses:
+    # one that a single row's own call sets or patches, one that depends on the delivery, one that a scanner
+    # or any other code tool.main runs changes, and a changed constant, which this row follows.
+    def _armed_limits():
+        call = "tool.main(sys.argv[5:])"
+        parts = CAPPED_CHILD.split(call)
+        if len(parts) != 2:
+            return "{} {} calls in CAPPED_CHILD, not one".format(len(parts) - 1, call)
+        read_back = ("print(tool.json.dumps({'verdict': [resource.getrlimit(resource.RLIMIT_CPU), "
+                     "resource.getrlimit(resource.RLIMIT_AS)]}))")
+        return _patched("CAPPED_CHILD", read_back.join(parts), lambda: [
+            _capped_run(fx, short_delivery, scanners)
+            for scanners in ("linear", "backtracking", "backtracking-link-targets")])
+
+    check("runtime/cpu-stop-armed-past-bound", _armed_limits(),
+          [(0, [[int(bound) + 1, int(bound) + 6], [CHILD_ADDRESS_LIMIT] * 2])] * 3)
 
     # The wall guard only refuses: when it fires, the run is the CannotEvaluate refusal that names
     # the wall guard (the suite aborts as a harness error), never a pass and never a judgement
@@ -3750,8 +3780,8 @@ def _backtracking_without_link_targets(line):
 
 # The capped child for the runtime checks: its own address-space limit and a kernel CPU-time stop
 # (RLIMIT_CPU, one whole second past the judged bound, so a variant over the bound is stopped
-# instead of running on), then the tool's main(), with the scanners optionally swapped for their
-# 8a61dfb9 forms. It is passed to the interpreter with -c.
+# instead of running on, and is judged a timeout by that stop's signal too), then the tool's main(),
+# with the scanners optionally swapped for their 8a61dfb9 forms. It is passed to the interpreter with -c.
 CAPPED_CHILD = (
     "import resource, sys\n"
     "limit = int(sys.argv[2])\n"
@@ -3767,9 +3797,10 @@ CAPPED_CHILD = (
     "    tool._without_link_targets = tool._backtracking_without_link_targets\n"
     "sys.exit(tool.main(sys.argv[5:]))\n")
 CHILD_ADDRESS_LIMIT = 2 * 1024 * 1024 * 1024
-# The runtime cases are judged by the child's CPU time (os.wait4), never by wall time, so load and
-# scheduling delay cannot stretch a linear scan into a timeout; a slower core still raises the CPU
-# cost itself, and a linear case that crosses the bound fails its check red. Measured 2026-10-25 on
+# The runtime cases are judged by the child's CPU time (os.wait4, or its kernel CPU stop), never by
+# wall time, so load and scheduling delay cannot stretch a linear scan into a timeout; a slower core
+# still raises the CPU cost itself, and a linear case that crosses the bound fails its check red.
+# Measured 2026-10-25 on
 # a 24-core host at load average 30 to 36, five runs of each case: the linear scanners finish every
 # 16 MiB case in 0.21 to 3.83 CPU seconds (the inch-mark run the slowest, 3.40 to 3.83), and every
 # 8a61dfb9 backtracking form was still running when a 31-second kernel CPU stop ended it at about
@@ -3789,7 +3820,9 @@ WALL_GUARD_REFUSAL = "runtime child still alive past the wall guard"
 
 def _capped_run(fx, delivery, scanners):
     """(exit code, verdict) of the tool on delivery in a capped child, or "timeout" when the
-    child's CPU time (os.wait4) exceeds RUNTIME_CPU_CAP_SECONDS. A child still alive after
+    child's CPU time (os.wait4) exceeds RUNTIME_CPU_CAP_SECONDS or SIGXCPU, the signal of its own
+    CPU stop, ended it (whoever sent it: the status does not say); an end by any other signal alone
+    is no timeout. A child still alive after
     RUNTIME_WALL_GUARD_SECONDS of wall time is killed and the run refused (CannotEvaluate),
     never passed and never judged against the scanners. A failure here between spawn and reap
     also kills and reaps the child before it propagates, so the child never outlives this call."""
@@ -3824,7 +3857,7 @@ def _capped_run(fx, delivery, scanners):
     if not reaped:
         raise CannotEvaluate("{} of {} seconds; killed with {:.2f} CPU seconds used".format(
             WALL_GUARD_REFUSAL, RUNTIME_WALL_GUARD_SECONDS, usage.ru_utime + usage.ru_stime))
-    if usage.ru_utime + usage.ru_stime > RUNTIME_CPU_CAP_SECONDS:
+    if process.returncode == -signal.SIGXCPU or usage.ru_utime + usage.ru_stime > RUNTIME_CPU_CAP_SECONDS:
         return "timeout"
     with open(out_path, "r", encoding="utf-8") as handle:
         payload = handle.read()
@@ -3838,11 +3871,13 @@ class _WaitSeam:
     """A stand-in for os.wait4 inside _capped_run (self-test only, installed by _waits_through): it
     records each pid it is asked about, raises `failure` (when given) in place of the first wait, as
     a failure in this process between spawn and reap would, and reports a reaped child's CPU time as
-    `cpu` (user and system seconds, when given) in place of the measured one. It holds the real
-    wait4 itself, since os.wait4 is this seam while patched."""
+    `cpu` (user and system seconds, when given) in place of the measured one and its wait status as
+    `status` (when given) in place of the real one. It holds the real wait4 itself, since os.wait4
+    is this seam while patched."""
 
-    def __init__(self, failure=None, cpu=None):
+    def __init__(self, failure=None, cpu=None, status=None):
         self.pids, self._failure, self._cpu, self._wait4 = [], failure, cpu, os.wait4
+        self._status = status
 
     def __call__(self, pid, options):
         import resource
@@ -3853,6 +3888,8 @@ class _WaitSeam:
         reaped, status, usage = self._wait4(pid, options)
         if reaped == pid and self._cpu is not None:
             usage = resource.struct_rusage(tuple(self._cpu) + tuple(usage)[2:])
+        if reaped == pid and self._status is not None:
+            status = self._status
         return reaped, status, usage
 
 

@@ -5,7 +5,7 @@ module docstring for the architecture and the disclosed residuals).
 
 In the original suite order this runner carries: layer 1, the shared scrub itself (unit checks,
 the F-367 auto-maintenance probes, the repo-wide maintenance-pin tripwire scan and its planted
-red/contract legs, the in-place and caller-env child probes, the OPF inherited-env probe and the
+red/contract legs, the in-place child probe, the OPF inherited-env probe and the
 lifecycle system-pin checks); layer 2, the per-member routing, function-scoped routing (with the
 restore probe's wrapper check over the lifecycle's wrapper and mutants of it, and its argument
 check over synthetic entry points) and
@@ -57,9 +57,12 @@ from selftest_git_fixture_env import (  # noqa: E402
     SIZING_MEASURED, _CLOSE_PROBE_CHILD,
     _CLOSE_SWEEP_CHILD, _DELIBERATE_EMPTY_SEND, _GROUP_MEMBER_FIXTURE, _LIFECYCLE_GRAPH_FIXTURE,
     _MEMBERS, _STATE_EVIDENCE, _SWEEP_MODES, _SWEEP_REACHED, _SWEEP_WANT, _allowlist_producers,
-    _archive_reads_use_caller_env, _auto_maintenance_children, _binding_calls, _build_decoy,
-    _call_name, _caller_env_archive_only, _calls_any, _close_lock_sites, _command_identity,
-    _closing_refusal_control, _config_member_bound, _handshake_expired, _is_timeout,
+    _archive_head_call, _auto_maintenance_children,
+    _binding_calls, _build_decoy,
+    _call_name, _calls_any, _checkout_read_problem, _checkout_reads_only_shared,
+    _checkout_reads_pinned, _close_lock_sites, _command_identity,
+    _closing_refusal_control, _config_member_bound, _fixture_launches_use_fixture_env,
+    _handshake_expired, _index_tree_problem, _is_timeout,
     _kill_recorded, _lane_return_fail_closed, _lifecycle_finding, _lifecycle_scoped_first,
     _main_verdict_scenarios,
     _maintenance_pin_scan,
@@ -68,7 +71,8 @@ from selftest_git_fixture_env import (  # noqa: E402
     _recorded_states, _registered_offenders, _registered_selftests, _release_member_group,
     _roster_figures, _run_bounded, _run_config_member, _run_corpus, _run_corpus_imported,
     _scan_contract_failures,
-    _scenario_timeout_record, _scrub_scoped_first, _slow_control_record, _snapshot_git_dir,
+    _scenario_timeout_record, _scrub_scoped_first, _shared_read_problem, _slow_control_record,
+    _snapshot_git_dir,
     _stood_down_wants, _stop_member_group, _sweep_call_sites, _sweep_observed, _system_pin_probe,
     _timeout_cause, _trace2_maintenance_children, _verdict)
 
@@ -2486,7 +2490,12 @@ def _member_bound_checks(roster):
     live roster has no removable member outside the account, a synthetic one is added and then
     removed, so an account-only roster stays green too.
     -measured-lane-changed: a measured member moved into or out of the malformed lane is refused
-    (red when either direction is dropped). -bound-unmeasured: a bound on a member with no
+    (red when either direction is dropped), and one SIZING_MALFORMED_ENTERED_LATER names is
+    refused when it is outside that lane again. -entered-later-unregistered,
+    -entered-later-unmeasured and -entered-later-measured-too: a SIZING_MALFORMED_ENTERED_LATER
+    name that is not registered, that is outside SIZING_MEASURED, or that stands in
+    SIZING_MALFORMED_MEASURED too is refused in its own words (each red when its rule is
+    dropped). -bound-unmeasured: a bound on a member with no
     measurement behind it is refused (red when the bound rule is dropped).
     -bound-later-measured: the same bound with a SIZING_LATER_MEASURED citation stays green and
     counts as a recorded time (red when the bound rule ignores that table).
@@ -2573,6 +2582,7 @@ def _member_bound_checks(roster):
             patch.object(_gfe, "SIZING_ACCOUNT_TIMED", 2), \
             patch.object(_gfe, "SIZING_MEASURED", frozenset({a, b})), \
             patch.object(_gfe, "SIZING_MALFORMED_MEASURED", frozenset({a})), \
+            patch.object(_gfe, "SIZING_MALFORMED_ENTERED_LATER", frozenset()), \
             patch.dict(SIZING_LATER_MEASURED, {e: "Synthetic later measurement."}, clear=True), \
             patch.dict(CONFIG_MEMBER_BOUNDS, {e: 1800}, clear=True), \
             patch.dict(CONFIG_EXCLUSIONS["malformed"],
@@ -2619,13 +2629,32 @@ def _member_bound_checks(roster):
     with patch.dict(CONFIG_EXCLUSIONS["malformed"],
                     {opf_selftest: "Synthetic malformed-lane exclusion."}):
         moved_out = _roster_figures(roster)[1]
-    with patch.dict(CONFIG_EXCLUSIONS["malformed"],
-                    {argv: reason for argv, reason in CONFIG_EXCLUSIONS["malformed"].items()
-                     if argv != release_delta}, clear=True):
+    with patch.object(_gfe, "SIZING_MALFORMED_ENTERED_LATER", frozenset()):
         moved_in = _roster_figures(roster)[1]
-    check("config/member-roster-measured-lane-changed", [moved_out, moved_in],
+    with patch.dict(CONFIG_EXCLUSIONS["malformed"],
+                    {release_delta: "Synthetic malformed-lane exclusion."}):
+        moved_back = _roster_figures(roster)[1]
+    check("config/member-roster-measured-lane-changed", [moved_out, moved_in, moved_back],
           [["malformed-lane membership changed on a measured member: {!r}".format(argv)]
-           for argv in (opf_selftest, release_delta)])
+           for argv in (opf_selftest, release_delta, release_delta)])
+    # Each entry below breaks one rule on SIZING_MALFORMED_ENTERED_LATER alone: release-delta is
+    # taken off the roster (its account and later-measurement entries then go stale as well),
+    # check_secrets.py is registered but stands outside SIZING_MEASURED, the table of measured
+    # members, check_opf_record.py was measured in the malformed lane.
+    with patch.object(_gfe, "SIZING_MALFORMED_ENTERED_LATER", frozenset({release_delta})):
+        entered_unregistered = _roster_figures(roster - {release_delta})[1]
+    check("config/member-roster-entered-later-unregistered", entered_unregistered,
+          [words + ": {!r}".format(release_delta) for words in (
+              "sizing account member not registered", "later malformed-lane entry not registered",
+              "stale or unreasoned later measurement")])
+    with patch.object(_gfe, "SIZING_MALFORMED_ENTERED_LATER", frozenset({release_delta, secrets})):
+        entered_unmeasured = _roster_figures(roster)[1]
+    check("config/member-roster-entered-later-unmeasured", entered_unmeasured,
+          ["later malformed-lane entry outside SIZING_MEASURED: {!r}".format(secrets)])
+    with patch.object(_gfe, "SIZING_MALFORMED_ENTERED_LATER", frozenset({release_delta, record})):
+        entered_measured = _roster_figures(roster)[1]
+    check("config/member-roster-entered-later-measured-too", entered_measured,
+          ["later malformed-lane entry already measured in that lane: {!r}".format(record)])
 
     later_probe = ("tools/check_secrets.py", "--self-test", "--later-measurement-probe")
     with patch.dict(CONFIG_MEMBER_BOUNDS, {later_probe: 3600}):
@@ -3551,6 +3580,559 @@ def _trace2_probe_raise_checks(base):
             ("deep-nesting", True, 0)]))
 
 
+def _fx_git(repo, *args, data=None):
+    """One git call in the fixture repository repo, under the fixture environment."""
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture Author",
+                           "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                           "-c", "init.defaultBranch=main", "-c", "core.attributesFile=/dev/null", *args],
+                          input=data, capture_output=True, timeout=120,
+                          env=_git_fixture_env.git_fixture_env())
+
+
+def _fx_repo(base, name, files):
+    """A fresh fixture repository base/name whose first commit holds files {path: bytes}."""
+    repo = base / name
+    repo.mkdir(parents=True)
+    for rel, data in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_bytes(data)
+    for args in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "first")):
+        done = _fx_git(repo, *args)
+        if done.returncode != 0:
+            raise RuntimeError("fixture git {} failed: {!r}".format(args[0], done.stderr[-300:]))
+    return repo
+
+
+def _tar_map(data):
+    """{name bytes: (kind, exec bit, link target, body)} of every member of the tar bytes data;
+    empty for no data (a refused read), so the row goes red by its id, not by a traceback."""
+    import io
+    import tarfile
+    out = {}
+    if not data:
+        return out
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:", encoding="utf-8",
+                      errors="surrogateescape") as tar:
+        for info in tar.getmembers():
+            body = tar.extractfile(info).read() if info.isreg() else b""
+            kind = "file" if info.isreg() else ("link" if info.issym() else (
+                "dir" if info.isdir() else "other"))
+            out[os.fsencode(info.name.rstrip("/"))] = (
+                kind, bool(info.mode & 0o100) if info.isreg() else None, info.linkname, body)
+    return out
+
+
+def _head_archive_map(repo):
+    """_tar_map of the former fixture source, `git archive HEAD` of repo (the control)."""
+    done = _fx_git(repo, "archive", "HEAD")
+    return _tar_map(done.stdout) if done.returncode == 0 else {}
+
+
+def _git_dir_state(repo):
+    """The index bytes, every object file's name and bytes, and the status listing of repo."""
+    objects = {}
+    for folder, _dirs, files in os.walk(repo / ".git" / "objects"):
+        for filename in files:
+            path = Path(folder) / filename
+            objects[path.relative_to(repo).as_posix()] = path.read_bytes()
+    status = _fx_git(repo, "--no-optional-locks", "status", "--porcelain", "-z")
+    return ((repo / ".git" / "index").read_bytes(), objects, status.returncode, status.stdout,
+            (repo / ".git" / "index.lock").exists())
+
+
+def _git_folder_files(repo):
+    """{path under repo: bytes} of every file under repo/.git (a link: its target)."""
+    out = {}
+    for folder, _dirs, files in os.walk(repo / ".git"):
+        for filename in files:
+            path = Path(folder) / filename
+            out[path.relative_to(repo).as_posix()] = (
+                os.readlink(path) if path.is_symlink() else path.read_bytes())
+    return out
+
+
+def _index_tree_checks(base):
+    """The index-tree fixture source (_git_fixture_env.index_tree_tar), each row on a fresh
+    fixture repository. T1 and T2 hold the control too: `git archive HEAD`, the source these
+    self-tests read before the index read, lacks the staged change, so the old source fails
+    each row."""
+    read = _git_fixture_env.index_tree_tar
+    env = _git_fixture_env.git_fixture_env
+    root = base / "index-tree"
+    # T1: a staged new module is in the tar; HEAD's archive lacks it.
+    repo = _fx_repo(root, "t1", {"a.txt": b"a\n"})
+    (repo / "tools").mkdir()
+    (repo / "tools" / "_new.py").write_bytes(b"X = 1\n")
+    _fx_git(repo, "add", "--", "tools/_new.py")
+    tar, reason = read(repo, env())
+    check("index-tree/t1-staged-addition",
+          (b"tools/_new.py" in _tar_map(tar or b""), b"tools/_new.py" in _head_archive_map(repo), reason),
+          (True, False, None))
+    # T2: a staged bad version over a committed good one gives the bad bytes.
+    repo = _fx_repo(root, "t2", {"good.txt": b"good\n"})
+    (repo / "good.txt").write_bytes(b"bad\n")
+    _fx_git(repo, "add", "--", "good.txt")
+    tar, reason = read(repo, env())
+    check("index-tree/t2-staged-over-committed",
+          (_tar_map(tar or b"").get(b"good.txt", (None,) * 4)[3],
+           _head_archive_map(repo).get(b"good.txt", (None,) * 4)[3], reason),
+          (b"bad\n", b"good\n", None))
+    # T3: mode 100755 and a symbolic link are kept.
+    repo = _fx_repo(root, "t3", {"a.txt": b"a\n"})
+    (repo / "run.sh").write_bytes(b"#!/bin/sh\n")
+    (repo / "run.sh").chmod(0o755)
+    os.symlink("a.txt", repo / "link")
+    _fx_git(repo, "add", "--", "run.sh", "link")
+    tar, reason = read(repo, env())
+    got = _tar_map(tar or b"")
+    check("index-tree/t3-exec-and-symlink",
+          (got.get(b"run.sh", (None,) * 4)[:2], got.get(b"link", (None,) * 4)[:3], reason),
+          (("file", True), ("link", None, "a.txt"), None))
+    # T4: an unmerged index (stages 1 to 3 of one path) is refused, naming the path.
+    repo = _fx_repo(root, "t4", {"a.txt": b"a\n"})
+    oids = [_fx_git(repo, "hash-object", "-w", "--stdin", data=text).stdout.strip().decode("ascii")
+            for text in (b"base\n", b"ours\n", b"theirs\n")]
+    info = "".join("100644 {} {}\tc.txt\n".format(oid, stage) for stage, oid in zip((1, 2, 3), oids))
+    _fx_git(repo, "update-index", "--index-info", data=info.encode("ascii"))
+    tar, reason = read(repo, env())
+    check("index-tree/t4-unmerged-refused",
+          (tar, "'c.txt'" in (reason or ""), "unmerged" in (reason or "")), (None, True, True))
+    # T5: a directory that is not a repository is refused.
+    plain = root / "t5" / "plain"
+    plain.mkdir(parents=True)
+    tar, reason = read(plain, env(GIT_CEILING_DIRECTORIES=str(plain.parent)))
+    check("index-tree/t5-not-a-repository", (tar, bool(reason)), (None, True))
+    # T6: on a clean commit the tar holds the names, kinds, exec bits, links and bytes of
+    # `git archive HEAD` (attributes file pinned to /dev/null, as at the real sites).
+    repo = _fx_repo(root, "t6", {"a.txt": b"a\n", "d/e.txt": b"e\n", "run.sh": b"#!/bin/sh\n"})
+    (repo / "run.sh").chmod(0o755)
+    os.symlink("a.txt", repo / "link")
+    _fx_git(repo, "add", "-A")
+    _fx_git(repo, "commit", "-q", "-m", "second")
+    tar, reason = read(repo, env())
+    check("index-tree/t6-clean-commit-equals-archive",
+          (_tar_map(tar or b"") == _head_archive_map(repo), bool(_head_archive_map(repo)), reason),
+          (True, True, None))
+    # T7: an unstaged edit and an untracked file are not in the tar.
+    repo = _fx_repo(root, "t7", {"a.txt": b"committed\n"})
+    (repo / "a.txt").write_bytes(b"unstaged\n")
+    (repo / "untracked.txt").write_bytes(b"u\n")
+    tar, reason = read(repo, env())
+    got = _tar_map(tar or b"")
+    check("index-tree/t7-unstaged-and-untracked-absent",
+          (got.get(b"a.txt", (None,) * 4)[3], b"untracked.txt" in got, reason),
+          (b"committed\n", False, None))
+    # T8: the read leaves the index file, the object store and git status as they were.
+    repo = _fx_repo(root, "t8", {"a.txt": b"a\n"})
+    (repo / "b.txt").write_bytes(b"b\n")
+    _fx_git(repo, "add", "--", "b.txt")
+    (repo / "a.txt").write_bytes(b"edited\n")
+    before = _git_dir_state(repo)
+    tar, reason = read(repo, env())
+    check("index-tree/t8-repository-unchanged",
+          (tar is not None, _git_dir_state(repo) == before, before[4]), (True, True, False))
+    # T9: names holding a blank, a newline and a byte outside ASCII (not UTF-8) are kept.
+    names = (b"with blank.txt", b"new\nline.txt", b"caf\xe9.txt")
+    repo = _fx_repo(root, "t9", {"a.txt": b"a\n"})
+    for name in names:
+        (repo / os.fsdecode(name)).write_bytes(name + b"\n")
+    _fx_git(repo, "add", "-A")
+    tar, reason = read(repo, env())
+    got = _tar_map(tar or b"")
+    check("index-tree/t9-unusual-names",
+          ([got.get(name, (None,) * 4)[3] for name in names], reason),
+          ([name + b"\n" for name in names], None))
+    # T10: a missing object is refused, naming the path.
+    repo = _fx_repo(root, "t10", {"a.txt": b"a\n"})
+    (repo / "gone.txt").write_bytes(b"gone soon\n")
+    _fx_git(repo, "add", "--", "gone.txt")
+    oid = _fx_git(repo, "rev-parse", ":gone.txt").stdout.strip().decode("ascii")
+    (repo / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+    tar, reason = read(repo, env())
+    check("index-tree/t10-missing-object-refused",
+          (tar, "is missing from" in (reason or ""), "'gone.txt'" in (reason or "")), (None, True, True))
+    # An entry added with intent only (git add -N) is refused, naming the path.
+    repo = _fx_repo(root, "ita", {"a.txt": b"a\n"})
+    (repo / "later.txt").write_bytes(b"later\n")
+    _fx_git(repo, "add", "-N", "--", "later.txt")
+    tar, reason = read(repo, env())
+    check("index-tree/intent-to-add-refused",
+          (tar, "intent only" in (reason or ""), "'later.txt'" in (reason or "")), (None, True, True))
+    # The same entry is refused when git diff-files cannot see it: its file deleted, or the
+    # entry marked assume-unchanged or skip-worktree. A commit would hold no such path.
+    for row_id, hide in (("index-tree/intent-deleted-refused", None),
+                         ("index-tree/intent-assume-unchanged-refused", "--assume-unchanged"),
+                         ("index-tree/intent-skip-worktree-refused", "--skip-worktree")):
+        repo = _fx_repo(root, row_id[len("index-tree/"):], {"a.txt": b"a\n"})
+        (repo / "later.txt").write_bytes(b"later\n")
+        _fx_git(repo, "add", "-N", "--", "later.txt")
+        if hide is None:
+            (repo / "later.txt").unlink()
+        else:
+            _fx_git(repo, "update-index", hide, "--", "later.txt")
+        tar, reason = read(repo, env())
+        check(row_id,
+              (tar, "intent only" in (reason or ""), "'later.txt'" in (reason or "")), (None, True, True))
+    # An empty file that is really staged is kept, as an empty regular file.
+    repo = _fx_repo(root, "empty-file", {"a.txt": b"a\n"})
+    (repo / "empty.txt").write_bytes(b"")
+    _fx_git(repo, "add", "--", "empty.txt")
+    tar, reason = read(repo, env())
+    check("index-tree/empty-file-staged-kept",
+          (reason, _tar_map(tar or b"").get(b"empty.txt")), (None, ("file", False, "", b"")))
+    # An entry naming an object of another kind (a tree) is refused, naming the path.
+    repo = _fx_repo(root, "wrong-kind", {"a.txt": b"a\n"})
+    tree_id = _fx_git(repo, "write-tree").stdout.strip().decode("ascii")
+    _fx_git(repo, "update-index", "--add", "--cacheinfo", "100644,{},wrong.txt".format(tree_id))
+    tar, reason = read(repo, env())
+    check("index-tree/wrong-kind-refused",
+          (tar, "not its blob" in (reason or ""), "'wrong.txt'" in (reason or "")), (None, True, True))
+    # An object whose stored bytes do not hash to its id is refused, naming the path.
+    import hashlib
+    import zlib
+    repo = _fx_repo(root, "hash-mismatch", {"a.txt": b"a\n"})
+    claimed = hashlib.sha1(b"blob 5\0fake\n").hexdigest()
+    (repo / ".git" / "objects" / claimed[:2]).mkdir(exist_ok=True)
+    (repo / ".git" / "objects" / claimed[:2] / claimed[2:]).write_bytes(zlib.compress(b"blob 5\0real\n"))
+    _fx_git(repo, "update-index", "--add", "--cacheinfo", "100644,{},bad.txt".format(claimed))
+    tar, reason = read(repo, env())
+    check("index-tree/hash-mismatch-refused",
+          (tar, "does not hash to its id" in (reason or ""), "'bad.txt'" in (reason or "")),
+          (None, True, True))
+    # A clean filter set in the repository's own configuration does not run: the read takes
+    # no working file. The control, git diff-files on the same racily clean file, runs it.
+    repo = _fx_repo(root, "clean-filter", {"a.txt": b"a\n"})
+    _fx_git(repo, "config", "filter.mark.clean", "touch .git/filter-ran; cat")
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "attributes").write_bytes(b"* filter=mark\n")
+    (repo / "f.txt").write_bytes(b"f\n")
+    _fx_git(repo, "add", "--", "f.txt")
+    ran = repo / ".git" / "filter-ran"
+    if ran.exists():
+        ran.unlink()
+    # Racily clean: the index file is no newer than f.txt, so a read of the working file must
+    # hash it again (through the filter); its stat data is left as git recorded it.
+    stamp = (repo / "f.txt").stat()
+    os.utime(repo / ".git" / "index", ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    tar, reason = read(repo, env())
+    after_read = ran.exists()
+    _fx_git(repo, "diff-files", "--name-only")
+    check("index-tree/clean-filter-not-run",
+          (tar is not None, reason, after_read, ran.exists()), (True, None, False, True))
+    # An empty index is refused.
+    empty = root / "empty"
+    empty.mkdir(parents=True)
+    _fx_git(empty, "init", "-q")
+    tar, reason = read(empty, env())
+    check("index-tree/empty-index-refused", (tar, "holds no entry" in (reason or "")), (None, True))
+    # A sparse index (a folder outside the cone kept as one entry of mode 040000) is refused,
+    # naming the folder, and no file under .git changes: on a clean checkout and with a staged
+    # change. The first item is False, and the row red, where git cannot make a sparse index.
+    for row_id, staged in (("index-tree/sparse-index-clean-refused", False),
+                           ("index-tree/sparse-index-staged-refused", True)):
+        repo = _fx_repo(root, row_id[len("index-tree/"):],
+                        {"a.txt": b"a\n", "sub/b.txt": b"b\n", "other/c.txt": b"c\n",
+                         "other/deep/d.txt": b"d\n"})
+        made = _fx_git(repo, "sparse-checkout", "set", "--cone", "--sparse-index", "sub")
+        if staged:
+            (repo / "sub" / "b.txt").write_bytes(b"b2\n")
+            _fx_git(repo, "add", "--", "sub/b.txt")
+        listing = _fx_git(repo, "ls-files", "--sparse", "--stage", "-z").stdout
+        before = _git_folder_files(repo)
+        tar, reason = read(repo, env())
+        check(row_id,
+              (made.returncode == 0 and b"040000 " in listing, tar is None,
+               "is a sparse index" in (reason or ""), "'other/'" in (reason or ""),
+               _git_folder_files(repo) == before),
+              (True, True, True, True, True))
+    # A git error text longer than the kept part keeps its opening words (dubious ownership)
+    # and marks the cut, under a path of several hundred characters.
+    repo = _fx_repo(root / ("p" * 120) / ("q" * 120) / ("r" * 120), "long-path", {"a.txt": b"a\n"})
+    tar, reason = read(repo, env(GIT_TEST_ASSUME_DIFFERENT_OWNER="1"))
+    check("index-tree/long-path-error-head-kept",
+          (tar is None, "dubious ownership" in (reason or ""), "characters left out" in (reason or "")),
+          (True, True, True))
+    # A path the diff-index answer names that the index listing lacks (an index changed
+    # between the two reads, say) is refused, naming it. The answer gains one path here where
+    # the helper hands each finished git call to its own exit check, before it reads the answer.
+    from unittest import mock
+    exit_check = _git_fixture_env._index_tree_failure
+
+    def ghost_answer(folder, name, done):
+        if name == "diff-index" and done.returncode == 0:
+            done.stdout += b"ghost.txt\0"
+        return exit_check(folder, name, done)
+
+    repo = _fx_repo(root, "listed-not-indexed", {"a.txt": b"a\n"})
+    with mock.patch.object(_git_fixture_env, "_index_tree_failure", ghost_answer):
+        tar, reason = read(repo, env())
+    check("index-tree/listed-path-not-indexed-refused",
+          (tar is None, "which the index listing lacks" in (reason or ""), "'ghost.txt'" in (reason or "")),
+          (True, True, True))
+    # A checkout that is a subfolder of a larger repository is read as that folder alone, its
+    # files named from it: on a clean commit as `git archive HEAD` run there, then with a
+    # staged addition.
+    repo = _fx_repo(root, "subfolder",
+                    {"top.txt": b"top\n", "pack/a.txt": b"a\n", "pack/d/e.txt": b"e\n"})
+    clean, clean_reason = read(repo / "pack", env())
+    same = _tar_map(clean) == _head_archive_map(repo / "pack")
+    (repo / "pack" / "new.txt").write_bytes(b"new\n")
+    _fx_git(repo, "add", "--", "pack/new.txt")
+    tar, reason = read(repo / "pack", env())
+    check("index-tree/subfolder-checkout-read",
+          (clean_reason, same, reason, sorted(_tar_map(tar))),
+          (None, True, None, [b"a.txt", b"d", b"d/e.txt", b"new.txt"]))
+    # A gitlink (mode 160000, a submodule's commit) is kept as an empty folder, as
+    # `git archive HEAD` makes it, though the commit it names is not in the repository.
+    repo = _fx_repo(root, "gitlink", {"a.txt": b"a\n"})
+    _fx_git(repo, "update-index", "--add", "--cacheinfo", "160000,{},module".format("1" * 40))
+    _fx_git(repo, "commit", "-q", "-m", "second")
+    tar, reason = read(repo, env())
+    got = _tar_map(tar)
+    check("index-tree/gitlink-empty-folder",
+          (reason, got.get(b"module"), got == _head_archive_map(repo)),
+          (None, ("dir", None, "", b""), True))
+    # The folder of that submodule, which is not checked out, holds the gitlink entry alone: it
+    # is refused in those words, not as an entry added with intent only.
+    (repo / "module").mkdir(exist_ok=True)
+    tar, reason = read(repo / "module", env())
+    check("index-tree/submodule-folder-refused",
+          (tar, "a submodule that is not checked out" in (reason or "")), (None, True))
+    # A replace ref is not followed: the tar holds the bytes the index names. The control, a
+    # plain git cat-file of the same object, gives the bytes of its replacement.
+    repo = _fx_repo(root, "replace-ref", {"a.txt": b"a\n"})
+    oid = _fx_git(repo, "rev-parse", ":a.txt").stdout.strip().decode("ascii")
+    other = _fx_git(repo, "hash-object", "-w", "--stdin", data=b"replaced\n").stdout.strip().decode("ascii")
+    _fx_git(repo, "replace", oid, other)
+    tar, reason = read(repo, env())
+    check("index-tree/replace-ref-not-followed",
+          (reason, _tar_map(tar).get(b"a.txt", (None,) * 4)[3], _fx_git(repo, "cat-file", "blob", oid).stdout),
+          (None, b"a\n", b"replaced\n"))
+
+
+def _index_tree_answer_checks():
+    """index_tree_tar over faked git answers, for guards that no repository of _index_tree_checks
+    reaches and for the exit check of each read on a whole answer. subprocess.run is replaced for
+    the call, so no git starts. The unchanged answers are
+    those of an index holding a.txt alone, and each row first shows that they give a tar, so a
+    refusal comes from the one answer or exit status a leg changes. An exception that leaves the
+    helper is recorded as that leg's result, never raised."""
+    import hashlib
+    from unittest import mock
+
+    oid = hashlib.sha1(b"blob 2\0a\n").hexdigest().encode("ascii")
+    good = {"ls-files": b"100644 " + oid + b" 0\ta.txt\0",
+            "hash-object": hashlib.sha1(b"tree 0\0").hexdigest().encode("ascii") + b"\n",
+            "diff-index": b"a.txt\0",
+            "cat-file": oid + b" blob 2\na\n\n"}
+
+    def answered(changed, words, failing=None):
+        # (a tar was built, words when the reason holds them, else the whole reason); the read
+        # named failing ends with exit 128, every other one with exit 0.
+        answers = dict(good, **changed)
+
+        def run(argv, **_options):
+            called = next(name for name in good if name in argv)
+            answer = answers[called]
+            if isinstance(answer, Exception):
+                raise answer
+            return subprocess.CompletedProcess(argv, 128 if called == failing else 0, answer, b"")
+
+        with mock.patch.object(subprocess, "run", run):
+            try:
+                tar, reason = _git_fixture_env.index_tree_tar("checkout", {})
+            except Exception as exc:
+                tar, reason = None, "raised {}".format(type(exc).__name__)
+        return tar is not None, words if words in (reason or "") else reason
+
+    # A git call that cannot be run or outlasts its bound, at each of the four reads.
+    got, want = [answered({}, "no refusal")], [(True, None)]
+    for name in good:
+        for error, words in (
+                (OSError("no such program"), " could not be run (operating system error)"),
+                (subprocess.TimeoutExpired("git", 1), " did not complete within")):
+            shown = "git " + ("cat-file --batch" if name == "cat-file" else name) + " in checkout" + words
+            got.append(answered({name: error}, shown))
+            want.append((False, shown))
+    check("index-tree/answer-call-raises-refused", got, want)
+    # A git call that ends with a failing exit though its answer is whole, at each of the four
+    # reads: refused in the words of that read's exit check.
+    got, want = [answered({}, "no refusal")], [(True, None)]
+    for name in good:
+        shown = "git {} in checkout failed (exit 128)".format(
+            "cat-file --batch" if name == "cat-file" else name)
+        got.append(answered({}, shown, failing=name))
+        want.append((False, shown))
+    check("index-tree/answer-failed-exit-refused", got, want)
+    for row_id, name, words, answers in (
+            # No tab, a tab with no path after it, a field too few and a field too many.
+            ("index-tree/answer-unreadable-entry-refused", "ls-files", "unreadable index entry",
+             (b"100644 " + oid + b" 0\0", b"100644 " + oid + b" 0\t\0",
+              b"100644 " + oid + b"\ta.txt\0", b"100644 " + oid + b" 0 0\ta.txt\0")),
+            ("index-tree/answer-unknown-mode-refused", "ls-files", "which no tar member can carry",
+             (b"100600 " + oid + b" 0\ta.txt\0",)),
+            # No id, an id cut short, and 40 characters that are no hexadecimal id.
+            ("index-tree/answer-empty-tree-id-refused", "hash-object", "not the id of the empty tree",
+             (b"", good["hash-object"][:12] + b"\n", b"z" * 40 + b"\n")),
+            # No answer at all, and an answer that ends inside its header line.
+            ("index-tree/answer-header-short-refused", "cat-file", "answered short",
+             (b"", oid + b" blob 2")),
+            # A body cut short, no newline after the body, and another byte in its place.
+            ("index-tree/answer-body-short-refused", "cat-file", "answered short",
+             (oid + b" blob 2\na", oid + b" blob 2\na\n", oid + b" blob 2\na\nx")),
+            ("index-tree/answer-trailing-bytes-refused", "cat-file", "bytes past the last object",
+             (good["cat-file"] + b"more\n",)),
+    ):
+        check(row_id, [answered({}, words)] + [answered({name: answer}, words) for answer in answers],
+              [(True, None)] + [(False, words)] * len(answers))
+
+
+def _checkout_read_mutants(source, call):
+    """The refused forms of the read call in source (a tool's text, or the shared read's), keyed
+    by the row that refuses each: the user's environment, no trust entry, a second trust entry, a
+    `git archive HEAD` launch and, for a checkout_index_tar call alone, an extra override and the
+    keyword form. A call the source does not hold gives None."""
+    where = call[call.index("(") + 1:-1].split(",")[0]
+    forms = {
+        "old-env": "index_tree_tar({}, env=caller_env_without_git())",
+        "no-trust": "index_tree_tar({}, env=git_fixture_env())",
+        "second-entry": "index_tree_tar({}, env=_command_scope_entry(git_fixture_env(), "
+                        "'safe.directory', '*'), trust=value)",
+        "archive-head": "subprocess.run(['git', '-C', str({}), 'archive', 'HEAD'])",
+    }
+    if "checkout_index_tar(" in call:
+        forms["extra-override"] = call[:-1] + ", HOME='/nonexistent')"
+        forms["keyword-form"] = call.replace("(", "(root=", 1)
+    return {name: source.replace(call, form.format(where), 1) if call in source else None
+            for name, form in forms.items()}
+
+
+def _checkout_read_checks(base):
+    """The read of the real checkout (_git_fixture_env.checkout_index_tar) and its three callers.
+    trust/checkout-read-*-refused: the pins refuse the forms of _checkout_read_mutants, put in
+    place of one read in each caller's real source and, but for the extra override and the keyword
+    form, in the shared read, each by its own words. trust/index-tree-*-refused:
+    _index_tree_problem refuses each fault of release-delta's _index_tree, and of its use, in a
+    small source that is otherwise accepted. trust/foreign-owner-checkout-read: on a checkout git
+    treats as another uid's (its test switch, added to the environment index_tree_tar is given),
+    the read with no trust entry is refused for dubious ownership, and the shared read,
+    release-delta's _index_tree and the rules copy each read it under one entry naming it;
+    release-build calls the shared read twice inside its
+    self-test, so its calls are pinned, not run here.
+    config/checkout-read-observed-clean: the config lanes' own observer (_config_results, system
+    form) records nothing while the shared read, release-delta's _index_tree and the rules copy run
+    under a poisoned HOME and XDG_CONFIG_HOME, and
+    records home, xdg and system for each of the four git calls when they are given the user's
+    environment. It looks for the user's or the system's configuration, not for a read of HEAD."""
+    from unittest import mock
+    import check_release_delta
+    import gen_rules
+
+    helper = "tools/_git_fixture_env.py"
+    shared_call = "index_tree_tar(root, env=git_fixture_env(**overrides), trust=value)"
+    refused = {}
+    for rel, reads in sorted(_gfe._CHECKOUT_READS.items()):
+        for name, text in _checkout_read_mutants(
+                (ROOT / rel).read_text(encoding="utf-8"), reads[0]).items():
+            refused.setdefault(name, []).append(
+                None if text is None else _checkout_read_problem(ast.parse(text), reads))
+    for name, text in _checkout_read_mutants(
+            (ROOT / helper).read_text(encoding="utf-8"), shared_call).items():
+        refused.setdefault(name, []).append(
+            None if text is None else _shared_read_problem(ast.parse(text)))
+    shared = "the shared read is not the pinned form"
+    for check_id, name, words in (
+            ("trust/checkout-read-old-env-refused", "old-env",
+             "the user's own git configuration is used"),
+            ("trust/checkout-read-no-trust-refused", "no-trust",
+             "an index read without the trust entry"),
+            ("trust/checkout-read-second-entry-refused", "second-entry",
+             "an index read that names its own environment or trust"),
+            ("trust/checkout-read-archive-head-refused", "archive-head",
+             "a git archive read is left"),
+    ):
+        check(check_id, refused[name], [words] * 3 + [shared])
+    # Both are refused as another set of checkout_index_tar calls, the reason naming the form.
+    for check_id, name, form in (
+            ("trust/checkout-read-extra-override-refused", "extra-override", ", HOME='/nonexistent')"),
+            ("trust/checkout-read-keyword-form-refused", "keyword-form", "checkout_index_tar(root=")):
+        check(check_id,
+              [(str(problem).split(" [")[0], form in str(problem)) for problem in refused[name]],
+              [("the checkout reads are", True)] * 3)
+    reader = "def _index_tree(real):\n    return checkout_index_tar(real)\n"
+    used = "tar = _index_tree(repo_root())\n"
+    # A second definition, another parameter, no shared read, and the parameter rebound.
+    check("trust/index-tree-own-parameter-refused",
+          [_index_tree_problem(ast.parse(source)) for source in (
+              reader + used, reader * 2 + used, reader.replace("real", "other") + used,
+              reader.replace("checkout_index_tar(real)", "None") + used,
+              reader.replace("    return", "    real = None\n    return") + used)],
+          [None] + ["_index_tree(real) does not make the shared read of its own parameter"] * 4)
+    # No use at all, a use on another folder, and a name for it that is no call.
+    check("trust/index-tree-other-use-refused",
+          [_index_tree_problem(ast.parse(source)) for source in (
+              reader + used, reader, reader + used + "_index_tree(other)\n",
+              reader + used + "alias = _index_tree\n")],
+          [None] + ["_index_tree is used other than as _index_tree(repo_root())"] * 3)
+
+    repo = _fx_repo(base / "checkout-read", "checkout", {"a.txt": b"a\n"})
+    real_read = _git_fixture_env.index_tree_tar
+    entries = []
+
+    def foreign(root, env, trust=None):
+        entries.append(trust)
+        return real_read(root, dict(env, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"), trust=trust)
+
+    control, control_reason = foreign(repo, _git_fixture_env.git_fixture_env())
+    with mock.patch.object(_git_fixture_env, "index_tree_tar", foreign):
+        got = [_git_fixture_env.checkout_index_tar(repo), check_release_delta._index_tree(repo)]
+        copied = gen_rules._gen_argv_index_copy(repo, base / "checkout-read" / "copy")
+    check("trust/foreign-owner-checkout-read",
+          (control, "dubious ownership" in (control_reason or ""),
+           [(reason, sorted(_tar_map(tar))) for tar, reason in got], copied, entries),
+          (None, True, [(None, [b"a.txt"])] * 2, None, [None] + [str(repo.resolve())] * 3))
+
+    poison = base / "checkout-read-poison"
+    home, xdg = poison / "home", poison / "xdg"
+    (xdg / "git").mkdir(parents=True)
+    home.mkdir()
+    for path in (home / ".gitconfig", xdg / "git" / "config"):
+        path.write_text("[user]\n\tname = poison\n", encoding="utf-8")
+    marker, monitor_marker = poison / "hook-invocations", poison / "fsmonitor-invocations"
+    for path in (marker, monitor_marker):
+        path.write_bytes(b"")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(xdg))
+    code = "\n".join((
+        "import os, sys, tempfile",
+        "from pathlib import Path",
+        "sys.path.insert(0, sys.argv[1])",
+        "import _git_fixture_env as helper",
+        "import check_release_delta, gen_rules",
+        "root, user_env = Path(sys.argv[2]), dict(os.environ)",
+        "with helper.fixture_git_lifecycle(), tempfile.TemporaryDirectory() as folder:",
+        "    if sys.argv[3] == 'user-env':",
+        "        got = [helper.index_tree_tar(root, user_env)]",
+        "    else:",
+        "        got = [helper.checkout_index_tar(root), check_release_delta._index_tree(root),",
+        "               (True, gen_rules._gen_argv_index_copy(root, Path(folder) / 'copy'))]",
+        "sys.exit(0 if all(tar and reason is None for tar, reason in got) else 3)",
+    ))
+
+    def read_member(argv, member_env):
+        return subprocess.run([sys.executable, "-I", "-B", "-c", code, str(ROOT / "tools"),
+                               str(repo), argv[1]],
+                              env=member_env, capture_output=True, timeout=120).returncode
+
+    probe = "tools/checkout-read-probe"
+    with mock.patch.object(_gfe, "_run_config_member", read_member):
+        results = _gfe._config_results(((probe, "callers"), (probe, "user-env")), env, marker,
+                                       monitor_marker, system=True)
+    check("config/checkout-read-observed-clean",
+          [results[probe, "callers"], results[probe, "user-env"]],
+          [(0, b"", b"", b""), (0, b"", b"", b"home\nxdg\nsystem\n" * 4)])
+
+
 def _core_lanes(base):
     """Everything outside the three config-injection lanes, in the original suite order; see
     the module docstring. Returns None on completion, 2 for a harness error (cannot evaluate,
@@ -3661,48 +4243,6 @@ def _core_lanes(base):
                ["GIT_CONFIG_KEY_2", "maintenance.auto"], ["GIT_CONFIG_NOSYSTEM", "1"],
                ["GIT_CONFIG_SYSTEM", os.devnull], ["GIT_CONFIG_VALUE_0", "0"],
                ["GIT_CONFIG_VALUE_1", "false"], ["GIT_CONFIG_VALUE_2", "false"]], True))
-
-    # caller_env_without_git(), in a CHILD interpreter under full poison, with HOME at a
-    # scratch caller home whose .gitconfig carries the trust surface: after the in-place
-    # scrub, the caller env drops every GIT_* variable, retains the PRE-scrub HOME (while the
-    # process environment stays scrubbed), and a `git config --global` read under it sees the
-    # caller's global config again (the mechanism behind safe.directory trust on a checkout
-    # owned by another uid), while the fixture env still cannot.
-    caller_home = base / "caller-home"
-    caller_home.mkdir()
-    (caller_home / ".gitconfig").write_text(
-        "[safe]\n\tdirectory = *\n[aiqt]\n\tfixtureprobe = caller\n", encoding="utf-8")
-    trust_code = "\n".join((
-        "import json, os, subprocess, sys",
-        "sys.path.insert(0, sys.argv[1])",
-        "import _git_fixture_env",
-        "pre_home = os.environ.get('HOME')",
-        "_git_fixture_env.scrub_git_environment()",
-        "_git_fixture_env.scrub_git_environment()",
-        "caller = _git_fixture_env.caller_env_without_git()",
-        "fixture = _git_fixture_env.git_fixture_env()",
-        "probe = ['git', 'config', '--global', 'aiqt.fixtureprobe']",
-        "c = subprocess.run(probe, env=caller, capture_output=True, text=True, timeout=60)",
-        "f = subprocess.run(probe, env=fixture, capture_output=True, text=True, timeout=60)",
-        "print(json.dumps([sorted(k for k in caller if k.startswith('GIT_')),",
-        "                  caller.get('HOME') == pre_home,",
-        "                  os.environ.get('HOME') == pre_home,",
-        "                  [c.returncode, c.stdout.strip()], f.returncode == 0]))",
-    ))
-    trust_env = dict(os.environ)
-    trust_env.update(POISON_VARS)
-    trust_env["HOME"] = str(caller_home)
-    try:
-        child = subprocess.run(
-            [sys.executable, "-I", "-c", trust_code, str(ROOT / "tools")],
-            env=trust_env, capture_output=True, text=True, timeout=120)
-        payload = json.loads(child.stdout)
-        got = (child.returncode, payload[0], payload[1], payload[2],
-               payload[3], payload[4])
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        got = "caller-env child failed: {}".format(exc)
-    check("env/caller-env-restores-trust-config", got,
-          (0, [], True, False, [0, "caller"], False))
 
     # Stop the OPF suite at its first in-process invocation, after its fixture
     # isolation. Observe the actual inherited environment and its finally restoration.
@@ -3821,11 +4361,25 @@ def _core_lanes(base):
     _lifecycle_scope_checks()
     _restore_probe_wrapper_checks()
     _restore_probe_argument_checks(base)
-    check("trust/caller-env-archive-only", _caller_env_archive_only(), True)
+    # The three trust ids with "archive" in their names (this one and the two release members'
+    # below) keep the names given when these reads were git archive launches in the user's
+    # environment; each now pins the checkout_index_tar form.
+    check("trust/caller-env-archive-only", _checkout_reads_only_shared(), True)
+    # The archive filter of that scan sees "archive" and "HEAD" given positionally, as a
+    # keyword value, or loose; a git call without them passes.
+    check("trust/archive-head-call-keyword",
+          [_archive_head_call(ast.parse(source, mode="eval").body) for source in (
+              'subprocess.run(["git", "archive", "HEAD"])',
+              'subprocess.run(args=["git", "archive", "HEAD"])',
+              'run("git", "archive", tree="HEAD")',
+              'subprocess.run(args=["git", "ls-files"])')],
+          [True, True, True, False])
+    _index_tree_checks(base)
+    _index_tree_answer_checks()
+    _checkout_read_checks(base)
 
     check("route/selftest-aiqt-hooks-fixture-env",
-          _archive_reads_use_caller_env(ROOT / "tools" / "selftest_aiqt_hooks.py",
-                                       fixture_calls=True), True)
+          _fixture_launches_use_fixture_env(ROOT / "tools" / "selftest_aiqt_hooks.py"), True)
     check("route/selftest-aiqt-corpus-fixture-env",
           _scrub_scoped_first(CORPUS_SELFTEST, "GitTests._init_repo", "git_fixture_env"),
           True)
@@ -3845,15 +4399,14 @@ def _core_lanes(base):
         check(check_id, _scrub_scoped_first(ROOT / member_rel, func_name,
                                             "scrub_git_environment"), True)
 
-    # The REAL-repository reads (the safe.directory regression): every literal
-    # `git ... archive ...` launch in the two members that read the checkout under test must
-    # pass env=caller_env_without_git(), or a checkout trusted only through the caller's
-    # global config regresses to a rc=128 refusal under the in-place scrub.
+    # The REAL-repository reads: each of these two members reads the checkout under test only by
+    # its pinned checkout_index_tar calls, so no user configuration is read and a checkout owned by
+    # another uid is still read; a literal `git ... archive ...` launch left in either fails the row.
     for check_id, member_rel in (
             ("trust/check-release-build-archive-env", "tools/check_release_build.py"),
             ("trust/check-release-delta-archive-env", "tools/check_release_delta.py"),
     ):
-        check(check_id, _archive_reads_use_caller_env(ROOT / member_rel), True)
+        check(check_id, _checkout_reads_pinned(member_rel), True)
 
     _roster_checks()
     _shard_checks(base)

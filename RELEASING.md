@@ -11,7 +11,9 @@ From release 1.1.1 on, each release records its artifact digests in `changelog.t
 release's digests. Because the recorded digest lives in the repository, separate from the download
 host, an adopter can verify that what they downloaded matches the authenticated reference even if the
 download host is compromised. Releases are not separately signed; the independently published digest
-is the authenticated reference.
+is the authenticated reference. Step 6c also puts each release's digests and its root digest on the
+independent hash list at `https://posluns.dev/hashes.txt`, and no release is announced before a person
+has seen them there.
 
 ## Steps
 
@@ -20,16 +22,18 @@ added to it (the merge lane adds the `merge-train` label), and its heavy jobs ru
 a `merge-train-*` branch of this repository, so "merged on green" means green on such a labelled train
 pull request (CLAUDE.md, Gates and CI).
 
-Every pull request below except the step 6a attestation pull request lands through the repository's
-merge entry point, by squash only, from a checkout of this repository that holds the head commit:
+Every pull request below lands through the repository's merge entry point, by squash only except the
+step 6a attestation pull request, which step 6a lands in that entry point's release-cut mode, from a
+checkout of this repository that holds the head commit:
 `python3 -I -B tools/merge_pr.py --pr <N> --head <full head SHA> --base main --method squash
 --expect-base <full SHA of the main commit the head was checked on> --train`
-(add `--require-status local-quality` where that status is required). It binds every read and the merge
-request to the repository the checkout's origin names, that pull request, main and that full head SHA;
-reads the repository's allowed merge methods, refusing (exit 1) when squash is disabled and printing
-a WARNING when merge commits or rebase merges are allowed too; refuses any method but squash and any base
-but main; refuses (exit 1) when main is not at `--expect-base`; refuses (exit 1) the step 6a attestation
-pull request (one that changes `.aiqt/core/releases.toml`), which step 6a lands instead; runs
+(add `--require-status local-quality` where that status is required). Outside that mode it binds every
+read and the merge request to the repository the checkout's origin names, that pull request, main and that
+full head SHA; reads the repository's allowed merge methods, refusing (exit 1) when squash is disabled and
+printing a WARNING when merge commits or rebase merges are allowed too; refuses any method but squash
+outside that mode and any base but main; refuses (exit 1) when main is not at `--expect-base`; refuses
+(exit 1), outside that mode, the step 6a attestation pull request (one that changes
+`.aiqt/core/releases.toml`), which step 6a lands instead; runs
 `tools/ci-status.sh --main-health` and `tools/ci-status.sh <head> --require-base main` before the merge,
 reads the settings, the pull request, the compare and the head commit again, sends one squash request
 pinned to the head SHA whose commit title is the pull request title and number and whose message is its
@@ -181,7 +185,13 @@ changes: a red main is refused as before. Whether the train fixes what made main
 judgment; the tool reads only that main's newest completed push run is red and that the train is green
 within the windows above.
 
-1. Freeze. On the release branch, confirm `python3 tools/gen_skill.py --check` is clean and the full
+1. Freeze. Before the freeze, search the maintainer's decision log for rulings made after these steps
+   were written and carry them out, and carry out the cut checklist of this release: every line of it is
+   done (one that names a later step, at that step), or the cut holds. Both are private records of the
+   maintainer, kept outside this repository.
+   Once every edit of this step is committed on the release branch, first require that
+   `git status --porcelain` prints nothing, so the freeze commit is judged as it is committed; then
+   confirm `python3 tools/gen_skill.py --check` is clean and the full
    `bash tools/run_all_checks.sh` is green at the freeze commit. That run FAILS when gitleaks is not on
    PATH or reports another version than the `Secrets (gitleaks)` step of `.github/workflows/quality.yml`
    pins (the gitleaks-pin gate), and on any CPython patch
@@ -191,8 +201,10 @@ within the windows above.
    `git-fixture-env-core-host-patch` and the 43 config shard jobs
    `git-fixture-env-config-<lane>-shard-K-host-patch`) in `.github/workflows/quality.yml` together. After the freeze the
    release artifacts (the version-numbered `site/downloads/aiqt-skill-<skill version>.zip`, which the site
-   links to, and `site/downloads/aiqt-instructions.md`) and their generating inputs (the corpus and
-   `tools/gen_skill.py`) do not change; `site/downloads/aiqt-skill.zip` is a stable "latest" alias kept
+   links to, and `site/downloads/aiqt-instructions.md`) and their generating inputs (`tools/gen_skill.py`
+   and the sources its `GENSRC_OUTPUTS` names: `.aiqt/core/skill/skill-source.md`, the rules under
+   `.aiqt/core/rules/`, `.aiqt/core/hooks/manifest.toml` and `LICENSE`) do not change;
+   `site/downloads/aiqt-skill.zip` is a stable "latest" alias kept
    byte-identical to the version-numbered copy (both are written from the same bytes, and `gen_skill
    --check` compares each to disk, so they cannot diverge). The skill plugin's copy of the skill,
    `plugin/aiqt/skills/aiqt/SKILL.md`, does not change after the freeze either: `gen_skill.py` writes it from
@@ -207,13 +219,63 @@ within the windows above.
    do not change after the freeze, and a released archive is never rewritten (the tool refuses bytes that
    differ from a recorded digest, exit 2). The
    release-metadata edits prescribed below (the recorded digests, the evidence fields, the attestation
-   row with its regenerated branch-integrity artifacts, the tag key, the hosted marketplace,
-   `SHA256SUMS` and latest-alias block that `build_plugin_release.py` renders from the recorded digests,
-   and, at the first packaging release, the install page's hosted-catalog route that step 3 adds once
-   those files exist) are the only changes permitted after this point. For the genesis (first recorded) release, the freeze pull request also carries the
+   row with its regenerated branch-integrity artifacts, the tag key, and the hosted marketplace,
+   `SHA256SUMS` and latest-alias block that `build_plugin_release.py` renders from the recorded digests)
+   are the only changes permitted after this point, except any change step 5b itself
+   lets in (today a new vendor row, the one change the freeze lets in: a new row in the release
+   gate's vendor map, with its self-test row and the regenerated manifest files, landed as step 5b says).
+   For the genesis (first recorded) release, the freeze pull request also carries the
    `demonstration` file that the step 5b first-pin evidence references: the gate resolves that reference
-   in the candidate tree, so the file must be committed before the freeze. Its content is not defined
-   here; it remains open under the first-release-evidence item.
+   in the candidate tree, so the file must be committed before the freeze. That file is
+   `.aiqt/release/first-pin-demonstration.toml`, the only path the gate accepts;
+   `tools/gen_first_pin_demo.py` writes it, and `python3 tools/gen_first_pin_demo.py --check` must exit 0.
+
+   At the 1.1.1 freeze only, the freeze pull request also does three things, each shown done by the
+   command after it. It deletes the two-line `**Version ...**` paragraph at the top of `CLAUDE.md`, the
+   file's own version (`grep -cE '^\*\*Version |^version; bump it' CLAUDE.md` prints 0 and exits 1). It
+   relabels every `born-release = "1.1.0"` row of `.aiqt/core/id-history.toml` to `"1.1.1"`
+   (`grep -c 'born-release = "1.1.0"' .aiqt/core/id-history.toml` prints 0 and exits 1). It sets
+   `QUALIFICATION_ENFORCED = True` in `tools/check_site_versions.py`, after rewording each bare
+   `AIQT X.Y.Z` token that check lists
+   (`grep -c '^QUALIFICATION_ENFORCED = True$' tools/check_site_versions.py` prints 1).
+
+   Take the session size only after two checks have passed in Claude Code on the public test project,
+   `tests/fixtures/adopted-min/`, a folder that must be in the tree first: the text that a session start
+   hook adds reaches the model, with the other hooks' added text measured; and a fresh session there with
+   both plugins, given an ordinary task and with the `aiqt` skill loaded by its own description, has
+   loaded 150,000 characters or less of instructions at its first tool call after that skill has loaded.
+   The size is gated on a separate checkout of the frozen tree, never on the live repository, in
+   the state without the rule files of `.claude/rules`, as when the plugins deliver the rules. In that
+   checkout only, delete everything inside `.claude/rules` and keep the empty directory (the tool below
+   exits 2 when it is missing). Run `find .claude/rules` there: it must print the one line
+   `.claude/rules`, which shows the removal, and that listing is quoted and kept with the figure. Then run
+   that checkout's own `python3 -I -B tools/check_instruction_budget.py` (it must exit 0) and read its
+   `SESSION:` line. That figure counts the repository's own files that Claude Code loads into every
+   session: every unconditional `.claude/rules/**/*.md` file (none in this state), the whole `CLAUDE.md`,
+   `.claude/CLAUDE.md` when it exists, every file they import and a header line for each, counted in
+   UTF-16 code units, which are never fewer than the characters. Add two parts that the tool leaves
+   out, each in the same unit:
+     - the core as the `aiqt` plugin injects it at session start: the file
+       `plugin/aiqt/hooks/core/aiqt-core.md` plus 89 for the end line that
+       `plugin/aiqt/hooks/scripts/aiqt_core.py` adds (its `END` with the file's digest);
+     - the user-level instruction files of the measuring host: `~/.claude/CLAUDE.md`, every `.md` file
+       under `~/.claude/rules/` with no `paths:` scope, and every file that any `.md` file there or
+       `~/.claude/CLAUDE.md` imports, each once, counted whole and without its header line.
+
+   This command prints the size of the files named after it:
+   `python3 -I -c "import sys; print(sum(len(open(p, encoding='utf-8', newline='').read().encode('utf-16-le')) // 2 for p in sys.argv[1:]))" <file> ...`.
+   The sum of the three parts is the gated figure. It must be 150,000 or less; otherwise the
+   release waits for the maintainer; the limit is never raised. Beside it, report the fully adopted
+   figure, which is not the gate: the `SESSION:` figure of the same tree with every `.claude/rules` file in
+   place, plus the same two parts (the plugin injects the core in both states, and `SESSION:` never holds
+   it), marked over the limit when it is above 150,000. Keep the tool's raw output private, with its
+   sha256, and beside it the three parts and the sum of each figure, in the maintainer QA store, outside
+   the tree, so that a reviewer with access can derive both again. The list of the host's own files stays
+   there and is not published; their total size can be worked out from the two sums, which step 7
+   publishes. Claim nowhere that a fully adopted project fits.
+
+   No change under `site/` is merged, in this step or a later one, until the maintainer has seen each
+   changed line before and after and has said yes explicitly.
 
    Fold the version declaration. Between cuts `changelog.toml` ends with an `[unreleased]` table whose
    `version` is the planned release N (a bare `X.Y.Z`), and the generators write `N-dev` into `VERSION`,
@@ -221,8 +283,11 @@ within the windows above.
    that table into a new last `[[release]]` with `version = N`, a real `date` (a quoted `YYYY-MM-DD`), a
    `title` and the collected `items`, deletes `[unreleased]`, and writes `.aiqt/release-cut.toml`
    (`operation = "append"`, `previous-version` the previous release, `next-version = N`, and the base
-   changelog digest). The `python3 tools/gen_changelog.py` run that follows the fold makes `VERSION` the
-   plain `N`, and the generator sweep below then turns every other one of those outputs back into the
+   changelog digest). Before the fold, compare the collected items with what changed for a user since
+   the previous release, add what is missing and correct what is no longer true; at 1.1.1 what is
+   missing includes the Python 3.14 floor and the removed `GUARDRAIL_ALLOW_DISCARD=1` command prefix. The
+   `python3 tools/gen_changelog.py` run that follows the fold makes `VERSION` the plain `N`, and
+   the generator sweep below then turns every other one of those outputs back into the
    plain `N`. The declaration is a tracked path, so it needs an ownership class: `python3 tools/gen_manifest.py`
    refuses an unclassified tracked path (exit 2, "COMPLETENESS: ... carry no class, e.g.
    .aiqt/release-cut.toml"). The first cut that writes the declaration therefore also adds this row to
@@ -273,7 +338,7 @@ within the windows above.
      3. Run `python3 tools/gen_hooks.py`. It writes `plugin/aiqt-hooks/.claude-plugin/plugin.json`,
         `plugin/aiqt/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
         `plugin/aiqt/hooks/core/aiqt-core.md` and `plugin/aiqt/hooks/hooks.json`.
-     4. Continue with the install pages, the hand-written condensations and the generator sweep below.
+     4. Continue with the install page, the hand-written condensations and the generator sweep below.
 
    `gen_skill.build_outputs` enforces the skill rule: once `VERSION` is at or above
    `gen_skill.PACK_ALIGN_FIRST_VERSION` (1.1.1), a skill meta version that differs from `VERSION` fails
@@ -343,28 +408,23 @@ within the windows above.
    happens with each release cut. A bump that misses spot a leaves
    the assertion firing (fail-closed exit 2); a bump that misses spot b, c, or d is caught by the relevant
    drift or portability gate; a bump that misses spot e is caught by `gen_skill.py --check`. Next,
-   repoint the install pages' downloads at the new versioned filename, in four places that spell the
-   skill version as literals (not derived from it): the download link in `site/draft-src/install.toml`;
-   in `site/draft-src/install-details.toml`, the Skill `download` entry's `href`
-   (`/downloads/aiqt-skill-<skill version>.zip`), its `filename` (`aiqt-skill-<skill version>.zip`) and
-   the version prose in its `html`, which from the 1.1.1 pack release on is the ruled sentence "The Skill
-   is version <pack version>, matching AIQT pack release <pack version>." with both numbers equal to
-   `VERSION`; and the `/downloads/aiqt-skill-<skill version>.zip` entry of `KEPT_LIVE_PATHS` in
-   `tools/gen_draft_site.py`. Search `site/draft-src/` for the old skill version and update any other prose
+   regenerate the install page. It types no file name, no size and no hash of the skill zip:
+   `tools/gen_draft_site.py` renders all three from the one versioned skill zip that stands in
+   `site/downloads/`, so there is no link to repoint. Search
+   `site/draft-src/` for the old skill version and update any prose
    that names it: from the 1.1.1 pack release on, the teams and future pages name no separate chat Skill
    version. On a release `VERSION` at or above 1.1.1, `gen_draft_site.py` refuses (exit 2, "the
-   unified-version site text does not hold") an install-details page without the ruled sentence in a string
-   value (a TOML comment does not count), the old phrase "carries its own version" there, a ruled-form
-   sentence naming another version on the install-details, teams or future page, and, on any of the three,
-   another Skill version mention naming a version at or below `VERSION` (`chat Skill (1.0.6)`,
+   unified-version site text does not hold") a skill zip in `site/downloads/` that does not carry `VERSION`, the
+   old phrase "carries its own version" in `site/draft-src/install.toml`, a sentence of the form "The Skill is
+   version X, matching AIQT pack release Y" naming another version on the install, teams or future page, and, on
+   any of the three, another Skill version mention naming a version at or below `VERSION` (`chat Skill (1.0.6)`,
    `chat Skill (v1.0.6)`, `chat Skill, version 1.0.6,`, `chat Skill&nbsp;(1.0.6)`, `chat Skill 1.0.6` or
-   `The Skill is version 1.0.6.`, in the raw text or the decoded TOML values). The ruled sentence passes on
-   every one of the three pages, and a roadmap mention passes: "the 1.2.0 design", or a Skill version above
+   `The Skill is version 1.0.6.`, in the raw text or the decoded TOML values). A
+   roadmap mention passes: "the 1.2.0 design", or a Skill version above
    `VERSION` such as "A later chat Skill (2.0) is planned.". Then run `python3 tools/gen_draft_site.py`,
    which must exit 0. Its exit 2 is a refusal whose message names the cause, so read the message, not
-   the exit code alone: once `KEPT_LIVE_PATHS` names the new zip, a link left at the old zip is refused
-   ("is not a site-relative href or a kept live path"); a new zip that `gen_skill.py` has not yet written
-   is refused ("kept live path(s) with no target under site/"); and a `VERSION` still at `N-dev` is
+   the exit code alone: an old zip left beside the new one, or no zip at all, is refused
+   ("versioned skill zips, not 1"); and a `VERSION` still at `N-dev` is
    refused when `gen_changelog.py` has not run since the fold. Finally, set the `Version X.Y.Z` line in the two
    hand-written condensations (`site/downloads/aiqt-instructions-8k.md`, `-5k.md`) and
    re-bless them with `python3 tools/check_sized_instructions.py --update`. Before the generator sweep,
@@ -446,7 +506,7 @@ within the windows above.
    release on, compute over four files: `sha256sum site/downloads/aiqt-skill-N.zip
    site/downloads/aiqt-instructions.md site/downloads/aiqt-plugin-N.zip
    site/downloads/aiqt-hooks-plugin-N.zip`. The skill archive keeps its name,
-   `aiqt-skill-<version>.zip`, from that release on: `gen_skill.versioned_zip_basename` gives every skill
+   `aiqt-skill-<skill version>.zip`, from that release on: `gen_skill.versioned_zip_basename` gives every skill
    version that name, so the 1.1.1 freeze's skill bump (spot b) spells `aiqt-skill-1.1.1.zip`, and the freeze
    adds its `/downloads/aiqt-latest.zip` 302 line to `site/_redirects`. The checksum gate refuses the bare
    `aiqt-N.zip` spelling there, and `python3 -I -B tools/build_plugin_release.py --check` fails (exit 1,
@@ -514,19 +574,11 @@ within the windows above.
    files change the manifest), and require exit 0 from `python3 tools/gen_manifest.py --check`,
    `python3 -I -B tools/check_byte_canon.py` and `python3 -I -B tools/check_portability.py`.
 
-   The install page names the hosted catalog only once `site/marketplace.json` is in the tree:
+   The install page names no hosted catalog: it gives one way to add the plugins, the shared plugin list.
    `python3 tools/gen_draft_site.py` refuses (exit 2, "names ... (read as ...) but site/ holds no file at
    that path") a page that names a site path the site tree lacks, by its `aiqt.ai` address in any form (with
    or without `https://`, `http://` or `www.`, in its text or in an attribute) or as a root-relative path in
-   its text (two or more segments, or one with a file extension), so before the first packaging release
-   the page gives only the GitHub repository route. At that release only (1.1.1), after the second run
-   above has written `site/marketplace.json` and `site/downloads/SHA256SUMS`, add the hosted route to the `plugin-install`
-   block of `site/draft-src/install.toml`, before the repository route: the command `/plugin marketplace add`,
-   one space, then the published catalog's address, which is `https://`, the host `aiqt.ai` and the path
-   `/marketplace.json` written with nothing between them (the file `site/marketplace.json`, which the site
-   serves at its root). Reword the block's note to name the published catalog, then run
-   `python3 tools/gen_draft_site.py` (exit 0) and regenerate the manifest last as above. Later releases keep
-   the route and change nothing there.
+   its text (two or more segments, or one with a file extension).
 4. Evidence. Edit the release section of `docs/evidence.md`, the source of the evidence page: fill the
    "Built from" field with the release tag (`vX.Y.Z`, see the note at the end of this file) and the
    "Checksum" field with each artifact's filename beside its digest, each digest reproduced verbatim in
@@ -568,30 +620,86 @@ within the windows above.
    merged on green, that changes exactly `changelog.toml`, `docs/evidence.md`, `site/evidence.html`,
    `.aiqt/manifest.toml`, `.aiqt/release/root.txt` and `.aiqt/release/announce-snippet.txt`, plus the
    files step 3 renders (`site/marketplace.json`, `site/downloads/SHA256SUMS` and `site/_redirects`) and,
-   at 1.1.1 only, `.aiqt/core/ownership.toml`, `site/draft-src/install.toml`, the pages
-   `python3 tools/gen_draft_site.py` rewrites from it and the `.gitattributes` lines
+   at 1.1.1 only, `.aiqt/core/ownership.toml` and the `.gitattributes` lines
    `python3 tools/gen_manifest.py` adds for the new tracked files; investigate
    any other changed file before merging. Main stays frozen from this merge until step 6b has merged: the freeze covers the
    tag and BOTH post-release pull requests (6a and 6b), which is what makes the release-delta gate print
-   its `release-delta: POST-RELEASE` line on each of them. Reopening development (step 8) declares a later
+   its `release-delta: POST-RELEASE` line on each of them. The one change the freeze lets in is a new
+   vendor row, which lands before the tag as step 5b says. Reopening development (step 8) declares a later
    version, so it waits for step 6b too. If the freeze is broken and a commit declaring
    a later version lands before step 6b, the step 6b gate prints its ordinary `PASS:` line instead of
    `POST-RELEASE`; treat that as evidence the freeze was broken and re-check the intervening commits, not
    as the step 6b 'exit 0' evidence.
-   - 5b. Pre-tag check. Run `python3 tools/check_release_build.py --pre-tag --candidate-sha <full step 5
-     merge SHA> --qa-path <QA object> --qa-sha256 <its SHA-256>` and require exit 0. For the genesis
+
+   On the candidate, the commit that step 5b checks, run the platform tests again, with this release's own
+   files on each platform that the `Platform test status` table of `docs/evidence.md` names, and scan the
+   released skill for security with the SkillSpector wrapper (a tool outside this repository), run on the
+   folder unpacked from `site/downloads/aiqt-skill-N.zip`; the plugins are scanned too where relevant,
+   which the maintainer decides. Keep the results in the maintainer QA store, outside the tree, each with
+   that commit id, its date and, for a scan, the scanner's name. A platform that was not run is recorded as
+   not tested, and an older release's result is never shown as this release's.
+
+   The tag (step 6) waits for five things: those results are kept and shown to the maintainer, with every
+   open failure or finding, and the maintainer decides on them what counts as a pass; step 5b has passed;
+   `git status --porcelain` prints nothing in the checkout the tag is made from; every line of the private
+   cut checklist that names no step from 6 on is done; and the maintainer has said yes to this tag
+   explicitly.
+   - 5b. Pre-tag check. Run `python3 tools/check_release_build.py --pre-tag --candidate-sha <full candidate
+     SHA> --qa-path <QA object> --qa-sha256 <its SHA-256>` and require exit 0. The candidate is the step 5
+     merge commit or, when a vendor row was added after it, the merge commit that added the row. The
+     platform tests and the scan are repeated on the new candidate. For the genesis
      (first recorded) release only, that is, while `.aiqt/core/releases.toml` has no `[[release]]` row,
      add `--first-pin --evidence <evidence file>`: both are required there, and the gate accepts
      `--evidence` only together with `--first-pin`. Later releases omit both. The QA object and the
      evidence file live in the maintainer QA store, outside the tree. The evidence's `demonstration`
      reference must resolve in the candidate tree, so that file is committed before the freeze (step 1).
+     To fill the QA object in, write a TOML file with `candidate-sha` (the candidate's full SHA) and one
+     `[[family]]` table for each review that ran on the candidate, passed or not, except as said below.
+     Each table has:
+     `name`, a short label, different on each table (the gate counts nothing by it); `observed-model`,
+     the model id that the review's own run reports, never the model that was asked for;
+     `finished-signal`, `true` when the review finished and `false` when it did not; `verdict`, `"PASS"`
+     when it passed and `"FAIL"` when it did not; `unresolved-blockers`, the number of its blockers
+     still open; and `timestamps-utc`, a non-empty list of integer UTC epoch seconds that the review
+     recorded. Add no other key, in a table or at the top of the file. A failed review stops the cut:
+     the gate refuses a table without `true`, a passing verdict and `0`, and it cannot see a review that
+     has no table, so never leave a failed one out. The gate reads each table's vendor from
+     `observed-model` and needs at least two different vendors, one table each; a third or fourth vendor
+     is accepted, each with its own passing table, and two tables of one vendor are refused. When one
+     vendor reviewed the candidate twice, its last review takes the place of the earlier one only if the
+     earlier one was invalid as a delivery (cut off, errored or without a finished verdict), never
+     because the earlier one failed; the cut notes then name the earlier one, which gets no table. A run
+     that ends in a provider's safety stop is not replaced: hold the cut and report it to the maintainer.
+     When both were valid deliveries, write the table of one that failed, or of the earlier one if both
+     passed. A pass that gets no table because its id is misrouted is left out of this choice.
+     A later one that was invalid as a delivery gets no table. When both were invalid, neither gets a
+     table and the vendor counts as not having reviewed. The cut notes, kept beside the QA object in
+     the maintainer QA store, name every review that has no table. A finished review whose answer is that
+     it cannot evaluate is a valid delivery that did not pass. Copy the id as the run reports it; if the
+     gate does not know it, the check fails, and the fix is a new row in the gate's vendor map, never an
+     edited id. A second label for one maker is never added to the map: a new row for a maker that the map
+     already holds carries that maker's label. A review whose id names one maker by its route and another
+     by its model gets no row for that id. If it passed, it gets no table and the cut notes name it;
+     review again through a fitting route. If it failed, the cut stops. A new row changes the tree, so it
+     means a new candidate: land the row in its own pull request first (the one change the freeze lets
+     in), repeat step 5 on the tree that holds the row, have that candidate reviewed, and fill in a new QA
+     object for it and, at a first release, a new evidence file. Keep the refused candidate's object. The
+     docstring of `tools/check_release_build.py` gives the full schema. Finish the object before you hash
+     it, and use that same object and digest in step 6a.
 6. Tag. The release tag is `vX.Y.Z`, where `X.Y.Z` is the release's `changelog.toml` version (for a
    release at version X.Y.Z, the tag is exactly `vX.Y.Z`); the tag-monotonicity gate requires exactly this
-   `v` + version form. Apply the annotated tag to the step 5 merge commit checked in step 5b and push it.
-   - 6a. Attestation commit. Keep main frozen. Branch from the tag, append one fully attested
+   `v` + version form. Apply the annotated tag to the candidate checked in step 5b (its `--candidate-sha`)
+   and push that one tag. Read the release root, `sha256:<64 hex>`, with
+   `git show <candidate SHA>:.aiqt/release/root.txt`; tag with
+   `git tag -a vX.Y.Z -m "AIQT X.Y.Z, release root sha256:<64 hex>" <candidate SHA>`; push with
+   `git push --no-follow-tags origin refs/tags/vX.Y.Z`.
+   - 6a. Attestation commit. Keep main frozen. Branch from the tag (name the branch
+     `merge-train-*`, or its heavy jobs do not run), append one fully attested
      `[[release]]` row to `.aiqt/core/releases.toml` with every required field (`version`, `tag`,
-     `tag_object_sha`, `commit_sha`, `qa-sha256`, `qa-store-path`, and `attestation-timestamps`), then
-     run `python3 tools/gen_manifest.py`, which regenerates `.aiqt/manifest.toml`,
+     `tag_object_sha`, `commit_sha`, `qa-sha256`, `qa-store-path`, and `attestation-timestamps`).
+     For `attestation-timestamps`, list every distinct time in the QA object's `timestamps-utc` lists;
+     the post-tag gate refuses a row whose distinct times differ from the object's. Then run
+     `python3 tools/gen_manifest.py`, which regenerates `.aiqt/manifest.toml`,
      `.aiqt/release/root.txt`, and `.aiqt/release/announce-snippet.txt`. Commit only those four files.
      `python3 tools/check_release_build.py --post-tag --attestation-commit <full attestation commit SHA>
      --qa-path <QA object>` must exit 0 before the merge, and the release-delta gate
@@ -608,6 +716,10 @@ within the windows above.
      gated commit (no
      squash or rebase), so the commit post-tag certified lands unchanged and its parent stays the tagged
      commit.
+     Allow merge commits in the repository settings for this one landing, and disable them again after it.
+     Land it with `python3 -I -B tools/merge_pr.py --pr <N> --head <full attestation commit SHA> --base main
+     --method merge --release-cut-tag vX.Y.Z --expect-base <full SHA of the tagged commit> --train`, the
+     only mode of the merge entry point that lands this pull request.
    - 6b. Tag key. Only after 6a has merged, record `tag = "vX.Y.Z"` in that release's `changelog.toml`
      entry: place the line inside that release's `[[release]]` table, immediately after its `version`
      line and before any sub-table header such as `[release.artifacts]` (a line appended at the end of
@@ -625,7 +737,26 @@ within the windows above.
      `changelog.toml` in the delta, and post-tag fails. The tag key cannot move into the step 5 pull
      request either: the tag does not exist yet at that point, so the tag-monotonicity check cannot
      resolve it.
+   - 6c. Hash list. After step 6b has merged, read the root digest as the tag holds it with
+     `git show vX.Y.Z:.aiqt/release/root.txt`, and put it, with each artifact digest step 3 recorded, on
+     the independent hash list at `https://posluns.dev/hashes.txt` under this version. That list is a file
+     of the maintainer's own site, so the maintainer decides who writes the entry. Step 7 waits until
+     a person has fetched that list and seen each of those digests beside `X.Y.Z`; a list that is missing
+     or cannot be read counts as not done.
 7. Publish. The public flip is a separate, maintainer-owned step; nothing in steps 1 to 6 depends on it.
+   The announcement waits for step 6c and for the maintainer's explicit yes, given again for it. It
+   names the version and the tag `vX.Y.Z`, lists each artifact with its `sha256:` digest and the root
+   digest of step 6c, and points to the hash list to check them against. Each project known to depend on
+   the pack is told in the same words.
+   The release page is the GitHub release of the tag. The person who cuts the release writes its text from
+   that release's `title` and `items` in `changelog.toml` and adds the two session size figures of step 1,
+   each with its state and any over-limit mark. The text says that they are two configurations and not one,
+   that the raw output is private and that no check in this repository read it, and names no host, user or
+   private project.
+   It is published only after the same yes. At 1.1.1 the text also gives the four steps for users of the
+   old hooks plugin, `aiqt-guardrails-hooks`, from the migration note in those items: add the marketplace that lists
+   `aiqt-hooks`, install `aiqt-hooks` at the old plugin's scope, check in `claude plugin list` that it is
+   enabled with no error, and only then remove the old plugin at that scope.
 8. Reopen development. After step 6b has merged, one pull request adds an `[unreleased]` table at the end
    of `changelog.toml` with `version` set to the next planned release (a bare `X.Y.Z` above the release
    just cut; never write the `-dev` suffix, the generators add it) and runs every `tools/gen_*.py`
@@ -643,6 +774,25 @@ within the windows above.
    cut. Between step 6a and this pull request main shows the plain release version with a root that
    differs from the one published for the tag (6a regenerates the manifest), so verify a release against
    the root published for its tag, never against main.
+9. Turn the switch of the install page. Once, after release 1.1.1, a small pull request of its own sets
+   `release = false` to `release = true` in `site/draft-src/install.toml`: the line above the first
+   `[[body]]`, not the same words inside a folded part. That one value adds the line for
+   the `aiqt-hooks` plugin and the flat zip under its own name, with its folded part, and changes the folded
+   part on the hash: it then uses the checksum files in place of the hash itself. The same pull request puts
+   the line that installs the hooks into section 03 of `README.md`, in place of the sentence there that says
+   it comes after release 1.1.1. A person first checks that all of these hold:
+   - `site/downloads/` holds `aiqt-skill-<version>.zip`, `aiqt-skill-flat-<version>.zip` and, for each of
+     them, the checksum file: the same name with `.sha256` after it. `tools/gen_skill.py` makes all of them
+     once the change that adds the flat zip and the checksum files is in; that change lands before the
+     release.
+   - The shared plugin list, in the repository `jposluns/plugins`, carries `aiqt` and `aiqt-hooks`, both at
+     the commit that the release tag names. No step here changes that list.
+   - The three commands of the page's Plugin card were run once in Claude Code.
+
+   With the switch on, `gen_draft_site.py` refuses (exit 2) a page while one of the files is missing or a
+   checksum file does not fit its zip; nothing in this repository checks the shared plugin list or runs the
+   commands. Then run `python3 tools/gen_draft_site.py` (exit 0) and `python3 tools/gen_manifest.py` last.
+   Later releases leave the switch on.
 
 ## Note on the evidence "Built from" field
 

@@ -105,6 +105,21 @@ def unknown_args_refused(argv, usage, flags=("--check", "--self-test"), valued=(
     return False
 
 
+EVIDENCE_SEPARATOR = "; "
+
+
+def evidence_words(text):
+    """An evidence text as (before, key words, after): only the key words become the link. A leading "The " and
+    everything from the first comma on stay outside it; a text with nothing left between them is linked whole.
+    tools/gen_disclosure.py and tools/gen_draft_site.py both cut with this and join with EVIDENCE_SEPARATOR, so
+    DISCLOSURE.md and the disclosure page show the same line."""
+    before = "The " if text.startswith("The ") else ""
+    words, comma, tail = text[len(before):].partition(",")
+    if not words.strip():
+        return "", text, ""
+    return before, words, comma + tail
+
+
 def repo_root(start=None):
     p = Path(start or __file__).resolve()
     for anc in [p, *p.parents]:
