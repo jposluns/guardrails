@@ -45,7 +45,7 @@ pack's own share, and SESSION, which adds the rest of your `CLAUDE.md` and its i
 `.claude/CLAUDE.md` and its imports, and a header for each loaded file with its resolved path relative to
 the repository root (not the absolute part, which depends on where the repository sits). Compare SESSION,
 not PACK, plus your own files under `~/.claude/`, such as `~/.claude/CLAUDE.md` and any rules there,
-against the target when you check your setup; that Claude Code limit counts file contents only, so
+and any text a hook adds at the start, against the target when you check your setup; that Claude Code limit counts file contents only, so
 the headers make SESSION read a little high.
 The gate reads only an enumerated grammar and exits 2, naming the file and line, on anything outside it: a
 control, format, or Unicode whitespace character other than tab and a line ending; frontmatter that is not

@@ -66,7 +66,9 @@ The full pack lives in this repository. The [install page](https://aiqt.ai/insta
 
 Claude Code reads some files into every session before you type anything. A shipped gate measures the
 pack's share of that always loaded text and fails if it grows. This project's target is to keep
-everything Claude Code loads at the start of a session under 150,000 characters in total. One caveat:
+everything Claude Code loads at the start of a session under 150,000 characters in total. Text that a
+hook adds at the start, like the core text of the aiqt plugin, counts toward that target too; the gate
+does not measure it. One caveat:
 the loader of the pinned Claude Code build the gate models (2.1.287, pinned with its binary hash in
 `.aiqt/core/instruction-budget.toml`) carries its own 120,000-character check on loaded file contents,
 a total limit below that figure (Claude Code behaviour, which can change, not a pack guarantee), so

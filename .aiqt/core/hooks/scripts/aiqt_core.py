@@ -27,11 +27,14 @@ What the digest check cannot see: someone who changes aiqt-core.md and the diges
 check catches a change to the text alone (a hand edit, a damaged copy); it is no defence against a person who
 can write both files, and nothing in this script can be.
 
-A resumed or forked session keeps the copy injected at its start and gets a second one, since the hook fires
-again with source resume or fork; after /clear or a compaction only the new copy is there. Measured live with
-a test plugin on Claude Code 2.1.355, one run per case; on the same version a plugin's SubagentStart text
-reached a general-purpose, an Explore and a plugin-defined subagent. Other versions and other subagent kinds
-were not measured.
+A resumed or forked session keeps the copy injected at its start; the hook fires again with source resume or
+fork. Measured with this plugin in what Claude Code 2.1.355 sends: one copy in each request after a resume, a
+fork, /clear and a compaction, also when /compact is the first input after a resume or a fork (at least three
+runs each), and in a general-purpose subagent's own request; and, in one run, the old and the new text after a
+resume with changed text. Automatic compaction and a signed-in session were not measured. That the client
+compares the text is inferred. Measured live with a test plugin on the same version, one run per case: a
+plugin's SubagentStart text reached a general-purpose, an Explore and a plugin-defined subagent. Other versions
+and other subagent kinds were not measured.
 
 Limits. Below the pack's Python floor (3.14) the guard that opens the script writes a refusal naming the
 version it needs to standard error and exits 2: the core is then not loaded, and nothing is held. With no
