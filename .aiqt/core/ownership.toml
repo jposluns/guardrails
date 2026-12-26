@@ -96,6 +96,26 @@ reason = "Repository-local switch list of this repository's own record readers u
 path = ".aiqt/tracker-labels.toml"
 reason = "Repository-local adopter tracker-label shape configuration read by tools/check_internal_names.py (docs/tracker-labels.md); tracked, not shipped. Adopters own their roots (an absent file applies no extra shape), like .aiqt/newtab.toml; this tracked file belongs to concern 1, not the untracked concern-2 namespace."
 
+[[exclusion]]
+path = "tests/fixtures/adopted-min/README.md"
+reason = "The steps of the checks a person runs with each of the two forms of this repository's minimal adopted project; tracked, not shipped. Exact literal, not a glob."
+
+[[exclusion]]
+path = "tests/fixtures/adopted-min/project.sha256"
+reason = "The record tools/build_adopted_min.py writes and checks for both forms of this repository's minimal adopted project; tracked, not shipped. Exact literal, not a glob."
+
+[[exclusion]]
+path = "tests/fixtures/adopted-min/source/own-copy/CLAUDE.md.in"
+reason = "A hand-written source of this repository's minimal adopted project in its own-copy form, which tools/build_adopted_min.py builds on demand; tracked, not shipped. Exact literal, not a glob."
+
+[[exclusion]]
+path = "tests/fixtures/adopted-min/source/packing-list.txt"
+reason = "A hand-written source of this repository's minimal adopted project in both of its forms, which tools/build_adopted_min.py builds on demand; tracked, not shipped. Exact literal, not a glob."
+
+[[exclusion]]
+path = "tests/fixtures/adopted-min/source/plugins-only/CLAUDE.md.in"
+reason = "A hand-written source of this repository's minimal adopted project in its plugins-only form, which tools/build_adopted_min.py builds on demand; tracked, not shipped. Exact literal, not a glob."
+
 # The authoring-only roster (tools/gen_hooks.py AUTHORING_ONLY_REL): tracked here, never shipped. gen_manifest
 # refuses either path a release class, requires both tracked together under these exact literals, and allows
 # this one exclusion over a gensrc-registered kind=file target; every other gensrc target stays refused.

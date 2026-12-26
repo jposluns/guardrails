@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "ac4902a07fb1ac3886dde4ecc07503a7b9301b8ba2ef99bc515dba4728abc4fc"
+tree-sha256 = "892df17f8d294c25db98807ba16d07ab89d94adb360058a6785802797bb1cb69"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 717148
-sha256 = "92e504b91359d29448f1068ee96aa8db1149613f49d881195ee33920a2feb74b"
+bytes = 720251
+sha256 = "818817e26e223e288ae92f632e201932c1768dc04a7c9c8ee8374667c6b1226c"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -142,8 +142,8 @@ sha256 = "f1625261cc219e8a08ac893874d74d2f1e435683d9e552d877fefcdde6880f9d"
 
 [[sources]]
 path = ".aiqt/core/ownership.toml"
-bytes = 28672
-sha256 = "9bc6dbfd5fa1e06bf559398e0aa18a42394805ceda642c629bf45b960d2d9fa3"
+bytes = 29990
+sha256 = "a6856974ab6333ef91860cf4499ff334b3f9b46355846ecba6446c4787d03956"
 
 [[sources]]
 path = ".aiqt/core/profiles/worker-pack.md"
@@ -152,8 +152,8 @@ sha256 = "7665572c121fb72a7493bbcff903b66e61dcd6255baf0b82c23dd3c47f2d0897"
 
 [[sources]]
 path = ".aiqt/core/python-floor.toml"
-bytes = 10552
-sha256 = "87df2bd575fec4efef59dbc0bb6b027d0ed604a8640b6d09926206c8eb718b2e"
+bytes = 10586
+sha256 = "cf6de36153c772a21f79eb9ea9493a0b6f30c12c98f90ec93ff86d0d8a0ee11a"
 
 [[sources]]
 path = ".aiqt/core/references.toml"
@@ -2382,8 +2382,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 51003
-sha256 = "0028930eb759387e2344d428da8a88bd60faa726831a0c9567cecc023f0e7f54"
+bytes = 51042
+sha256 = "0414439a5809aac17df2115636e98266e39fa0447ae129ce7123d74de36fb2bd"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -2493,7 +2493,7 @@ sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
 [[sources]]
 path = "README.md"
 bytes = 7463
-sha256 = "3cc3bc1f829365a9877b9c65b9edfa17cb77b745478763ec50984c2f0be0ef1e"
+sha256 = "4d6f501a251ef311c2dfc24f355b28df6b6700ae2386bf6a917fcbb233ab8f36"
 
 [[sources]]
 path = "RELEASING.md"
@@ -3871,6 +3871,11 @@ bytes = 23632
 sha256 = "41a7916102ba0aa6956259b46da5441f6d623038fe70e3b3aef601725a716804"
 
 [[sources]]
+path = "tools/build_adopted_min.py"
+bytes = 74102
+sha256 = "224229ad5b3728ee3af9939a36eac966ba5e5470f4e1f8799b4c32bb5458004f"
+
+[[sources]]
 path = "tools/build_plugin_release.py"
 bytes = 353216
 sha256 = "d55d5e721776d3003091af22c856633f4bec2f4df43b58a316fd50ee69ee80b8"
@@ -3912,8 +3917,8 @@ sha256 = "d3a2187402505350fc24fe0e30cd807ffe0de75172af8844057c55a5a45f456f"
 
 [[sources]]
 path = "tools/check_child_status_coverage.py"
-bytes = 232746
-sha256 = "c588e8134bf7cdbeb55c210b606631aaee2b6083de2237c45d315cc121d17bb4"
+bytes = 232915
+sha256 = "1fd7077642638f63cf44277d686a07e8f2367d043ebd1205d7b856c87375e9ba"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
@@ -4452,8 +4457,8 @@ sha256 = "05f07946185501aca25b433ddda7ce9985e6b96b05e8b5cdbf08777f001963f3"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 53248
-sha256 = "9d67bfa55afd4be7f0b67a603eb466d6027063b78ad5fc08babc828564529308"
+bytes = 53411
+sha256 = "82199408b4fa44232b3d8b7e3b9b13721b3c5bf87e24822e46c5e4d08a77cfc0"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"

@@ -1,0 +1,8 @@
+item            count
+blanket         2
+lamp            1
+map             1
+sandwich        6
+sock            8
+water bottle    4
+total           21
