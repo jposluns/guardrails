@@ -178,12 +178,6 @@ FIELD_TO_TOKEN = {
 SIDEBAR_SLUG_TO_HREF = {
     "home": "/",
     "install": "/install/",
-    "install-claude": "/install/details/#claude",
-    "install-chatgpt": "/install/details/#chatgpt",
-    "install-gemini": "/install/details/#gemini",
-    "install-copilot": "/install/details/#copilot",
-    "install-copilotstudio": "/install/details/#copilotstudio",
-    "install-other": "/install/details/#other",
     "development": "/development",
     "tech-details": "/tech-details",
     "standard": "/standard/",

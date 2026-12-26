@@ -1,0 +1,27 @@
+/* aiqt.css: the site's own rules for the template pages, loaded after the pinned baseline.css. Today only the install
+   page needs it.
+   install page, until 1.20.0: all rules below come from the approved install page and leave this file when the pinned
+   baseline brings them. The first 3 stand in the baseline copy of that page; the rest is its last style block. */
+pre.oneline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+pre.oneline .copy { position: static; margin-left: auto; }
+pre.oneline code { padding: 0; background: none; }
+/* Install page: the two choices, the large button and the table of assistants. Colours come from the palette tokens. */
+.boxes.choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
+.choices > li { display: flex; flex-direction: column; container-type: inline-size; }
+.doc .choices h2 { font: 700 1.4rem/1.3 "Public Sans", system-ui, sans-serif; margin: 0 0 0.3rem; }
+.choices p { margin: 0 0 0.9rem; }
+/* The longer command is 40 characters: the size follows the box, so that each command stays on one line. */
+.choices pre.oneline { margin: 0 0 0.5rem; padding: 0.55rem 0.9rem; font-size: clamp(0.7rem, calc((100cqw - 1.8rem) / 24.2), 0.84rem); }
+.choices pre.oneline:last-child { margin-bottom: 0; }
+.choices p.opt { margin: 0.5rem 0 0.5rem; }
+.choices pre.asktext { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 0.6rem; margin: 0; padding: 0.8rem 0.9rem; font-size: 0.84rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.choices pre.asktext code { display: block; max-height: 15rem; overflow-y: auto; }
+.choices pre.asktext .copy { position: static; align-self: flex-end; }
+.choices .btn.inline { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; min-height: 4.5rem; margin: 0; padding: 1rem 1.2rem; border-radius: 0.5rem; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-size: 1.15rem; font-weight: 600; line-height: 1.3; letter-spacing: 0; text-transform: none; text-align: center; }
+.choices .btn.inline:hover { background: var(--text); border-color: var(--text); color: var(--bg); }
+.where { max-width: 50rem; }
+.where thead th:first-child { width: 42%; }
+.where thead th:nth-child(2) { width: 24%; }
+.where tbody th { padding-top: 1.5rem; padding-bottom: 0.4rem; color: var(--accent); }
+.where td:first-child { font-weight: 600; }
+@media (max-width: 600px) { .where :is(th, td):not(:last-child) { padding-right: 0.7rem; } .where th { letter-spacing: 0.1em; } }

@@ -4,7 +4,7 @@ AIQT Guardrails holds your AI assistant to one standard: Accuracy, Integrity, Qu
 
 ## Key pages
 
-- [Add AIQT to your assistant](/install/): add AIQT to your chat assistant on one page: pick the AI you use, Claude, ChatGPT, Gemini, Copilot, or another, get the file it needs, and follow a short guide.
+- [Install AIQT](/install/): add AIQT to the AI assistant you already use, as a plugin or as a skill: the download, a table of assistants that links each one's help page, and two texts that keep AIQT on.
 - [The standard](/standard/): the AIQT standard in plain terms: the four things it holds your assistant to (Accuracy, Integrity, Quality, Trust) and the one priority ordering that decides every close call.
 - [The five rules](/rules/): the five working rules of AIQT: surface what a guardrail catches, re-anchor the standard with a self-check, fix in-scope issues before shipping, surface out-of-scope issues, and propose an underlying guardrail.
 - [The development assistant](/development): the AIQT development assistant installs the AIQT governance core into a project: one priority ordering, the disciplines, and the file each coding agent expects.

@@ -22,20 +22,33 @@ limitation and its pointer. The load step fails closed (exit 2) before anything 
   6. the literal placeholder marker "[[ARCHITECT" in any emitted text (defense in depth: unapproved
      scaffolding can never render to the public page);
   7. a `pending` key present but empty (a malformed row, not "no marker").
-  8. a missing or malformed [[code]]/[[noncode]] shipped-path declaration: both arrays required and
+  8. a malformed list: `items` (the bulleted list after the claim) and `detail` (the paragraphs of the
+     row's "the full list" section at the end of DISCLOSURE.md) are optional, and each one present must
+     be a non-empty array of strings that pass the guards above. A row with a detail needs an evidence
+     link to that section's address, so the full list never stands without its link;
+  9. a missing or malformed [[code]]/[[noncode]] shipped-path declaration: both arrays required and
      non-empty, every row a table with only its allowed keys and a non-empty whitespace-free prefix
      that is unique across both arrays, and on a [[code]] row a guarded plain-language label;
-  9. a what-it-is-made-of claim without the [[CODE-PATHS]] marker, or the marker anywhere outside a
-     claim or limitation (title, note, site_base, topic, pending, evidence text and href, a declared
-     prefix, and a code label all refuse it, each asserted by a marker-naming diagnostic). The
-     marker renders to the shipped-code list built from the [[code]] labels
-     (declaration order, distinct labels once, joined with semicolons), so the public sentence and
-     the release accounting in tools/check_reference_facts.py share one declared source.
+  10. a what-it-is-made-of row without the [[CODE-PATHS]] marker in its claim or as a detail paragraph of
+     its own, or the marker anywhere outside a claim, a limitation or such a paragraph (title, note,
+     site_base, topic, pending, items, a detail paragraph with other text, evidence text and href, a
+     declared prefix, and a code label all refuse it, each asserted by a marker-naming diagnostic). The
+     marker renders to the shipped-code list built from the [[code]] labels (declaration order, distinct
+     labels once): joined with semicolons in a sentence, one bullet for each label as a detail paragraph.
+     So the public list and the release accounting in tools/check_reference_facts.py share one declared
+     source.
+
+The disclosure page has a source of its own, site/draft-src/disclosure.toml. A run also compares its entries
+with the rows (page_findings) and exits 1 on a difference in a heading, side-list name, claim, list item,
+limitation, evidence text or link target, and on a row with a pending text, for which the page has no place.
+The two files write the site's own link targets in different forms, so these are compared without the leading
+slash and the slash before the "#". The detail paragraphs stand only in DISCLOSURE.md and are not compared.
 
 Byte-reproducible: no wall-clock timestamp is embedded, so --check is a stable drift gate.
 
   gen_disclosure.py            regenerate DISCLOSURE.md
-  gen_disclosure.py --check    exit 1 if it is out of date; exit 2 on malformed input
+  gen_disclosure.py --check    exit 1 if it is out of date or the page source differs; exit 2 on malformed
+                               input
   gen_disclosure.py --self-test  assert each fail-closed guard refuses its malformed fixture
 """
 import sys
@@ -52,26 +65,29 @@ if tuple(sys.version_info[:2]) < (3, 14):
         pass
     os._exit(2)
 
+import html
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _gen_common import repo_root, load_toml, reconcile, unknown_args_refused  # noqa: E402
+from _gen_common import (EVIDENCE_SEPARATOR, evidence_words, load_toml, reconcile, repo_root,  # noqa: E402
+                         unknown_args_refused)
 
 EN, EM = "–", "—"
 PLACEHOLDER = "[[ARCHITECT"
 ID_RE = re.compile(r"^[a-z0-9-]+$")
 ALLOWED_TOP = {"title", "note", "site_base", "row", "code", "noncode"}
-ALLOWED_ROW = {"id", "topic", "claim", "limitation", "evidence", "pending"}
+ALLOWED_ROW = {"id", "topic", "claim", "limitation", "evidence", "pending", "items", "detail"}
 ALLOWED_EV = {"text", "href"}
 DEFAULT_BASE = "https://aiqt.ai"
+PAGE_SOURCE = "site/draft-src/disclosure.toml"
 
-# The what-it-is-made-of claim carries this marker; validate() replaces it with the shipped-code list
-# built from the [[code]] labels, so the public sentence and the release accounting share one declared
+# The what-it-is-made-of row carries this marker; validate() replaces it with the shipped-code list
+# built from the [[code]] labels, so the public list and the release accounting share one declared
 # source (tools/check_reference_facts.py imports shipped_declaration below and checks the same rows
-# against the release manifest). The marker is REQUIRED in that claim, allowed in any claim or
-# limitation, and refused anywhere else.
+# against the release manifest). The marker is REQUIRED in that row (in its claim, or alone as a detail
+# paragraph), allowed in any claim or limitation and alone as any detail paragraph, and refused anywhere else.
 MARKER = "[[CODE-PATHS]]"
 CODE_ROW_ID = "what-it-is-made-of"
 ALLOWED_CODE = {"prefix", "label"}
@@ -173,7 +189,7 @@ def shipped_declaration(data):
             if not isinstance(prefix, str) or not prefix or any(ch.isspace() for ch in prefix):
                 raise ValueError("{}: prefix must be a non-empty string with no whitespace".format(where))
             if MARKER in prefix:
-                raise ValueError("{}: the {} marker belongs only in a row claim or limitation".format(
+                raise ValueError("{}: the {} marker belongs only in a row claim, limitation or detail".format(
                     where, MARKER))
             if prefix in seen:
                 raise ValueError("{}: duplicate prefix {!r}".format(where, prefix))
@@ -189,23 +205,49 @@ def shipped_declaration(data):
     return out[0], out[1]
 
 
+def code_labels(code_rows):
+    """The [[code]] labels in declaration order, each distinct label once (two prefixes may share one label
+    and read as one list item)."""
+    return list(dict.fromkeys(row["label"] for row in code_rows))
+
+
 def code_paths_list(code_rows):
-    """The shipped-code list the marker renders to: the [[code]] labels in declaration order, each
-    distinct label once (two prefixes may share one label and read as one list item), joined with
-    semicolons because the labels themselves hold commas."""
-    labels = []
-    for row in code_rows:
-        if row["label"] not in labels:
-            labels.append(row["label"])
+    """The shipped-code list the marker renders to in a sentence: the code_labels, joined with semicolons
+    because the labels themselves hold commas."""
+    labels = code_labels(code_rows)
     if len(labels) == 1:
         return labels[0]
     return "; ".join(labels[:-1]) + "; and " + labels[-1]
 
 
+def _guarded_list(row, key, where):
+    """The optional array of strings at key, each under the _guard rules, or None when the row has no such key."""
+    if key not in row:
+        return None
+    if not isinstance(row[key], list) or not row[key]:
+        raise ValueError("{}: {} must be a non-empty array of strings".format(where, key))
+    return [_guard(value, "{} {}[{}]".format(where, key, pos)) for pos, value in enumerate(row[key], 1)]
+
+
+def detail_heading(topic):
+    """The heading of a row's full-list section in DISCLOSURE.md."""
+    return topic + ": the full list"
+
+
+DISCLOSURE_URL = "https://github.com/jposluns/guardrails/blob/main/DISCLOSURE.md"
+
+
+def heading_anchor(heading):
+    """The anchor GitHub gives a heading of ASCII letters, digits, spaces and punctuation: lower case, the
+    punctuation dropped, a hyphen for each space (its rule as known here, not read from GitHub by a check)."""
+    return re.sub(r"[^a-z0-9 _-]", "", heading.lower()).replace(" ", "-")
+
+
 def validate(data):
     """Return the validated (title, note, site_base, rows) or raise ValueError. rows is a list of dicts
-    with a validated id/topic/claim/limitation, an evidence list of {text, href}, and an optional
-    pending string. This is the single fail-closed guard, exercised directly by --self-test."""
+    with a validated id/topic/claim/limitation, an evidence list of {text, href}, an optional
+    pending string, and optional items and detail lists (the marker paragraph of a detail list becomes the
+    list of code labels). This is the single fail-closed guard, exercised directly by --self-test."""
     if not isinstance(data, dict):
         raise ValueError("top level: expected a table")
     unknown = set(data) - ALLOWED_TOP
@@ -254,52 +296,122 @@ def validate(data):
         if "pending" in row:
             pending = _guard(row.get("pending"), where + " pending")
         rows.append({"id": rid, "topic": topic, "claim": claim, "limitation": limitation,
-                     "evidence": evidence, "pending": pending})
+                     "evidence": evidence, "pending": pending,
+                     "items": _guarded_list(row, "items", where),
+                     "detail": _guarded_list(row, "detail", where)})
     code_rows, _ = shipped_declaration(data)
     listing = code_paths_list(code_rows)
     for where, value in (("title", title), ("note", note), ("site_base", site_base)):
         if MARKER in value:
-            raise ValueError("{}: the {} marker belongs only in a row claim or limitation".format(
+            raise ValueError("{}: the {} marker belongs only in a row claim, limitation or detail".format(
                 where, MARKER))
     made_of_has_marker = False
     for row in rows:
         for field in ("topic", "pending"):
             if row[field] and MARKER in row[field]:
-                raise ValueError("row {} {}: the {} marker belongs only in a claim or limitation".format(
+                raise ValueError("row {} {}: the {} marker belongs only in a claim, limitation or detail".format(
                     row["id"], field, MARKER))
         for ev in row["evidence"]:
             if MARKER in ev["text"] or MARKER in ev["href"]:
-                raise ValueError("row {} evidence: the {} marker belongs only in a claim or "
-                                 "limitation".format(row["id"], MARKER))
-        if row["id"] == CODE_ROW_ID and MARKER in row["claim"]:
+                raise ValueError("row {} evidence: the {} marker belongs only in a claim, limitation "
+                                 "or detail".format(row["id"], MARKER))
+        if any(MARKER in item for item in row["items"] or ()):
+            raise ValueError("row {} items: the {} marker belongs only in a claim, limitation or detail".format(
+                row["id"], MARKER))
+        if any(MARKER in part and part != MARKER for part in row["detail"] or ()):
+            raise ValueError("row {} detail: the {} marker must be a paragraph of its own".format(
+                row["id"], MARKER))
+        if row["id"] == CODE_ROW_ID and (MARKER in row["claim"] or MARKER in (row["detail"] or ())):
             made_of_has_marker = True
+        if row["detail"]:
+            target = DISCLOSURE_URL + "#" + heading_anchor(detail_heading(row["topic"]))
+            if not any(ev["href"] == target for ev in row["evidence"]):
+                raise ValueError("row {}: its detail needs an evidence link to {!r}".format(
+                    row["id"], target))
+            row["detail"] = [code_labels(code_rows) if part == MARKER else part for part in row["detail"]]
         row["claim"] = row["claim"].replace(MARKER, listing)
         row["limitation"] = row["limitation"].replace(MARKER, listing)
     if not made_of_has_marker:
-        raise ValueError("row {}: a claim carrying the {} marker is required, so the public "
+        raise ValueError("row {}: a claim or detail carrying the {} marker is required, so the public "
                          "shipped-code list renders only from the [[code]] declaration".format(
                              CODE_ROW_ID, MARKER))
     return title, note, site_base, rows
 
 
+def _plain(value):
+    """The page source's inline HTML text as plain text: character references decoded, list items alike."""
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    return html.unescape(value) if isinstance(value, str) else value
+
+
+def _link_key(text, href):
+    """What the two sources must share of an evidence link: its text and its target, a target on the site itself
+    without its leading slash and the slash before the "#", since the two files write those differently."""
+    if isinstance(href, str) and not href.startswith("https://"):
+        path, mark, anchor = href.partition("#")
+        href = path.removeprefix("/").removesuffix("/") + mark + anchor
+    return text, href
+
+
+def page_findings(rows, page):
+    """Each difference between the validated rows and the entry components of the page source, or []. The page
+    source writes inline HTML, so its text is compared with character references decoded; markup in it is a
+    difference, since a row holds plain text."""
+    body = page.get("body")
+    entries = [part for part in (body if isinstance(body, list) else ())
+               if isinstance(part, dict) and part.get("component") == "entry"]
+    topics, headings = [row["topic"] for row in rows], [_plain(entry.get("heading")) for entry in entries]
+    if topics != headings:
+        return ["the entry headings {!r} are not the row topics {!r}".format(headings, topics)]
+    found = []
+    for row, entry in zip(rows, entries):
+        if row["pending"]:
+            found.append("the pending text of the row {!r}: the page has no place for it".format(row["topic"]))
+        if "rail" in entry and _plain(entry["rail"]) != row["topic"]:
+            found.append("the side-list name of the entry {!r}: not its heading".format(row["topic"]))
+        links = entry.get("evidence")
+        theirs_links = [_link_key(link.get("text"), link.get("href")) if isinstance(link, dict) else None
+                        for link in (links if isinstance(links, list) else ())]
+        for key, ours, theirs in (("claim", row["claim"], _plain(entry.get("claim"))),
+                                  ("items", row["items"], _plain(entry.get("items"))),
+                                  ("limitation", row["limitation"], _plain(entry.get("limitation"))),
+                                  ("evidence", [_link_key(ev["text"], ev["href"]) for ev in row["evidence"]],
+                                   theirs_links)):
+            if ours != theirs:
+                found.append("the {} of the entry {!r}: not as in disclosure.toml".format(key, row["topic"]))
+    return found
+
+
 def render_md(title, note, site_base, rows):
     def dest(href):
         return href if href.startswith("https://") else site_base + href
+
+    def link(ev):
+        before, words, after = evidence_words(ev["text"])
+        return "{}[{}]({}){}".format(_md_text(before), _md_text(words), _md_href(dest(ev["href"])), _md_text(after))
     lines = ["# " + title, "", note, ""]
     for row in rows:
         lines.append("## " + row["topic"])
         lines.append("")
         lines.append("Claim: " + row["claim"])
         lines.append("")
+        if row["items"]:
+            lines.extend("- " + item for item in row["items"])
+            lines.append("")
         lines.append("Limitation: " + row["limitation"])
         lines.append("")
-        links = " ".join("[{}]({})".format(_md_text(ev["text"]), _md_href(dest(ev["href"])))
-                         for ev in row["evidence"])
-        lines.append("Evidence: " + links)
+        lines.append("Evidence: " + EVIDENCE_SEPARATOR.join(link(ev) for ev in row["evidence"]))
         lines.append("")
         if row["pending"]:
             lines.append("Pending: " + row["pending"])
             lines.append("")
+    for row in rows:
+        if row["detail"]:
+            lines.extend(["## " + detail_heading(row["topic"]), ""])
+            for part in row["detail"]:
+                lines.extend(["- " + label for label in part] if isinstance(part, list) else [part])
+                lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -313,10 +425,100 @@ _TREE_TOML = (
     '[[row]]\nid = "what-it-is-made-of"\ntopic = "A"\nclaim = "C: ' + MARKER + '."\nlimitation = "L"\n'
     'evidence = [{ text = "e", href = "/evidence#release" }]\n'
 )
+_TREE_PAGE = (
+    '[[body]]\ncomponent = "entry"\nheading = "A"\n'
+    'claim = "C: the tooling under tools/; and the JavaScript under site/."\nlimitation = "L"\n'
+    'evidence = [{ text = "e", href = "/evidence#release" }]\n'
+)
+
+
 def _write_tree(root):
-    """A synthetic tree with disclosure.toml, for run(root, check)."""
+    """A synthetic tree with disclosure.toml and the page source that says the same, for run(root, check)."""
     root = Path(root)
     (root / "disclosure.toml").write_text(_TREE_TOML, encoding="utf-8")
+    (root / PAGE_SOURCE).parent.mkdir(parents=True, exist_ok=True)
+    (root / PAGE_SOURCE).write_text(_TREE_PAGE, encoding="utf-8")
+
+
+def _list_self_test():
+    """The rows for the lists, the evidence line and the page comparison: one failure line for each that does not
+    hold. _self_test calls it; it writes nothing, so it can also be called alone."""
+    base = {"title": "T", "note": "N",
+            "code": [{"prefix": "tools/", "label": "the tooling"}, {"prefix": "x/", "label": "the tooling"},
+                     {"prefix": "site/", "label": "the pages"}],
+            "noncode": [{"prefix": "README.md"}]}
+    row = {"id": CODE_ROW_ID, "topic": "Made of", "claim": "C & c:", "items": ["one", "two"], "limitation": "L",
+           "detail": ["Before.", MARKER, "After."],
+           "evidence": [{"text": "The data flow, by tier", "href": "/a#b"},
+                        {"text": "Where it stands", "href": DISCLOSURE_URL + "#made-of-the-full-list"}]}
+    failures = []
+
+    def expect(name, ok, detail=""):
+        if not ok:
+            failures.append("{}: {!r}".format(name, detail))
+
+    for name, change, want in (
+            ("refuse/items-empty", {"items": []}, "items must be a non-empty array of strings"),
+            ("refuse/items-string", {"items": "one"}, "items must be a non-empty array of strings"),
+            ("refuse/items-blank", {"items": ["one", " "]}, "items[2]: missing or empty"),
+            ("refuse/items-dash", {"items": ["a" + EN + "b"]}, "en/em dash"),
+            ("refuse/items-marker", {"items": [MARKER]}, "items: the " + MARKER + " marker"),
+            ("refuse/detail-empty", {"detail": []}, "detail must be a non-empty array of strings"),
+            ("refuse/detail-marker-in-text", {"detail": ["The code: " + MARKER]}, "a paragraph of its own"),
+            ("refuse/detail-without-marker", {"detail": ["Before."]}, "a claim or detail carrying the"),
+            ("refuse/detail-without-its-link", {"topic": "Made"}, "link to " + repr(DISCLOSURE_URL + "#made-the-full-list")),
+            ("refuse/detail-link-on-another-host", {"evidence": [{
+                "text": "Where it stands", "href": "https://x.example/DISCLOSURE.md#made-of-the-full-list"}]},
+             "its detail needs an evidence link to")):
+        try:
+            validate({**base, "row": [{**row, **change}]})
+            failures.append("{}: accepted".format(name))
+        except ValueError as exc:
+            expect(name, want in str(exc), str(exc))
+    title, note, site_base, rows = validate({**base, "row": [row]})
+    got = render_md(title, note, site_base, rows)
+    expect("render/list-links-and-full-list", got == (
+        "# T\n\nN\n\n## Made of\n\nClaim: C & c:\n\n- one\n- two\n\nLimitation: L\n\n"
+        "Evidence: The [data flow](https://aiqt.ai/a#b), by tier; [Where it stands](" + DISCLOSURE_URL
+        + "#made-of-the-full-list)\n\n"
+        "## Made of: the full list\n\nBefore.\n\n- the tooling\n- the pages\n\nAfter.\n"), got)
+    for name, text, want in (("words/whole", "What it is", ("", "What it is", "")),
+                             ("words/article-and-tail", "The flow, by tier", ("The ", "flow", ", by tier")),
+                             ("words/nothing-left", "The , x", ("", "The , x", ""))):
+        expect(name, evidence_words(text) == want, evidence_words(text))
+    entry = {"component": "entry", "heading": "Made of", "claim": "C &amp; c:", "items": ["one", "two"],
+             "limitation": "L", "evidence": [{"text": "The data flow, by tier", "href": "a/#b"}, row["evidence"][1]]}
+    same = page_findings(rows, {"body": [{"component": "label", "text": "x"}, entry]})
+    expect("page/same", same == [], same)
+    named = page_findings(rows, {"body": [{**entry, "rail": "Made of"}]})
+    expect("page/side-list-name-same", named == [], named)
+    owed = page_findings([{**rows[0], "pending": "P"}], {"body": [entry]})
+    expect("page/pending-has-no-place", len(owed) == 1 and owed[0].startswith("the pending text of"), owed)
+    for name, ours, theirs, want in (  # the site's own targets: two forms of one address, then another page or anchor
+            ("page/own-target-with-both-slashes", "/a#b", "/a/#b", []),
+            ("page/own-target-without-anchor", "/a", "a/", []),
+            ("page/own-target-other-page", "/a#b", "c/#b", ["the evidence of"]),
+            ("page/own-target-other-anchor", "/a#b", "a/#c", ["the evidence of"]),
+            ("page/own-target-anchor-dropped", "/a#b", "a/", ["the evidence of"]),
+            ("page/own-target-other-page-in-the-row", "/c#b", "a/#b", ["the evidence of"]),
+            ("page/own-target-other-anchor-in-the-row", "/a#c", "a/#b", ["the evidence of"]),
+            ("page/own-target-against-another-host", "/a#b", "//a#b", ["the evidence of"])):
+        found = page_findings([{**rows[0], "evidence": [{"text": "D", "href": ours}]}],
+                              {"body": [{**entry, "evidence": [{"text": "D", "href": theirs}]}]})
+        expect(name, [line[:15] for line in found] == want, found)
+    for name, change, want in (
+            ("page/heading-differs", {"heading": "Other"}, "the entry headings"),
+            ("page/side-list-name-differs", {"rail": "Made"}, "the side-list name of"),
+            ("page/claim-differs", {"claim": "D"}, "the claim of"),
+            ("page/items-differ", {"items": ["one"]}, "the items of"),
+            ("page/limitation-differs", {"limitation": "M"}, "the limitation of"),
+            ("page/evidence-text-differs", {"evidence": [{"text": "Data", "href": "a/#b"}, row["evidence"][1]]},
+             "the evidence of"),
+            ("page/evidence-target-differs", {"evidence": [entry["evidence"][0], {
+                "text": "Where it stands", "href": "https://x.example/"}]}, "the evidence of")):
+        found = page_findings(rows, {"body": [{**entry, **change}]})
+        expect(name, len(found) == 1 and found[0].startswith(want), found)
+    return failures
 
 
 def _self_test():
@@ -371,30 +573,30 @@ def _self_test():
         ("missing noncode declaration", {k: v for k, v in good.items() if k != "noncode"}),
         ("noncode row with a label", {**good, "noncode": [{"prefix": "README.md", "label": "x"}]}),
         ("made-of claim without the marker", {**good, "row": [{**good["row"][0], "claim": "C"}]},
-         "a claim carrying the " + MARKER + " marker is required"),
+         "a claim or detail carrying the " + MARKER + " marker is required"),
         ("marker in a topic", {**good, "row": [{**good["row"][0], "topic": "T " + MARKER}]},
-         "the " + MARKER + " marker belongs only in a claim or limitation"),
+         "the " + MARKER + " marker belongs only in a claim, limitation or detail"),
         ("marker in the note", {**good, "note": "N " + MARKER},
-         "the " + MARKER + " marker belongs only in a row claim or limitation"),
+         "the " + MARKER + " marker belongs only in a row claim, limitation or detail"),
         ("marker in the title", {**good, "title": "T " + MARKER},
-         "the " + MARKER + " marker belongs only in a row claim or limitation"),
+         "the " + MARKER + " marker belongs only in a row claim, limitation or detail"),
         ("marker in site_base", {**good, "site_base": "https://aiqt.ai/" + MARKER},
-         "the " + MARKER + " marker belongs only in a row claim or limitation"),
+         "the " + MARKER + " marker belongs only in a row claim, limitation or detail"),
         ("marker in a pending", {**good, "row": [{**good["row"][0], "pending": "P " + MARKER}]},
-         "the " + MARKER + " marker belongs only in a claim or limitation"),
+         "the " + MARKER + " marker belongs only in a claim, limitation or detail"),
         ("marker in an evidence text", {**good, "row": [{**good["row"][0], "evidence": [
          {"text": "e " + MARKER, "href": "/evidence#release"}]}]},
-         "the " + MARKER + " marker belongs only in a claim or limitation"),
+         "the " + MARKER + " marker belongs only in a claim, limitation or detail"),
         ("marker in an evidence href", {**good, "row": [{**good["row"][0], "evidence": [
          {"text": "e", "href": "/evidence" + MARKER}]}]},
-         "the " + MARKER + " marker belongs only in a claim or limitation"),
+         "the " + MARKER + " marker belongs only in a claim, limitation or detail"),
         ("marker in a code prefix", {**good, "code": [{"prefix": "tools/" + MARKER, "label": "x"},
          good["code"][1]]},
-         "the " + MARKER + " marker belongs only in a row claim or limitation"),
+         "the " + MARKER + " marker belongs only in a row claim, limitation or detail"),
         ("marker in a noncode prefix", {**good, "noncode": [{"prefix": "README.md" + MARKER}]},
-         "the " + MARKER + " marker belongs only in a row claim or limitation"),
+         "the " + MARKER + " marker belongs only in a row claim, limitation or detail"),
     ]
-    failures = []
+    failures = _list_self_test()
     for entry in bad:
         label, data = entry[0], entry[1]
         expect = entry[2] if len(entry) > 2 else None
@@ -438,7 +640,8 @@ def _self_test():
     except ValueError as exc:
         failures.append("a limitation carrying the marker REFUSED: {}".format(exc))
     # run() over a synthetic tree: a write run creates DISCLOSURE.md (exit 0), a --check run over it is clean
-    # (exit 0), and a hand-edited DISCLOSURE.md is --check drift (exit 1).
+    # (exit 0), a hand-edited DISCLOSURE.md is --check drift (exit 1), and with DISCLOSURE.md in sync again a page
+    # source that says something else is exit 1 and an absent one exit 2.
     import contextlib
     import io
     import shutil
@@ -456,8 +659,15 @@ def _self_test():
             got_clean = run(tree, True)
             (tree / "DISCLOSURE.md").write_text("hand edit\n", encoding="utf-8")
             got_drift = run(tree, True)
+            run(tree, False)
+            (tree / PAGE_SOURCE).write_text(_TREE_PAGE.replace('"L"', '"M"'), encoding="utf-8")
+            got_page = run(tree, True)
+            (tree / PAGE_SOURCE).unlink()
+            got_absent = run(tree, True)
         for label, got, want in (("write run", got_write, 0), ("clean --check", got_clean, 0),
-                                 ("hand-edited DISCLOSURE.md --check", got_drift, 1)):
+                                 ("hand-edited DISCLOSURE.md --check", got_drift, 1),
+                                 ("differing page source --check", got_page, 1),
+                                 ("absent page source --check", got_absent, 2)):
             if got != want:
                 failures.append("run() {}: expected exit {}, got {}".format(label, want, got))
     finally:
@@ -467,13 +677,15 @@ def _self_test():
         for f in failures:
             print("  " + f)
         return 1
-    print("PASS: gen_disclosure self-test ({} refusal classes, {} good hrefs, 2 happy paths, and a write, "
-          "a clean --check and a drifted --check over a synthetic tree)".format(len(bad), len(good_hrefs)))
+    print("PASS: gen_disclosure self-test ({} refusal classes, {} good hrefs, 2 happy paths, the list "
+          "and page rows, and a write, a clean --check, a drifted --check, a differing page source and an absent "
+          "one over a synthetic tree)".format(len(bad), len(good_hrefs)))
     return 0
 
 
 def run(root, check):
-    """Reconcile DISCLOSURE.md under root. Exit 0 in sync, 1 on drift (check mode), 2 on malformed input.
+    """Reconcile DISCLOSURE.md under root. Exit 0 in sync, 1 on drift (check mode) or, in both modes, on a
+    page source that differs from the rows (page_findings), 2 on malformed input.
     Parameterized on root so a caller can drive it against a synthetic tree, never the real repo."""
     try:
         data = load_toml(root / "disclosure.toml")
@@ -486,6 +698,13 @@ def run(root, check):
     except ValueError as exc:
         print("error: disclosure.toml: {}".format(exc), file=sys.stderr)
         return 2
+    try:
+        differs = page_findings(rows, load_toml(root / PAGE_SOURCE))
+    except (OSError, ValueError) as exc:
+        print("error: cannot read {}: {}".format(PAGE_SOURCE, exc), file=sys.stderr)
+        return 2
+    for finding in differs:
+        print("differs: {}: {}".format(PAGE_SOURCE, finding))
     drift = False
     if reconcile(root / "DISCLOSURE.md", md, check, root):
         print("drift: DISCLOSURE.md")
@@ -493,7 +712,7 @@ def run(root, check):
     if check and drift:
         print("run tools/gen_disclosure.py to regenerate")
         return 1
-    return 0
+    return 1 if differs else 0
 
 
 def main():

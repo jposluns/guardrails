@@ -11,7 +11,7 @@ kicker = "Rules for your chat assistant, enforcement controls for your codebase.
 statement = "Rules your AI follows. <em>Controls that catch what slips.</em>"
 two = true
 intro = "An assistant sounds just as confident when it guesses as when it knows, and \"done\" often means the happy path ran once. AIQT holds it to 1 standard, Accuracy, Integrity, Quality, and Trust, above progress, speed, and cost: claims are checked or labelled, shortcuts are surfaced, and done means the stated bar was met. In Claude Code, an opt-in plugin of $HOOK_COUNT hooks blocks or warns on the actions it is built to catch.<span class=\"ordering\"><span class=\"tier\">(Accuracy = Integrity = Quality = Trust)</span> &gt; <span class=\"p\">Progress</span> &gt; <span class=\"s\">Speed</span> &gt; <span class=\"c\">Cost</span></span>"
-start_text = "Set up in chat"
+start_text = "Install AIQT"
 start_href = "install/"
 
 [[body]]
@@ -19,9 +19,9 @@ component = "entries"
 
 [[body.items]]
 href = "install/"
-title = "Set up in chat"
-n = "6 assistants"
-d = "Claude, ChatGPT, Gemini, Copilot, Copilot Studio, or any other assistant; the Skill or the instruction file."
+title = "Install AIQT"
+n = "plugin or skill"
+d = "Add AIQT to your chat assistant or your development tool."
 
 [[body.items]]
 href = "standard/"

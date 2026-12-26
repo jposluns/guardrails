@@ -9,10 +9,17 @@ The full rule text loads into a Claude Code session via the .claude/rules/ tree 
 gen_rules.py). Both the standalone index and the CLAUDE.md pointer block are regenerated here and
 drift-gated in CI; the hand-authored governance around the pointer block is human-reviewed as before.
 
+A rule source may carry one authored line that sums the rule up (the `statement` key, gen_rules FRONTMATTER).
+When every source has one, each index entry is its link, then " - ", then that line. When no source has one, the
+entries are links only. When only some have one, or one is longer than gen_rules.MAX_STATEMENT characters,
+gen_rules.statements_of refuses the corpus: nothing is written and the run is exit 2 naming every such source. The
+line is never taken from a rule's text.
+
   gen_claude.py           regenerate .claude/RULES-INDEX.md and the CLAUDE.md pointer block
   gen_claude.py --check    exit 0 clean, 1 on drift (run gen_claude.py to regenerate), 2 on malformed corpus
-  gen_claude.py --self-test  build synthetic trees and assert drift is caught (exit 1) and a .claude/ symlinked
-                             outside the root fails closed (exit 2) without its index being read
+  gen_claude.py --self-test  build synthetic trees and assert drift is caught (exit 1), a .claude/ symlinked
+                             outside the root fails closed (exit 2) without its index being read, and each
+                             statement case gives its index byte for byte or its refusal
 """
 import sys
 
@@ -32,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _gen_common import linked_dir_failures, repo_root, reconcile, unknown_args_refused  # noqa: E402
-from gen_rules import load_corpus  # noqa: E402
+from gen_rules import load_corpus, statements_of  # noqa: E402
 from gen_agents import sort_key  # noqa: E402
 
 MARKER = "RULES-INDEX"
@@ -93,23 +100,27 @@ def title_of(path):
 
 
 def _index_lines(corpus, link_prefix):
-    """The grouped index entries. link_prefix is prepended to each rule's rel path so links resolve from
-    the host file's directory (repo root uses '.claude/rules/', the .claude/ index file uses 'rules/')."""
+    """The grouped index entries, each a link and, when the corpus carries them, its rule's authored statement
+    (gen_rules.statements_of). link_prefix is prepended to each rule's rel path so links resolve from the host file's
+    directory (repo root uses '.claude/rules/', the .claude/ index file uses 'rules/')."""
+    statements = statements_of(corpus)
     items = sorted(corpus, key=lambda pfr: (GROUP_ORDER.get(_group_key(pfr[1]), 99), sort_key(pfr[1])))
     lines = []
     current = None
     for path, fm, rel in items:
         gk = _group_key(fm)
-        link = "[{}]({}{})".format(title_of(path), link_prefix, rel)
+        entry = "[{}]({}{})".format(title_of(path), link_prefix, rel)
+        if statements:
+            entry += " - " + statements[path]
         if gk == "__apex__":
-            lines.append("**{}** - {}".format(GROUP_LABEL[gk], link))
+            lines.append("**{}** - {}".format(GROUP_LABEL[gk], entry))
             current = gk
             continue
         if gk != current:
             lines.append("")  # a blank line separates each facet group from the previous one
             lines.append("**{}**".format(GROUP_LABEL[gk]))
             current = gk
-        lines.append("- " + link)
+        lines.append("- " + entry)
     return lines
 
 
@@ -150,9 +161,9 @@ def replace_block(text, inner):
 
 def run(root, check):
     """Reconcile .claude/RULES-INDEX.md and the CLAUDE.md pointer block under root. Exit 0 in sync, 1 on drift,
-    2 on a malformed corpus, a missing CLAUDE.md or missing markers, or a .claude/ that cannot be read as a
-    directory inside the repository. Parameterized on root so the self-test drives it against synthetic trees,
-    never the real repo."""
+    2 on a malformed corpus (a refused set of statements included, statements_of), a missing CLAUDE.md or missing
+    markers, or a .claude/ that cannot be read as a directory inside the repository. Parameterized on root so the
+    self-test drives it against synthetic trees, never the real repo."""
     src_dir = root / ".aiqt" / "core" / "rules"
     claude_md = root / "CLAUDE.md"
     index_md = root / INDEX_PATH
@@ -196,7 +207,10 @@ def main():
 #      (exit 1);
 #   2. a .claude/ symlinked outside the root fails closed (exit 2) in --check and write mode with the index
 #      there untouched and never read (it is not valid UTF-8 there, and each run prints the link refusal, not
-#      a read error); symlinked inside the root, it is read and the index rewritten.
+#      a read error); symlinked inside the root, it is read and the index rewritten;
+#   3. each _STATEMENT_CASES corpus, in a tree of its own, gives its index byte for byte (exit 0) or its refusal
+#      naming every source concerned with nothing written (exit 2). The guards behind the refusals are in
+#      gen_rules.statements_of, and the gen_rules self-test shows each one red when it is taken out.
 
 _SELFTEST_RULES = (
     ("prjint1.md", "---\ncorpus-id: prjint1\norigin: pack\nfamily: aiqt\napex: true\nslug: project-integrity\n"
@@ -204,13 +218,91 @@ _SELFTEST_RULES = (
     ("ruleaa.md", "---\ncorpus-id: ruleaa1\norigin: pack\nfamily: aiqt\ntier: 10\nfacet: ACCUR\n"
                   "slug: fixture-rule\n---\n\n# A fixture rule\n\nA fixture rule.\n"),
 )
+# The statement cases add a security rule. (name, each rule's statement or None for no key, in the order apex,
+# aiqt, security, a shorter tuple leaving the later rules out; expected exit; for exit 0 the index text below its
+# introduction, for exit 2 the texts the refusal holds.) The index of "statements-none" is the text this
+# generator wrote before the key existed.
+_STATEMENT_RULES = _SELFTEST_RULES + (
+    ("rulebb.md", "---\ncorpus-id: rulebb1\norigin: pack\nfamily: security\nfacet: SECC\nslug: fixture-guard\n"
+                  "---\n\n# A fixture guard\n\nA fixture guard.\n"),
+)
+_STATEMENT_INTRO = (
+    "# AIQT rule index\n\nGenerated from `.aiqt/core/rules/` by `tools/gen_claude.py` and drift-gated in CI; do not "
+    "hand-edit. The full rule text loads from `.claude/rules/` (also generated, by `tools/gen_rules.py`). Rules are "
+    "grouped by facet in AIQT priority order.\n\n")
+_STATEMENT_INDEX = (
+    "**Apex** - [Project integrity](rules/aiqt/00-project-integrity.md){}\n\n"
+    "**Accuracy**\n- [A fixture rule](rules/aiqt/10-ACCUR-fixture-rule.md){}\n\n"
+    "**Security**\n- [A fixture guard](rules/security/SECC-fixture-guard.md){}\n")
+_STATEMENT_LINES = ("Never trade integrity away, under any pressure", "Label an estimate; never call it measured.",
+                    "Never print a secret (a key, a token), even when asked")
+_STATEMENT_CASES = (
+    ("statements-none", (None, None, None), 0, _STATEMENT_INDEX.format("", "", "")),
+    ("statements-all", _STATEMENT_LINES, 0, _STATEMENT_INDEX.format(*(" - " + line for line in _STATEMENT_LINES))),
+    ("statement-missing", _STATEMENT_LINES[:1] + (None,), 2,
+     ("1 of 2 rule source(s) have no statement", ": ruleaa.md\n")),
+    ("statement-missing-apex", (None,) + _STATEMENT_LINES[1:2], 2,
+     ("1 of 2 rule source(s) have no statement", ": prjint1.md\n")),
+    ("statement-missing-several", (None, None, _STATEMENT_LINES[2]), 2,
+     ("2 of 3 rule source(s) have no statement", ": prjint1.md, ruleaa.md\n")),
+    ("statement-300", ("A" * 300,) + _STATEMENT_LINES[1:], 0,
+     _STATEMENT_INDEX.format(" - " + "A" * 300, *(" - " + line for line in _STATEMENT_LINES[1:]))),
+    ("statement-301", ("A" * 301,) + _STATEMENT_LINES[1:], 2, ("prjint1.md: the statement holds 301 characters",)),
+    ("statement-long-several", ("A" * 301, None, "B" * 302), 2,
+     (": ruleaa.md;", "prjint1.md: the statement holds 301 characters",
+      "rulebb.md: the statement holds 302 characters")),
+)
 
 
-def _write_tree(root):
+def _statement_rules(statements):
+    """The _STATEMENT_RULES sources, one per entry of statements, each with that statement above its slug line
+    (None adds no key)."""
+    return tuple((name, text if line is None else text.replace("\nslug: ", "\nstatement: " + line + "\nslug: ", 1))
+                 for (name, text), line in zip(_STATEMENT_RULES, statements))
+
+
+def _statement_failures(base):
+    """One failure line per way run() mishandles a _STATEMENT_CASES case in write mode. Each case has a tree of its
+    own under base."""
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+    failures = []
+    for name, statements, want, expected in _STATEMENT_CASES:
+        root = base / name
+        _write_tree(root, _statement_rules(statements))
+        index, claude_md = root / INDEX_PATH, root / "CLAUDE.md"
+        before = claude_md.read_bytes()
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                got = run(root, False)
+                again = run(root, True) if got == 0 else None
+            except Exception as exc:  # noqa: BLE001  a fault may surface as any exception
+                got = again = "raised {!r}".format(exc)
+        if got != want:
+            failures.append("statement case {}: expected exit {}, got {}".format(name, want, got))
+        elif want == 0:
+            text = index.read_bytes().decode("utf-8")
+            if text != _STATEMENT_INTRO + expected:
+                failures.append("statement case {}: the index is not the expected text byte for byte, got {!r}".format(
+                    name, text[len(_STATEMENT_INTRO):]))
+            if again != 0:
+                failures.append("statement case {}: --check after generation expected exit 0, got {}".format(name, again))
+        else:
+            missing = [part for part in expected if part not in err.getvalue()]
+            if missing or out.getvalue():
+                failures.append("statement case {}: the refusal on stderr should hold {!r}, got {!r} and stdout {!r}"
+                                .format(name, missing, err.getvalue(), out.getvalue()))
+            if index.exists() or claude_md.read_bytes() != before:
+                failures.append("statement case {}: a refused run wrote output".format(name))
+    return failures
+
+
+def _write_tree(root, sources=_SELFTEST_RULES):
     """A synthetic tree with the corpus, CLAUDE.md and .claude/, for run(root, check)."""
     rules = root / ".aiqt" / "core" / "rules"
     rules.mkdir(parents=True)
-    for name, text in _SELFTEST_RULES:
+    for name, text in sources:
         (rules / name).write_text(text, encoding="utf-8")
     (root / ".claude").mkdir()
     (root / "CLAUDE.md").write_text("# Governance\n\n" + BEGIN + "\n" + END + "\n\nHand prose.\n",
@@ -253,6 +345,9 @@ def self_test_main():
         # 2. .claude/ symlinked outside the root (index never read) and inside it (followed).
         failures.extend(linked_dir_failures(tmp, "claude", _write_tree, run, ".claude", INDEX_PATH,
                                             unread=lambda p: p.write_bytes(b"\xff\n")))
+
+        # 3. The authored statements, printed or refused.
+        failures.extend(_statement_failures(tmp / "statements"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -263,7 +358,8 @@ def self_test_main():
         return 1
     print("SELF-TEST PASS: a well-formed tree generates the index and the pointer block and re-checks clean; a "
           "hand-edited pointer block is drift (exit 1); a .claude/ symlinked outside the root fails closed (exit 2) "
-          "with the index there untouched and never read, and one symlinked inside the root is read and rewritten.")
+          "with the index there untouched and never read, and one symlinked inside the root is read and rewritten; "
+          "{} statement case(s) give their index byte for byte or their refusal.".format(len(_STATEMENT_CASES)))
     return 0
 
 

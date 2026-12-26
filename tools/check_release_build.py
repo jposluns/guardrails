@@ -19,13 +19,27 @@ UTC epoch seconds, integers). The chronology layer compares these recorded times
 tagger date, both inside the anchored chain, so it needs no private-store read.
 
 QA attestation object schema (2.2; also a [VERIFY], defined here and flagged), exactly what
-validate_qa_obj and success_findings enforce: a TOML table with exactly two top-level keys, candidate-sha
+validate_qa_obj and success_findings enforce: a TOML table whose top-level keys are exactly candidate-sha
 (equal to the expected candidate commit) and family, a non-empty array of [[family]] tables; any other
-top-level key is a finding (validate_qa_obj). The family names are exactly the set FAMILIES (claude, codex,
-gemini), each once. Each [[family]] table carries exactly the FAMILY_KEYS, no more and no fewer: name;
-finished-signal, which must be the boolean true (a truthy non-boolean such as "yes" or 1 is a finding);
-verdict, PASS or clean; unresolved-blockers, the integer 0 (a boolean is a finding); and timestamps-utc, a
-non-empty list of integer UTC epoch seconds, none of them a boolean (success_findings).
+top-level key is a finding (validate_qa_obj). Each [[family]] table carries exactly the FAMILY_KEYS, no
+more and no fewer: name, a non-empty string, different on each leg, that is a label only and decides no
+family (a leg whose name is unknown still counts by its observed-model); observed-model, the model
+observed to run that leg, copied from the leg's run, never the model requested; finished-signal, which
+must be the boolean true (a truthy non-boolean such as "yes" or 1 is a finding); verdict, PASS or clean;
+unresolved-blockers, the integer 0 (a boolean is a finding); and timestamps-utc, a non-empty list of
+integer UTC epoch seconds, none of them a boolean (success_findings).
+
+The family set is counted by vendor, never by name: each leg's vendor is derived from its observed-model
+through the closed OBSERVED_MODEL_VENDORS map, and an unknown, missing or malformed observed-model is
+refused, never guessed. The set needs at least two distinct vendors, one leg each (two legs of one vendor
+are one family, never two). A third or further distinct vendor is accepted, never required, and each
+leg, however many, must pass on its own.
+
+DISCLOSED LIMIT (recorded fields only): the gate checks only these recorded fields and cannot see a run
+itself. A failed review left out of the object, an observed-model written after the fact, or one that is not
+the model that really ran, is the maintainer's misstatement, not something this gate detects. Every prefix of
+the map is matched by the beginning of the model id only: a well-formed model id of another maker that begins
+with a prefix of the map, bare or behind that prefix's own route, is counted for that prefix's vendor.
 
 DISCLOSED RESIDUAL (maintainer ruling of 2026-12-07): the historical v1.0.5 tag carries no attestation row
 and no QA record, and the release-tag coverage layer exempts it, but only while its ref resolves to the
@@ -58,6 +72,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -91,7 +106,36 @@ MANIFEST_REL = ".aiqt/manifest.toml"
 # this file's own directory: the launch must not depend on the caller's working directory (a self-test
 # run from outside the repository root reached a path that did not exist and failed as fixture setup).
 GEN_MANIFEST_PATH = str(Path(__file__).resolve().parent / "gen_manifest.py")
-FAMILIES = ("claude", "codex", "gemini")
+# The QA attestation's family set is counted by VENDOR (maintainer ruling of 2026-12-07: two or more
+# distinct families, each decided by the observed model vendor, a third accepted and never required). Two
+# legs of one vendor are one family, never two. A leg's vendor comes from its observed-model, the model
+# observed to run the leg (never the model requested), through this ONE closed map of (vendor, route prefix, bare model prefix)
+# rows; a leg's name is a label only and decides nothing. An observed-model maps to a row's vendor when it
+# is that row's bare model prefix followed by a non-empty model id that starts with a lowercase ASCII letter
+# or a digit and holds only lowercase ASCII letters, digits, ".", "_" and "-" (claude-opus-5-5), or that
+# row's route prefix followed by exactly such a bare model id of the SAME vendor
+# (anthropic/claude-opus-5.5). A route prefix alone never decides the vendor: a route prefix
+# followed by anything else, another vendor's model id included (openai/claude-x), is a route/model
+# mismatch and is refused. Anything else, an unknown prefix or a different letter case included, is
+# unmapped and fails closed. Adding a vendor or prefix is a row here plus a self-test row. One route may
+# carry several rows (several bare prefixes of one vendor). observed_vendor tries the rows in map order and
+# the FIRST row that matches decides, so a new row for an existing route admits its own ids and leaves every
+# other row's ids mapping as before only while no prefix of one vendor, bare or route, starts with any
+# prefix, bare or route, of another vendor; under that condition the row order changes no result, and a
+# self-test row refuses a map that breaks it. A route that names one vendor in front of a model id of
+# another (deepseek/qwen4-35b-a3b-bf16) maps to none: it is refused, never counted for either vendor.
+# RESIDUAL, true of every prefix here: a prefix is matched by the beginning of the model id only, so a
+# well-formed model id of another maker that begins with it, bare or behind that row's own route, is counted
+# for the row's vendor (gpt-j-6b and gpt-neo-2.7b, which are not OpenAI's models, count as openai).
+OBSERVED_MODEL_VENDORS = (
+    ("anthropic", "anthropic/", "claude-"),
+    ("openai", "openai/", "gpt-"),
+    ("google", "google/", "gemini-"),
+    # This label stands for the maker: another model family of the same maker gets the same label.
+    ("qwen", "qwen/", "qwen4-"),
+)
+_MODEL_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
+MIN_FAMILY_VENDORS = 2
 # The keys this gate validates for a release-order row: the four anchor fields plus the three attestation
 # fields a row gains once QA'd. A self-test binds this to gen_manifest.RELEASE_ROW_ALLOWED so the full
 # per-field validator here, read_genesis, and check_release_delta cannot diverge on the schema (QA #6).
@@ -218,20 +262,61 @@ def _show_toml(root, ref, path):
 
 # --- pure layers (always in --self-test) ------------------------------------------------------------
 
-FAMILY_KEYS = frozenset({"name", "finished-signal", "verdict", "unresolved-blockers", "timestamps-utc"})
+FAMILY_KEYS = frozenset({"name", "observed-model", "finished-signal", "verdict", "unresolved-blockers",
+                         "timestamps-utc"})
+
+
+def observed_vendor(model):
+    """The vendor that the observed-model string `model` maps to through the closed OBSERVED_MODEL_VENDORS
+    map, or None when it maps to none (unmapped, a route/model mismatch, fail-closed). A route prefix maps
+    only when the model id after it carries that SAME vendor's bare prefix. A non-string is None, never an
+    exception."""
+    if not isinstance(model, str):
+        return None
+    # A string that starts with any route prefix is matched only by the rows of that route (its own
+    # vendor's bare ids after it), never by a bare prefix. The rows are tried in map order and the first
+    # match returns; no row shadows another only while no two vendors' prefixes overlap (a self-test row).
+    routed = any(model.startswith(route) for _v, route, _b in OBSERVED_MODEL_VENDORS)
+    for vendor, route, bare in OBSERVED_MODEL_VENDORS:
+        if routed:
+            if not model.startswith(route):
+                continue
+            body = model[len(route):]
+        else:
+            body = model
+        if body.startswith(bare) and _MODEL_ID_RE.fullmatch(body[len(bare):]):
+            return vendor
+    return None
+
+
+def route_mismatch(model):
+    """(route prefix, that route's bare prefixes) when the string `model` starts with a route prefix of
+    the closed map but the model id after it starts with none of the bare prefixes listed for that route
+    (for example openai/claude-x, or a route prefix with nothing after it); None otherwise."""
+    if not isinstance(model, str):
+        return None
+    for _vendor, route, _bare in OBSERVED_MODEL_VENDORS:
+        if model.startswith(route):
+            bares = tuple(b for _v, r, b in OBSERVED_MODEL_VENDORS if r == route)
+            if not any(model[len(route):].startswith(b) for b in bares):
+                return route, bares
+    return None
 
 
 def success_findings(families):
     """2.2 SUCCESS + FAMILY-SET, STRICT (finding 5). families is a list of family tables. Each MUST carry
-    exactly the FAMILY_KEYS (no unknown or missing field); finished-signal MUST be a real boolean True (the
-    string "yes" is rejected, a truthy non-bool no longer passes); verdict MUST be PASS/clean;
-    unresolved-blockers MUST be present and a real integer zero; timestamps-utc MUST be a non-empty list of
-    integer epochs. A permissive or malformed attestation is a FAIL, never a false clean."""
+    exactly the FAMILY_KEYS (no unknown or missing field); name MUST be a non-empty string, distinct on
+    every leg, and is a label only; observed-model MUST be present, a string, non-empty, and mapped to a
+    vendor by OBSERVED_MODEL_VENDORS (a route prefix whose model id is not that vendor's own is a mismatch,
+    refused); finished-signal MUST be a real boolean True (the string "yes" is rejected, a truthy non-bool
+    no longer passes); verdict MUST be PASS/clean; unresolved-blockers MUST be present and a real integer
+    zero; timestamps-utc MUST be a non-empty list of integer epochs. The FAMILY SET is counted by vendor:
+    each vendor on at most one leg (two legs of one vendor are one family, never two) and at least
+    MIN_FAMILY_VENDORS distinct vendors; a third or further vendor is accepted, never required. Each
+    refusal has its own finding text. A permissive or malformed attestation is a FAIL, never a false
+    clean."""
     findings = []
-    names = [f.get("name") for f in families]
-    if sorted(str(n) for n in names) != sorted(FAMILIES) or len(set(names)) != len(names):
-        findings.append("family set {} != required tri-family set {} (each exactly once)".format(
-            sorted(str(n) for n in names), list(FAMILIES)))
+    vendor_legs = {}
     for fam in families:
         who = fam.get("name")
         extra = set(fam) - FAMILY_KEYS
@@ -239,6 +324,36 @@ def success_findings(families):
         if extra or missing:
             findings.append("family {}: keys are not exactly {} (unexpected {}, missing {})".format(
                 who, sorted(FAMILY_KEYS), sorted(extra), sorted(missing)))
+        if not isinstance(who, str) or not who:
+            findings.append("family {!r}: name must be a non-empty string (a label only; it decides no "
+                            "family)".format(who))
+        # Five refusals, each with its own finding: missing, not a string, empty, a route/model mismatch,
+        # unmapped.
+        model = fam.get("observed-model")
+        present = "observed-model" in fam
+        text = model if isinstance(model, str) and model.strip() else None
+        vendor = observed_vendor(text)
+        if not present:
+            findings.append("family {}: observed-model is missing (each leg records the model observed to "
+                            "run it; the vendor is derived from it)".format(who))
+        if present and not isinstance(model, str):
+            findings.append("family {}: observed-model must be a string, not {!r} (malformed)".format(
+                who, model))
+        if isinstance(model, str) and not model.strip():
+            findings.append("family {}: observed-model is empty (no observed model, so no vendor)".format(
+                who))
+        mismatch = route_mismatch(text) if text is not None and vendor is None else None
+        if mismatch is not None:
+            findings.append("family {}: observed-model {!r} has the route prefix {!r} but the prefix of the "
+                            "model id after it is not one this route knows (it knows {}) (route/model "
+                            "mismatch; refused); see RELEASING.md step 5b".format(
+                                who, model, mismatch[0], " or ".join(repr(b) for b in mismatch[1])))
+        elif text is not None and vendor is None:
+            findings.append("family {}: observed-model {!r} maps to no vendor in the closed "
+                            "OBSERVED_MODEL_VENDORS map (unmapped; fail-closed); see RELEASING.md step "
+                            "5b".format(who, model))
+        if vendor is not None:
+            vendor_legs.setdefault(vendor, []).append(who)
         if fam.get("finished-signal") is not True:
             findings.append("family {}: finished-signal must be a real boolean true, not {!r} (a degraded "
                             "or forged delivery is not a verdict)".format(who, fam.get("finished-signal")))
@@ -253,6 +368,20 @@ def success_findings(families):
                                                          for t in ts):
             findings.append("family {}: timestamps-utc must be a non-empty list of integer epochs".format(
                 who))
+    # A label decides nothing, but each leg's label is still distinct, so a leg written twice under
+    # one name is refused as before, whatever its vendors.
+    labels = [f.get("name") for f in families if isinstance(f.get("name"), str) and f.get("name")]
+    for label in sorted(set(n for n in labels if labels.count(n) > 1)):
+        findings.append("family name {!r} is on {} legs: each leg's name must be distinct".format(
+            label, labels.count(label)))
+    for vendor, legs in sorted(vendor_legs.items()):
+        if len(legs) > 1:
+            findings.append("vendor {} is observed on {} legs ({}): two legs of one vendor are one family, "
+                            "never two".format(vendor, len(legs), ", ".join(str(n) for n in legs)))
+    if len(vendor_legs) < MIN_FAMILY_VENDORS:
+        findings.append("{} distinct vendor(s) observed ({}): the family set needs at least {} distinct "
+                        "vendors".format(
+                            len(vendor_legs), ", ".join(sorted(vendor_legs)) or "none", MIN_FAMILY_VENDORS))
     return findings
 
 
@@ -406,9 +535,10 @@ def release_tag_findings(root, rows, exempted=None, pending=None):
 def validate_qa_obj(obj, expect_candidate_sha):
     """The pure QA-object validation (2.2), STRICT (finding 5): the object carries exactly candidate-sha and
     family (no unknown or missing top-level key), candidate-sha matches, family is an array of tables, and
-    each family passes the strict success/schema check. Returns (findings, attestation_epochs) where the
-    epochs are the integer timestamps-utc entries retrieved FROM the object (finding 6: the caller compares
-    THESE, not the row's, against the tagger date)."""
+    the families pass the strict success/schema check, which requires each leg's observed-model and counts
+    the family set by the vendor derived from it (success_findings). Returns (findings,
+    attestation_epochs) where the epochs are the integer timestamps-utc entries retrieved FROM the object
+    (the caller compares THESE, not the row's, against the tagger date)."""
     findings = []
     if not isinstance(obj, dict):
         return ["QA attestation is not a table"], []
@@ -488,7 +618,7 @@ def _fresh_git_env():
 
 
 def _pin_fixture_version(repo, failures, env, version="1.0.0"):
-    """Shared normalization for the archive-extracting self-test fixtures: pin an `git archive HEAD`-
+    """Shared normalization for the archive-extracting self-test fixtures: pin an index-tree-
     extracted tree to a CHOSEN release-version (default "1.0.0") so its committed manifest release-version
     is the fixture's chosen version rather than the LIVE pack version. Without the pin, at any non-1.0.0
     live version the tagged/committed tree's manifest release-version tracks the live repo and post-tag
@@ -1616,8 +1746,282 @@ def _unrecorded_tag_exemption_cases(tmp, init, write_records, commit):
     return failures
 
 
-# Re-entrancy guard for the finding-2 archive fail-closed regression, which runs self_test_main recursively
-# under a `git archive`-failing subprocess.run; the nested run must not re-enter that regression.
+# Self-test fixture legs: (name, observed-model) pairs. _FIXTURE_LEGS, the clean default, is two vendors
+# (a third is accepted, never required); _THIRD_LEG and _FOURTH_LEG are a third and a fourth vendor, used by
+# the rows that show a third and a fourth family are accepted. These model ids are labelled hypotheticals
+# made up for these fixtures, not records of any real run.
+_FIXTURE_LEGS = (("claude", "claude-fixture-model"), ("codex", "gpt-fixture-model"))
+_THIRD_LEG = ("gemini", "gemini-fixture-model")
+_FOURTH_LEG = ("other", "qwen4-fixture-model")
+# Some observed-model ids the dispatch harness has recorded (as of 2026-12-23), as its worker status lines
+# spell them (the model= field), each with the vendor it must map to. They are real ids, not hypotheticals:
+# the closed map must not reject any id listed in _HARNESS_MODEL_IDS. A recorded id whose route names one
+# vendor and whose model id names another stays refused. One such recorded id is in _HARNESS_REFUSED_IDS.
+_HARNESS_REFUSED_IDS = ("deepseek/qwen4-35b-a3b-bf16",)
+_HARNESS_MODEL_IDS = (
+    ("qwen/qwen4-max", "qwen"),
+    ("anthropic/claude-opus-5.5", "anthropic"), ("claude-fable-5", "anthropic"),
+    ("claude-fable-5-2", "anthropic"), ("claude-opus-5-5", "anthropic"), ("claude-sonnet-5", "anthropic"),
+    ("gemini-3.1-pro-high", "google"), ("gemini-3.1-pro-preview", "google"),
+    ("gemini-3.7-flash-high", "google"), ("gemini-3.8-flash-high", "google"),
+    ("gemini-3.8-flash-medium", "google"), ("gemini-4-argon-high", "google"),
+    ("gemini-4-carbon-high", "google"), ("gemini-4-carbon-medium", "google"),
+    ("google/gemini-4-carbon", "google"), ("gpt-6-astra", "openai"), ("gpt-6-sol", "openai"),
+    ("openai/gpt-6.2-sol", "openai"))
+
+
+def _vendor_map_overlaps(rows):
+    """The pairs of (vendor, route prefix, bare prefix) rows of different vendors where any prefix of the
+    one, bare or route, starts with any prefix, bare or route, of the other (empty when none)."""
+    found = []
+    for vendor, route, bare in rows:
+        for other, other_route, other_bare in rows:
+            if vendor != other and any(p.startswith(q) for p in (route, bare) for q in (other_route, other_bare)):
+                found.append(((vendor, route, bare), (other, other_route, other_bare)))
+    return found
+
+
+def _clean_legs(legs=_FIXTURE_LEGS):
+    """Clean [[family]] tables, one per (name, observed-model) pair."""
+    return [{"name": n, "observed-model": m, "finished-signal": True, "verdict": "PASS",
+             "unresolved-blockers": 0, "timestamps-utc": [5]} for n, m in legs]
+
+
+def _family_set_cases():
+    """The family-set rows of the self-test (the family set counted by vendor), returned as failure
+    strings: the set passes for two, three and four distinct vendors, each leg passing, and each refusal is
+    red with its own finding text (for an observed-model refusal, the only observed-model finding of that
+    leg). They sit in one function so each refusal can be shown failing with its own code removed."""
+    failures = []
+
+    def has(findings, text):
+        return any(text in f for f in findings)
+
+    def model_findings(findings, who):
+        return [f for f in findings if f.startswith("family {}: observed-model".format(who))]
+
+    three = _FIXTURE_LEGS + (_THIRD_LEG,)
+    four = three + (_FOURTH_LEG,)
+    # GREEN: two distinct vendors (any two), three and four distinct vendors (a third and a fourth family
+    # are accepted, never required), and matched route-prefixed ids, the real header ids among them.
+    for label, legs in (
+            ("two distinct vendors", _FIXTURE_LEGS),
+            ("two distinct vendors (anthropic and google)", (_FIXTURE_LEGS[0], _THIRD_LEG)),
+            ("three distinct vendors", three),
+            ("four distinct vendors", four),
+            ("matched route-prefixed observed models", (("a", "anthropic/claude-fixture-model"),
+                                                        ("b", "openai/gpt-fixture-model"))),
+            ("a matched google route", (("a", "claude-fixture-model"),
+                                        ("c", "google/gemini-fixture-model"))),
+            ("the real header ids", (("claude", "anthropic/claude-opus-5.5"),
+                                     ("codex", "openai/gpt-6.2-sol")))):
+        got = success_findings(_clean_legs(legs))
+        if got:
+            failures.append("family set: {} expected no finding, got {}".format(label, got))
+    # GREEN: name is a label only, so a leg whose label names another family still counts by its vendor.
+    got = success_findings(_clean_legs((("gemini", "claude-fixture-model"), ("claude", "gpt-fixture-model"))))
+    if got:
+        failures.append("family set: labels that name other families expected no finding (name is a label "
+                        "only), got {}".format(got))
+    # GREEN: a name no family uses, on a leg whose observed-model is known, still counts by its vendor.
+    got = success_findings(_clean_legs((("unlisted-label", "claude-fixture-model"), _FIXTURE_LEGS[1])))
+    if got:
+        failures.append("family set: an unknown name with a known observed-model expected no finding (name "
+                        "is a label only), got {}".format(got))
+    # The closed map, row by row: matched route/model pairs map, and every mismatched pair (a route prefix
+    # followed by another vendor's model id, or by no model id of its own vendor) maps to none. The real
+    # header ids anthropic/claude-opus-5.5 and openai/gpt-6.2-sol map; the same ids behind another
+    # vendor's route do not. Then ids that must not map at all (unknown prefix, upper case anywhere, a model
+    # id that does not start with a letter or digit, stray whitespace, a non-string).
+    for model, want in (("claude-x", "anthropic"), ("gpt-x", "openai"), ("gemini-x", "google"),
+                        ("anthropic/claude-x", "anthropic"), ("openai/gpt-x", "openai"),
+                        ("google/gemini-x", "google"),
+                        ("anthropic/claude-opus-5.5", "anthropic"), ("openai/gpt-6.2-sol", "openai"),
+                        ("anthropic/gpt-x", None), ("anthropic/gemini-x", None), ("anthropic/x", None),
+                        ("anthropic/llama-x", None), ("openai/claude-x", None), ("openai/gemini-x", None),
+                        ("openai/x", None), ("google/claude-x", None), ("google/gpt-x", None),
+                        ("google/x", None), ("openai/claude-opus-5.5", None),
+                        ("google/claude-opus-5.5", None), ("anthropic/gpt-6.2-sol", None),
+                        ("anthropic/anthropic/claude-x", None), ("anthropic/claude-", None),
+                        ("llama-x", None), ("Claude-x", None), ("claude-X", None), ("gpt-OPUS", None),
+                        ("anthropic/claude-X", None), ("claude-", None), ("openai/", None),
+                        ("claude--", None), ("claude-.x", None), ("claude-x\n", None), (" claude-x", None),
+                        (5, None), (None, None),
+                        # The qwen row: its ids map bare and routed; behind another vendor's route, another
+                        # vendor's id behind its route, its label or its prefix alone, its route alone and
+                        # its label followed by a letter and no digit map to none.
+                        ("qwen4-max", "qwen"), ("qwen/qwen4-max", "qwen"), ("openai/qwen4-max", None),
+                        ("anthropic/qwen4-max", None), ("google/qwen4-max", None),
+                        ("qwen/gpt-6.2-sol", None), ("qwen/claude-opus-5-5", None), ("qwen", None),
+                        ("qwen/", None), ("Qwen4-max", None), ("qwen4-", None), ("qwenfoo", None),
+                        ("qwen/qwenfoo", None)):
+        if observed_vendor(model) != want:
+            failures.append("observed_vendor({!r}) expected {!r}, got {!r}".format(
+                model, want, observed_vendor(model)))
+    # The harness-recorded ids listed above all map, each to its own vendor (the closed map rejects none).
+    for model, want in _HARNESS_MODEL_IDS:
+        if observed_vendor(model) != want:
+            failures.append("observed_vendor({!r}) (a harness-recorded id) expected {!r}, got {!r}".format(
+                model, want, observed_vendor(model)))
+    # A recorded id whose route names one vendor and whose model id names another maps to none, and a leg
+    # carrying it is refused by the unmapped finding alone; it counts for neither vendor.
+    for model in _HARNESS_REFUSED_IDS:
+        legs = _clean_legs()
+        legs[0]["observed-model"] = model
+        got = model_findings(success_findings(legs), "claude")
+        if observed_vendor(model) is not None or len(got) != 1 or not has(got, "maps to no vendor"):
+            failures.append("family set: the recorded id {!r} (route of one vendor, model id of another) "
+                            "must map to none and be refused as unmapped alone, got {!r} and {}".format(
+                                model, observed_vendor(model), got))
+    # observed_vendor returns the first row that matches, so the row order changes no result only while no
+    # prefix of one vendor, bare or route, starts with any prefix, bare or route, of another vendor. The
+    # shipped map must have no such overlap, and the check itself must catch each kind: bare with bare,
+    # route with route, and a route with another vendor's bare prefix, in both directions (hypothetical
+    # rows made up for this check, never shipped).
+    for label, rows, want_overlap in (
+            ("the shipped map", OBSERVED_MODEL_VENDORS, False),
+            ("bare with bare", (("openai", "openai/", "gpt-"), ("zeta", "zeta/", "gpt-x-")), True),
+            ("route with route", (("openai", "openai/", "gpt-"), ("zeta", "openai/x/", "zeta-")), True),
+            ("a route with another vendor's bare prefix", (("openai", "openai/", "gpt-"),
+                                                           ("zeta", "gpt-7", "zeta-")), True),
+            ("a bare prefix with another vendor's route", (("openai", "openai/", "gpt-"),
+                                                           ("zeta", "zeta/", "openai/z")), True),
+            ("no overlap", (("openai", "openai/", "gpt-"), ("zeta", "zeta/", "zeta-")), False)):
+        found = _vendor_map_overlaps(rows)
+        if bool(found) != want_overlap:
+            failures.append("OBSERVED_MODEL_VENDORS overlap check ({}): expected {}, got {}".format(
+                label, "an overlap" if want_overlap else "none", found))
+    # A new model prefix for an existing route needs only a map row: a hypothetical openai row for "o4-"
+    # (a made-up prefix and id, not a record of any real run), placed after the existing rows and before
+    # them, maps its own ids, keeps openai/gpt-6.2-sol and every listed harness id mapping, and still
+    # refuses another vendor's id behind the route. The map is restored afterwards.
+    saved_map = globals()["OBSERVED_MODEL_VENDORS"]
+    extra_row = ("openai", "openai/", "o4-")
+    try:
+        for where, new_map in (("after", saved_map + (extra_row,)), ("before", (extra_row,) + saved_map)):
+            globals()["OBSERVED_MODEL_VENDORS"] = new_map
+            for model, want in ((("openai/o4-fixture", "openai"), ("o4-fixture", "openai"),
+                                 ("openai/gpt-6.2-sol", "openai"), ("openai/claude-x", None),
+                                 ("anthropic/o4-fixture", None)) + _HARNESS_MODEL_IDS):
+                if observed_vendor(model) != want:
+                    failures.append("map with an openai o4- row {} the others: observed_vendor({!r}) expected "
+                                    "{!r}, got {!r}".format(where, model, want, observed_vendor(model)))
+            if route_mismatch("openai/o4-fixture") is not None:
+                failures.append("map with an openai o4- row {} the others: openai/o4-fixture must not be a "
+                                "route/model mismatch".format(where))
+        # The mismatch diagnostic names the route and every bare prefix that route carries, in map order. It
+        # is checked over a FIXED fixture map (one openai row plus the o4- row), not the shipped map, so a new
+        # shipped row needs no edit here.
+        fixture_map = (("anthropic", "anthropic/", "claude-"), ("openai", "openai/", "gpt-"))
+        for where, new_map in (("after", fixture_map + (extra_row,)), ("before", (extra_row,) + fixture_map)):
+            globals()["OBSERVED_MODEL_VENDORS"] = new_map
+            bares = {"after": "'gpt-' or 'o4-'", "before": "'o4-' or 'gpt-'"}[where]
+            legs = _clean_legs()
+            legs[1]["observed-model"] = "openai/claude-x"
+            want = ["family codex: observed-model 'openai/claude-x' has the route prefix 'openai/' but the "
+                    "prefix of the model id after it is not one this route knows (it knows {}) (route/model "
+                    "mismatch; refused); see RELEASING.md step 5b".format(bares)]
+            got = model_findings(success_findings(legs), "codex")
+            if got != want:
+                failures.append("map with an openai o4- row {} the others: the openai/claude-x diagnostic "
+                                "expected {}, got {}".format(where, want, got))
+    finally:
+        globals()["OBSERVED_MODEL_VENDORS"] = saved_map
+    # RED: a missing observed-model.
+    legs = _clean_legs()
+    del legs[0]["observed-model"]
+    got = model_findings(success_findings(legs), "claude")
+    if len(got) != 1 or not has(got, "observed-model is missing"):
+        failures.append("family set: a missing observed-model must be refused by its own finding alone, "
+                        "got {}".format(got))
+    # RED: an empty observed-model.
+    for empty in ("", "   "):
+        legs = _clean_legs()
+        legs[0]["observed-model"] = empty
+        got = model_findings(success_findings(legs), "claude")
+        if len(got) != 1 or not has(got, "observed-model is empty"):
+            failures.append("family set: an empty observed-model {!r} must be refused by its own finding "
+                            "alone, got {}".format(empty, got))
+    # RED: an unmapped observed-model (an unknown prefix, a vendor label followed by a letter and no digit,
+    # another letter case, no model id, stray space).
+    for unmapped in ("llama-fixture-model", "CLAUDE-FIXTURE-MODEL", "claude-FIXTURE-model", "claude-",
+                     "claude--fixture", "claude-fixture-model\n", " claude-fixture-model", "qwenfoo"):
+        legs = _clean_legs()
+        legs[0]["observed-model"] = unmapped
+        got = model_findings(success_findings(legs), "claude")
+        if len(got) != 1 or not has(got, "maps to no vendor") \
+                or not got[0].endswith("; see RELEASING.md step 5b"):
+            failures.append("family set: an unmapped observed-model {!r} must be refused by its own "
+                            "finding alone, ending with the step to read, got {}".format(unmapped, got))
+    # RED: a route/model mismatch (a route prefix whose model id is another vendor's, or none of its own).
+    for mismatched in ("openai/claude-fixture-model", "google/claude-fixture-model",
+                       "anthropic/gpt-fixture-model", "anthropic/fixture-model", "openai/",
+                       "openai/claude-opus-5.5"):
+        legs = _clean_legs()
+        legs[0]["observed-model"] = mismatched
+        got = model_findings(success_findings(legs), "claude")
+        if len(got) != 1 or not has(got, "route/model mismatch") \
+                or not got[0].endswith("; see RELEASING.md step 5b"):
+            failures.append("family set: a route/model mismatch {!r} must be refused by its own finding "
+                            "alone, ending with the step to read, got {}".format(mismatched, got))
+    # RED: two legs of one model vendor never pass as two families through a route prefix (the ids other
+    # than claude-opus-5-5 are hypotheticals).
+    for pair in ((("claude", "claude-opus-5-5"), ("codex", "openai/claude-opus-5-5")),
+                 (("a", "anthropic/claude-x"), ("b", "google/claude-x")),
+                 (("a", "gpt-x"), ("b", "anthropic/gpt-x")),
+                 (("a", "anthropic/llama-x"), ("b", "gpt-x"))):
+        got = success_findings(_clean_legs(pair))
+        if not has(got, "route/model mismatch") or not has(got, "needs at least"):
+            failures.append("family set: {} must be refused as a route/model mismatch leaving fewer than "
+                            "two vendors, got {}".format(pair, got))
+    # RED: a malformed observed-model (not a string).
+    for bad in (5, True, None, ["claude-fixture-model"], {"id": "claude-fixture-model"}):
+        legs = _clean_legs()
+        legs[0]["observed-model"] = bad
+        got = model_findings(success_findings(legs), "claude")
+        if len(got) != 1 or not has(got, "observed-model must be a string"):
+            failures.append("family set: a non-string observed-model {!r} must be refused by its own "
+                            "finding alone, got {}".format(bad, got))
+    # RED: a malformed name (the label must still be a non-empty string).
+    for bad in (7, "", None):
+        legs = _clean_legs()
+        legs[0]["name"] = bad
+        if not has(success_findings(legs), "name must be a non-empty string"):
+            failures.append("family set: a malformed name {!r} must be refused with its own finding".format(
+                bad))
+    # RED: two legs of one vendor, with two distinct vendors still present, so only this refusal applies.
+    got = success_findings(_clean_legs((("claude", "claude-fixture-model"), ("codex", "gpt-fixture-model"),
+                                        ("claude-2", "anthropic/claude-fixture-model"))))
+    if not has(got, "two legs of one vendor") or has(got, "needs at least"):
+        failures.append("family set: two legs of one vendor beside a second vendor must be refused by the "
+                        "one-vendor-one-leg finding alone, got {}".format(got))
+    # RED: two claude legs never count as two families.
+    got = success_findings(_clean_legs((("claude", "claude-fixture-model"),
+                                        ("claude-b", "claude-other-fixture-model"))))
+    if not has(got, "two legs of one vendor"):
+        failures.append("family set: two claude legs must be refused as one vendor on two legs")
+    if not has(got, "needs at least"):
+        failures.append("family set: two claude legs are one vendor, fewer than two, and must be refused")
+    # RED: fewer than two vendors (one leg; no leg at all; one mapped leg beside an unmapped one).
+    for label, legs in (("one leg", _clean_legs(_FIXTURE_LEGS[:1])), ("no leg", []),
+                        ("one mapped leg beside an unmapped one",
+                         _clean_legs((_FIXTURE_LEGS[0], ("other", "llama-fixture-model"))))):
+        if not has(success_findings(legs), "needs at least"):
+            failures.append("family set: {} must be refused as fewer than two vendors".format(label))
+    # RED: three vendors pass and a fourth fails its verdict: every leg must pass on its own, however many
+    # vendors ran, so the object is refused by that leg's verdict finding alone.
+    legs = _clean_legs(four)
+    legs[3]["verdict"] = "FAIL"
+    got = success_findings(legs)
+    if got != ["family other: verdict 'FAIL' is not clean"]:
+        failures.append("family set: three passing vendors and a fourth with a failed verdict expected the "
+                        "fourth leg's verdict finding alone, got {}".format(got))
+    return failures
+
+
+# Re-entrancy guard for the fail-closed regression of the index tree read, which runs self_test_main
+# recursively under a subprocess.run that fails every git call of index_tree_tar (and any literal
+# `git archive` launch); the nested run must not re-enter that regression.
 _ARCHIVE_FAILCLOSED_REENTRANT = False
 
 
@@ -1634,27 +2038,33 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
     # os.environ, where an inherited GIT_INDEX_FILE / GIT_DIR (git exports these to hook
     # children) would redirect the fixture's init/add/commit into the CALLER's repository.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from _git_fixture_env import caller_env_without_git, scrub_git_environment
+    from _git_fixture_env import checkout_index_tar, scrub_git_environment
     scrub_git_environment()
     failures = []
-    # CANNOT-EVALUATE collection, kept DISTINCT from `failures` (round-10 finding 6): an unavailable/empty
-    # `git archive`, a setup/fixture that could not be staged, or a caught setup/fixture exception did not
-    # reach the case's verdict, so it is a cannot-evaluate, not a content failure. A non-empty `errors`
+    # CANNOT-EVALUATE collection, kept DISTINCT from `failures`: an index tree read
+    # that failed or was refused, a setup/fixture that could not be staged, or a caught setup/fixture
+    # exception did not reach the case's verdict, so it is a cannot-evaluate, not a content failure. A
+    # non-empty `errors`
     # makes the terminal path return 2 (cannot-evaluate, precedence over the 1 that `failures` yields),
     # never a false PASS. An unavailable toolchain is exit 2, never exit 1.
     errors = []
 
-    ok_fams = [{"name": n, "finished-signal": True, "verdict": "PASS", "unresolved-blockers": 0,
-                "timestamps-utc": [5]} for n in FAMILIES]
+    ok_fams = _clean_legs()
     if success_findings(ok_fams):
-        failures.append("success_findings: a clean tri-family set expected no finding")
-    # missing a family.
-    if not success_findings(ok_fams[:2]):
-        failures.append("success_findings: a missing family expected a finding")
-    # a duplicate family.
+        failures.append("success_findings: a clean two-vendor set expected no finding")
+    # The family set by vendor: two, three and four vendors pass; a missing, empty, unmapped,
+    # route-mismatched or malformed observed-model, two legs of one vendor, fewer than two vendors and a
+    # failing leg beside passing ones are each refused with their own finding.
+    failures += _family_set_cases()
+    # a duplicate leg (the same vendor twice) is one family, never two.
     dup = ok_fams[:2] + [dict(ok_fams[0])]
-    if not success_findings(dup):
-        failures.append("success_findings: a duplicate family expected a finding")
+    if not any("two legs of one vendor" in f for f in success_findings(dup)):
+        failures.append("success_findings: a duplicate leg expected the one-vendor-one-leg finding")
+    # a name written on two legs of two distinct vendors is still refused, by its own finding alone.
+    twice = _clean_legs((("claude", "claude-fixture-model"), ("claude", "gpt-fixture-model")))
+    if success_findings(twice) != ["family name 'claude' is on 2 legs: each leg's name must be distinct"]:
+        failures.append("success_findings: a name on two legs expected the distinct-name finding alone, got "
+                        "{}".format(success_findings(twice)))
     # a failed verdict.
     bad = [dict(f) for f in ok_fams]
     bad[0]["verdict"] = "FAIL"
@@ -1667,7 +2077,7 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
         failures.append("success_findings: an unresolved blocker expected a finding")
     # a false finished-signal (a degraded delivery is not a verdict).
     deg = [dict(f) for f in ok_fams]
-    deg[2]["finished-signal"] = False
+    deg[1]["finished-signal"] = False
     if not success_findings(deg):
         failures.append("success_findings: a false finished-signal expected a finding")
     # (finding 5) a STRING "yes" finished-signal is not a real boolean and must be rejected.
@@ -1680,8 +2090,17 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
     del nots[1]["timestamps-utc"]
     if not any("timestamps-utc" in f for f in success_findings(nots)):
         failures.append("success_findings: a family without timestamps-utc must be rejected (finding 5)")
+    # a timestamps-utc that is present but malformed is refused by the finding on its value: an empty list, a
+    # list that holds true (a boolean is no epoch) and a list that holds the text 5 (never read as a number).
+    for label, bad_times in (("an empty list", []), ("a list that holds true", [True]),
+                             ("a list that holds the text 5", ["5"])):
+        badts = [dict(f) for f in ok_fams]
+        badts[1]["timestamps-utc"] = bad_times
+        if not any("must be a non-empty list" in f for f in success_findings(badts)):
+            failures.append("success_findings: a timestamps-utc that is {} must be refused as not a non-empty "
+                            "list of integer epochs, got {}".format(label, success_findings(badts)))
     unk = [dict(f) for f in ok_fams]
-    unk[2]["bogus"] = 1
+    unk[1]["bogus"] = 1
     if not any("keys are not exactly" in f for f in success_findings(unk)):
         failures.append("success_findings: an unknown family key must be rejected (finding 5)")
     # (finding 5) unresolved-blockers must be a real integer 0, not a bool or a non-zero.
@@ -1730,7 +2149,7 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
     # QA-object validation.
     good_obj = {"candidate-sha": "abc", "family": [dict(f, **{"timestamps-utc": [5]}) for f in ok_fams]}
     fnds, epochs = validate_qa_obj(good_obj, "abc")
-    if fnds or epochs != [5, 5, 5]:
+    if fnds or epochs != [5, 5]:
         failures.append("validate_qa_obj: a clean object expected no finding and its epochs")
     fnds, _e = validate_qa_obj(good_obj, "different")
     if not any("candidate SHA" in f for f in fnds):
@@ -1739,11 +2158,33 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
     fnds, _e = validate_qa_obj(dict(good_obj, bogus=1), "abc")
     if not any("unknown top-level key" in f for f in fnds):
         failures.append("validate_qa_obj: an unknown object key must be rejected (finding 5)")
+    # A two-vendor object cleans (a third family is never required), and an object whose leg lacks its
+    # observed-model does not.
+    fnds, epochs = validate_qa_obj({"candidate-sha": "abc", "family": ok_fams[:2]}, "abc")
+    if fnds or epochs != [5, 5]:
+        failures.append("validate_qa_obj: a clean two-vendor object expected no finding, got {}".format(fnds))
+    no_model = {"candidate-sha": "abc", "family": [dict(f) for f in ok_fams]}
+    del no_model["family"][1]["observed-model"]
+    fnds, _e = validate_qa_obj(no_model, "abc")
+    if not any("observed-model is missing" in f for f in fnds):
+        failures.append("validate_qa_obj: a leg without observed-model must be refused")
+    # A three-vendor object cleans with no further table, and an object that adds any other top-level
+    # table (a third-family-need table here) is refused as an unknown top-level key.
+    three_fams = _clean_legs(_FIXTURE_LEGS + (_THIRD_LEG,))
+    fnds, _e = validate_qa_obj({"candidate-sha": "abc", "family": three_fams}, "abc")
+    if fnds:
+        failures.append("validate_qa_obj: a three-vendor object expected no finding, got {}".format(fnds))
+    fnds, _e = validate_qa_obj({"candidate-sha": "abc", "family": three_fams,
+                                "third-family-need": {"change": "fixture-change", "recorded-utc": 1}}, "abc")
+    if fnds != ["QA attestation carries unknown top-level key(s): third-family-need"]:
+        failures.append("validate_qa_obj: an object with a third-family-need table expected the unknown "
+                        "top-level key finding alone, got {}".format(fnds))
     # (finding 5) the permissive attestation the round-2 QA flagged: string 'yes' signals and no
     # timestamps must NOT clean.
     permissive = {"candidate-sha": "abc", "family": [
-        {"name": n, "finished-signal": "yes", "verdict": "PASS", "unresolved-blockers": 0}
-        for n in FAMILIES]}
+        {"name": n, "observed-model": m, "finished-signal": "yes", "verdict": "PASS",
+         "unresolved-blockers": 0}
+        for n, m in _FIXTURE_LEGS]}
     fnds, _e = validate_qa_obj(permissive, "abc")
     if not fnds:
         failures.append("validate_qa_obj: a string-'yes'/no-timestamps attestation must not clean "
@@ -2068,9 +2509,9 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                                        check=True, capture_output=True, text=True).stdout.strip()
             pt_tagger = _tagger_epoch(pt, "v1.0.0")
             qa_body = ('candidate-sha = "{}"\n\n'.format(pt_commit) + "".join(
-                '[[family]]\nname = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
-                'unresolved-blockers = 0\ntimestamps-utc = [{}]\n\n'.format(n, pt_tagger - 100)
-                for n in FAMILIES))
+                '[[family]]\nname = "{}"\nobserved-model = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
+                'unresolved-blockers = 0\ntimestamps-utc = [{}]\n\n'.format(n, m, pt_tagger - 100)
+                for n, m in _FIXTURE_LEGS))
             qa_file = pt / "qa.toml"
             qa_file.write_text(qa_body, encoding="utf-8")
             qa_sha = hashlib.sha256(qa_body.encode("utf-8")).hexdigest()
@@ -2272,27 +2713,29 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
             except GateError:
                 pass
 
-            # (round-4 findings 4/5) a FULL-PACK genesis candidate built from `git archive HEAD`: run_pre_tag
+            # A FULL-PACK genesis candidate built from the staged tree (the index), so a staged change is judged:
+            # run_pre_tag
             # WITHOUT --first-pin still AUTO-REQUIRES first-pin evidence (finding 5), and reproduce_gate runs
             # on the RAW-materialized + fresh-init candidate (finding 1, no worktree). The raw materialization
             # and reproduce both exercise the round-4 cannot-evaluate propagation on the real toolchain.
-            # A REAL-repository read: the caller's env (minus GIT_*) keeps the safe.directory trust the
-            # in-place fixture scrub drops (a foreign-owned checkout otherwise refuses with rc=128).
-            arch = subprocess.run(["git", "-C", str(repo_root()), "-c", "core.attributesFile=/dev/null", "archive", "HEAD"],
-                                  capture_output=True, env=caller_env_without_git())
-            if arch.returncode != 0 or not arch.stdout:
-                # (round-9 finding 2) `git archive HEAD` is always available in-repo; an unavailable/empty
-                # archive is a SELF-TEST FAILURE, never a silent skip that still reports full PASS.
-                errors.append("(finding 2) `git archive HEAD` returned rc={} / {} bytes; the genesis "
+            # A REAL-repository read: checkout_index_tar reads no git configuration of the user or the
+            # system and names this checkout as its one trust entry (a foreign-owned one is read too).
+            arch, arch_reason = checkout_index_tar(repo_root())
+            if arch is None:
+                # checkout_index_tar gave no tree: it refused the path or the index (a sparse,
+                # unmerged or empty one, or an intent-only entry, say), an object was missing or bad,
+                # or a git call failed. That is a SELF-TEST FAILURE, never a silent skip that still
+                # reports full PASS.
+                errors.append("the index tree read failed ({}); the genesis "
                               "run_pre_tag archive-backed case cannot be verified, so the self-test is "
                               "cannot-evaluate (exit 2) rather than silently skipping it".format(
-                                  arch.returncode, len(arch.stdout or b"")))
+                                  arch_reason))
             else:
                 import tarfile
                 gcand = tmp / "genesis-candidate"
                 gcand.mkdir()
                 try:
-                    with tarfile.open(fileobj=io.BytesIO(arch.stdout), mode="r:") as tf:
+                    with tarfile.open(fileobj=io.BytesIO(arch), mode="r:") as tf:
                         tf.extractall(gcand)
                     # test-hermeticity: this candidate is GENESIS (zero-row releases, manifest genesis = true)
                     # and asserts NO 1.0.0 release-order row, so no 1.0.0 pin is needed (pinning it to 1.0.0
@@ -2336,9 +2779,9 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                         gsha = subprocess.run(["git", "-C", str(gcand), "rev-parse", "HEAD"],
                                               capture_output=True, text=True).stdout.strip()
                         gqa_body = ('candidate-sha = "{}"\n\n'.format(gsha) + "".join(
-                            '[[family]]\nname = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
-                            'unresolved-blockers = 0\ntimestamps-utc = [100]\n\n'.format(n)
-                            for n in FAMILIES))
+                            '[[family]]\nname = "{}"\nobserved-model = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
+                            'unresolved-blockers = 0\ntimestamps-utc = [100]\n\n'.format(n, m)
+                            for n, m in _FIXTURE_LEGS))
                         # The QA object lives outside the candidate tree, so the development commit below
                         # does not pick it up.
                         gqa = tmp / "genesis-qa.toml"
@@ -2924,9 +3367,10 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
             except GateError:
                 pass
             # (D5, through run_pre_tag) the finding reaches the pre-tag report. A synthetic tree cannot pass
-            # the reproduce gate (it needs the full pack registry, and `git archive HEAD` carries the
-            # committed tooling, not this tree's), so reproduce_gate is STUBBED to no findings for these two
-            # runs only. The QA object is a clean tri-family attestation bound to each candidate, and the
+            # the reproduce gate (it needs the full pack registry, and the commit it materializes with git
+            # ls-tree and cat-file carries the committed tooling, not this tree's), so reproduce_gate is
+            # STUBBED to no findings for these two
+            # runs only. The QA object is a clean two-vendor attestation bound to each candidate, and the
             # candidate is non-genesis, so no first-pin evidence is required: the [unreleased] candidate is
             # exit 1 naming [unreleased], and the folded control candidate is exit 0.
             real_reproduce = globals()["reproduce_gate"]
@@ -2934,8 +3378,9 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
             try:
                 for u_sha, u_want in ((uc_sha, 1), (uc_clean_sha, 0)):
                     u_qa_body = ('candidate-sha = "{}"\n\n'.format(u_sha) + "".join(
-                        '[[family]]\nname = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
-                        'unresolved-blockers = 0\ntimestamps-utc = [100]\n\n'.format(n) for n in FAMILIES))
+                        '[[family]]\nname = "{}"\nobserved-model = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
+                        'unresolved-blockers = 0\ntimestamps-utc = [100]\n\n'.format(n, m)
+                        for n, m in _FIXTURE_LEGS))
                     u_qa = tmp / "unreleased-qa-{}.toml".format(u_want)
                     u_qa.write_text(u_qa_body, encoding="utf-8")
                     u_rc, u_out, u_err = _run_capture(
@@ -2980,23 +3425,24 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
             # branch-integrity manifest/root/snippet. Confirm gen_manifest --check AND check_manifest are
             # GREEN on that attestation commit (the required commit merges through the normal gates), and
             # post-tag validates the REGENERATED artifacts. The QA object lives OUTSIDE the tree so it is not
-            # a tracked pack path. Skipped (no false pass) if the archive is unavailable.
-            # A REAL-repository read: caller env for the same safe.directory reason as the genesis case.
-            arch6 = subprocess.run(["git", "-C", str(repo_root()), "-c", "core.attributesFile=/dev/null", "archive", "HEAD"],
-                                   capture_output=True, env=caller_env_without_git())
-            if arch6.returncode != 0 or not arch6.stdout:
-                # (round-9 finding 2) `git archive HEAD` is always available in-repo; an unavailable/empty
-                # archive is a SELF-TEST FAILURE, never a silent skip that still reports full PASS.
-                errors.append("(finding 2) `git archive HEAD` returned rc={} / {} bytes; the "
+            # a tracked pack path. Skipped (no false pass) if the index tree is unavailable.
+            # A REAL-repository read, in the same form as the genesis case.
+            arch6, arch6_reason = checkout_index_tar(repo_root())
+            if arch6 is None:
+                # checkout_index_tar gave no tree: it refused the path or the index (a sparse,
+                # unmerged or empty one, or an intent-only entry, say), an object was missing or bad,
+                # or a git call failed. That is a SELF-TEST FAILURE, never a silent skip that still
+                # reports full PASS.
+                errors.append("the index tree read failed ({}); the "
                               "attestation-commit archive-backed cases cannot be verified, so the "
                               "self-test is cannot-evaluate (exit 2) rather than silently skipping "
-                              "them".format(arch6.returncode, len(arch6.stdout or b"")))
+                              "them".format(arch6_reason))
             else:
                 import tarfile
                 ac = tmp / "attestation-commit"
                 ac.mkdir()
                 try:
-                    with tarfile.open(fileobj=io.BytesIO(arch6.stdout), mode="r:") as tf:
+                    with tarfile.open(fileobj=io.BytesIO(arch6), mode="r:") as tf:
                         tf.extractall(ac)
                     from _git_fixture_env import git_fixture_env
                     ge = git_fixture_env()
@@ -3025,9 +3471,9 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                                                 text=True, env=ge).stdout.strip()
                         a_tagger = _tagger_epoch(ac, "v1.0.0")
                         a_qa_body = ('candidate-sha = "{}"\n\n'.format(a_csha) + "".join(
-                            '[[family]]\nname = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
-                            'unresolved-blockers = 0\ntimestamps-utc = [{}]\n\n'.format(n, a_tagger - 100)
-                            for n in FAMILIES))
+                            '[[family]]\nname = "{}"\nobserved-model = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
+                            'unresolved-blockers = 0\ntimestamps-utc = [{}]\n\n'.format(n, m, a_tagger - 100)
+                            for n, m in _FIXTURE_LEGS))
                         a_qa = tmp / "attestation-qa.toml"           # OUTSIDE the tree
                         a_qa.write_text(a_qa_body, encoding="utf-8")
                         a_qa_sha = hashlib.sha256(a_qa_body.encode("utf-8")).hexdigest()
@@ -3209,9 +3655,9 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
                         # The armed gate compares the RETRIEVED epochs against the tag and requires the row
                         # list to equal them, so it fails exit 1 on a branch-integrity-recomputed tree.
                         forge_qa_body = ('candidate-sha = "{}"\n\n'.format(a_csha) + "".join(
-                            '[[family]]\nname = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
-                            'unresolved-blockers = 0\ntimestamps-utc = [{}]\n\n'.format(n, a_tagger + 500)
-                            for n in FAMILIES))
+                            '[[family]]\nname = "{}"\nobserved-model = "{}"\nfinished-signal = true\nverdict = "PASS"\n'
+                            'unresolved-blockers = 0\ntimestamps-utc = [{}]\n\n'.format(n, m, a_tagger + 500)
+                            for n, m in _FIXTURE_LEGS))
                         forge_qa = tmp / "attestation-forge-qa.toml"
                         forge_qa.write_text(forge_qa_body, encoding="utf-8")
                         forge_qa_sha = hashlib.sha256(forge_qa_body.encode("utf-8")).hexdigest()
@@ -3380,10 +3826,12 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
         finally:
             _sh.rmtree(tmp, ignore_errors=True)
 
-    # (round-9 finding 2) ARCHIVE FAIL-CLOSED regression: `git archive HEAD` is always available in-repo, so
-    # an unavailable/empty archive (or a caught fixture exception) in the archive-backed blocks above must
-    # FAIL the self-test, never silently skip while still reporting full PASS. Force every `git archive` to
-    # return nonzero and confirm a nested self_test_main FAILS closed: nonzero exit AND no "SELF-TEST PASS"
+    # ARCHIVE FAIL-CLOSED regression: an index tree that cannot be read (index_tree_tar refuses the index,
+    # an object is missing or bad, or a git call fails), or a caught fixture exception, in the archive-backed
+    # blocks above must FAIL the self-test, never silently skip while still reporting full PASS. Force every
+    # git call of the
+    # index tree read (index_tree_tar, whose argv alone starts git --no-optional-locks --no-replace-objects)
+    # to return nonzero and confirm a nested self_test_main FAILS closed: nonzero exit AND no "SELF-TEST PASS"
     # line. A module-level guard stops the nested run re-entering this regression. Runs only under git_ran (a
     # genuinely git-less host skips the archive cases legitimately, so the regression cannot fire there).
     global _ARCHIVE_FAILCLOSED_REENTRANT
@@ -3392,7 +3840,8 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
 
         def _archive_failing_run(_argv, *_a, **_k):
             _toks = [str(x) for x in _argv] if isinstance(_argv, (list, tuple)) else [str(_argv)]
-            if _toks[:1] == ["git"] and "archive" in _toks:
+            if (_toks[:1] == ["git"] and "archive" in _toks) or _toks[:3] == [
+                    "git", "--no-optional-locks", "--no-replace-objects"]:
                 return subprocess.CompletedProcess(_argv, 1, b"", b"forced archive failure (finding 2)")
             return _real_run(_argv, *_a, **_k)
 
@@ -3409,7 +3858,7 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
         # must exit EXACTLY 2 (not merely nonzero: a content-failure exit 1 would misreport an unavailable
         # archive as a content failure), and it must print no PASS line.
         if _nested_rc != 2 or "SELF-TEST PASS" in _buf.getvalue():
-            failures.append("(finding 6) with `git archive HEAD` forced to fail, the self-test must be "
+            failures.append("with the index tree read forced to fail, the self-test must be "
                             "CANNOT-EVALUATE exit 2 (no PASS line) instead of exit 1 or a silent skip of "
                             "the archive-backed cases; got rc={}".format(_nested_rc))
 
@@ -3430,9 +3879,17 @@ def _self_test_main_isolated():  # noqa: C901  a flat sequence of independent pr
         # A cannot-evaluate (errors) takes precedence: exit 2 outranks the exit 1 that content failures
         # yield, so an unavailable toolchain is never reported as a content failure. Either way, never PASS.
         return 2 if errors else 1
-    core = ("the 2.2 STRICT success/family-set predicates (clean, missing/duplicate family, failed verdict, "
-            "unresolved blocker, false/string finished-signal, unknown/missing family key, boolean blocker "
-            "count, round-2 finding 5), genesis uniqueness, the 2.4 ordering predicate, strict QA-object "
+    core = ("the 2.2 STRICT success/family-set predicates (two, three and four vendors clean, an unknown "
+            "name with a known observed-model clean; a missing, empty, unmapped, route-mismatched or "
+            "malformed observed-model, a malformed name, one name on two legs, two legs of one vendor, fewer "
+            "than two vendors, a failed fourth leg beside three passing ones and an unknown top-level table "
+            "each refused; every listed harness id (as of this change) maps, "
+            "also with a new prefix row for an existing route, the listed recorded id whose route and model "
+            "name two vendors is refused, the mismatch diagnostic over a fixed fixture map names every "
+            "prefix of the route; no prefix of one vendor, bare or route, starts with another vendor's; "
+            "failed verdict, unresolved blocker, false/string finished-signal, "
+            "unknown/missing family key, boolean blocker count), genesis uniqueness, the 2.4 ordering "
+            "predicate, strict QA-object "
             "validation, the shared release-row schema drift binding (#6), the reproduce-command enumeration "
             "(#7), the build-mode RESOLVER rejecting every mixed/incomplete/out-of-mode invocation "
             "(round-3 finding 6), a qa-sha256 syntax control (round-4 finding 4), and DUPLICATE-CLI "

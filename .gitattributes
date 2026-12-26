@@ -656,6 +656,7 @@ site/404.html text eol=lf
 site/_headers text eol=lf
 site/_redirects text eol=lf
 site/assets/aiqt-og.png binary
+site/assets/aiqt.css text eol=lf
 site/assets/baseline/logos/aiqt-touch.png binary
 site/development.html text eol=lf
 site/disclosure/index.html text eol=lf
@@ -674,7 +675,6 @@ site/draft-src/disclosure.toml text eol=lf
 site/draft-src/draft.toml text eol=lf
 site/draft-src/future.toml text eol=lf
 site/draft-src/home.toml text eol=lf
-site/draft-src/install-details.toml text eol=lf
 site/draft-src/install.toml text eol=lf
 site/draft-src/license.toml text eol=lf
 site/draft-src/mappings.toml text eol=lf
@@ -743,7 +743,6 @@ site/evidence.html text eol=lf
 site/favicon.svg text eol=lf
 site/future/index.html text eol=lf
 site/index.html text eol=lf
-site/install/details/index.html text eol=lf
 site/install/index.html text eol=lf
 site/license/index.html text eol=lf
 site/llms.txt text eol=lf

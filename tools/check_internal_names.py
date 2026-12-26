@@ -2019,10 +2019,10 @@ def self_test_main():
     os.environ carries the fixture scrub and the wrapper's PATH), holds only the caller's _CALLER_VARS
     entries, PATH and TMPDIR. Case 21's lanes and controls, the case 22 probe and case 23's lanes are built
     from it, and every other variable they pass is a fixture value they set themselves. The git-fixture-env
-    trust check that allows caller_env_without_git() only as the env of literal archives of the real
-    checkout is syntactic: it matches that helper's name, so it would not see an inline copy of the helper's
-    body. This snapshot carries only the listed variables (no HOME, no XDG_* and no GIT_* variable), so it
-    is not a caller-environment use that check is meant to stop."""
+    trust checks, which hold the three self-tests that copy the real checkout to a read without the caller's
+    git configuration, are syntactic: they match helper names, so they would not see an environment built inline.
+    This snapshot carries only the listed variables (no HOME, no XDG_* and no GIT_* variable), so it
+    is not a caller-environment use those checks are meant to stop."""
     from _git_fixture_env import fixture_git_lifecycle
     caller_env = _caller_snapshot(os.environ)
     with fixture_git_lifecycle():

@@ -59,7 +59,8 @@ the number of Claude Code hooks in .aiqt/core/hooks/manifest.toml, so no page ty
 `$RULES_GATE_LINKED`, `$RULES_HOOK_OR_PREVIEW` and `$RULES_NO_CONTROL` render the enforcement register's
 summary counts, and `$RULES_TOTAL` its row count (enforcement_counts, from tools/gen_enforcement_register.py),
 the same way, and the token `$SKILL_VERSION` renders as the meta version of
-.aiqt/core/skill/skill-source.md, so no page types it. Each text
+.aiqt/core/skill/skill-source.md, so no page types it. The file tokens (FILE_TOKENS) render the names,
+measured sizes and hash of the files in site/downloads/ (_file_tokens). Each text
 of the token form ("$" and an upper case name) in an inline HTML value is checked as a whole name before
 either is expanded (a name ends only where no letter or digit of any script, or underscore, follows), and any
 other name (such as `$HOOK_COUNT_UNKNOWN` or `$HOOK_COUNTs`) is refused (exit 2), so a token this
@@ -73,7 +74,7 @@ value with quotes escaped, external hrefs included), except the inline HTML valu
 the page heading and meta; hero kicker, statement and intro; entries item title, n and d; plan item
 title, n and small; every `html` key (region, value, clauses item, note, callout, download, scope, next,
 lead, prose, pullquote, record item, srcview item); clause title; section, family and subhead heading;
-family verified, intro, after and steps; entry heading, claim, limitation and evidence; table and register
+family verified, intro, after and steps; entry heading, claim, items and limitation; table and register
 head cells and row cells; steps and list items; figure caption; srcview gen and heading; code and srcview
 note. Code text, code file labels, srcview labels and figure node text are escaped as before. Inline markup
 may use only the elements of tools/_site_markup.py INLINE_ELEMENTS (the names the data files use; no svg or
@@ -114,10 +115,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _standards import load_manifests, ManifestError  # noqa: E402
+from _gen_common import EVIDENCE_SEPARATOR, evidence_words  # noqa: E402  (the evidence line, as DISCLOSURE.md cuts it)
 import _site_markup  # noqa: E402  (the element allowlist inline markup, the link guard and check_site share)
 import gen_mappings  # noqa: E402  (the one mappings rendering source: rows, registry and wording)
 import gen_rules  # noqa: E402  (the one frontmatter parser and corpus loader)
 from gen_agents import sort_key  # noqa: E402  (canonical AIQT priority order for the rules)
+from _plugin_release_model import skill_archive_name  # noqa: E402  (the one spelling of the skill zip's name)
 # The tree-version grammar (X.Y.Z or X.Y.Z-dev), the fixed development suffix, the [unreleased] shape check and
 # the bare-SemVer parser, from the one shared source (opf/tools/_semver.py, re-exported by tools/check_versions.py),
 # never a copy here. check_versions puts opf/tools/ at the front of sys.path to reach _semver; the path is put back
@@ -159,8 +162,9 @@ SCHEME_BUTTON = (
 # bytes derive from: the generator and the page's data file, plus VERSION and changelog.toml for a page whose
 # data renders the document control strip (_c_control), HOOKS_SOURCE for a page whose data carries the
 # $HOOK_COUNT token, and SKILL_SOURCE for a page whose data carries the $SKILL_VERSION token (held by the
-# skill-version/ self-test rows), with tools/gen_skill.py, whose parser (called by skill_version) yields the
-# version the token renders, as the mappings page declares the modules that render its bodies. A kind "block"
+# skill-version/ self-test rows; no page carries it today). The install page names the files of site/downloads/,
+# measures 2 of them, hashes the skill zip and, with its switch on, compares the checksum files with their zips
+# (_file_tokens), so it declares that folder and the 2 modules that spell the names. A kind "block"
 # entry names a file of which this generator owns only one line; page_targets() keeps it out of the page set.
 # The STATUS_LINES files have no entry (_STATUS_LINES_UNREGISTERED), so this declaration holds no block entry;
 # the self-test holds the block rules to a fixture entry (_LINES_FIXTURE_ENTRY). The mappings
@@ -193,12 +197,8 @@ GENSRC_OUTPUTS = (
      "sources": ("tools/gen_draft_site.py", "site/draft-src/future.toml"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/install/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "site/draft-src/install.toml"),
-     "regenerate": "python3 tools/gen_draft_site.py"},
-    {"target": "site/install/details/index.html", "kind": "file",
-     "sources": ("tools/gen_draft_site.py", "site/draft-src/install-details.toml",
-                 ".aiqt/core/hooks/manifest.toml", "VERSION", "changelog.toml",
-                 ".aiqt/core/skill/skill-source.md", "tools/gen_skill.py"),
+     "sources": ("tools/gen_draft_site.py", "site/draft-src/install.toml", "site/downloads/",
+                 "tools/_plugin_release_model.py", "tools/gen_skill.py"),
      "regenerate": "python3 tools/gen_draft_site.py"},
     {"target": "site/license/index.html", "kind": "file",
      "sources": ("tools/gen_draft_site.py", "site/draft-src/license.toml"),
@@ -238,17 +238,46 @@ FAMILY = (
     ("grclibrary", "GRCLibrary", "grclibrary.ai", 6),
 )
 
+# The release files in the downloads folder are looked up there, never typed here: the skill zip, whose name
+# _plugin_release_model.skill_archive_name spells; the flat zip, whose name gen_skill.flat_zip_basename spells;
+# and each of these names with ".sha256" after it (a checksum file).
+DOWNLOADS = "site/downloads"
+_SKILL_ZIP_RE = re.compile(r"aiqt-skill-([0-9]+\.[0-9]+\.[0-9]+)\.zip")
+_RELEASE_FILE_RE = re.compile(r"aiqt-skill-(?:flat-)?[0-9]+\.[0-9]+\.[0-9]+\.zip(?:\.sha256)?")
+
+
+def _release_files(tree=ROOT):
+    """The names of the versioned skill files (_RELEASE_FILE_RE) that stand as regular files in the downloads
+    folder of `tree`, sorted; none when the folder cannot be listed."""
+    try:
+        with os.scandir(Path(tree) / DOWNLOADS) as entries:
+            return sorted(entry.name for entry in entries
+                          if _RELEASE_FILE_RE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False))
+    except OSError:
+        return []
+
+
+def skill_zip_versions(tree=ROOT):
+    """The version of each versioned skill zip that stands in the downloads folder of `tree`."""
+    found = (_SKILL_ZIP_RE.fullmatch(name) for name in _release_files(tree))
+    return [match.group(1) for match in found if match and skill_archive_name(match.group(1)) == match.group(0)]
+
+
+# The site's own stylesheet for the template pages: the rules the install page needs beside the pinned baseline,
+# whose copy under assets/baseline/ is another project's file and is never edited here.
+SITE_STYLE = "/assets/aiqt.css"
+
 # Kept live paths (template SPECIFICATION 4.1): the root-relative live targets an aiqt.ai draft page may
 # link, each of which exists under site/ today and keeps its path at promotion. A kept link renders as a
 # plain root-relative anchor with no new-tab hint. The link guard (_LinkGuard) refuses every other URL
 # attribute value that is not under the site's base, a #fragment or an https URL, in any element, case or
 # quoting html.parser reads; its residual is stated at the guard.
-KEPT_LIVE_PATHS = (
+KEPT_LIVE_PATHS = tuple("/downloads/" + name for name in _release_files()) + (
+    SITE_STYLE,
     "/development",
     "/downloads/aiqt-instructions-5k.md",
     "/downloads/aiqt-instructions-8k.md",
     "/downloads/aiqt-instructions.md",
-    "/downloads/aiqt-skill-1.0.6.zip",
     "/downloads/mappings.csv",
     "/downloads/mappings.json",
     "/enforcement",
@@ -540,6 +569,7 @@ def _inline(site, value, cell=False):
                                   else match.group(0), value)
     if "$SKILL_VERSION" in value:
         value = value.replace("$SKILL_VERSION", skill_version(site.get("tree", ROOT)))
+    value = _file_tokens(site, value)
     expanded = value.replace("$BASE/", site["base"])
     if "$BASE/" in expanded:
         raise RefusedPage("unexpanded $BASE/ token left in an inline HTML value once expanded: {!r}".format(
@@ -560,7 +590,77 @@ def _inline(site, value, cell=False):
 # this form left anywhere in a built page.
 PAGE_TOKEN_RE = re.compile(r"\$[A-Z]\w*")
 PAGE_TOKEN_NAMES = frozenset(("$BASE", "$HOOK_COUNT", "$RULES_GATE_LINKED", "$RULES_HOOK_OR_PREVIEW",
-                              "$RULES_NO_CONTROL", "$RULES_TOTAL", "$SKILL_VERSION"))
+                              "$RULES_NO_CONTROL", "$RULES_TOTAL", "$SKILL_VERSION", "$SKILL_ZIP", "$SKILL_SIZE",
+                              "$FLAT_ZIP", "$SKILL_SHA256", "$FLAT_SHA256", "$SKILL_HASH",
+                              "$INSTRUCTIONS_SIZE"))
+# The tokens _file_tokens renders from the files in the downloads folder.
+FILE_TOKENS = frozenset(("$SKILL_ZIP", "$SKILL_SIZE", "$FLAT_ZIP", "$SKILL_SHA256", "$FLAT_SHA256", "$SKILL_HASH",
+                         "$INSTRUCTIONS_SIZE"))
+_CHECKSUM_RE = re.compile(rb"([0-9a-f]{64})  ([^\n]+)\n")
+
+
+def _checksum_problem(checksum, archive):
+    """What is wrong with the bytes `checksum` as the checksum file of the zip at `archive`, or "": they must be 1
+    line of 64 lowercase hex digits, 2 spaces and the zip's file name, and the digits its SHA-256."""
+    match = _CHECKSUM_RE.fullmatch(checksum)
+    if match is None:
+        return "is not 1 line of 64 lowercase hex digits, 2 spaces and a file name"
+    if match.group(2) != archive.name.encode("utf-8"):
+        return "names another file than {}".format(archive.name)
+    if match.group(1).decode("ascii") != hashlib.sha256(archive.read_bytes()).hexdigest():
+        return "does not hold the SHA-256 of {}".format(archive.name)
+    return ""
+
+
+def _file_tokens(site, value):
+    """`value` with each of FILE_TOKENS rendered from the downloads folder of the site's "tree" (ROOT when it
+    names none): $SKILL_ZIP, $FLAT_ZIP, $SKILL_SHA256 and $FLAT_SHA256 as the file name of the skill zip, of the
+    flat zip and of the checksum file of each, $SKILL_HASH as the SHA-256 of the skill zip's bytes, in lower-case hex, and
+    $SKILL_SIZE and $INSTRUCTIONS_SIZE as the size of the skill zip and of the full instruction file, measured and
+    rounded to whole KB (1000 bytes). RefusedPage when the folder does not
+    hold exactly 1 versioned skill zip, when a named file is not a regular file there, so a page never names a
+    release file that is not in the tree, or when a named checksum file does not fit its zip (_checksum_problem)."""
+    if not FILE_TOKENS.intersection(PAGE_TOKEN_RE.findall(value)):
+        return value
+    import gen_skill
+    folder = Path(site.get("tree", ROOT)) / DOWNLOADS
+    versions = skill_zip_versions(site.get("tree", ROOT))
+    if len(versions) != 1:
+        raise RefusedPage("{}/ holds {} versioned skill zips, not 1 ({})".format(
+            DOWNLOADS, len(versions), ", ".join(versions) or "none"))
+    skill_zip, flat_zip = skill_archive_name(versions[0]), gen_skill.flat_zip_basename(versions[0])
+    files = {"$SKILL_ZIP": skill_zip, "$SKILL_SIZE": skill_zip, "$SKILL_HASH": skill_zip,
+             "$SKILL_SHA256": skill_zip + ".sha256", "$FLAT_ZIP": flat_zip, "$FLAT_SHA256": flat_zip + ".sha256",
+             "$INSTRUCTIONS_SIZE": "aiqt-instructions.md"}
+
+    def shown(match):
+        token = match.group(0)
+        if token not in files:
+            return token
+        try:
+            entry = os.lstat(folder / files[token])
+        except OSError:
+            entry = None
+        if entry is None or not stat.S_ISREG(entry.st_mode):
+            raise RefusedPage("the page token {} names {}/{}, which is not a file in the tree".format(
+                token, DOWNLOADS, files[token]))
+        if token == "$SKILL_HASH":
+            try:
+                return hashlib.sha256((folder / files[token]).read_bytes()).hexdigest()
+            except OSError as exc:
+                raise RefusedPage("cannot read {}/{} ({})".format(DOWNLOADS, files[token], exc)) from exc
+        if token.endswith("_SHA256"):
+            path = folder / files[token]
+            try:
+                problem = _checksum_problem(path.read_bytes(), path.with_suffix(""))
+            except OSError as exc:
+                raise RefusedPage("cannot compare {}/{} with its zip ({})".format(
+                    DOWNLOADS, files[token], exc)) from exc
+            if problem:
+                raise RefusedPage("{}/{} {}".format(DOWNLOADS, files[token], problem))
+        return "{} KB".format(round(entry.st_size / 1000)) if token.endswith("_SIZE") else files[token]
+
+    return PAGE_TOKEN_RE.sub(shown, value)
 
 
 # The Claude Code hook count the pages state: the [[hook]] entries of the hooks manifest whose platform is
@@ -696,8 +796,8 @@ def enforcement_counts(root=ROOT):
 # The Skill version the pages state: the meta `version` of the skill source, the value tools/gen_skill.py packs
 # the skill zip and its manifest from (RELEASING.md, the skill bump checklist, spot a: "the authoritative source
 # the assertion and both generators read"). It renders wherever the $SKILL_VERSION token appears, so a skill
-# version bump drifts the pages that state it instead of leaving a typed number behind. The self-test rows under
-# "skill-version/" hold the rendered page to this source.
+# version bump drifts the pages that state it instead of leaving a typed number behind. No page carries the
+# token today; the self-test rows under "skill-version/" hold the token to this source.
 SKILL_SOURCE = ".aiqt/core/skill/skill-source.md"
 _SKILL_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
@@ -970,10 +1070,9 @@ def _version_and_status(root=None):
 # The unified-version site text (packaging change 6, check N4): from the first unified pack release on, the skill,
 # the plugins and the pack carry one version (the maintainer's unified-version ruling, with its ruled wording), so the aiqt.ai data
 # files must no longer describe two independent versions. On a release VERSION at or above VERSION_TEXT_FIRST:
-#   - the install-details data file must carry the ruled sentence with both numbers equal to VERSION in a string
-#     value (a TOML comment does not count, and TOML escapes are decoded first), and the retired phrase must be gone
-#     from it;
-#   - on each of the three pages (install-details, teams, future), every sentence of the ruled form must name
+#   - the 1 versioned skill zip in the downloads folder, whose name the install page renders ($SKILL_ZIP), must
+#     carry VERSION, and the install data file must not hold the retired phrase;
+#   - on each of the three pages (install, teams, future), every sentence of the ruled form must name
 #     VERSION twice, so the ruled sentence itself passes on every one of them;
 #   - on each of the three pages, every other Skill version mention is refused when it names a version at or below
 #     VERSION: "chat Skill (1.0.6)", "chat Skill (v1.0.6)", "chat Skill, version 1.0.6,", "chat Skill&nbsp;(1.0.6)",
@@ -982,13 +1081,12 @@ def _version_and_status(root=None):
 #     Skill (2.0) is planned." at VERSION 1.1.1), and so do "the 1.2.0 design" and "Every Skill is
 #     version-controlled", which tie no number to the Skill.
 # The refusals judge both the raw text (a stale form in a TOML comment is refused too) and the decoded string values
-# (an escaped spelling cannot get past them); only the presence rule is limited to the values. Like every alignment
+# (an escaped spelling cannot get past them). Like every alignment
 # rule it is a release-time rule: a development VERSION (X.Y.Z-dev, main between cuts) and a release below the first
 # are not judged. Read from ROOT, like the page data and the control strip; build() runs it for the declared pages
 # only, so a refusal is exit 2 in both modes.
 VERSION_TEXT_FIRST = "1.1.1"
-VERSION_TEXT_SENTENCE = "The Skill is version {0}, matching AIQT pack release {0}."
-VERSION_TEXT_SENTENCE_FILE = "install-details.toml"
+VERSION_TEXT_INSTALL_FILE = "install.toml"
 VERSION_TEXT_RETIRED_PHRASE = "carries its own version"
 VERSION_TEXT_PLAIN_FILES = ("teams.toml", "future.toml")
 _VERSION_TEXT_NUMBER = r"[0-9]+(?:\.[0-9]+)+"
@@ -1026,11 +1124,8 @@ def _version_text_values(node):
 
 def version_text_state(root=None):
     """(armed, VERSION) for the tree at root (the repository when None): armed is True when VERSION is a release
-    at or above VERSION_TEXT_FIRST, the state in which version_text_problems judges the site text and the install
-    details page carries the ruled sentence the cut writes (RELEASING.md step 1) instead of the $SKILL_VERSION
-    token. A development tree reopened after such a cut still carries that sentence but is not judged; the
-    self-test's Skill version rows read it through skill_rows_state. RefusedPage (cannot evaluate) when VERSION
-    cannot be read or is neither X.Y.Z nor X.Y.Z-dev."""
+    at or above VERSION_TEXT_FIRST, the state in which version_text_problems judges the site text. RefusedPage
+    (cannot evaluate) when VERSION cannot be read or is neither X.Y.Z nor X.Y.Z-dev."""
     root = ROOT if root is None else Path(root)
     try:
         with open(root / "VERSION", encoding="utf-8") as handle:
@@ -1041,35 +1136,6 @@ def version_text_state(root=None):
     if tree is None:
         raise RefusedPage("site version text: VERSION {!r} is neither X.Y.Z nor X.Y.Z{}".format(version, DEV_SUFFIX))
     return (not tree[1] and tree[0] >= _parse(VERSION_TEXT_FIRST)), version
-
-
-def skill_rows_state(root=None):
-    """(armed, version) for the self-test's Skill version rows (_skill_version_rows): which Skill sentence the
-    install details data carries in the tree at root (the repository when None), and for which version. On a
-    release VERSION it is version_text_state's: armed at or above VERSION_TEXT_FIRST, for VERSION. On a development
-    VERSION (X.Y.Z-dev) it follows the latest [[release]] of changelog.toml (the last entry of the array, as the
-    control strip reads it), whose cut wrote the sentence (RELEASING.md step 1) and which step 8's reopen leaves
-    in place: armed when that release is at or above VERSION_TEXT_FIRST, for that release, so a tree reopened
-    after the 1.1.1 cut expects the ruled sentence for the release it was cut at, not the $SKILL_VERSION token.
-    RefusedPage (cannot evaluate) when version_text_state refuses, or on a development VERSION when changelog.toml
-    cannot be read or parsed or its latest release has no bare X.Y.Z version."""
-    armed, version = version_text_state(root)
-    if not parse_tree_version(version)[1]:
-        return armed, version
-    root = ROOT if root is None else Path(root)
-    try:
-        with open(root / "changelog.toml", "rb") as handle:
-            log = tomllib.loads(handle.read().decode("utf-8"))
-    except (OSError, UnicodeError, RecursionError, MemoryError, ValueError) as exc:
-        raise RefusedPage("Skill version rows: cannot read changelog.toml ({}: {})".format(
-            type(exc).__name__, exc)) from exc
-    releases = log.get("release")
-    latest = releases[-1] if isinstance(releases, list) and releases else None
-    last = latest.get("version") if isinstance(latest, dict) else None
-    if not isinstance(last, str) or _parse(last) is None:
-        raise RefusedPage("Skill version rows: the latest [[release]] of changelog.toml has no bare X.Y.Z version "
-                          "beside development VERSION {}".format(version))
-    return _parse(last) >= _parse(VERSION_TEXT_FIRST), last
 
 
 def version_text_problems(root=None, src="site/draft-src"):
@@ -1083,7 +1149,7 @@ def version_text_problems(root=None, src="site/draft-src"):
         return []
     tree = parse_tree_version(version)
     texts = {}
-    for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
+    for name in (VERSION_TEXT_INSTALL_FILE,) + VERSION_TEXT_PLAIN_FILES:
         try:
             with open(root / src / name, encoding="utf-8") as handle:
                 raw = handle.read()
@@ -1100,12 +1166,11 @@ def version_text_problems(root=None, src="site/draft-src"):
             raw, values = raw.replace("$SKILL_VERSION", live), values.replace("$SKILL_VERSION", live)
         texts[name] = (raw, values)
     problems = []
-    ruled = VERSION_TEXT_SENTENCE.format(version)
-    details_raw, details_values = texts[VERSION_TEXT_SENTENCE_FILE]
-    details_where = "{}/{}".format(src, VERSION_TEXT_SENTENCE_FILE)
-    if ruled not in details_values:
-        problems.append("{}: lacks the ruled sentence {!r} in a string value".format(details_where, ruled))
-    for name in (VERSION_TEXT_SENTENCE_FILE,) + VERSION_TEXT_PLAIN_FILES:
+    standing = skill_zip_versions(root)
+    if standing != [version]:
+        problems.append("{}/: the versioned skill zip must carry VERSION {}, found {}".format(
+            DOWNLOADS, version, ", ".join(standing) or "none"))
+    for name in (VERSION_TEXT_INSTALL_FILE,) + VERSION_TEXT_PLAIN_FILES:
         where = "{}/{}".format(src, name)
         found = {}
         for kind, text in zip(("raw", "values"), texts[name]):
@@ -1120,47 +1185,24 @@ def version_text_problems(root=None, src="site/draft-src"):
         # A mention in a plain string value is in the raw text too: the decoded values add only what the raw text
         # does not already name (an escaped spelling).
         problems.extend(found["raw"] + [problem for problem in found["values"] if problem not in found["raw"]])
-    if any(VERSION_TEXT_RETIRED_PHRASE.lower() in text.lower() for text in (details_raw, details_values)):
-        problems.append("{}: still says the Skill {!r}".format(details_where, VERSION_TEXT_RETIRED_PHRASE))
+    if any(VERSION_TEXT_RETIRED_PHRASE in text.lower() for text in texts[VERSION_TEXT_INSTALL_FILE]):
+        problems.append("{}/{}: still says the Skill {!r}".format(
+            src, VERSION_TEXT_INSTALL_FILE, VERSION_TEXT_RETIRED_PHRASE))
     return problems
 
 
-_SKILL_VERSION_TOKEN_RE = r"The Skill carries its own version, ([^,<]+),"
-
-
-def _skill_version_rows(armed, version, source_version, page, data, rebuilt, changed, declared):
-    """The self-test's Skill version rows as (name, ok, detail), following the sentence the tree's state carries
-    (armed and version as skill_rows_state gives them). Before the 1.1.1 pack release (armed False) the install
-    details page renders the source's version through the $SKILL_VERSION token: the page names source_version,
-    the data carries the token and no typed number, a tree whose source names 9.8.7 rebuilds that page, and only
-    that page, with 9.8.7. From 1.1.1 on (armed True) the
-    cut has replaced that sentence with VERSION_TEXT_SENTENCE for VERSION (RELEASING.md step 1, required by
-    version_text_problems): the page and the data each carry it once and no longer say the retired phrase, and a
-    tree whose source names another version changes no page, while the details page still declares the source
-    (declared), which only widens what triggers its regeneration. page is the rendered details page, data its raw
-    data file, rebuilt the page built from the moved source, changed the pages that build changed."""
-    details = {"site/install/details/index.html"}
-    if not armed:
-        rendered = re.findall(_SKILL_VERSION_TOKEN_RE, page)
-        return [
-            ("skill-version/rendered-matches-source", rendered == [source_version], (rendered, source_version)),
-            ("skill-version/data-carries-token",
-             "carries its own version, $SKILL_VERSION," in data
-             and "carries its own version, {},".format(source_version) not in data, ""),
-            ("skill-version/pages-found", changed == declared == details, (sorted(changed), sorted(declared))),
-            ("skill-version/rebuilt-page-states-source", re.findall(_SKILL_VERSION_TOKEN_RE, rebuilt) == ["9.8.7"],
-             ""),
-        ]
-    ruled = VERSION_TEXT_SENTENCE.format(version)
-    retired = VERSION_TEXT_RETIRED_PHRASE.lower()
+def _skill_version_rows(page, data, standing, changed, declared):
+    """The self-test's Skill version rows as (name, ok, detail). The install page states the skill version only in
+    the names of the release files, which it takes from the downloads folder: the page names files of the 1 version
+    that stands there (standing, as skill_zip_versions gives it) and no other, its data file types no such name,
+    and no page follows the skill source (changed, the pages a build from a moved source changes, and declared,
+    the pages that declare the source, are both empty). page is the rendered install page, data its raw data
+    file."""
+    named = {re.search(r"[0-9]+\.[0-9]+\.[0-9]+", name).group(0) for name in _RELEASE_FILE_RE.findall(page)}
     return [
-        ("skill-version/rendered-states-ruled-sentence", page.count(ruled) == 1 and retired not in page.lower(),
-         (page.count(ruled), ruled)),
-        ("skill-version/data-carries-ruled-sentence", data.count(ruled) == 1 and retired not in data.lower(),
-         (data.count(ruled), ruled)),
-        ("skill-version/pages-found-after-cut", changed == set() and declared == details,
-         (sorted(changed), sorted(declared))),
-        ("skill-version/rebuilt-page-keeps-ruled-sentence", rebuilt.count(ruled) == 1, ""),
+        ("skill-version/page-names-standing-zip", len(standing) == 1 and named == set(standing), (named, standing)),
+        ("skill-version/data-types-no-file-name", _RELEASE_FILE_RE.search(data) is None, ""),
+        ("skill-version/no-page-follows-source", changed == declared == set(), (sorted(changed), sorted(declared))),
     ]
 
 
@@ -1406,14 +1448,29 @@ def _c_section(site, doc, where):
 
 
 def _c_entry(site, doc, where):
+    """A disclosure entry. The optional `items` render as a bulleted list right after the claim. `evidence` is an
+    array of {text, href}: the link holds only the key words of a text, and a semicolon parts one link from
+    the next."""
     spec = _need(doc, where, ("component", "lbl", "id", "heading", "claim", "limitation", "evidence"),
-                 ("rail",))
+                 ("rail", "items"))
+    listing = ""
+    if "items" in spec:
+        items = spec["items"]
+        if not isinstance(items, list) or not items or not all(isinstance(item, str) and item.strip()
+                                                               for item in items):
+            raise RefusedPage("{}: items must be a non-empty array of non-empty strings".format(where))
+        listing = "<ul>{}</ul>\n".format("".join("<li>{}</li>".format(_inline(site, item)) for item in items))
+    links = []
+    for position, item in enumerate(_items(spec, where, "evidence", ("text", "href")), 1):
+        item_where = "{}.evidence[{}]".format(where, position)
+        before, words, after = evidence_words(_text(item, item_where, "text"))
+        links.append(_t(before) + _any_link(site, item["href"], _t(words), item_where) + _t(after))
     return ('<p class="lbl sec">{}</p>\n<h2 id="{}">{}</h2>\n'
-            '<p><strong>Claim:</strong> {}</p>\n<p><strong>Limitation:</strong> {}</p>\n'
+            '<p><strong>Claim:</strong> {}</p>\n{}<p><strong>Limitation:</strong> {}</p>\n'
             '<p><strong>Evidence:</strong> {}</p>').format(
                 _t(_text(spec, where, "lbl")), _checked_id(spec, where), _inline(site, _text(spec, where, "heading")),
-                _inline(site, _text(spec, where, "claim")), _inline(site, _text(spec, where, "limitation")),
-                _inline(site, _text(spec, where, "evidence")))
+                _inline(site, _text(spec, where, "claim")), listing,
+                _inline(site, _text(spec, where, "limitation")), EVIDENCE_SEPARATOR.join(links))
 
 
 def _c_prose(site, doc, where):
@@ -2087,6 +2144,141 @@ def _c_conditions(site, doc, where):
     return _conditions_html(site, spec, where, site.get("tree", ROOT))
 
 
+# The install page's parts. A part marked `release = true` shows only when the page's own `release` key, its one
+# switch, is true, and a part marked `release = false` only when it is not (_shown). _body_html hands the page's value
+# to the components as site["release"].
+USE_NAMES = ("Skill zip", "Skill", "Flat zip", "Plugin")
+KEEPON_LIMIT = 1500
+KEEPON_MARK = "{use}"
+
+
+def _tables(value, where, required, optional=()):
+    """[(where, table)] for a non-empty array of tables, each held to its keys by _need."""
+    if not isinstance(value, list) or not value or not all(isinstance(item, dict) for item in value):
+        raise RefusedPage("{} must be a non-empty array of tables".format(where))
+    named = [("{}[{}]".format(where, position), item) for position, item in enumerate(value, 1)]
+    return [(item_where, _need(item, item_where, required, optional)) for item_where, item in named]
+
+
+def _shown(site, spec, where):
+    """True for a part with no `release` mark, and for one whose mark is the value of the page's switch."""
+    return "release" not in spec or _flag(spec, where, "release") is (site.get("release") is True)
+
+
+def _copy_box(site, box_id, text, label, classes, attrs="", pre_attrs=""):
+    """A box with its own Copy button. The id is on the code element and the button stands beside it, so the text
+    copy.js copies is the box's text alone. File tokens in the text are rendered, then it is escaped."""
+    return ('<pre class="{}"{}><code id="{}"{}>{}</code><button class="copy" type="button" data-copy="{}" '
+            'aria-label="{}" hidden>Copy</button></pre>').format(
+                classes, pre_attrs, box_id, attrs, _t(_file_tokens(site, text)), box_id, _attr(label))
+
+
+def _skill_zip_href(site, where):
+    """The address of the standing skill zip, held to the site's kept live paths."""
+    return _internal_href(site, _file_tokens(site, "/downloads/$SKILL_ZIP"), where)
+
+
+def _c_cards(site, doc, where):
+    """Cards side by side, each with a heading, a line of text and either command lines, each in its own copy box,
+    or 1 button that downloads the skill zip and states its measured size."""
+    spec = _need(doc, where, ("component", "items"))
+    cards = []
+    for at, item in _tables(spec["items"], where + ".items", ("id", "heading", "html"), ("lines", "button")):
+        if ("lines" in item) == ("button" in item):
+            raise RefusedPage("{}: a card holds either lines or a button".format(at))
+        parts = ['<li id="{}"><h2>{}</h2>'.format(_checked_id(item, at), _t(_text(item, at, "heading"))),
+                 "<p>{}</p>".format(_inline(site, _text(item, at, "html")))]
+        if "button" in item:
+            parts.append('<a class="btn inline" href="{}">{} (zip, {})</a>'.format(
+                _attr(_skill_zip_href(site, at)), _t(_text(item, at, "button")), _file_tokens(site, "$SKILL_SIZE")))
+        for line_at, line in (_tables(item["lines"], at + ".lines", ("id", "text", "copy"), ("lead", "release"))
+                              if "lines" in item else ()):
+            box = _copy_box(site, _checked_id(line, line_at), _text(line, line_at, "text"),
+                            _text(line, line_at, "copy"), "oneline")
+            if "lead" in line:
+                box = '<p class="opt">{}</p>\n{}'.format(_t(_text(line, line_at, "lead")), box)
+            if _shown(site, line, line_at):
+                parts.append(box)
+        cards.append("\n".join(parts) + "</li>")
+    return '<ul class="boxes choices measure-full">\n{}\n</ul>'.format("\n".join(cards))
+
+
+def _c_assistants(site, doc, where):
+    """The table of assistants, in named groups. Each row is [assistant, a line under its name or "", use, help link
+    text, help address]. The use is one of USE_NAMES and gives its own link: the skill zip, the plugin card
+    (#plugin) or, for the flat zip, the fold that names it (#flat-zip) when the switch is on. While it is off, the
+    flat zip links to the skill zip too, whose files stand at its top."""
+    spec = _need(doc, where, ("component", "id", "heading", "caption", "head", "groups"))
+    skill = _skill_zip_href(site, where)
+    uses = dict(zip(USE_NAMES, (skill, skill, "#flat-zip" if site.get("release") is True else skill, "#plugin")))
+    head = spec["head"]
+    if not isinstance(head, list) or len(head) != 3 or not all(isinstance(cell, str) and cell for cell in head):
+        raise RefusedPage("{}: head must be an array of 3 non-empty strings".format(where))
+    bodies = []
+    for at, group in _tables(spec["groups"], where + ".groups", ("title", "rows")):
+        rows = ['<tr><th colspan="3" scope="rowgroup">{}</th></tr>'.format(_t(_text(group, at, "title")))]
+        if not isinstance(group["rows"], list) or not group["rows"]:
+            raise RefusedPage("{}: rows must be a non-empty array".format(at))
+        for number, row in enumerate(group["rows"], 1):
+            if not isinstance(row, list) or len(row) != 5 or not all(isinstance(cell, str) for cell in row) \
+                    or not all(row[:1] + row[2:]):
+                raise RefusedPage("{}: row {} must be 5 strings, only the second of them empty".format(at, number))
+            name, sub, use, label, address = row
+            if use not in uses:
+                raise RefusedPage("{}: row {}: use must be one of {}".format(at, number, ", ".join(USE_NAMES)))
+            if not _https(address).startswith(_HTTPS):
+                raise RefusedPage("{}: row {}: the help address must be an https URL".format(at, number))
+            rows.append('<tr><td>{}{}</td><td><a href="{}">{}</a></td><td>{}</td></tr>'.format(
+                _t(name), '<span class="sub">{}</span>'.format(_t(sub)) if sub else "",
+                _attr(uses[use]), _t(use), _external(address, _t(label))))
+        bodies.append("<tbody>\n{}\n</tbody>".format("\n".join(rows)))
+    return ('<h2 id="{}">{}</h2>\n<div class="tablewrap" tabindex="0"><table class="where"><caption class="vh">{}'
+            '</caption>\n<thead><tr>{}</tr></thead>\n{}\n</table></div>').format(
+                _checked_id(spec, where), _t(_text(spec, where, "heading")), _t(_text(spec, where, "caption")),
+                "".join('<th scope="col">{}</th>'.format(_t(cell)) for cell in head), "\n".join(bodies))
+
+
+def _c_keepon(site, doc, where):
+    """The standing-instruction blocks, 1 card each. All come from the 1 `text`, which holds KEEPON_MARK once; each
+    item gives the sentence that stands there. A block longer than KEEPON_LIMIT characters is refused."""
+    spec = _need(doc, where, ("component", "id", "heading", "html", "text", "items"))
+    text = _text(spec, where, "text")
+    if text.count(KEEPON_MARK) != 1 or text != text.strip():
+        raise RefusedPage("{}: text must hold {} once and neither start nor end with space".format(where, KEEPON_MARK))
+    cards = []
+    for at, item in _tables(spec["items"], where + ".items", ("id", "heading", "html", "use", "box", "copy")):
+        block = text.replace(KEEPON_MARK, _text(item, at, "use"))
+        if len(block) > KEEPON_LIMIT:
+            raise RefusedPage("{}: the block is {} characters long, more than {}".format(
+                at, len(block), KEEPON_LIMIT))
+        cards.append("<li><h2 class=\"h3\">{}</h2>\n<p>{}</p>\n{}</li>".format(
+            _t(_text(item, at, "heading")), _inline(site, _text(item, at, "html")),
+            _copy_box(site, _checked_id(item, at), block, _text(item, at, "copy"), "asktext",
+                      ' tabindex="0" role="group" aria-label="{}"'.format(_attr(_text(item, at, "box"))))))
+    return '<h2 id="{}">{}</h2>\n<p>{}</p>\n<ul class="boxes choices measure-full">\n{}\n</ul>'.format(
+        _checked_id(spec, where), _t(_text(spec, where, "heading")), _inline(site, _text(spec, where, "html")),
+        "\n".join(cards))
+
+
+def _c_fold(site, doc, where):
+    """A folded part: its summary line, its text, optionally 1 copy box (`id`, `box` and `copy`, all or none) and
+    optionally a text after it (`after`). Empty when its `release` mark hides it (_shown)."""
+    spec = _need(doc, where, ("component", "summary", "html"), ("id", "box", "copy", "after", "release"))
+    boxed = [key for key in ("id", "box", "copy") if key in spec]
+    if len(boxed) not in (0, 3):
+        raise RefusedPage("{}: id, box and copy go together".format(where))
+    summary, text = _text(spec, where, "summary"), _text(spec, where, "html")
+    if not _shown(site, spec, where):
+        return ""
+    parts = ["<details><summary>{}</summary>".format(_inline(site, summary)), _inline(site, text)]
+    if boxed:
+        parts.append(_copy_box(site, _checked_id(spec, where), _text(spec, where, "box"), _text(spec, where, "copy"),
+                               "hascopy prompt-block", pre_attrs=' tabindex="0"'))
+    if "after" in spec:
+        parts.append(_inline(site, _text(spec, where, "after")))
+    return "\n".join(parts) + "</details>"
+
+
 def _checked_id(spec, where):
     value = spec.get("id")
     if not isinstance(value, str) or ID_RE.fullmatch(value) is None:
@@ -2102,8 +2294,11 @@ COMPONENTS = {
     "scope": _c_scope, "next": _c_next, "lead": _c_lead, "label": _c_label, "section": _c_section,
     "entry": _c_entry, "prose": _c_prose, "mappings": _c_mappings, "list": _c_list, "figure": _c_figure,
     "srcview": _c_srcview, "pullquote": _c_pullquote, "record": _c_record, "subhead": _c_subhead,
-    "steps": _c_steps, "quote": _c_quote, "conditions": _c_conditions,
+    "steps": _c_steps, "quote": _c_quote, "conditions": _c_conditions, "cards": _c_cards,
+    "assistants": _c_assistants, "keepon": _c_keepon, "fold": _c_fold,
 }
+# Components that need the site's own stylesheet (SITE_STYLE) beside the baseline.
+STYLED = frozenset(("cards", "assistants", "keepon"))
 # Components whose rail key lists the section on the page's rail (specification section 7.6).
 RAIL_BEARING = ("clause", "section", "entry")
 
@@ -2115,7 +2310,8 @@ def _page_from_doc(doc, where):
     """A validated page model from one parsed data file."""
     if not isinstance(doc, dict):
         raise RefusedPage("{}: the page must be a TOML table".format(where))
-    spec = _need(doc, where, ("path", "title", "kind", "body"), ("label", "heading", "meta", "description"))
+    spec = _need(doc, where, ("path", "title", "kind", "body"),
+                 ("label", "heading", "meta", "description", "release"))
     rel = _text(spec, where, "path")
     if REL_RE.fullmatch(rel) is None:
         raise RefusedPage("{}: {!r} is not a safe page path".format(where, rel))
@@ -2129,7 +2325,8 @@ def _page_from_doc(doc, where):
     if kind not in KINDS:
         raise RefusedPage("{}: kind must be one of {}".format(where, ", ".join(KINDS)))
     if kind == "document":
-        _text(spec, where, "label")
+        if "label" in spec:
+            _text(spec, where, "label")
         _text(spec, where, "heading")
     elif "label" in spec or "heading" in spec or "meta" in spec:
         raise RefusedPage("{}: label, heading and meta belong to a document page".format(where))
@@ -2162,7 +2359,7 @@ def _page_from_doc(doc, where):
                           "component".format(where))
     return {"rel": rel, "title": title, "kind": kind, "label": spec.get("label"),
             "heading": spec.get("heading"), "meta": meta, "description": description, "body": body, "rail": rail,
-            "where": where}
+            "release": _flag(spec, where, "release"), "where": where}
 
 
 def _load_pages(src, label=None):
@@ -2215,7 +2412,8 @@ def _page_scripts(page):
     selector, rail.js only where the rail lists in-page sections (specification sections 7.6 and 8)."""
     names = {component["component"] for component in page["body"]}
     scripts = []
-    if "code" in names or "srcview" in names:
+    if names & {"code", "srcview", "cards", "keepon"} \
+            or any(component["component"] == "fold" and "box" in component for component in page["body"]):
         scripts.append("copy.js")
     if "picker" in names:
         scripts.append("select.js")
@@ -2236,21 +2434,22 @@ def _rail_html(site, page):
 
 def _body_html(site, page):
     where = page["where"]
+    site = dict(site, release=page.get("release", False))
     rendered = []
     for position, component in enumerate(page["body"], 1):
         comp_where = "{}.body[{}]".format(where, position)
         rendered.append((component["component"], COMPONENTS[component["component"]](site, component, comp_where)))
     if page["kind"] == "landing":
         return '<div class="wrap">{}</div>'.format("\n".join(html for _name, html in rendered))
-    parts = ['<p class="lbl first">{}</p>'.format(_t(page["label"])),
-             "<h1>{}</h1>".format(_inline(site, page["heading"])), _rail_html(site, page)]
+    parts = ['<p class="lbl first">{}</p>'.format(_t(page["label"]))] if page["label"] else []
+    parts += ["<h1>{}</h1>".format(_inline(site, page["heading"])), _rail_html(site, page)]
     if page["meta"]:
         parts.append('<p class="meta">{}</p>'.format(_inline(site, page["meta"])))
     tail = []
     for name, html in rendered:
         if name == "about":
             tail.append(html)
-        else:
+        elif html:
             parts.append(html)
     doc = '<div class="doc">{}\n</div>'.format("\n".join(parts))
     return '<div class="wrap">{}</div>'.format("\n".join([doc] + tail))
@@ -2603,6 +2802,8 @@ def render_page(site, pages, page):
     head.append('<script data-cfasync="false" src="{}"></script>'.format(scheme_src))
     for sheet in ("fonts.css", "palettes.css", "baseline.css"):
         head.append('<link rel="stylesheet" href="{}">'.format(_asset(site, sheet)))
+    if components & STYLED:
+        head.append('<link rel="stylesheet" href="{}">'.format(_internal_href(site, SITE_STYLE, page["where"])))
     scripts = [_asset(site, script) for script in _page_scripts(page)]
     for src in scripts:
         head.append('<script src="{}" defer></script>'.format(src))
@@ -3465,8 +3666,8 @@ _STATUS_LINES_UNREGISTERED = ("opf/README.md", "opf/spec/OPF-SPEC.md")
 # must occur there exactly once; its replacement). In order: a page that carries the rendered text loses a
 # source (under-declaration); a page that does not carry it gains one (over-declaration); a page entry names a
 # target the build does not produce; a footer page loses changelog.toml alone, and a page without the footer
-# gains changelog.toml alone, so each of the 2 footer sources is held in both directions; the install details
-# and home entries each lose HOOKS_SOURCE, and the mappings entry loses tools/gen_mappings.py
+# gains changelog.toml alone, so each of the 2 footer sources is held in both directions; the home
+# entry loses HOOKS_SOURCE, and the mappings entry loses tools/gen_mappings.py
 # (under-declaration); and a page whose data carries neither the $HOOK_COUNT token nor a mappings component
 # gains HOOKS_SOURCE, or tools/gen_mappings.py (over-declaration); and the standard entry loses
 # .aiqt/core/applies.toml (under-declaration) and a page whose data carries neither a quote nor a conditions
@@ -3492,7 +3693,6 @@ _REGISTER_FLIPS = (
                                '     "regenerate": "python3 tools/gen_draft_site.py"},'),
     (_FOOTER_ROW, 'site/draft-src/rules.toml", "VERSION", "changelog.toml"', 'site/draft-src/rules.toml", "VERSION"'),
     (_FOOTER_ROW, '"site/draft-src/license.toml")', '"site/draft-src/license.toml", "changelog.toml")'),
-    (_HOOKS_ROW, '".aiqt/core/hooks/manifest.toml", "VERSION"', '"VERSION"'),
     (_HOOKS_ROW, '"site/draft-src/home.toml", ".aiqt/core/hooks/manifest.toml")', '"site/draft-src/home.toml")'),
     (_MAPPINGS_ROW, '"tools/gen_mappings.py", ', ''),
     (_HOOKS_ROW, '"site/draft-src/license.toml")', '"site/draft-src/license.toml", ".aiqt/core/hooks/manifest.toml")'),
@@ -4691,6 +4891,307 @@ def _quote_self_test(expect, accepted):
             reason="fx: missing key(s) component")
 
 
+def _entry_self_test(expect, refused, rendered):
+    """The entry component's rows: its list, its evidence line and their refusals. _self_test_cases calls it with
+    its own helpers; it reads no page data, so it can also be called alone."""
+    head = 'component = "entry"\nlbl = "Entry 1"\nid = "d-1"\nheading = "H"\nclaim = "C"\nlimitation = "L"\n'
+    one = 'evidence = [{ text = "E", href = "install/" }]\n'
+    plain = rendered(head + one)
+    expect("component/entry", plain == (
+        '<p class="lbl sec">Entry 1</p>\n<h2 id="d-1">H</h2>\n<p><strong>Claim:</strong> C</p>\n'
+        '<p><strong>Limitation:</strong> L</p>\n<p><strong>Evidence:</strong> '
+        '<a href="/draft/install/">E</a></p>'), plain)
+    listed = rendered(head + 'items = ["A", "B <code>c</code>"]\n' + one)
+    expect("component/entry-items", '<p><strong>Claim:</strong> C</p>\n<ul><li>A</li><li>B <code>c</code></li></ul>'
+           '\n<p><strong>Limitation:</strong> L</p>' in listed, listed)
+    linked = rendered(head + 'evidence = [{ text = "The data & flow, by tier", href = "install/" }, '
+                      '{ text = "The log", href = "https://example.com/" }]\n')
+    expect("component/entry-evidence-links", linked.endswith(
+        '<p><strong>Evidence:</strong> The <a href="/draft/install/">data &amp; flow</a>, by tier; '
+        'The <a href="https://example.com/" target="_blank" rel="noopener noreferrer">log'
+        '<span class="vh"> (opens in a new tab)</span></a></p>'), linked)
+    for name, lines, want in (
+            ("refuse/entry-items-empty", "items = []\n" + one, "items must be a non-empty array"),
+            ("refuse/entry-items-blank", 'items = ["A", " "]\n' + one, "items must be a non-empty array"),
+            ("refuse/entry-items-not-array", 'items = "A"\n' + one, "items must be a non-empty array"),
+            ("refuse/entry-evidence-string", 'evidence = "E"\n', "evidence must be a non-empty array of tables"),
+            ("refuse/entry-evidence-empty-text", 'evidence = [{ text = "", href = "install/" }]\n',
+             "text must be a non-empty string"),
+            ("refuse/entry-evidence-bad-href", 'evidence = [{ text = "E", href = "/elsewhere" }]\n',
+             "is not a site-relative href")):
+        got = refused(name, rendered, head + lines)
+        expect(name, want in got, got)
+
+
+class _Boxes(HTMLParser):
+    """The Copy buttons and the id elements of a page: buttons as (data-copy, the ids of the elements the button
+    sits in), texts as {id: the element's text}, and links as every #fragment an anchor names."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.open, self.texts, self.buttons, self.links = [], {}, [], []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "button" and "data-copy" in attrs:
+            self.buttons.append((attrs["data-copy"], [box for _tag, box in self.open if box]))
+        if tag == "a" and (attrs.get("href") or "").startswith("#"):
+            self.links.append(attrs["href"][1:])
+        if attrs.get("id"):
+            self.texts[attrs["id"]] = ""
+        if tag not in ("meta", "link", "img", "br", "col", "path", "circle"):
+            self.open.append((tag, attrs.get("id")))
+
+    def handle_endtag(self, tag):
+        while self.open and self.open.pop()[0] != tag:
+            pass
+
+    def handle_data(self, data):
+        for _tag, box in self.open:
+            if box:
+                self.texts[box] += data
+
+
+def _boxes(html):
+    reader = _Boxes()
+    reader.feed(html)
+    reader.close()
+    return reader
+
+
+def _hash_self_test(expect, page):
+    """The rows that hold the hash on the install page to the skill zip, through run() with check in a copy of the
+    live root: in step it is exit 0, and drift (exit 1) once 1 byte of the zip or the hash on the page is another. page is the page model with the switch off; the other pages are empty in the copy."""
+    import contextlib
+    import io
+    target = "site/install/index.html"
+    with tempfile.TemporaryDirectory(prefix="gen-draft-site-hash-") as tmp:
+        _copy_link_inputs(tmp)
+
+        def checked(check=True):
+            outputs = dict.fromkeys(page_targets(), "")
+            outputs[target] = render_page(dict(SITES[0], tree=tmp), [page], page)
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+                code = run(tmp, check, outputs)
+            return code, [line for line in out.getvalue().splitlines() if line.startswith(("drift", "error", "stray"))]
+
+        drifted = (1, ["drift: " + target])
+        got = (checked(False), checked())
+        expect("hash/in-step", got == ((0, []), (0, [])), got)
+        made = Path(tmp) / target
+        archive = Path(tmp) / DOWNLOADS / skill_archive_name(skill_zip_versions(tmp)[0])
+        good, data = made.read_text(encoding="utf-8"), archive.read_bytes()
+        parts = good.split(hashlib.sha256(data).hexdigest())
+        got = []
+        for place in range(1, len(parts)):
+            value = hashlib.sha256(data).hexdigest()
+            made.write_text(value.join(parts[:place]) + "0" * 64 + value.join(parts[place:]), encoding="utf-8")
+            got.append(checked())
+        expect("hash/value-swapped", got == [drifted], got)
+        made.write_text(good, encoding="utf-8")
+        archive.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        got = checked()
+        expect("hash/file-swapped", got == drifted, got)
+
+
+def _install_self_test(expect, refused, accepted):
+    """Rows for the install page: its 4 components, its switch in both positions, and its made page. They build
+    their pages from the live data file and fixture downloads, so they hold whichever way the live switch stands."""
+    src = "site/draft-src/install.toml"
+    with open(ROOT / src, "rb") as handle:
+        doc = tomllib.loads(handle.read().decode("utf-8"))
+    version = "9.8.7"
+    skill, flat = "aiqt-skill-9.8.7.zip", "aiqt-skill-flat-9.8.7.zip"
+    kept = tuple("/downloads/" + name for name in (skill, flat, skill + ".sha256", flat + ".sha256"))
+    site = dict(SITES[0], kept=KEPT_LIVE_PATHS + kept)
+
+    def fixture(name):
+        return b"x" * (2600 if name == skill else 16400)
+
+    def checksum(name):
+        return "{}  {}\n".format(hashlib.sha256(fixture(name)).hexdigest(), name).encode("ascii")
+
+    def with_files(names, callable_, contents=(), links=()):
+        with tempfile.TemporaryDirectory(prefix="gen-draft-site-install-") as tmp:
+            os.makedirs(Path(tmp) / DOWNLOADS)
+            for name in names:
+                data = checksum(name[:-7]) if name.endswith(".sha256") else fixture(name)
+                (Path(tmp) / DOWNLOADS / name).write_bytes(dict(contents).get(name, data))
+            for name in links:  # a link of that name to a regular file beside the downloads folder
+                (Path(tmp) / name).write_bytes(fixture(name))
+                (Path(tmp) / DOWNLOADS / name).symlink_to(Path(tmp) / name)
+            return callable_(dict(site, tree=tmp))
+
+    def page(names, release, contents=(), links=()):
+        model = _page_from_doc(dict(doc, release=release), src)
+        return with_files(names, lambda here: render_page(here, [model], model), contents, links)
+
+    def part(component, release=False, names=(skill, flat, skill + ".sha256", "aiqt-instructions.md")):
+        return with_files(names, lambda here: COMPONENTS[component["component"]](
+            dict(here, release=release), component, "fx"))
+
+    before = (skill, "aiqt-instructions.md")
+    after = (skill, flat, skill + ".sha256", flat + ".sha256", "aiqt-instructions.md")
+    off = accepted("install/switch-off", page, before, False)
+    on = accepted("install/switch-on", page, after, True)
+    marks = ("aiqt-hooks@", "Optional: Install the Enforcement plugin.", flat, ".sha256", 'id="flat-zip"',
+             'id="check"', 'href="#flat-zip"', "This checks <code>{}</code>.".format(skill),
+             'save <a href="/downloads/{0}.sha256">{0}.sha256</a>'.format(flat))
+    digest = hashlib.sha256(b"x" * 2600).hexdigest()
+    expect("install/switch-off", bool(off) and [mark for mark in marks if mark in off] == []
+           and off.count('<a href="/downloads/{}">Flat zip</a>'.format(skill)) == 3, off[-4000:])
+    expect("install/switch-on", [mark for mark in marks if mark not in on] == []
+           and on.count('<a href="#flat-zip">Flat zip</a>') == 3
+           and "shasum -a 256 -c {}.sha256</code>".format(skill) in on
+           and digest not in on and "check-" not in on, on[-4000:])
+    if not off or not on:
+        return  # a refused page has failed its own row above, and the rows below read both pages
+    with open(ROOT / ".aiqt/core/python-floor.toml", "rb") as handle:
+        floor = tomllib.load(handle)["python-floor"]
+    need = "It needs Python {} or newer, as <code>python3</code>.".format(floor)
+    cards = [html[html.index(">Plugin</h"):html.index(">Skill</h")] for html in (off, on)]
+    expect("install/plugin-card-names-the-python-floor", [card.count(need) for card in cards] == [1, 1], cards)
+    refused("install/switch-on-without-flat-zip-refused", page, (skill, skill + ".sha256", "aiqt-instructions.md"),
+            True, reason=flat + ", which is not a file in the tree")
+    refused("install/switch-on-without-checksum-refused", page, (skill, flat, "aiqt-instructions.md"), True,
+            reason=skill + ".sha256, which is not a file in the tree")
+    refused("install/switch-on-without-flat-checksum-refused", page,
+            (skill, flat, skill + ".sha256", "aiqt-instructions.md"), True,
+            reason=flat + ".sha256, which is not a file in the tree")
+    # Each checksum file is held to its zip: 1 line, its form, the name and the digest.
+    good, form = checksum(skill), "{}/{}.sha256 is not 1 line".format(DOWNLOADS, skill)
+    for name, target, content, reason in (
+            ("install/checksum-wrong-digest-refused", skill, b"0" * 64 + good[64:],
+             "{0}/{1}.sha256 does not hold the SHA-256 of {1}".format(DOWNLOADS, skill)),
+            ("install/checksum-another-name-refused", skill, good.replace(b"9.8.7", b"9.8.6"),
+             "{0}/{1}.sha256 names another file than {1}".format(DOWNLOADS, skill)),
+            ("install/checksum-two-lines-refused", skill, good * 2, form),
+            ("install/checksum-empty-refused", skill, b"", form),
+            ("install/checksum-without-line-end-refused", skill, good[:-1], form),
+            ("install/checksum-upper-case-refused", skill, good[:64].upper() + good[64:], form),
+            ("install/checksum-one-space-refused", skill, good.replace(b"  ", b" "), form),
+            ("install/flat-checksum-wrong-digest-refused", flat, b"0" * 64 + checksum(flat)[64:],
+             "{0}/{1}.sha256 does not hold the SHA-256 of {1}".format(DOWNLOADS, flat))):
+        refused(name, page, after, True, {target + ".sha256": content}, reason=reason)
+    refused("install/checksum-of-an-unreadable-zip-refused", with_files, (skill, flat + ".sha256"),
+            lambda here: _file_tokens(here, "$FLAT_SHA256"),
+            reason="cannot compare {}/{}.sha256 with its zip".format(DOWNLOADS, flat))
+    refused("install/switch-not-boolean-refused", _page_from_doc, dict(doc, release="yes"), src,
+            reason="release must be a boolean")
+    refused("install/no-zip-refused", page, ("aiqt-instructions.md",), False, reason="holds 0 versioned skill zips")
+    refused("install/two-zips-refused", page, before + ("aiqt-skill-9.8.6.zip",), False,
+            reason="holds 2 versioned skill zips")
+    refused("install/zip-link-refused", page, ("aiqt-instructions.md",), False, (), (skill,),
+            reason="holds 0 versioned skill zips")
+    refused("install/named-file-link-refused", page, (skill,), False, (), ("aiqt-instructions.md",),
+            reason="aiqt-instructions.md, which is not a file in the tree")
+    expect("install/size-measured", "Download the skill (zip, 3 KB)</a>" in off and "Full</a> (16 KB)" in off, "")
+    expect("install/file-names-looked-up", with_files(after, lambda here: (
+        skill_zip_versions(here["tree"]), _release_files(here["tree"]))) == ([version], sorted(after[:4])), "")
+
+    # The made page, in both positions: each button names a box it does not sit in, whose text is the command or
+    # block alone; each link within the page has its place; only this page's components load the site's own sheet.
+    for name, html in (("install/boxes-off", off), ("install/boxes-on", on)):
+        read = _boxes(html)
+        names = [box for box, _around in read.buttons]
+        expect(name, len(names) == len(set(names)) == (7 if html is on else 6)
+               and all(box in read.texts and box not in around and read.texts[box] == read.texts[box].strip() != ""
+                       and "Copy" not in read.texts[box] for box, around in read.buttons)
+               and set(read.links) <= set(read.texts), (read.buttons, read.links))
+    sheet = '<link rel="stylesheet" href="{}">'.format(SITE_STYLE)
+    plain = {"component": "prose", "html": "<p>P</p>"}
+    bare = _page_from_doc(dict(doc, body=[plain]), src)
+    expect("install/own-stylesheet-only-where-used", off.count(sheet) == 1 and off.index("baseline.css") < off.index(sheet)
+           and sheet not in render_page(SITES[0], [bare], bare) and _page_scripts(bare) == [], "")
+    boxed_fold = _page_from_doc(dict(doc, body=[{"component": "fold", "summary": "S", "html": "<p>P</p>", "id": "f",
+                                                 "box": "t", "copy": "C"}]), src)
+    expect("install/copy-script-for-a-fold-box", _page_scripts(boxed_fold) == ["copy.js"], _page_scripts(boxed_fold))
+    expect("install/no-label-line", '<p class="lbl first">' not in off and "<h1>Install AIQT</h1>" in off, "")
+
+    # The hash command, whole: the hash is of the fixture zip's bytes and the file is named as it stands there.
+    texts = _boxes(off).texts
+    expect("install/hash-command", off.count(digest) == 1 and texts.get("check-zip") ==
+           'echo "{}  {}" | shasum -a 256 -c'.format(digest, skill), texts.get("check-zip"))
+    _hash_self_test(expect, _page_from_doc(dict(doc, release=False), src))
+
+    # The two standing blocks come from one text, differ in one line and stay within the limit.
+    chat, code = texts["say-chat"].split("\n"), texts["say-code"].split("\n")
+    expect("install/blocks-differ-in-one-line", len(chat) == len(code) == 12
+           and [number for number, pair in enumerate(zip(chat, code)) if pair[0] != pair[1]] == [2], (chat, code))
+    item = {"id": "a", "heading": "H", "html": "T", "use": "U", "box": "B", "copy": "C"}
+    keepon = {"component": "keepon", "id": "k", "heading": "K", "html": "L", "text": "x {use}", "items": [item]}
+    expect("component/keepon", part(keepon) == (
+        '<h2 id="k">K</h2>\n<p>L</p>\n<ul class="boxes choices measure-full">\n<li><h2 class="h3">H</h2>\n<p>T</p>\n'
+        '<pre class="asktext"><code id="a" tabindex="0" role="group" aria-label="B">x U</code><button class="copy" '
+        'type="button" data-copy="a" aria-label="C" hidden>Copy</button></pre></li>\n</ul>'), part(keepon))
+    full = dict(item, use="U" * (KEEPON_LIMIT - 2))
+    expect("install/block-at-limit-passes", "U" * (KEEPON_LIMIT - 2) in accepted(
+        "install/block-at-limit-passes", part, dict(keepon, items=[full])), "")
+    refused("install/block-over-limit-refused", part, dict(keepon, items=[dict(full, use=full["use"] + "U")]),
+            reason="the block is 1501 characters long, more than 1500")
+    refused("install/block-without-mark-refused", part, dict(keepon, text="x"), reason="must hold {use} once")
+    refused("install/block-with-end-space-refused", part, dict(keepon, text="x {use} "),
+            reason="neither start nor end with space")
+
+    line = {"id": "l", "text": "/a <b>", "copy": "C"}
+    card = {"id": "c", "heading": "H", "html": "T"}
+    lines = {"component": "cards", "items": [dict(card, lines=[line, dict(line, id="m", lead="O", release=True)])]}
+    box = ('<pre class="oneline"><code id="{0}">/a &lt;b&gt;</code><button class="copy" type="button" '
+           'data-copy="{0}" aria-label="C" hidden>Copy</button></pre>')
+    start = '<ul class="boxes choices measure-full">\n<li id="c"><h2>H</h2>\n<p>T</p>\n'
+    expect("component/cards-lines", part(lines) == start + box.format("l") + "</li>\n</ul>"
+           and part(lines, True) == start + box.format("l") + '\n<p class="opt">O</p>\n' + box.format("m")
+           + "</li>\n</ul>", (part(lines), part(lines, True)))
+    button = {"component": "cards", "items": [dict(card, button="Get")]}
+    expect("component/cards-button", part(button) == start + '<a class="btn inline" href="/downloads/{}">Get (zip, '
+           '3 KB)</a></li>\n</ul>'.format(skill), part(button))
+    for name, bad in (("refuse/card-with-both", dict(card, button="Get", lines=[line])), ("refuse/card-with-neither", card)):
+        refused(name, part, {"component": "cards", "items": [bad]}, reason="either lines or a button")
+    refused("refuse/card-flag-not-boolean", part, {"component": "cards", "items": [dict(card, lines=[
+        dict(line, release=1)])]}, reason="release must be a boolean")
+
+    row = ["A", "s", "Skill", "A help", "https://example.com/a"]
+    table = {"component": "assistants", "id": "w", "heading": "W", "caption": "C", "head": ["1", "2", "3"],
+             "groups": [{"title": "G", "rows": [row, ["B", "", "Plugin", "B help", "https://example.com/b"]]}]}
+    expect("component/assistants", part(table) == (
+        '<h2 id="w">W</h2>\n<div class="tablewrap" tabindex="0"><table class="where"><caption class="vh">C</caption>\n'
+        '<thead><tr><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th></tr></thead>\n<tbody>\n'
+        '<tr><th colspan="3" scope="rowgroup">G</th></tr>\n<tr><td>A<span class="sub">s</span></td><td>'
+        '<a href="/downloads/{}">Skill</a></td><td>{}</td></tr>\n<tr><td>B</td><td><a href="#plugin">Plugin</a></td>'
+        '<td>{}</td></tr>\n</tbody>\n</table></div>').format(
+            skill, _external("https://example.com/a", "A help"), _external("https://example.com/b", "B help")), part(table))
+    for name, bad, reason in (
+            ("refuse/assistants-unknown-use", row[:2] + ["Zip"] + row[3:], "use must be one of"),
+            ("refuse/assistants-http-help", row[:4] + ["http://example.com/a"], "must be an https URL"),
+            ("refuse/assistants-short-row", row[:4], "must be 5 strings"),
+            ("refuse/assistants-empty-help-text", row[:3] + ["", row[4]], "must be 5 strings")):
+        refused(name, part, dict(table, groups=[{"title": "G", "rows": [bad]}]), reason=reason)
+    refused("refuse/assistants-short-head", part, dict(table, head=["1", "2"]),
+            reason="head must be an array of 3 non-empty strings")
+    refused("refuse/assistants-empty-group", part, dict(table, groups=[{"title": "G", "rows": []}]),
+            reason="rows must be a non-empty array")
+
+    fold = {"component": "fold", "summary": "S", "html": "<p>P</p>"}
+    boxed = dict(fold, id="f", box="t $SKILL_SHA256", copy="C", after="<p>Q</p>")
+    expect("component/fold", part(fold) == "<details><summary>S</summary>\n<p>P</p></details>" and part(boxed) == (
+        '<details><summary>S</summary>\n<p>P</p>\n<pre class="hascopy prompt-block" tabindex="0"><code id="f">t '
+        '{}.sha256</code><button class="copy" type="button" data-copy="f" aria-label="C" hidden>Copy</button></pre>'
+        '\n<p>Q</p></details>').format(skill), (part(fold), part(boxed)))
+    expect("component/fold-release-only", part(dict(fold, release=True)) == ""
+           and part(dict(fold, release=True), True) == part(fold), "")
+    expect("component/fold-off-only", part(dict(fold, release=False)) == part(fold)
+           and part(dict(fold, release=False), True) == "", "")
+    refused("refuse/fold-box-without-copy", part, dict(fold, id="f", box="t"), reason="id, box and copy go together")
+
+    # The pages whose data carries a file token are the pages that declare the downloads folder.
+    carrying = {"{}/{}".format(live["root"], model["rel"]) for live in SITES
+                for model in _load_pages(Path(live.get("fs_root", ROOT)) / live["src"], live["src"])
+                if FILE_TOKENS.intersection(PAGE_TOKEN_RE.findall("\n".join(_page_strings(model))))}
+    declaring = {entry["target"] for entry in GENSRC_OUTPUTS if DOWNLOADS + "/" in entry["sources"]}
+    expect("install/file-token-pages-declare-downloads", carrying == declaring == {"site/install/index.html"},
+           (carrying, declaring))
+
+
 def _self_test():
     """The self-test cases, with the fixture second site written to a temporary directory that lasts for
     the whole run."""
@@ -4728,6 +5229,7 @@ def _self_test_cases(fixture_root):
             return ""
 
     _quote_self_test(expect, accepted)
+    _install_self_test(expect, refused, accepted)
 
     # The declared build is the promoted one (base "/", pages at each live root); most fixtures below are
     # the same pages built in their staged form (staged_sites), so the staging rules keep their cases. The
@@ -5057,57 +5559,57 @@ def _self_test_cases(fixture_root):
            (dev_label, cut_label, control))
 
     # The unified-version site text (check N4, packaging change 6). Each fixture writes VERSION and the three data
-    # files under a temporary root; the good text carries the ruled sentence and keeps the roadmap's "1.2.0 design"
+    # files under a temporary root, with a skill zip of that version; the good text keeps the roadmap's "1.2.0 design"
     # and "development assistant (1.2.0)" mentions, so the targeted patterns are shown not to ban every version
     # number. Each negative fixture breaks exactly one rule at VERSION 1.1.1 (one also at 1.2.0), so each row is
     # held by its own pattern; a development VERSION and a release below 1.1.1 are not judged even with the
     # pre-cut text; a malformed VERSION or a missing data file cannot be evaluated; and build() refuses a page set
     # whose text the check refuses (the wiring row, with the check standing in).
-    good_details = ("html = '''Do not unzip it. The Skill is version {v}, matching AIQT pack release {v}.'''\n")
+    good_install = "html = '''One file to add.'''\n"
     good_teams = ("html = '''With the chat Skill, that record lives in the conversation. Repository-level records "
                   "are part of the 1.2.0 design, in development. The development assistant (1.2.0) is not "
                   "available yet.'''\n")
     good_future = "html = '''What you can use today is the AIQT chat assistant, which each person adds.'''\n"
-    stale_details = ("html = '''Do not unzip it. The Skill carries its own version, 1.0.6, which ships under AIQT "
-                     "pack release 1.0.5.'''\n")
+    stale_install = "html = '''The Skill carries its own version, the number in its file name.'''\n"
+    ruled = "note = '''The Skill is version {}, matching AIQT pack release {}.'''\n"
 
-    def text_problems(version_text, details=None, teams=good_teams, future=good_future, drop=None):
+    def text_problems(version_text, install=good_install, teams=good_teams, future=good_future, drop=None,
+                      zips=None):
         with tempfile.TemporaryDirectory(prefix="gen-draft-site-version-text-") as tmp:
             data = Path(tmp) / "site" / "draft-src"
             data.mkdir(parents=True)
             (Path(tmp) / "VERSION").write_text(version_text, encoding="utf-8")
-            v = version_text.strip()
-            files = {VERSION_TEXT_SENTENCE_FILE: good_details.format(v=v) if details is None else details,
-                     "teams.toml": teams, "future.toml": future}
-            for name, text in files.items():
+            (Path(tmp) / DOWNLOADS).mkdir()
+            for v in (version_text.strip(),) if zips is None else zips:
+                (Path(tmp) / DOWNLOADS / skill_archive_name(v)).write_bytes(b"x")
+            for name, text in {VERSION_TEXT_INSTALL_FILE: install, "teams.toml": teams, "future.toml": future}.items():
                 if name != drop:
                     (data / name).write_text(text, encoding="utf-8")
             return version_text_problems(tmp)
 
     for label, version_text, kwargs in (
             ("n4/dev-version-not-judged", "1.1.1-dev\n",
-             {"details": stale_details, "teams": "the chat Skill (1.0.6)\n",
-              "future": "(its chat Skill is version 1.0.6)\n"}),
+             {"install": stale_install, "teams": "the chat Skill (1.0.6)\n",
+              "future": "(its chat Skill is version 1.0.6)\n", "zips": ("1.0.6",)}),
             ("n4/release-below-first-not-judged", "1.0.5\n",
-             {"details": stale_details, "teams": "the chat Skill (1.0.6)\n"}),
-            ("n4/ruled-text-at-1.1.1-passes-with-roadmap-1.2.0", "1.1.1\n", {}),
-            ("n4/ruled-text-at-1.2.0-passes", "1.2.0\n", {})):
+             {"install": stale_install, "teams": "the chat Skill (1.0.6)\n", "zips": ("1.0.6",)}),
+            ("n4/zip-at-1.1.1-passes-with-roadmap-1.2.0", "1.1.1\n", {}),
+            ("n4/zip-at-1.2.0-passes", "1.2.0\n", {})):
         got = accepted(label, lambda: text_problems(version_text, **kwargs))
         expect(label, got == [], got)
     for label, version_text, kwargs, needle in (
-            ("n4/install-details-without-ruled-sentence-refused", "1.1.1\n",
-             {"details": "html = '''Do not unzip it.'''\n"}, "lacks the ruled sentence"),
-            ("n4/retired-phrase-beside-ruled-sentence-refused", "1.1.1\n",
-             {"details": good_details.format(v="1.1.1") + "# The Skill carries its own version.\n"},
-             "carries its own version"),
-            ("n4/second-sentence-naming-1.1.0-refused", "1.1.1\n",
-             {"details": good_details.format(v="1.1.1")
-              + "note = '''The Skill is version 1.1.0, matching AIQT pack release 1.1.1.'''\n"},
+            ("n4/zip-of-another-version-refused", "1.1.1\n", {"zips": ("1.0.6",)},
+             "must carry VERSION 1.1.1, found 1.0.6"),
+            ("n4/no-zip-refused", "1.1.1\n", {"zips": ()}, "must carry VERSION 1.1.1, found none"),
+            ("n4/old-zip-beside-new-refused", "1.1.1\n", {"zips": ("1.0.6", "1.1.1")},
+             "must carry VERSION 1.1.1, found 1.0.6, 1.1.1"),
+            ("n4/retired-phrase-refused", "1.1.1\n", {"install": stale_install}, "carries its own version"),
+            ("n4/retired-phrase-in-comment-refused", "1.1.1\n",
+             {"install": good_install + "# The Skill carries its own version.\n"}, "carries its own version"),
+            ("n4/second-sentence-naming-1.1.0-refused", "1.1.1\n", {"install": good_install + ruled.format("1.1.0", "1.1.1")},
              "must name VERSION 1.1.1 twice"),
             ("n4/sentence-naming-1.1.1-at-1.2.0-refused", "1.2.0\n",
-             {"details": good_details.format(v="1.2.0")
-              + "note = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"},
-             "must name VERSION 1.2.0 twice"),
+             {"install": good_install + ruled.format("1.1.1", "1.1.1")}, "must name VERSION 1.2.0 twice"),
             ("n4/teams-chat-skill-version-refused", "1.1.1\n",
              {"teams": good_teams + "note = '''the chat Skill (1.0.6) where the assistant accepts Skills'''\n"},
              "teams.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
@@ -5122,34 +5624,28 @@ def _self_test_cases(fixture_root):
              "future.toml: names a separate Skill version ('chat Skill (1.1.1)')")):
         got = accepted(label, lambda: text_problems(version_text, **kwargs))
         expect(label, len(got) == 1 and needle in got[0], got)
-    # The pre-cut install-details sentence itself breaks two rules at once: the ruled sentence is missing and the
-    # retired phrase is there.
-    got = accepted("n4/pre-cut-install-details-sentence-refused", text_problems, "1.1.1\n", stale_details)
-    expect("n4/pre-cut-install-details-sentence-refused",
-           len(got) == 2 and "lacks the ruled sentence" in got[0] and "carries its own version" in got[1], got)
     # A roadmap mention that ties a version ABOVE VERSION to the Skill passes, and the ruled
-    # sentence itself passes on every page where it belongs (install-details, teams and future), as do a Skill
+    # sentence itself passes on every page where it may stand (install, teams and future), as do a Skill
     # sentence with no number and a version number not tied to the Skill. Red if the mention rule refuses every
     # number (the above-VERSION reading reverted) or stops masking the ruled sentence before it looks for mentions.
-    ruled_111 = "html = '''The Skill is version 1.1.1, matching AIQT pack release 1.1.1.'''\n"
+    ruled_111 = ruled.format("1.1.1", "1.1.1")
     for label, kwargs in (
             ("n4/teams-roadmap-skill-is-version-1.2.0-work-passes",
              {"teams": good_teams + "note = '''The repository Skill is version 1.2.0 work, in development.'''\n"}),
             ("n4/future-roadmap-chat-skill-2.0-passes",
              {"future": good_future + "note = '''A later chat Skill (2.0) is planned.'''\n"}),
-            ("n4/teams-ruled-sentence-passes", {"teams": good_teams + ruled_111.replace("html", "note")}),
-            ("n4/future-ruled-sentence-passes", {"future": good_future + ruled_111.replace("html", "note")}),
+            ("n4/teams-ruled-sentence-passes", {"teams": good_teams + ruled_111}),
+            ("n4/install-ruled-sentence-passes", {"install": good_install + ruled_111}),
+            ("n4/future-ruled-sentence-passes", {"future": good_future + ruled_111}),
             ("n4/skill-without-number-and-unrelated-number-pass",
              {"teams": good_teams + "note = '''Every Skill is version-controlled. Claude Code 2.1.295.'''\n"})):
         got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
         expect(label, got == [], got)
     # Each stale spelling of a separate Skill version at or below VERSION is refused on both
-    # the teams and the future page (one problem each); an extra "The Skill is version 1.0.6." on install-details
-    # beside the ruled sentence is refused; a ruled sentence that sits only in a TOML comment does not satisfy the
-    # presence rule; a TOML-escaped stale spelling is refused (the decoded values are judged); and a ruled-form
+    # the teams and the future page (one problem each); a "The Skill is version 1.0.6." on the install
+    # page is refused; a TOML-escaped stale spelling is refused (the decoded values are judged); and a ruled-form
     # sentence naming another version on the teams page is refused as such. Red if the gap, the "v" prefix, the
-    # optional "version" word, the install-details mention scan, the values-only presence rule or the decoded scan
-    # is reverted.
+    # optional "version" word, the install mention scan or the decoded scan is reverted.
     for page in ("teams", "future"):
         base = good_teams if page == "teams" else good_future
         for slug, stale in (("v-prefix", "chat Skill (v1.0.6)"), ("comma-version", "chat Skill, version 1.0.6,"),
@@ -5159,13 +5655,9 @@ def _self_test_cases(fixture_root):
                 "1.1.1\n", **{page: base + "note = '''the {} where the assistant accepts Skills'''\n".format(stale)}))
             expect(label, len(got) == 1 and "{}.toml: names a separate Skill version".format(page) in got[0], got)
     for label, kwargs, needle in (
-            ("n4/install-details-extra-skill-is-version-refused",
-             {"details": good_details.format(v="1.1.1") + "note = '''The Skill is version 1.0.6.'''\n"},
-             "install-details.toml: names a separate Skill version ('Skill is version 1.0.6')"),
-            ("n4/ruled-sentence-only-in-toml-comment-refused",
-             {"details": "# The Skill is version 1.1.1, matching AIQT pack release 1.1.1.\n"
-                         "html = '''Do not unzip it.'''\n"},
-             "lacks the ruled sentence"),
+            ("n4/install-skill-is-version-refused",
+             {"install": good_install + "note = '''The Skill is version 1.0.6.'''\n"},
+             "install.toml: names a separate Skill version ('Skill is version 1.0.6')"),
             ("n4/toml-escaped-chat-skill-version-refused",
              {"teams": good_teams + 'note = "the chat Skill \\u00281.0.6)"\n'},
              "teams.toml: names a separate Skill version ('chat Skill (1.0.6)')"),
@@ -5174,10 +5666,10 @@ def _self_test_cases(fixture_root):
              "teams.toml: 'Skill is version 1.1.0, matching AIQT pack release 1.1.1' must name VERSION 1.1.1 twice")):
         got = accepted(label, lambda: text_problems("1.1.1\n", **kwargs))
         expect(label, len(got) == 1 and needle in got[0], got)
-    refused("n4/unparseable-data-file-refused", text_problems, "1.1.1\n", None, "html = '''unterminated\n")
+    refused("n4/unparseable-data-file-refused", text_problems, "1.1.1\n", good_install, "html = '''unterminated\n")
     for label, version_text, drop in (("n4/malformed-version-refused", "1.1.1-rc1\n", None),
                                       ("n4/missing-teams-file-refused", "1.1.1\n", "teams.toml")):
-        refused(label, text_problems, version_text, None, good_teams, good_future, drop)
+        refused(label, text_problems, version_text, good_install, good_teams, good_future, drop)
     real_text_problems = globals()["version_text_problems"]
     globals()["version_text_problems"] = lambda root=None, src="site/draft-src": ["n4 stand-in problem"]
     try:
@@ -5256,15 +5748,6 @@ def _self_test_cases(fixture_root):
     expect("component/family-without-verified", unverified == (
         '<section id="claude" data-family-section="claude">\n<p class="lbl sec">Claude</p>\n<h2>H</h2>\n'
         '<p>I</p>\n</section>'), unverified)
-    # Every family entry of the live install details data renders as it stands: those entries carry no verified
-    # line. Red when verified is required again ("missing key(s) verified"), or when a family entry cannot render.
-    with open(ROOT / "site/draft-src/install-details.toml", "rb") as handle:
-        details_body = tomllib.loads(handle.read().decode("utf-8")).get("body", [])
-    details_families = [accepted("component/family-live-details-render", _c_family, site, entry,
-                                 "site/draft-src/install-details.toml.body[{}]".format(index))
-                        for index, entry in enumerate(details_body, 1) if entry.get("component") == "family"]
-    expect("component/family-live-details-render", details_families != [] and all(details_families),
-           len(details_families))
     download = rendered('component = "download"\nlabel = "The skill"\nhref = "https://example.com/x.zip"\n'
                         'filename = "x.zip"\nsize = "zip, version 1"\nhtml = "D"\n')
     expect("component/download", download == (
@@ -5288,11 +5771,7 @@ def _self_test_cases(fixture_root):
     expect("component/label", label == '<p class="lbl blk">Pick your AI</p>', label)
     section = rendered('component = "section"\nlbl = "Parts"\nheading = "H"\nid = "parts"\nrail = "Parts"\n')
     expect("component/section", section == '<p class="lbl sec">Parts</p>\n<h2 id="parts">H</h2>', section)
-    entry = rendered('component = "entry"\nlbl = "Entry 1"\nid = "d-1"\nheading = "H"\nclaim = "C"\n'
-                     'limitation = "L"\nevidence = "E"\n')
-    expect("component/entry", entry == (
-        '<p class="lbl sec">Entry 1</p>\n<h2 id="d-1">H</h2>\n<p><strong>Claim:</strong> C</p>\n'
-        '<p><strong>Limitation:</strong> L</p>\n<p><strong>Evidence:</strong> E</p>'), entry)
+    _entry_self_test(expect, refused, rendered)
     prose = rendered('component = "prose"\nhtml = "<p>P</p>"\n')
     expect("component/prose", prose == "<p>P</p>", prose)
     labelled = rendered('component = "label"\ntext = "Pick your assistant"\nid = "pick"\n')
@@ -6261,7 +6740,8 @@ def _self_test_cases(fixture_root):
             ("escape/section-lbl", 'component = "section"\nlbl = "X"\nheading = "H"\n',
              '<p class="lbl sec">{}</p>'.format(esc), "document"),
             ("escape/entry-lbl", 'component = "entry"\nlbl = "X"\nid = "e"\nheading = "H"\nclaim = "C"\n'
-             'limitation = "L"\nevidence = "E"\n', '<p class="lbl sec">{}</p>'.format(esc), "document"),
+             'limitation = "L"\nevidence = [{ text = "E", href = "install/" }]\n',
+             '<p class="lbl sec">{}</p>'.format(esc), "document"),
             ("escape/record-term", 'component = "record"\n[[body.items]]\nterm = "X"\nhtml = "H"\n',
              "<dt>{}</dt>".format(esc), "document")):
         got = rendered(toml.replace('"X"', '"{}"'.format(raw)), kind=kind)
@@ -6832,7 +7312,7 @@ def _self_test_cases(fixture_root):
         os.makedirs((where / HOOKS_SOURCE).parent)
         shutil.copyfile(ROOT / HOOKS_SOURCE, where / HOOKS_SOURCE)
         _ENFORCEMENT_CACHE[str(where.resolve())] = enforcement_counts()
-        # The install details page reads the skill source of the tree it is built for ($SKILL_VERSION).
+        # The skill source of the tree, which the $SKILL_VERSION token reads.
         os.makedirs((where / SKILL_SOURCE).parent)
         shutil.copyfile(ROOT / SKILL_SOURCE, where / SKILL_SOURCE)
         _copy_quote_inputs(where, skip)
@@ -7221,8 +7701,7 @@ def _self_test_cases(fixture_root):
     # pages state it in.
     live_hooks = hook_count()
     for rel, wording in (("site/index.html", "an opt-in plugin of {} hooks"),
-                         ("site/index.html", "Its {} Claude Code hooks"),
-                         ("site/install/details/index.html", "The {} Claude Code hooks")):
+                         ("site/index.html", "Its {} Claude Code hooks")):
         expect("hooks/live-count-on-pages", wording.format(live_hooks) in live_outputs[rel], (rel, wording))
     expect("hooks/no-unrendered-token", not any("$HOOK_COUNT" in text for text in live_outputs.values()))
     # The count the pages state equals the number of launchers the committed plugin hooks.json registers, so a
@@ -7279,8 +7758,7 @@ def _self_test_cases(fixture_root):
         with open(data_roots[rel.rsplit("/", 1)[0]] / rel, encoding="utf-8") as handle:
             data_text = handle.read()
         typed = typed_counts(data_text)
-        carries = "$HOOK_COUNT" in data_text or rel not in ("site/draft-src/home.toml",
-                                                            "site/draft-src/install-details.toml")
+        carries = "$HOOK_COUNT" in data_text or rel != "site/draft-src/home.toml"
         expect("hooks/data-files-carry-the-token", carries and not typed, (rel, typed))
     expect("hooks/token-rendered", _inline({"base": "/"}, "a $HOOK_COUNT b") == "a {} b".format(live_hooks))
 
@@ -7376,27 +7854,17 @@ def _self_test_cases(fixture_root):
                    if entry["target"] in token_pages),
            (token_pages, declaring))
 
-    # The Skill version (owner ruling "Generate from manifest"): before the 1.1.1 pack release the install details
-    # page states the skill version only through the $SKILL_VERSION token, and the rendered number is the meta
-    # version of SKILL_SOURCE, read here on its own (a plain read and gen_skill's parser), not through
-    # skill_version. Red when the rendered version differs from the source, when the data file types a number
-    # instead of the token, or when the page entry stops declaring SKILL_SOURCE. From the 1.1.1 pack release on
-    # (skill_rows_state armed), RELEASING.md step 1 replaces that sentence with the ruled sentence, which
-    # version_text_problems requires, so these rows follow the sentence the cut writes (_skill_version_rows):
-    # the page and the data carry the ruled sentence once, for VERSION on a release tree and for the latest
-    # release on a tree step 8 has reopened, and the page no longer follows the source.
+    # The Skill version. The $SKILL_VERSION token renders the meta version of SKILL_SOURCE, read here on its own (a
+    # plain read and gen_skill's parser), not through skill_version; no page carries it today. The install page
+    # states the version only in the names of the release files, taken from the downloads folder, so its rows
+    # (_skill_version_rows) hold the page to the zip that stands there.
     import gen_skill
     with open(ROOT / SKILL_SOURCE, encoding="utf-8") as handle:
         source_version = gen_skill.parse_source_text(handle.read())["meta"]["version"]
-    armed, tree_version = skill_rows_state()
-    details_page = live_outputs["site/install/details/index.html"]
     expect("skill-version/live-reader-matches-source", skill_version() == source_version,
            (skill_version(), source_version))
-    with open(ROOT / "site/draft-src/install-details.toml", encoding="utf-8") as handle:
-        details_data = handle.read()
-    expect("skill-version/page-declares-source",
-           any(entry["target"] == "site/install/details/index.html" and SKILL_SOURCE in entry["sources"]
-               for entry in GENSRC_OUTPUTS))
+    with open(ROOT / "site/draft-src/install.toml", encoding="utf-8") as handle:
+        install_data = handle.read()
     expect("skill-version/no-unrendered-token",
            not any("$SKILL_VERSION" in text for text in live_outputs.values()))
     with tempfile.TemporaryDirectory(prefix="gen-draft-site-skill-version-") as tmp:
@@ -7408,8 +7876,8 @@ def _self_test_cases(fixture_root):
         expect("skill-version/token-follows-source",
                _inline({"base": "/", "tree": tmp}, "v $SKILL_VERSION.") == "v 9.8.7.",
                _inline({"base": "/", "tree": tmp}, "v $SKILL_VERSION."))
-        # A tree whose skill source names another version rebuilds the install details page, and only that
-        # page, with that version; so every page whose bytes follow the source is the one entry declaring it.
+        # A tree whose skill source names another version, with the same files in its downloads folder, builds
+        # every page as before: no page follows the source, and no entry declares it.
         os.makedirs((Path(tmp) / HOOKS_SOURCE).parent)
         shutil.copyfile(ROOT / HOOKS_SOURCE, Path(tmp) / HOOKS_SOURCE)
         # The register's inputs are not copied to this tree; its register counts are seeded with the live tree's.
@@ -7420,73 +7888,19 @@ def _self_test_cases(fixture_root):
         rebuilt = build(tree=tmp)
         skill_changed = {target for target, text in live_outputs.items() if rebuilt.get(target) != text}
         skill_declared = {entry["target"] for entry in GENSRC_OUTPUTS if SKILL_SOURCE in entry["sources"]}
-        for name, ok, detail in _skill_version_rows(
-                armed, tree_version, source_version, details_page, details_data,
-                rebuilt.get("site/install/details/index.html", ""), skill_changed, skill_declared):
+        for name, ok, detail in _skill_version_rows(live_outputs["site/install/index.html"], install_data,
+                                                    skill_zip_versions(), skill_changed, skill_declared):
             expect(name, ok, detail)
-        # The rows follow the sentence the cut writes, in both states, and each state's rows are red on the other
-        # state's sentence: the kept pre-1.1.1 sentence at a 1.1.1 release (which the build also refuses) and the
-        # ruled sentence on a development tree. Fixtures, so both states are judged whatever the live tree's is.
-        details_target = {"site/install/details/index.html"}
-        token_data = "html = '''The Skill carries its own version, $SKILL_VERSION, the number in its file name.'''\n"
-        token_page = "<p>The Skill carries its own version, 1.0.6, the number in its file name.</p>"
-        token_rebuilt = token_page.replace("1.0.6", "9.8.7")
-        ruled = VERSION_TEXT_SENTENCE.format("1.1.1")
-        ruled_data = "html = '''Do not unzip it. {}'''\n".format(ruled)
-        ruled_page = "<p>Do not unzip it. {}</p>".format(ruled)
 
-        def _all_ok(rows):
-            return all(ok for _name, ok, _detail in rows)
-        expect("skill-version/rows-follow-the-cut-sentence",
-               _all_ok(_skill_version_rows(False, "1.1.1-dev", "1.0.6", token_page, token_data, token_rebuilt,
-                                           details_target, details_target))
-               and _all_ok(_skill_version_rows(True, "1.1.1", "1.1.1", ruled_page, ruled_data, ruled_page,
-                                               set(), details_target))
-               and not _all_ok(_skill_version_rows(True, "1.1.1", "1.1.1", token_page, token_data, token_rebuilt,
-                                                   details_target, details_target))
-               and not _all_ok(_skill_version_rows(False, "1.1.1-dev", "1.0.6", ruled_page, ruled_data,
-                                                   ruled_page, set(), details_target)))
-
-        # The state the rows follow (skill_rows_state), from a fixture VERSION and changelog.toml: a tree step 8
-        # has reopened after the 1.1.1 cut (VERSION 1.1.2-dev, latest release 1.1.1) still carries the ruled
-        # sentence that cut wrote, so its rows expect it for 1.1.1 and pass on the ruled page and data. Red if the
-        # rows follow version_text_state again, which reads every development VERSION as before the cut. A
-        # development tree before that cut (latest release 1.0.5), a 1.1.1 release tree and a 1.0.5 release tree
-        # keep their states, and a development tree whose latest release has no version cannot be evaluated.
-        def rows_state(version_text, changelog_text):
-            with tempfile.TemporaryDirectory(prefix="gen-draft-site-rows-state-") as state_tmp:
-                (Path(state_tmp) / "VERSION").write_text(version_text, encoding="utf-8")
-                (Path(state_tmp) / "changelog.toml").write_text(changelog_text, encoding="utf-8")
-                return skill_rows_state(state_tmp)
-
-        cut_111 = '[[release]]\nversion = "1.0.5"\ndate = "2026-09-18"\n\n[[release]]\nversion = "1.1.1"\n'
-        reopened = accepted("skill-version/reopened-tree-follows-last-cut", rows_state, "1.1.2-dev\n",
-                            cut_111 + '\n[unreleased]\nversion = "1.1.2"\n')
-        expect("skill-version/reopened-tree-follows-last-cut",
-               reopened == (True, "1.1.1") and _all_ok(_skill_version_rows(
-                   *reopened, "1.1.2", ruled_page, ruled_data, ruled_page, set(), details_target)), reopened)
-        states = [accepted("skill-version/row-states-kept", rows_state, version_text, changelog_text)
-                  for version_text, changelog_text in (
-                      ("1.1.1-dev\n", '[[release]]\nversion = "1.0.5"\n\n[unreleased]\nversion = "1.1.1"\n'),
-                      ("1.1.1\n", cut_111), ("1.0.5\n", '[[release]]\nversion = "1.0.5"\n'))]
-        expect("skill-version/row-states-kept",
-               states == [(False, "1.0.5"), (True, "1.1.1"), (False, "1.0.5")], states)
-        refused("skill-version/reopened-tree-without-release-version-refused", rows_state, "1.1.2-dev\n",
-                '[[release]]\ndate = "2026-12-01"\n\n[unreleased]\nversion = "1.1.2"\n')
-        # The live rows above take that state too: red if they read version_text_state's, which on a development
-        # tree names VERSION, not the latest release.
-        expect("skill-version/live-rows-follow-skill-rows-state", (armed, tree_version) == skill_rows_state(),
-               (armed, tree_version))
-        # A rendered version that differs from the source turns the comparison red: the pre-cut rows judge a
-        # fixture page naming 9.8.7 red on rendered-matches-source against a 1.0.6 source, and the page naming
-        # 1.0.6 green, so the row is red if that comparison stops comparing, whatever the live tree's state.
-        def _matches(page):
-            return [ok for name, ok, _detail in _skill_version_rows(
-                False, "1.1.1-dev", "1.0.6", page, token_data, token_rebuilt, details_target, details_target)
-                if name == "skill-version/rendered-matches-source"]
-        expect("skill-version/differing-render-red",
-               _matches(token_rebuilt) == [False] and _matches(token_page) == [True],
-               (_matches(token_rebuilt), _matches(token_page)))
+        # Each row is red on the state it is there to catch, from fixture values, and green on the good one.
+        def red(page="<p>aiqt-skill-1.0.6.zip</p>", data="$SKILL_ZIP", standing=("1.0.6",), changed=(), declared=()):
+            return [name.split("/")[1] for name, ok, _detail in _skill_version_rows(
+                page, data, list(standing), set(changed), set(declared)) if not ok]
+        got = (red(), red(standing=("1.1.1",)), red(standing=("1.0.6", "1.1.1")), red(data="aiqt-skill-1.0.6.zip"),
+               red(changed=("site/index.html",)), red(declared=("site/index.html",)))
+        expect("skill-version/rows-red-on-a-stale-page", got == (
+            [], ["page-names-standing-zip"], ["page-names-standing-zip"], ["data-types-no-file-name"],
+            ["no-page-follows-source"], ["no-page-follows-source"]), got)
         with open(Path(tmp) / SKILL_SOURCE, "w", encoding="utf-8") as handle:
             handle.write(moved.replace("version: 9.8.7\n", "version: 1.0\n", 1))
         refused("skill-version/not-x-y-z-refused", skill_version, tmp)
@@ -7744,7 +8158,7 @@ def _self_test_cases(fixture_root):
             handle.write('[[hook]]\nplatform = "claude-code"\n' * (live_hooks + 1))
         # The register's inputs are not copied to this tree; its register counts are seeded with the live tree's.
         _ENFORCEMENT_CACHE[str(Path(tmp).resolve())] = enforcement_counts()
-        # The install details page also reads the skill source of the tree it is built for.
+        # The skill source of the tree, which the $SKILL_VERSION token reads.
         os.makedirs((Path(tmp) / SKILL_SOURCE).parent)
         shutil.copyfile(ROOT / SKILL_SOURCE, Path(tmp) / SKILL_SOURCE)
         _copy_quote_inputs(tmp)
@@ -8002,8 +8416,8 @@ def _self_test_cases(fixture_root):
           "component's reference markup, the control strip's Version and Status on a cut and on a "
           "development VERSION (a missing, malformed, mismatched or not-above [unreleased] or an undated latest "
           "release refused, the Version cell named \"AIQT pack <version>\", never bare), "
-          "the unified-version site text from release 1.1.1 on (the ruled install-details "
-          "sentence required with both numbers equal to VERSION, the retired phrase and a separate team or "
+          "the unified-version site text from release 1.1.1 on (the skill zip in the downloads folder required "
+          "to carry VERSION, the retired phrase and a separate install, team or "
           "future Skill version refused, a roadmap 1.2.0 mention kept, a development or earlier release not "
           "judged, build() refusing what it refuses), the data-file refusals, derived scripts with rail.js only where "
           "the rail lists sections, the link rules, named site paths held to the site tree (every own-address "
@@ -8013,11 +8427,10 @@ def _self_test_cases(fixture_root):
           "switch, text-field escaping, the structural link guard, the checked title and meta keys, the "
           "hook count read from the hooks manifest of the root run() is given (a symbolic link, a FIFO or "
           "a symbolically linked parent directory there refused, each layer of the read driven on its "
-          "own, and its descriptor closed once), the Skill version on the install details page rendered "
-          "from the meta version of the skill source (a render differing from the source, a typed number, "
-          "a page entry not declaring the source or a version that is not X.Y.Z red) before the 1.1.1 pack "
-          "release and, from it on, the ruled sentence the cut writes (each state's rows red on the other "
-          "state's sentence), "
+          "own, and its descriptor closed once), the install page's file names held to the skill zip in the "
+          "downloads folder, the hash on the install page held to that zip (the zip or the value swapped is drift), "
+          "the install page's cards, table, blocks and folds with their refusals, its release "
+          "switch in both positions, its copy boxes and its links within the page, "
           "no page data file of either site typing a number (digits or a number word) "
           "with at most 4 words before \"hooks\" once TOML escapes and HTML character references are "
           "decoded, --check exit codes, the register rows with their flips, each source dropped from every "

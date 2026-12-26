@@ -5,7 +5,8 @@
 # judged by; a change with no parent (an orphan branch) must keep the default branch's copy. The
 # recorder reads it from the same commit, so a change to this file is recorded against the set it
 # is judged by. The set's argv still runs the code of the tree under test, so a change to the
-# check's own code (for example tools/run_all_checks.sh) is judged by that changed code.
+# check's own code (for example tools/run_all_checks.sh) is judged by that changed code, except
+# the live release-delta gate, which on purpose runs its own copy from the HEAD commit.
 # Workflow: stage everything, run
 #   python3 -I -B .aiqt/core/hooks/scripts/aiqt_hooks.py gate-record run
 # and commit once it passes; the record binds the tree and the HEAD commit it ran on. The

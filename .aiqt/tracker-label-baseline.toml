@@ -199,11 +199,11 @@ review-round = 16
 
 [[path]]
 path = "tools/check_release_build.py"
-review-round = 126
+review-round = 120
 
 [[path]]
 path = "tools/check_release_delta.py"
-review-round = 566
+review-round = 564
 reviewer-source = 80
 
 [[path]]

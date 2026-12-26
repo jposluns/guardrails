@@ -51,10 +51,15 @@ detail layer from it):
                     single spaces allowed inside (such as `GOVERN 4.1`, `CM-3(2)`, `I&S-02`), or
                     `[0-9]+(\\.[0-9]+){2,}` (such as `6.4.2`), or the disclosed numeric form below; a
                     quoted id is any `[A-Za-z0-9][A-Za-z0-9.&()-]*` with single inner spaces (a string);
-    detail-trigger, detail-reason (the prose keys)
+    detail-trigger, detail-reason, statement (the prose keys)
                     FREE TEXT: letters, digits and spaces (Unicode categories L, M, N and Zs), ZWNJ, ZWJ
                     and the punctuation . , ; ( ) ' / - only, starting with a letter (category L) and
                     ending with no space (Zs), bare or quoted (a string);
+                    statement is optional, on a rule of any family and on the apex: one line that sums the
+                    rule up for the rule index. A person writes it; it keeps every must, never and condition
+                    of the rule, holds at most 300 characters, and is never taken from the rule's text by a
+                    tool. gen_claude prints it in the index; statements_of refuses a longer one and a corpus
+                    where only some rules have one;
     pack-id, restates (the worker-pack profile, which gen_worker_pack reads through this parser)
                     pack-id is a slug; restates is a flow sequence of ids (as corpus-id).
   Any other key is refused (exit 2). QUOTED means one matching pair of `"` or `'` around the text, with
@@ -95,8 +100,8 @@ detail layer from it):
       including in a comment line: delete it (ZWNJ and ZWJ, U+200C and U+200D, are allowed in
       free-text values and comment lines);
     - a non-ASCII space (U+00A0, U+3000 or any other Unicode space separator) anywhere in a line or
-      alone on a line, except after a comment's `#` and inside a detail-trigger or detail-reason
-      value (not as its first or last character): use an ASCII space or delete it;
+      alone on a line, except after a comment's `#` and inside a detail-trigger, detail-reason or
+      statement value (not as its first or last character): use an ASCII space or delete it;
     - non-ASCII digits in a number (`tier: 10` written in Arabic-Indic digits U+0661 U+0660 or in
       fullwidth digits U+FF11 U+FF10): write ASCII digits;
     - a mapping id outside the id grammar (`A_1`, `"A.5/1"`), or a bare float id that does not print back
@@ -148,6 +153,10 @@ detail layer from it):
                             to its expected full render (core render, then detail layer) in
                             write and check mode, with core_layer, detail_layer and core_render giving
                             its layers, and that each split-render guard, put back, makes a split case
+                            fail; and that the statement key is read on an apex, an aiqt and a security
+                            source, each malformed statement is exit 2 naming its file with nothing
+                            written, each corpus's statements are handed out whole or refused naming
+                            every source concerned, and each of their guards, taken out, makes its case
                             fail
 """
 import sys
@@ -186,7 +195,7 @@ CIA_FACETS = {"SECC", "SECI", "SECA", "SECP"}  # SECC=Confidentiality SECI=Integ
 KNOWN_FACETS = set().union(*TIER_FACETS.values()) | CIA_FACETS
 # Keys allowed for EVERY rule family. secondary is NOT here: spec section 4 forbids it on the apex and
 # allows it only on aiqt-non-apex and security, so it is added to those allow-sets individually.
-BASE_KEYS = {"corpus-id", "origin", "family", "slug"}
+BASE_KEYS = {"corpus-id", "origin", "family", "slug", "statement"}
 # Optional standards-mapping keys, allowed on security and aiqt-non-apex rules. Each value is a flow
 # sequence of external control/subcategory IDs, for the public /mappings crosswalk. Adding a mapping key
 # never affects a rule's derived path. The set is DERIVED from the vendored manifests under
@@ -241,6 +250,8 @@ _YAML_WORDS = frozenset(("y", "n", "yes", "no", "true", "false", "on", "off", "n
 # ASCII punctuation, nothing else.
 _TEXT_CATEGORIES = frozenset(("Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Zs"))
 _TEXT_PUNCT = frozenset(".,;()'/-")
+# The most characters (Unicode code points) one rule's authored statement may hold (statements_of).
+MAX_STATEMENT = 300
 _CODE_RE = re.compile(r'[a-z]+')
 _FACET_RE = re.compile(r'[A-Z]{4,5}')
 _TIER_RE = re.compile(r'10|20|30|40')
@@ -254,7 +265,7 @@ _MAP_FLOAT_RE = re.compile(r'(?:0|[1-9][0-9]{0,3})\.[0-9]{0,5}[1-9]')
 # against MAP_KEYS).
 _KEY_KINDS = {"corpus-id": "id", "origin": "code", "family": "code", "slug": "slug", "tier": "tier",
               "apex": "apex", "facet": "facet", "secondary": "facets", "detail-trigger": "text",
-              "detail-reason": "text", "pack-id": "slug", "restates": "cids"}
+              "detail-reason": "text", "statement": "text", "pack-id": "slug", "restates": "cids"}
 _KIND_NAMES = {"id": "an id ([a-z][a-z0-9]{5,}, [1-9][0-9]{5,} or a quoted [a-z0-9]{6,})",
                "code": "a code ([a-z]+)", "slug": "a slug (kebab-case, a letter first when bare)",
                "tier": "a tier (10, 20, 30 or 40, bare)", "apex": "true or false (bare)",
@@ -746,6 +757,26 @@ def load_corpus(src_dir):
     return out
 
 
+def statements_of(corpus):
+    """{source path: its authored statement} when every rule of the corpus (load_corpus) has one, {} when none
+    has. Raises ValueError naming every source without one when others have one, and every source whose statement
+    is longer than MAX_STATEMENT with its length. A missing statement is refused, never filled in from the rule's
+    text. gen_claude prints what this returns; run() writes each source as it is and does not call it."""
+    held = {path: fm["statement"] for path, fm, _rel in corpus if "statement" in fm}
+    without = sorted(path.name for path, _fm, _rel in corpus if path not in held)
+    problems = []
+    if held and without:
+        problems.append("{} of {} rule source(s) have no statement while others have one (give every rule one, "
+                        "or none): {}".format(len(without), len(corpus), ", ".join(without)))
+    for path, statement in sorted(held.items()):
+        if len(statement) > MAX_STATEMENT:
+            problems.append("{}: the statement holds {} characters, over the limit of {}".format(
+                path.name, len(statement), MAX_STATEMENT))
+    if problems:
+        raise ValueError("; ".join(problems))
+    return held
+
+
 def run(root, check):
     """Reconcile the .claude/rules/ read tree under root against the .aiqt/core/rules/ corpus. Exit 0 in
     sync, 1 on drift (check mode), 2 on a malformed source or a read/write failure. Parameterized on root
@@ -944,10 +975,14 @@ def _valued_option_failures():
 # a usage line whatever its arguments, which the refusal shape alone would pass, is reported, and so are one that
 # runs a mode writing nothing with no argument and one whose --check writes.
 # The check over the real generators is hermetic: they run only inside a throwaway git repository that
-# _gen_argv_head_copy builds from `git archive HEAD` (extracted, then git init, add and commit there), each child
+# _gen_argv_index_copy builds from the checkout's staged tree, its git index (_git_fixture_env.index_tree_tar,
+# extracted, then git init, add and commit there), each child
 # with the copy as its working directory and an environment holding no GIT_* variable of the caller
-# (_git_fixture_env.git_fixture_env). An uncommitted or stale file in the developer's working tree therefore cannot
-# fail the check, and a generator's write that resolves its path from its own location or working directory, even
+# (_git_fixture_env.git_fixture_env). An unstaged or untracked file in the developer's working tree therefore cannot
+# fail the check (an index entry added with intent only, `git add -N`, or a sparse index
+# with a folder entry in the checkout is refused instead: no copy is built and the check fails), while a staged
+# change is checked before it is committed, and a generator's write that resolves its path from its own location or
+# working directory, even
 # one the hook does not see, lands in the copy, never in the developer's working tree.
 # Plain form: in the copy each generator also runs as `python3 tools/<name> --chek` (the form the gensrc regenerate
 # commands use: no -I, no -B, no hook) and must refuse it with exit 2 and stderr only the refusal. After each
@@ -967,8 +1002,8 @@ def _valued_option_failures():
 # registry names no target for is reported, since its refusal ran on no stale target, and its no-argument and
 # --check cases then run on the current tree only.
 # Residuals, not covered:
-# - the check reads the committed tree: an uncommitted change to a generator is checked once it is committed, and
-#   a stale generated file committed at HEAD does not fail it, since on the current tree a --check run passes with
+# - the check reads the staged tree: an unstaged change to a generator is checked once it is staged, and
+#   a stale generated file in the index does not fail it, since on the current tree a --check run passes with
 #   exit 1 as with exit 0 and a no-argument run passes by reaching a write (the --check gates fail that commit);
 # - the mode cases show behaviour, not the mode: a no-argument run passes by reaching any write in the copy (the
 #   hook ends it there, so what it would have written is not seen), and a --check run passes by exiting 1 with
@@ -981,19 +1016,20 @@ def _valued_option_failures():
 #   posix.mkfifo, which the os.mkfifo wrapper does not reach, or an extension module's own I/O) is not seen by the
 #   hook, and the status comparison sees it only when it changes a file in the copy: such a write of identical
 #   bytes, or one to a path outside the copy, would pass this check; so would such a write by the allowed git read;
-# - the copy is read from the real checkout by `git archive HEAD` in the fixture environment (no caller HOME, XDG
-#   or system configuration is read), with one command-line safe.directory entry naming that checkout's resolved
-#   path, so a checkout owned by another uid is still copied (_gen_argv_head_copy); that entry lets git read the
+# - the copy is read from the real checkout by index_tree_tar in the fixture environment (no caller HOME, XDG
+#   or system configuration is read), with one command-scope safe.directory entry naming that checkout's resolved
+#   path, so a checkout owned by another uid is still copied (_gen_argv_index_copy); that entry lets git read the
 #   checkout whatever the caller's own safe.directory setting says. What the rows show: the entry is the only one,
-#   it is on the archive read alone, it names that resolved path (the foreign-owner row,
+#   it is on the index reads alone, it names that resolved path (the foreign-owner row,
 #   _gen_argv_foreign_owner_failures, which stands in for the other uid with git's GIT_TEST_ASSUME_DIFFERENT_OWNER
 #   switch, so a git that ignores that switch is reported, not passed), and a resolved path that git would read as
 #   a pattern (one holding `*`, such as one ending in `/*`) or not as a plain absolute path is refused before any
-#   git call (_gen_argv_safe_directory, the glob-path row _gen_argv_glob_root_failures). What they do not show:
-#   git matches the entry against the worktree path, while its ownership check also covers the git directory, so
-#   where that git directory has an owner of its own (a linked worktree's, or a .git owned apart from the
-#   worktree) the entry may also admit it and the repository configuration git archive reads from it; that this
-#   trust is no wider than the trust already placed in the self-test's own code is not established here;
+#   git call (_git_fixture_env.safe_directory_value, the glob-path row _gen_argv_glob_root_failures). What they do
+#   not show: git matches the entry against the worktree path, while its ownership check also covers the git
+#   directory, so where that git directory has an owner of its own (a linked worktree's, or a .git owned apart
+#   from the worktree) the entry may also admit it and the repository configuration the index reads take from it;
+#   that this trust is no wider than the trust already placed in the self-test's own code is not established
+#   here;
 # - only files matching gen_*.py directly in tools/ are enumerated, so a generator nested in a subdirectory or
 #   named otherwise is not checked.
 _GEN_ARGV_CLASS_CASES = (["--chek"], ["--check", "--chek"], ["--self-test", "--chek"], ["--help"], ["check"],
@@ -1346,53 +1382,32 @@ def _gen_argv_bytecode(rel):
     return len(parts) >= 2 and parts[-2] == "__pycache__" and parts[-1].endswith(".pyc")
 
 
-def _gen_argv_safe_directory(root):
-    """(value, None): the safe.directory value naming root alone, root's resolved path; or (None, failure line)
-    when git would not read that path as itself. git reads a safe.directory value as more than a path: `*` trusts
-    every repository, a value ending in `/*` trusts every path under its prefix, `.` and any other value that is
-    not absolute name no fixed path, and a value starting `~` or `%(prefix)/` is expanded first. So a resolved
-    path that does not start with `/` (no leading character git rewrites) or that holds `*` anywhere is refused,
-    failing closed."""
-    resolved = str(Path(root).resolve())
-    if not resolved.startswith("/") or "*" in resolved:
-        return None, ("class check: built no copy, the checkout path {!r} cannot be named alone in a safe.directory "
-                      "entry: git reads a value holding `*` (such as one ending in `/*`) as a pattern and a value not "
-                      "starting with `/` as no plain absolute path; run the check from a checkout whose resolved "
-                      "path is absolute and holds no `*`".format(resolved))
-    return resolved, None
-
-
-def _gen_argv_head_copy(root, dest, **overrides):
-    """Build at dest (which must not exist) a throwaway git repository holding the committed tree of root's HEAD:
-    `git archive HEAD` of root, extracted into dest, then git init, add and commit there. Return None, or a
-    failure line when the copy could not be built.
-    The archive read is the one git call here on a checkout this self-test did not create. It keeps the fixture
-    environment, so no caller or system configuration is read, and carries exactly one command-line safe.directory
-    entry, naming root and nothing else, so a root owned by another uid is still read (git honours safe.directory
-    given on the command line). A root whose resolved path git would read as a pattern is refused before dest is
-    made or git runs (_gen_argv_safe_directory). The fixture calls in dest carry no such entry. overrides go to the
-    archive read's environment only (the foreign-owner row)."""
+def _gen_argv_index_copy(root, dest, **overrides):
+    """Build at dest (which must not exist) a throwaway git repository holding the STAGED tree of root (its git
+    index, read by _git_fixture_env.checkout_index_tar, so a staged change is checked before it is committed; on a
+    clean commit that is HEAD's tree; a sparse index with a folder entry under root is refused), extracted into
+    dest, then git init, add and commit there. Return None, or a failure line when the copy could not be built.
+    The index reads are the git calls here on a checkout this self-test did not create. They keep the fixture
+    environment, so no caller or system configuration is read, and carry exactly one command-scope safe.directory
+    entry (checkout_index_tar's), naming root and nothing else, so a root owned by another uid is still read (git
+    honours safe.directory given in command scope). A root whose resolved path git would read as a pattern is
+    refused before dest is made or git runs (safe_directory_value there). The fixture calls in dest carry no such
+    entry. overrides go to the index reads' environment only (the foreign-owner row)."""
+    import io
     import tarfile
-    entry, problem = _gen_argv_safe_directory(root)
-    if problem:
-        return problem
+    import _git_fixture_env
+    tar, reason = _git_fixture_env.checkout_index_tar(root, **overrides)
+    if tar is None:
+        return "class check: built no copy, the index tree read of {} failed: {}".format(root, reason)
     dest.mkdir()
-    tar = dest.parent / (dest.name + ".tar")
-    done = _gen_argv_git(root, "-c", "safe.directory=" + entry, "archive", "--format=tar", "-o",
-                         str(tar), "HEAD", **overrides)
-    if done.returncode != 0:
-        return "class check: built no copy, git archive HEAD of {} failed (exit {}): {!r}".format(
-            root, done.returncode, done.stderr.decode("utf-8", "replace")[-300:])
     try:
-        with tarfile.open(str(tar), mode="r:") as archive:
+        with tarfile.open(fileobj=io.BytesIO(tar), mode="r:") as archive:
             if hasattr(tarfile, "data_filter"):
                 archive.extractall(str(dest), filter="data")
             else:
                 archive.extractall(str(dest))
     except (OSError, tarfile.TarError) as exc:
-        return "class check: built no copy, extracting the HEAD archive failed: {}".format(exc)
-    finally:
-        tar.unlink()
+        return "class check: built no copy, extracting the index tree failed: {}".format(exc)
     return _gen_argv_commit(dest)
 
 
@@ -1410,25 +1425,39 @@ def _gen_argv_commit(dest):
 # (git refuses such a checkout as of dubious ownership unless protected configuration names it in safe.directory,
 # and the fixture environment pins away the caller's global configuration where that entry usually lives). The
 # self-test cannot change a file's owner, so git's own test switch GIT_TEST_ASSUME_DIFFERENT_OWNER=1 (git's ownership
-# check then treats the checkout as another uid's) stands in, given to the archive read only. A control shows the
-# switch bites on this git: the same read with no safe.directory entry must be refused for dubious ownership, so a
-# git that ignores the switch is reported rather than passed. Then _gen_argv_head_copy must build the copy (red when
-# its safe.directory entry is removed), with exactly one safe.directory entry, naming that checkout, on the archive
-# read and none on any fixture call.
+# check then treats the checkout as another uid's) stands in, given to the index reads only. A control shows the
+# switch bites on this git: the same index read with no safe.directory entry must be refused for dubious ownership,
+# so a git that ignores the switch is reported rather than passed. Then _gen_argv_index_copy must build the copy (red
+# when its safe.directory entry is removed), with exactly one index read, of that checkout, whose one trust entry
+# names it and whose environment holds the switch and no other safe.directory entry, and with no entry and no
+# override on any fixture call.
 _GEN_ARGV_FOREIGN_OWNER = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+
+
+def _gen_argv_trust_keys(env):
+    """The safe.directory entries the command-scope config of env (GIT_CONFIG_KEY_<n>) already carries."""
+    return [key for key, value in sorted(env.items()) if key.startswith("GIT_CONFIG_KEY_")
+            and value.lower() == "safe.directory"]
 
 
 def _gen_argv_foreign_owner_failures():
     """The foreign-owner row (see the comment above): one failure line per broken expectation."""
     import shutil
     import tempfile
+    import _git_fixture_env
     failures = []
     real = _gen_argv_git
+    real_read = _git_fixture_env.index_tree_tar
     calls = []
+    reads = []
 
     def recording(cwd, *args, **overrides):
         calls.append((Path(cwd), args, overrides))
         return real(cwd, *args, **overrides)
+
+    def recording_read(root, env, trust=None):
+        reads.append((Path(root), dict(env), trust))
+        return real_read(root, env, trust=trust)
 
     tmp = Path(tempfile.mkdtemp(prefix="aiqt-gen-argv-owner-"))
     try:
@@ -1438,34 +1467,35 @@ def _gen_argv_foreign_owner_failures():
         problem = _gen_argv_commit(source)
         if problem:
             return ["foreign-owner row: " + problem]
-        trust = "safe.directory=" + str(source.resolve())
-        control = real(source, "archive", "--format=tar", "-o", str(tmp / "control.tar"), "HEAD",
-                       **_GEN_ARGV_FOREIGN_OWNER)
-        control_err = control.stderr.decode("utf-8", "replace")
-        if control.returncode == 0 or "dubious ownership" not in control_err:
-            failures.append("foreign-owner control: under {} the archive read with no safe.directory entry must be "
-                            "refused for dubious ownership, or the row proves nothing; got exit {}, stderr "
-                            "{!r}".format(_GEN_ARGV_FOREIGN_OWNER, control.returncode, control_err[-300:]))
+        trust = str(source.resolve())
+        control, control_err = real_read(source, _git_fixture_env.git_fixture_env(**_GEN_ARGV_FOREIGN_OWNER))
+        if control is not None or "dubious ownership" not in (control_err or ""):
+            failures.append("foreign-owner control: under {} the index read with no safe.directory entry must be "
+                            "refused for dubious ownership, or the row proves nothing; got {} bytes, reason "
+                            "{!r}".format(_GEN_ARGV_FOREIGN_OWNER, len(control or b""), control_err))
         copy = tmp / "copy"
         globals()["_gen_argv_git"] = recording
+        _git_fixture_env.index_tree_tar = recording_read
         try:
-            got = _gen_argv_head_copy(source, copy, **_GEN_ARGV_FOREIGN_OWNER)
+            got = _gen_argv_index_copy(source, copy, **_GEN_ARGV_FOREIGN_OWNER)
         finally:
             globals()["_gen_argv_git"] = real
+            _git_fixture_env.index_tree_tar = real_read
         seed = copy / "seed.txt"
         if got is not None or not seed.is_file() or seed.read_text(encoding="utf-8") != "seed\n":
             failures.append("foreign-owner row: the copy of a checkout git treats as another uid's must be built "
-                            "with its committed files; got {!r}, seed.txt {}".format(
+                            "with its staged files; got {!r}, seed.txt {}".format(
                                 got, "present" if seed.is_file() else "absent"))
-        archives = [call for call in calls if "archive" in call[1]]
-        entries = [[arg for arg in args if arg.startswith("safe.directory")] for _cwd, args, _env in calls]
-        expected = [[trust]] + [[]] * (len(calls) - 1)
-        if (len(archives) != 1 or calls[:1] != archives or archives[0][0] != source
-                or archives[0][2] != _GEN_ARGV_FOREIGN_OWNER or entries != expected
-                or any(overrides for _cwd, _args, overrides in calls[1:])):
-            failures.append("foreign-owner row: expected the archive read of {} first, with the one entry {!r} and "
-                            "the owner switch, then only fixture calls with no safe.directory entry and no override; "
-                            "got {!r}".format(source, trust, calls))
+        if (len(reads) != 1 or reads[0][0] != source or reads[0][2] != trust
+                or reads[0][1].get("GIT_TEST_ASSUME_DIFFERENT_OWNER") != "1"
+                or _gen_argv_trust_keys(reads[0][1])
+                or any(arg.startswith("safe.directory") for _cwd, args, _env in calls for arg in args)
+                or any(overrides for _cwd, _args, overrides in calls)
+                or any(cwd != copy for cwd, _args, _env in calls)):
+            failures.append("foreign-owner row: expected one index read of {} with the one trust entry {!r} and the "
+                            "owner switch, then only fixture calls in the copy with no safe.directory entry and no "
+                            "override; got reads {!r}, calls {!r}".format(
+                                source, trust, [(root, entry) for root, _env, entry in reads], calls))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return failures
@@ -1473,15 +1503,18 @@ def _gen_argv_foreign_owner_failures():
 
 # The glob-path row: a checkout whose resolved path git would read as a pattern must not be read under an entry
 # built from that path. A checkout in a directory named `*` (its path ends in `/*`, which git reads as a prefix match
-# over every path under its parent) and one in a directory named `a*b` are each committed, then _gen_argv_head_copy
-# under the owner switch must refuse with the safe.directory failure line, make no copy and run no git call (red
-# when _gen_argv_safe_directory's refusal is removed: the entry then admits the checkout and the copy is built).
+# over every path under its parent) and one in a directory named `a*b` are each committed, then _gen_argv_index_copy
+# under the owner switch must refuse with the safe.directory failure line, make no copy and run no git call and no
+# index read (red when _git_fixture_env.safe_directory_value's refusal is removed: the entry then admits the checkout
+# and the copy is built).
 def _gen_argv_glob_root_failures():
     """The glob-path row (see the comment above): one failure line per broken expectation."""
     import shutil
     import tempfile
+    import _git_fixture_env
     failures = []
     real = _gen_argv_git
+    real_read = _git_fixture_env.index_tree_tar
     tmp = Path(tempfile.mkdtemp(prefix="aiqt-gen-argv-glob-"))
     try:
         for parent, name in (("suffix", "*"), ("inner", "a*b")):
@@ -1499,11 +1532,17 @@ def _gen_argv_glob_root_failures():
                 calls.append((Path(cwd), args, overrides))
                 return real(cwd, *args, **overrides)
 
+            def recording_read(root, env, trust=None):
+                calls.append((Path(root), ("index_tree_tar",), {"trust": trust}))
+                return real_read(root, env, trust=trust)
+
             globals()["_gen_argv_git"] = recording
+            _git_fixture_env.index_tree_tar = recording_read
             try:
-                got = _gen_argv_head_copy(source, copy, **_GEN_ARGV_FOREIGN_OWNER)
+                got = _gen_argv_index_copy(source, copy, **_GEN_ARGV_FOREIGN_OWNER)
             finally:
                 globals()["_gen_argv_git"] = real
+                _git_fixture_env.index_tree_tar = real_read
             if (not isinstance(got, str) or "cannot be named alone in a safe.directory entry" not in got
                     or os.path.lexists(copy) or calls):
                 failures.append("glob-path row: a checkout at {} must be refused before any git call, with the "
@@ -1512,6 +1551,42 @@ def _gen_argv_glob_root_failures():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return failures
+
+
+# The staged-generator row: the class check judges the staged tree, not the last commit. A fixture checkout commits
+# a generator that passes (the refuser), then stages, without committing, a new generator that writes even under
+# --check. _gen_argv_index_copy must carry the staged generator into the copy, and the class check over the copy's
+# tools/ must report it for --check (red on a copy of HEAD, which holds no such generator).
+def _gen_argv_staged_generator_failures():
+    """The staged-generator row (see the comment above): one failure line per broken expectation."""
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="aiqt-gen-argv-staged-"))
+    try:
+        source = tmp / "checkout"
+        (source / "tools").mkdir(parents=True)
+        (source / "tools" / "gen_refuser.py").write_text(_GEN_ARGV_REFUSER, encoding="utf-8")
+        problem = _gen_argv_commit(source)
+        if problem:
+            return ["staged-generator row: " + problem]
+        (source / "tools" / "gen_staged.py").write_text(
+            _GEN_ARGV_MODES.format(name="gen_staged.py", writes="True"), encoding="utf-8")
+        done = _gen_argv_git(source, "add", "--", "tools/gen_staged.py")
+        if done.returncode != 0:
+            return ["staged-generator row: git add failed (exit {}): {!r}".format(
+                done.returncode, done.stderr.decode("utf-8", "replace")[-300:])]
+        copy = tmp / "copy"
+        got = _gen_argv_index_copy(source, copy)
+        if got is not None or not (copy / "tools" / "gen_staged.py").is_file():
+            return ["staged-generator row: the copy must hold the staged tools/gen_staged.py; got {!r}, the file "
+                    "{}".format(got, "present" if (copy / "tools" / "gen_staged.py").is_file() else "absent")]
+        lines = _gen_argv_class_failures(copy / "tools")
+        if not any(line.startswith("gen_staged.py --check: ") for line in lines):
+            return ["staged-generator row: a staged, uncommitted generator that writes under --check must be "
+                    "reported by the class check over the copy; got {!r}".format(lines)]
+        return []
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _gen_argv_refusal(err, name):
@@ -1734,11 +1809,11 @@ def _gen_argv_class_check_failures():
                                                         "present" if (stub / "written.txt").exists() else "absent"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    # The real generators run only in a throwaway copy of the committed tree, never in the working tree.
+    # The real generators run only in a throwaway copy of the staged tree (the index), never in the working tree.
     copy_tmp = Path(tempfile.mkdtemp(prefix="aiqt-gen-argv-copy-"))
     try:
         copy = copy_tmp / "tree"
-        problem = _gen_argv_head_copy(Path(__file__).resolve().parent.parent, copy)
+        problem = _gen_argv_index_copy(Path(__file__).resolve().parent.parent, copy)
         if problem:
             failures.append(problem)
         else:
@@ -2944,6 +3019,140 @@ _SPLIT_REVERTS = (
 )
 
 
+# The authored statement key (FRONTMATTER above): read on every family and on the apex, and refused in the shapes
+# the reader refuses for the other prose keys, each source alone in a corpus of its own. (name, family lines,
+# slug, statement lines, expected exit, the text the refusal holds)
+_STATEMENT_NAME = "gen-rules-selftest-statement.md"
+_STATEMENT_SRC = ("---\ncorpus-id: {cid}\norigin: pack\n{family}slug: {slug}\n{keys}---\n# Gen-rules statement "
+                  "self-test rule\n\nCore text.\n")
+_STATEMENT_LINE = "statement: Never guess; label an estimate, even under pressure.\n"
+_STATEMENT_SLUG = "gen-rules-selftest-statement"
+_STATEMENT_CASES = (
+    ("statement-apex", "family: aiqt\napex: true\n", "project-integrity", _STATEMENT_LINE, 0, None),
+    ("statement-aiqt", _AIQT_FAMILY, _STATEMENT_SLUG, _STATEMENT_LINE, 0, None),
+    ("statement-security", "family: security\nfacet: SECI\n", _STATEMENT_SLUG, _STATEMENT_LINE, 0, None),
+    ("statement-colon", _AIQT_FAMILY, _STATEMENT_SLUG, "statement: Never guess: ask.\n", 2, "is not free text"),
+    ("statement-empty", _AIQT_FAMILY, _STATEMENT_SLUG, "statement:\n", 2, "is not followed by ': ' and a value"),
+    ("statement-spaces", _AIQT_FAMILY, _STATEMENT_SLUG, "statement:   \n", 2, "is not free text"),
+    ("statement-quoted-empty", _AIQT_FAMILY, _STATEMENT_SLUG, 'statement: ""\n', 2, "is not free text"),
+    ("statement-twice", _AIQT_FAMILY, _STATEMENT_SLUG, _STATEMENT_LINE * 2, 2, "duplicate key statement"),
+)
+# The statements of a whole corpus (statements_of). _STATEMENT_SET_RULES: (source name, corpus-id, family lines,
+# slug). A case is (name, each rule's statement or None for no key, in that order, a shorter tuple leaving the
+# later rules out; the {source name: statement} expected, or the whole refusal text).
+_STATEMENT_SET_RULES = (
+    ("prjint1.md", "selft1", "family: aiqt\napex: true\n", "project-integrity"),
+    ("ruleaa.md", "selft2", _AIQT_FAMILY, "gen-rules-selftest-one"),
+    ("rulebb.md", "selft3", "family: security\nfacet: SECC\n", "gen-rules-selftest-two"),
+)
+_STATEMENT_MISSING = ("{} of {} rule source(s) have no statement while others have one (give every rule one, or "
+                      "none): {}")
+_STATEMENT_LONG = "{}: the statement holds {} characters, over the limit of 300"
+_STATEMENT_SET_CASES = (
+    ("statements-none", (None, None, None), {}),
+    ("statements-all", ("Line a", "Line b", "Line c"),
+     {"prjint1.md": "Line a", "ruleaa.md": "Line b", "rulebb.md": "Line c"}),
+    ("statement-missing", ("Line a", None), _STATEMENT_MISSING.format(1, 2, "ruleaa.md")),
+    ("statement-missing-apex", (None, "Line b"), _STATEMENT_MISSING.format(1, 2, "prjint1.md")),
+    ("statement-missing-several", (None, None, "Line c"), _STATEMENT_MISSING.format(2, 3, "prjint1.md, ruleaa.md")),
+    ("statement-300", ("A" * 300,), {"prjint1.md": "A" * 300}),
+    ("statement-301", ("A" * 301,), _STATEMENT_LONG.format("prjint1.md", 301)),
+    ("statement-300-accented", ("\u00e9" * 300,), {"prjint1.md": "\u00e9" * 300}),
+    ("statement-301-accented", ("\u00e9" * 301,), _STATEMENT_LONG.format("prjint1.md", 301)),
+    ("statement-long-several", ("A" * 301, None, "B" * 302), "; ".join((
+        _STATEMENT_MISSING.format(1, 3, "ruleaa.md"), _STATEMENT_LONG.format("prjint1.md", 301),
+        _STATEMENT_LONG.format("rulebb.md", 302)))),
+    # The limit counts code points and nothing else: the first statement holds 300, but more UTF-16 units and
+    # display columns, and has no latin-1 bytes; the second holds 301, but 300 once its accent is composed or
+    # skipped, or its double space collapsed.
+    ("statement-code-points", ("\U00020000" * 300, "\U00020000" * 3 + "e\u0301" + "  " + "A" * 294),
+     _STATEMENT_LONG.format("ruleaa.md", 301)),
+)
+# Red on revert: with the guard taken out or its limit changed, the case must fail. "statement-derived" takes out
+# the refusal of a missing statement and fills the gap with the first sentence of the rule's text. (name, fixed
+# texts, reverted texts, case)
+_STATEMENT_MIXED = "    if held and without:\n"
+_STATEMENT_KEY = ('BASE_KEYS = {"corpus-id", "origin", "family", "slug", "statement"}',
+                  'BASE_KEYS = {"corpus-id", "origin", "family", "slug"}')
+_STATEMENT_REVERTS = (
+    ("statement-key-apex",) + _revert("", "", _STATEMENT_KEY)[1:3] + ("statement-apex",),
+    ("statement-key-aiqt",) + _revert("", "", _STATEMENT_KEY)[1:3] + ("statement-aiqt",),
+    ("statement-key-security",) + _revert("", "", _STATEMENT_KEY)[1:3] + ("statement-security",),
+    ("statement-kind",) + _revert("", "", ('"statement": "text", ', ""))[1:3] + ("statement-aiqt",),
+    ("statement-colon",) + _revert("", "", _FMTYPE)[1:3] + ("statement-colon",),
+    ("statement-empty",) + _revert("", "", _FMCOLON, _FMTYPE)[1:3] + ("statement-empty",),
+    ("statement-spaces",) + _revert("", "", _FMTYPE)[1:3] + ("statement-spaces",),
+    ("statement-quoted-empty",) + _revert("", "", _FMTYPE)[1:3] + ("statement-quoted-empty",),
+    ("statement-twice",) + _revert("", "", _FMDUP)[1:3] + ("statement-twice",),
+    ("statement-missing", _STATEMENT_MIXED, "    if False:\n", "statement-missing"),
+    ("statement-missing-apex", _STATEMENT_MIXED, "    if False:\n", "statement-missing-apex"),
+    ("statement-names-all", '", ".join(without)))', "without[0]))", "statement-missing-several"),
+    ("statement-optional", _STATEMENT_MIXED, "    if without:\n", "statements-none"),
+    ("statement-limit", "        if len(statement) > MAX_STATEMENT:\n", "        if False:\n", "statement-301"),
+    ("statement-limit-low", "MAX_STATEMENT = 300\n", "MAX_STATEMENT = 299\n", "statement-300"),
+    ("statement-limit-high", "MAX_STATEMENT = 300\n", "MAX_STATEMENT = 301\n", "statement-301"),
+    ("statement-limit-bytes", "        if len(statement) > MAX_STATEMENT:\n",
+     '        if len(statement.encode("utf-8")) > MAX_STATEMENT:\n', "statement-300-accented"),
+    ("statement-long-names-all", '        raise ValueError("; ".join(problems))\n',
+     "        raise ValueError(problems[0])\n", "statement-long-several"),
+    ("statement-derived", (_STATEMENT_MIXED, "    return held\n"),
+     ("    if False:\n",
+      '    return held and {p: fm.get("statement") or p.read_text(encoding="utf-8").split("\\n\\n")[1]'
+      '.split(".")[0] + "." for p, fm, _rel in corpus}\n'), "statement-missing"),
+)
+
+
+def _statement_failures(module, base, names=None):
+    """One failure line per _STATEMENT_CASES or _STATEMENT_SET_CASES case (or per named one) that module, this
+    one or a reverted copy, mishandles. A _STATEMENT_CASES case runs in write mode: exit 0 writes the source as it
+    is, byte for byte, and exit 2 names the source, holds the refusal text and writes nothing. A
+    _STATEMENT_SET_CASES case reads its corpus and must get exactly its statements or its refusal from
+    statements_of. Each case has a corpus of its own under base."""
+    import io
+    from contextlib import redirect_stdout
+    failures = []
+    for name, family, slug, keys, want, refusal in _STATEMENT_CASES:
+        if names is not None and name not in names:
+            continue
+        root = base / name
+        source = root / ".aiqt" / "core" / "rules" / _STATEMENT_NAME
+        source.parent.mkdir(parents=True)
+        source.write_bytes(_STATEMENT_SRC.format(cid="selft1", family=family, slug=slug, keys=keys).encode("utf-8"))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            try:
+                got = module.run(root, False)
+            except Exception as exc:  # noqa: BLE001  a revert may surface as any exception
+                got = "raised {!r}".format(exc)
+        written = [p.read_bytes() for p in sorted((root / ".claude").rglob("*.md"))]
+        if got != want or written != ([source.read_bytes()] if want == 0 else []):
+            failures.append("statement case {}: expected exit {} and {}, got exit {} with {} file(s) written, "
+                            "output {!r}".format(name, want, "the source written as it is" if want == 0 else
+                                                 "nothing written", got, len(written), out.getvalue()))
+        elif want == 2 and not out.getvalue().startswith("error: {}: ".format(_STATEMENT_NAME)) \
+                or refusal is not None and refusal not in out.getvalue():
+            failures.append("statement case {}: the refusal should name {} and hold {!r}, got {!r}".format(
+                name, _STATEMENT_NAME, refusal, out.getvalue()))
+    for name, statements, want in _STATEMENT_SET_CASES:
+        if names is not None and name not in names:
+            continue
+        rules = base / name
+        rules.mkdir(parents=True)
+        for (source, cid, family, slug), line in zip(_STATEMENT_SET_RULES, statements):
+            keys = "" if line is None else "statement: " + line + "\n"
+            (rules / source).write_bytes(
+                _STATEMENT_SRC.format(cid=cid, family=family, slug=slug, keys=keys).encode("utf-8"))
+        try:
+            got = {path.name: line for path, line in module.statements_of(module.load_corpus(rules)).items()}
+        except ValueError as exc:
+            got = str(exc)
+        except Exception as exc:  # noqa: BLE001  a revert may surface as any exception
+            got = "raised {!r}".format(exc)
+        if got != want:
+            failures.append("statement case {}: statements_of expected {!r}, got {!r}".format(name, want, got))
+    return failures
+
+
 def _detail_case_root(base, name):
     """A synthetic corpus holding the one rule of the named detail case. Returns the case root."""
     _case, keys, body, _expected = next(c for c in _DETAIL_CASES if c[0] == name)
@@ -3124,6 +3333,19 @@ def self_test_main():
                 failures.append("revert {}: with the guard removed, the split cases expected at least one failure, "
                                 "got none".format(label))
 
+        # The authored statement key: read on every family and the apex, refused when malformed, and handed out for
+        # a whole corpus or refused by statements_of; each guard taken out or its limit changed goes red.
+        failures.extend(_statement_failures(sys.modules[__name__], tmp / "statement"))
+        for label, old, new, case in _STATEMENT_REVERTS:
+            try:
+                mutant = _load_reverted(revert_base, label, old, new)
+            except AssertionError as exc:
+                failures.append(str(exc))
+                continue
+            if not _statement_failures(mutant, revert_base / label, (case,)):
+                failures.append("revert {}: with the guard taken out or its limit changed, statement case {} expected "
+                                "a failure, got none".format(label, case))
+
         # The adopter-shaped rule is accepted, and is refused once the ASCII-only value check is put back.
         adopter = tmp / "adopter" / _ADOPTER_NAME
         adopter.parent.mkdir()
@@ -3283,17 +3505,20 @@ def self_test_main():
     failures.extend(_argv_guard_failures(globals(), "gen_rules.py"))
     # A valued option never takes a following flag as its value (--root --chek is refused, not run).
     failures.extend(_valued_option_failures())
-    # Every committed tools/gen_*.py refuses an unknown option with exit 2 and its usage line, writing nothing (red
-    # when any one committed generator's guard is reverted); on a tree made stale on purpose its no-argument run
+    # Every staged tools/gen_*.py refuses an unknown option with exit 2 and its usage line, writing nothing (red
+    # when any one staged generator's guard is reverted); on a tree made stale on purpose its no-argument run
     # ends at a write in the copy and its --check run exits 1 with nothing blocked; it runs in a throwaway copy of
-    # HEAD, never in the working tree.
+    # the staged tree (the index), never in the working tree.
     failures.extend(_gen_argv_class_check_failures())
     # The class check's real-checkout read still copies a checkout owned by another uid, trusting that checkout
     # alone (red when the read's safe.directory entry is removed).
     failures.extend(_gen_argv_foreign_owner_failures())
     # A checkout whose resolved path git would read as a pattern (ending in `/*`, or holding `*`) is refused before
-    # any git call (red when _gen_argv_safe_directory's refusal is removed).
+    # any git call (red when _git_fixture_env.safe_directory_value's refusal is removed).
     failures.extend(_gen_argv_glob_root_failures())
+    # The class check's copy is the staged tree: a staged, uncommitted generator that writes under --check is
+    # reported (red when the copy is built from HEAD).
+    failures.extend(_gen_argv_staged_generator_failures())
 
     if failures:
         print("SELF-TEST FAIL:")
@@ -3309,7 +3534,7 @@ def self_test_main():
           "exits 2 with empty stdout under {} stderr conditions ({}); {} detail layout case(s) "
           "hold and {} guard revert(s) each go red; {} split source(s) render byte-equal to their full "
           "render (core render, then detail layer) in write and check mode, and {} split-render "
-          "revert(s) each go red; an adopter-shaped "
+          "revert(s) each go red; {} statement case(s) hold and {} statement revert(s) each go red; an adopter-shaped "
           "rule with a non-ASCII value is accepted and goes red under the ASCII-only revert; {} parse-level "
           "revert(s) each go red; {} adopter-mode case(s) pass the placement gate and are refused by the pack reader, {} more are refused by both, "
           "and {} adopter-mode revert(s) each go red; an unknown option is exit 2 with the usage line and runs "
@@ -3319,6 +3544,7 @@ def self_test_main():
           "{}.".format(
               len(_MAP_KEYS_CONDITIONS), ", ".join(_MAP_KEYS_CONDITIONS),
               len(_DETAIL_CASES), len(_DETAIL_REVERTS) + 1, len(_SPLIT_CASES), len(_SPLIT_REVERTS),
+              len(_STATEMENT_CASES) + len(_STATEMENT_SET_CASES), len(_STATEMENT_REVERTS),
               len(_PARSE_REVERTS), len(_ADOPTER_MODE_CASES),
               len(_ADOPTER_MODE_REFUSALS), len(_ADOPTER_MODE_REVERTS),
               "PyYAML agreement NOT RUN (PyYAML is not importable)" if agreement is None else
