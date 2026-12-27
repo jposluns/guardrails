@@ -226,7 +226,7 @@ def _open_root_or_none(root):
                       "(O_NOFOLLOW, 3.6b); fail-closed".format(root, exc))
 
 
-def _validated_completed_cutover(jr_fd, txn_dir):
+def _validated_completed_cutover(jr_fd, txn_dir, frames=None):
     """Fix #3 (C2 in all consumers): classify a transaction through the SINGLE validated terminal state
     machine and return its INTENT object ONLY when it is a genuinely COMPLETE cutover eligible for
     coverage-gating (and, in Step 7, reverse-replay): the frame sequence is exactly [INTENT, COMPLETE]
@@ -234,10 +234,15 @@ def _validated_completed_cutover(jr_fd, txn_dir):
     is rejected) AND the INTENT header names kind == "cutover". Returns the INTENT dict for such a
     transaction, or None when it is not a completed cutover (a rolled-back, still-open, un-adopt, or other
     non-cutover terminal journal). JournalError (fail-closed) on a corrupt or invalid-sequence journal.
-    Used by check_crosswalk's whole-component coverage gate; it exposes no un-adopt CLI (that is Step 7)."""
-    if _journal.classify_state(jr_fd, txn_dir) != "complete":  # runs the C2 validator; raises on an invalid sequence
-        return None
-    frames, _torn, _ = _journal.read_frames(jr_fd, txn_dir)
+    Used by check_crosswalk's whole-component coverage gate; it exposes no un-adopt CLI (that is Step 7).
+    frames: the frames of a log that the caller has read (_journal.read_frames). When given, they are
+    judged and nothing is read here."""
+    if frames is not None:
+        _journal._validate_terminal_agreement(frames)     # the C2 validator; raises on an invalid sequence
+    else:
+        if _journal.classify_state(jr_fd, txn_dir) != "complete":  # runs the C2 validator; raises on an invalid sequence
+            return None
+        frames, _torn, _ = _journal.read_frames(jr_fd, txn_dir)
     if [t for t, _ in frames] != [_journal.F_INTENT, _journal.F_COMPLETE]:
         return None
     intent = _journal._first(frames, _journal.F_INTENT)
@@ -761,9 +766,118 @@ def _all_terminal(root):
                     return False
             except _journal.JournalError:
                 return False
+        # Beneath the handle already open, following no link: an entry named lock of any type, and a look
+        # that fails, both mean not all is finished.
+        try:
+            lock = _journal._lstat_contained(jr_fd, "lock")
+        except (_journal.JournalError, OSError):
+            return False
     finally:
         os.close(jr_fd)
-    return not (journal_root / "lock").exists()
+    return lock is None
+
+
+def _lock_entry_rows(base):
+    """_all_terminal and the entry named lock: a regular file there, a link that leads nowhere planted there
+    after the listing, and a look at it that fails, mean not all is finished (False); no journal at all, and
+    a journal without a lock, both read as finished (True). Returns (failures, number of rows run)."""
+    failures = []
+    rows = (("a regular file as the lock", True, True, False),
+            ("no journal", False, False, True),
+            ("a journal without a lock", True, False, True))
+    for i, (label, journal, lock, want) in enumerate(rows):
+        root = base / "root-{}".format(i)
+        root.mkdir(parents=True)
+        if journal:
+            (root / JOURNAL_REL).mkdir(parents=True)
+        if lock:
+            (root / JOURNAL_REL / "lock").write_bytes(b"{}")
+        got = _all_terminal(root)
+        if got is not want:
+            failures.append("lock entry: _all_terminal with {} must return {}, got {!r}"
+                            .format(label, want, got))
+
+    # The listing refuses a link, so this one is planted once the listing is over: only the look at lock
+    # itself can see it.
+    late = base / "root-late-link"
+    (late / JOURNAL_REL).mkdir(parents=True)
+    ns = globals()
+    real_txn_dirs = ns["_txn_dirs"]
+
+    def list_then_plant(jr_fd, journal_root):
+        listed = real_txn_dirs(jr_fd, journal_root)
+        os.symlink("missing-lock-target", "lock", dir_fd=jr_fd)
+        return listed
+    ns["_txn_dirs"] = list_then_plant
+    try:
+        got = _all_terminal(late)
+    finally:
+        ns["_txn_dirs"] = real_txn_dirs
+    if got is not False:
+        failures.append("lock entry: _all_terminal with a link planted as the lock after the listing must "
+                        "return False, got {!r}".format(got))
+
+    # Only the look at lock fails, in each of the two ways it can; the journal holds nothing else.
+    faulty = base / "root-look-fails"
+    (faulty / JOURNAL_REL).mkdir(parents=True)
+    real_lstat = _journal._lstat_contained
+    faults = (_journal.JournalError("injected at the lock"), OSError("injected at the lock"))
+    for fault in faults:
+        def lstat_spy(root_fd, relpath):
+            if relpath == "lock":
+                raise fault
+            return real_lstat(root_fd, relpath)
+        _journal._lstat_contained = lstat_spy
+        try:
+            got = _all_terminal(faulty)
+        except Exception as exc:    # noqa: BLE001  a crash is a red row, never the end of the self-test
+            got = exc
+        finally:
+            _journal._lstat_contained = real_lstat
+        if got is not False:
+            failures.append("lock entry: _all_terminal must return False when the look at lock raises {}, "
+                            "got {!r}".format(type(fault).__name__, got))
+    return failures, len(rows) + 1 + len(faults)
+
+
+def _given_frames_rows(base):
+    """_validated_completed_cutover gives the same answer whether it reads the log or is given its frames: the
+    INTENT object for a finished cutover, None for an open log, a finished rollback, an empty log and a
+    finished transaction of another kind, and a JournalError for a last frame that names another
+    transaction. The frames are given with a name that is not in the journal. Returns (failures, number of
+    rows run)."""
+    failures = []
+    intent, complete = _journal.F_INTENT, _journal.F_COMPLETE
+    cutover = {"txn": "row", "ops": [], "header": {"kind": "cutover"}}
+    other, end = dict(cutover, header={"kind": "un-adopt"}), {"txn": "row"}
+    rows = (("a finished cutover", [(intent, cutover), (complete, end)], cutover),
+            ("an open log", [(intent, cutover)], None),
+            ("a finished rollback", [(intent, cutover), (_journal.F_RIP, end), (_journal.F_RC, end)], None),
+            ("an empty log", [], None),
+            ("a finished transaction of another kind", [(intent, other), (complete, end)], None),
+            ("a last frame of another transaction", [(intent, cutover), (complete, {"txn": "else"})],
+             "JournalError"))
+    base.mkdir(parents=True)
+    jr_fd = os.open(str(base), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+    def answer(name, **given):
+        try:
+            return _validated_completed_cutover(jr_fd, name, **given)
+        except _journal.JournalError:
+            return "JournalError"
+    try:
+        for i, (label, frames, want) in enumerate(rows):
+            txn = base / "txn.{}".format(i)
+            txn.mkdir()
+            (txn / "frames.log").write_bytes(b"".join(_journal._frame(ftype, json.dumps(obj).encode())
+                                                      for ftype, obj in frames))
+            got = (answer(txn.name), answer("txn.absent", frames=frames))
+            if got != (want, want):
+                failures.append("given frames: {} must be answered {!r} both ways, got {!r}"
+                                .format(label, want, got))
+    finally:
+        os.close(jr_fd)
+    return failures, len(rows)
 
 
 def _close_vectors(base):
@@ -2720,6 +2834,16 @@ def self_test():
             except _journal.JournalError:
                 pass
             checked += 1
+
+        # The entry named lock, as _all_terminal reads it.
+        lock_failures, lock_runs = _lock_entry_rows(tmp / "lock-entry")
+        failures.extend(lock_failures)
+        checked += lock_runs
+
+        # A log that is read here, and the same frames given by the caller.
+        frame_failures, frame_runs = _given_frames_rows(tmp / "given-frames")
+        failures.extend(frame_failures)
+        checked += frame_runs
 
         # FIX-HOOK-BOOL-AS-NUMBER: a plan op mode of JSON true or false is a bool, which subclasses int; it is
         # refused, never read as mode 0o1 or 0o0, while an int mode and the default still hold.

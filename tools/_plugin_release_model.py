@@ -551,7 +551,11 @@ def read_tree_version(root):
     """(plain X.Y.Z, is_dev) from VERSION; exit 2 on anything else, a component version_tuple cannot convert (one
     longer than the integer string conversion limit) included, so release_state and every caller that compares the
     plain version never meet an unconvertible one."""
-    raw = _read_bytes(root, VERSION_PARTS, "the pack version")
+    return parse_tree_version(_read_bytes(root, VERSION_PARTS, "the pack version"))
+
+
+def parse_tree_version(raw):
+    """read_tree_version on the bytes of VERSION, wherever they were read."""
     try:
         text = raw.decode("ascii")
     except UnicodeDecodeError:
@@ -569,7 +573,12 @@ def release_state(root):
     """The release version when the tree is between the freeze and the reopening of a packaging release,
     else None (development state, or a pack version below PACKAGING_FIRST_VERSION). A threshold that is not X.Y.Z
     is BuildError (exit 2) naming it (_packaging_first), in the development state too."""
-    plain, is_dev = read_tree_version(root)
+    return release_of(read_tree_version(root))
+
+
+def release_of(tree_version):
+    """release_state on (plain, is_dev) as read_tree_version or parse_tree_version gives it."""
+    plain, is_dev = tree_version
     first = _packaging_first()
     if is_dev or version_tuple(plain) < first:
         return None

@@ -24,6 +24,8 @@ honesty invariant still runs, because a page must not claim a baseline that does
   D1 site/evidence.html must not assert any full digest (a `sha256:` followed by 64 lowercase hex) while no release
      records one; a checksum published with no recorded baseline is a finding (exit 1). Today the page
      honestly reads "Checksum: pending", so D1 passes.
+  FB5 (below, the markup allow-list of the two install pages) runs in this state too, on each of the two
+     pages that exists; a refusal is exit 1.
 
 ARMED (any release carries `artifacts`), fail-closed once set. The LATEST artifacts-carrying release's
 recorded set is hashed in full against the working tree; from PACKAGING_FIRST_VERSION on, R2 also hashes the
@@ -108,6 +110,46 @@ repository marketplace runs on release commits only. Below the threshold the che
      exit 1, so the target's checksums never sit under an earlier release's heading. It reads these two only;
      the rest of the page (the artifact description included) is RELEASING.md step 4's to update.
   B4 a recorded path whose real path (symlinks resolved) leaves site/downloads/ is exit 2, at every version.
+  FB the fallback install page and its entry line, both pages read with the standard library's html.parser
+     (character references decoded), never by searching raw text. FB1 to FB4 run on release commits only;
+     FB5 runs at every state on each of the two pages that exists. FB1 site/install/fallback/index.html
+     exists. FB2 site/install/index.html has exactly one anchor whose href holds "fallback" in any letter case once tabs
+     and line ends are dropped and percent codes decoded until nothing changes; that href reads
+     /install/fallback/ exactly, the anchor's text is "here's what you can try", and the text of its <p> is
+     the shared site template's fallback_line, "If you don't have a skill upload option, here's what you can
+     try." FB3 the fallback page has exactly one anchor whose href reads /downloads/aiqt-skill-<V>.zip
+     (skill_archive of the target release) exactly, and that archive is recorded. FB4 every other <a> href
+     on the fallback page that holds a backslash, or .zip in any letter case once decoded as for FB2, reads
+     /downloads/aiqt-skill-<V>.zip.sha256, that archive's checksum file, exactly. FB5 an allow-list: each
+     page holds only the elements of _FB_ELEMENTS, each with only the attributes listed for it, and every
+     value in _FB_VALUES where that names a fixed set. An address is ruled by its place: every src, and the
+     href of a <link>, is a root-relative path (one slash, then no second slash or backslash) and nothing
+     else; the href of an <a> is that, a fragment, or https:// and a host of _FB_HOSTS, compared whole and,
+     when it is ASCII, in lower case, so a user name, a port, a trailing dot or a longer name that ends like
+     a listed one is refused. No address holds a space, an ASCII control character or a backslash. A download
+     attribute stands only on a fallback-page link to a versioned skill zip, empty or
+     naming that zip. The lists hold what the two pages held when FB was written and what the install page
+     has held since its table of assistants, so a page of
+     ours with other markup or another host is refused until the list is widened. Within it a hidden
+     <button> holds no <a> and no <p>; an <svg> holds nothing but <path/> and <circle/>, the only tags
+     written self-closing, and no text except blanks; a <script> holds no text that is not blank, so whatever it runs loads from its
+     src, and it holds no form that a browser reads as script text to the end of the page where html.parser
+     still reads elements; an <a> holds no <a>; a <table>, <td> or <th> holds no <script>; no attribute
+     stands twice on one tag; inside a <p> only a, code, span and strong begin; every end tag
+     closes the innermost open element and only a void element is left open at the end of the page, so a
+     paragraph is closed only by its own end tag; no comment, processing instruction or
+     declaration other than <!doctype html> stands. The first 20 FB5 refusals of a page name the page and the
+     line; a last line gives the count of the rest and says they are not listed. On a release commit a page
+     that does not exist, or has a file where a folder above it should be, is exit 1 (FB1, or FB2 for the
+     install page); between releases it adds nothing. At every state a page is opened without following a
+     symbolic link and without waiting, and one that is not a regular file (a symbolic link, dangling or
+     not, a folder, a FIFO), cannot be read or is not UTF-8 is exit 2. Decided inputs: an anchor without an
+     href is skipped; an anchor with a second href attribute is a finding (FB2 or FB3); the one link on
+     each page must be written exactly so, so a fragment, a query, another letter case, a backslash or a full
+     address on it is a finding (FB2, or FB3 and FB4).
+     FB3's recorded half never fires alone today, because C1 already requires the skill archive in the
+     recorded set; it is kept as defence, so the page's link stays tied to the record if C1's required set
+     changes.
 
 Completeness. On a release commit a change to the bytes of a recorded artifact fails this gate until the
 release protocol runs again with new digests (between releases see RELEASE COMMITS ONLY below). That holds
@@ -124,12 +166,14 @@ ARMED and runs every check above. With [unreleased] present the gate first requi
 a plain X.Y.Z (anything else is exit 2, tagged "bound": the gate cannot place the tree); it then
 hashes no file and compares no value with a recorded digest: A4, the R2 bytes check
 and A5 do not run, and L1, S1 and P1 check value format only (64 lowercase hex), with their URL, name and pairing
-counts. R1, A1, A2, A3 (presence, without hashing), B4, C2, the R2 record and retained-archive presence, L2
-and P2 (it reads the page's release heading and Version field, hashing no file and comparing no digest) run
-as on a release commit; C1 and the plugin names of L1, S1 and L2 use the plugin set the record's own
-archive paths name, not the repository marketplace (ruling Q1 (b)). That roster must pass the release
-builder's own refusals (C3: at least one plugin, each name matching build_plugin_release's name rule), and a
-plugin latest alias row in site/_redirects for a plugin the record does not name is a finding (L3). One
+counts. FB1 to FB4 do not run: between releases nothing here notices a missing fallback page or entry line
+(RESIDUALS FB); FB5 runs on each of the two pages that exists, as in every state. R1, A1, A2, A3
+(presence, without hashing), B4, C2, the R2 record and retained-archive presence, L2 and P2 (it reads the
+page's release heading and Version field, hashing no file and comparing no digest) run as on a release
+commit; C1 and the plugin names of L1, S1 and L2 use the plugin set the record's own archive paths name,
+not the repository marketplace (ruling Q1 (b)). That roster must pass the release builder's own refusals
+(C3: at least one plugin, each name matching build_plugin_release's name rule), and a plugin latest
+alias row in site/_redirects for a plugin the record does not name is a finding (L3). One
 waiver (ruling Q3 (b), residual X4): when the recorded skill archive is absent (not unreadable) and a
 readable skill archive aiqt-skill-<X>.zip of a higher plain version is present (a non-empty regular file directly
 in site/downloads/, opened without following a symlink, whose bytes parse as a ZIP archive with a member), its A3 presence check is skipped; nothing else is
@@ -226,6 +270,21 @@ Between releases (RELEASE COMMITS ONLY above):
   P1 between releases checks one well-formed pairing per recorded file, not the absence of a pairing for an
      unrecorded name (the same as on release commits), and not the value's equality with the record, so M1
      and M3 reopen for that equality only.
+  FB1 to FB4 run on release commits only: between releases nothing here notices a missing fallback page or
+     entry line, because the page is a site change the owner approves as a draft first and is absent from
+     main until then, so a check there would turn main red. FB5 is an allow-list of markup and does not
+     read style sheets or scripts: CSS that hides or moves words or links passes it, and so does what a
+     script on the page does; a page of a host on _FB_HOSTS can hold anything, and nobody checks its content;
+     a path of this site that site/_redirects
+     sends to another host passes FB5 as any other path of this site does, for a script's src as for a link,
+     because FB does not read that file for it (FB2 to FB4 judge such a path by its own characters only);
+     and an address of ours without .zip that the site answers with a zip passes FB4 (site/_redirects held
+     no such rule when FB was written). FB does not read site/_redirects, so a rule there that sends a path
+     to another file of this same site is not seen. The lists hold what the two pages held when FB was written and
+     what the install page has held since its table of assistants, so a
+     page of ours with other markup or another host is refused until the list is widened. On the fallback page FB reads
+     only the anchors and the FB5 markup, not the page's wording or a step that is wrong; a symbolic link in
+     a folder above a page is followed.
 M2 stays open in every state, dormant development trees included.
 
   check_artifact_checksums.py            check the invariants against the working tree
@@ -262,7 +321,9 @@ import stat
 import struct
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _gen_common import repo_root, load_toml  # noqa: E402
@@ -277,13 +338,21 @@ DIGEST_RE = re.compile(r"^sha256:([0-9a-f]{64})$")
 # A published full digest token on the evidence page (D1 dormant honesty; A5 raw-text match uses the hex).
 EVIDENCE_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
-# Packaging (C1, C2, R2, L1, S1, L2, P1, P2). Equal to gen_skill.PACK_ALIGN_FIRST_VERSION and to
+# Packaging (C1, C2, C3, R2, L1, S1, L2, L3, P1, P2, FB). Equal to gen_skill.PACK_ALIGN_FIRST_VERSION and to
 # build_plugin_release.PACKAGING_FIRST_VERSION; the self-test pins all three together.
 PACKAGING_FIRST_VERSION = "1.1.1"
 SITE_ORIGIN = "https://aiqt.ai"
 CATALOG_PATH = "site/marketplace.json"
 SUMS_PATH = "site/downloads/SHA256SUMS"
 REDIRECTS_PATH = "site/_redirects"
+# FB (FB1 to FB4 on release commits, FB5 at every state): the fallback install page and its entry line. The paragraph
+# and link words are the shared site template's fallback_line (install-steps.toml [common], fixed wording),
+# with the link mark removed; html.parser decodes character references before the comparison.
+FALLBACK_PAGE = "site/install/fallback/index.html"
+ENTRY_PAGE = "site/install/index.html"
+FALLBACK_URL = "/install/fallback/"
+FALLBACK_TEXT = "If you don't have a skill upload option, here's what you can try."
+FALLBACK_LINK_TEXT = "here's what you can try"
 PLAIN_VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII)
 HEX64_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL | re.ASCII)
@@ -794,6 +863,476 @@ def check_evidence_dormant(evidence):
     return []
 
 
+# FB5, an allow-list: the elements, each element's attributes, the forms of an address and the hosts of an
+# https link that the two install pages held on 2026-12-22, listed by a script on html.parser from
+# site/install/index.html as main has it, the same page generated with the fallback entry line, and
+# site/install/fallback/index.html generated from its draft source, and what site/install/index.html, with its
+# table of assistants, held beyond that on 2026-12-27. Every src and every <link> href there is a
+# root-relative path; only an <a> href is also a fragment or https:// to a host of _FB_HOSTS. Everything else on
+# either page is refused. To accept more, change the list here and its frozen copy in _packaging_vectors
+# together, with a vector for the change. An attribute's value is free unless the attribute is in _FB_ADDRESS
+# (an address, _fb_address_ok decides) or _FB_VALUES (a fixed set); an aria-label is free, as the words on the
+# page are. The download attribute is not here: it is
+# accepted only as _FB_DOWNLOAD_RE says.
+_FB_ELEMENTS = {
+    "a": ("aria-current", "aria-label", "class", "href", "rel", "target"),
+    "body": (),
+    "button": ("aria-label", "aria-pressed", "class", "data-copy", "data-scheme-toggle", "hidden", "type"),
+    "caption": ("class",),
+    "circle": ("cx", "cy", "r"),
+    "code": ("aria-label", "id", "role", "tabindex"),
+    "details": (),
+    "div": ("class", "tabindex"),
+    "footer": ("class",),
+    "h1": (),
+    "h2": ("class", "id"),
+    "head": (),
+    "header": ("class",),
+    "html": ("class", "lang"),
+    "img": ("alt", "class", "src"),
+    "li": ("class", "id"),
+    "link": ("href", "rel", "type"),
+    "main": ("id",),
+    "meta": ("charset", "content", "name", "property"),
+    "nav": ("aria-label", "class"),
+    "ol": ("class",),
+    "p": ("aria-live", "class", "id", "role"),
+    "path": ("d",),
+    "pre": ("class", "id", "tabindex"),
+    "script": ("data-cfasync", "defer", "src"),
+    "section": ("data-family-section", "id"),
+    "span": ("aria-hidden", "class"),
+    "strong": (),
+    "summary": (),
+    "svg": ("aria-hidden", "class", "fill", "focusable", "height", "stroke", "stroke-linecap", "stroke-linejoin",
+            "stroke-width", "viewbox", "width"),
+    "table": ("class",),
+    "tbody": (),
+    "td": (),
+    "th": ("colspan", "scope"),
+    "thead": (),
+    "title": (),
+    "tr": (),
+    "ul": ("aria-label", "class"),
+}
+_FB_ADDRESS = frozenset(("href", "src"))  # the listed attributes that name an address
+_FB_VALUES = {  # the only values these attributes may have
+    ("a", "rel"): ("noopener noreferrer",),
+    ("a", "target"): ("_blank",),
+    ("button", "type"): ("button",),
+    ("caption", "class"): ("vh",),
+    ("code", "id"): ("check-zip", "install-prompt", "plugin-add", "plugin-get", "say-chat", "say-code"),
+    ("code", "role"): ("group",),
+    ("code", "tabindex"): ("0",),
+    ("div", "tabindex"): ("0",),
+    ("h2", "class"): ("h3",),
+    ("li", "id"): ("plugin", "skill"),
+    ("link", "rel"): ("apple-touch-icon", "icon", "stylesheet"),
+    ("link", "type"): ("image/svg+xml",),
+    ("meta", "charset"): ("utf-8",),
+    ("table", "class"): ("where",),
+    ("th", "colspan"): ("3",),
+    ("th", "scope"): ("col", "rowgroup"),
+}
+# download: only on an <a> of the fallback page whose href is a versioned skill zip (FB3 and FB4 leave one, the
+# release's, at a release), with no value or that file's own name.
+_FB_DOWNLOAD_RE = re.compile(r"/downloads/(aiqt-skill-(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.zip)",
+                             re.ASCII)
+# The hosts an <a> href on either page may name after https://, in lower case, compared whole (no user name, no
+# port, no trailing dot, no longer name that ends with one of these).
+_FB_HOSTS = frozenset(("agentskills.io", "antigravity.google", "auditthis.ai", "cleanlanguage.ai", "code.claude.com",
+                       "code.visualstudio.com", "docs.cline.bot", "docs.devin.ai", "docs.github.com", "docs.grok.com",
+                       "docs.replit.com", "geminicli.com", "github.com", "grclibrary.ai", "grok.com",
+                       "help.openai.com", "junie.jetbrains.com", "kiro.dev", "learn.chatgpt.com",
+                       "learn.microsoft.com", "manus.im", "opencode.ai", "opfiles.ai", "orcid.org", "posluns.ca",
+                       "secureconfig.ai", "support.claude.com", "support.google.com", "support.microsoft.com",
+                       "www.linkedin.com", "www.perplexity.ai"))
+_FB_HTTPS_RE = re.compile(r"https://([^/?#]*)(?:[/?#].*)?", re.ASCII | re.DOTALL)  # group 1: all up to the path
+_FB_IN_P = frozenset(("a", "code", "span", "strong"))  # the element names the pages put inside a <p>
+_FB_SVG_SHAPES = frozenset(("path", "circle"))  # all the two colour-scheme icons hold, each written <x .../>
+_FB_VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+                      "wbr"))  # elements that have no end tag
+_FB_SOURCES = {ENTRY_PAGE: "site/draft-src/install.toml", FALLBACK_PAGE: "site/draft-src/install-fallback.toml"}
+_FB_REFUSAL_CAP = 20  # refusals listed per page; a last line gives the count of the rest
+
+
+def _fb_address(value):
+    """FB5. The form of an address, taken apart in this one place on the value as html.parser gives it
+    (character references decoded, nothing else changed): ("fragment", None) for #..., ("path", None) for a
+    root-relative path (/ and then no second / or backslash), ("https", host) for https:// in lower case, where
+    host is everything up to the first /, ? or # (a user name, a port and a trailing dot stay in it), in lower
+    case when it is ASCII; None for anything else. A value that is empty or holds a character from U+0000 to
+    U+0020, U+007F or a backslash anywhere is None first. A URL parser strips or drops only such characters and
+    reads a backslash as a slash, so with none of them the string it parses is this one; then a value that
+    begins with # or with one / has no scheme, and https in lower case is the only scheme taken apart."""
+    if not value or any(ch <= "\x20" or ch == "\x7f" or ch == "\\" for ch in value):
+        return None
+    if value[0] == "#":
+        return ("fragment", None)
+    if value[0] == "/":
+        return ("path", None) if value[1:2] != "/" else None
+    match = _FB_HTTPS_RE.fullmatch(value)
+    if match is None:
+        return None
+    host = match.group(1)
+    return ("https", host.lower() if host.isascii() else host)
+
+
+def _fb_address_ok(value, link):
+    """FB5, the address rule by place. Every address may be a root-relative path. Only a link (the href of an
+    <a>, link True) may also be a fragment or https:// to a host of _FB_HOSTS, compared whole; every src and
+    the href of a <link> is a root-relative path only."""
+    form = _fb_address(value)
+    if form is None:
+        return False
+    if form[0] == "path":
+        return True
+    return link and (form[0] == "fragment" or form[1] in _FB_HOSTS)
+
+
+class _PageParser(HTMLParser):
+    """FB. One page read with the standard library's html.parser (character references decoded): every <a>
+    element with all its href values, its text, the <p> it sits in and its line; the text of each <p>; and an
+    FB5 refusal for each thing outside the allow-list: an element not in _FB_ELEMENTS, an attribute not listed
+    for its element or written twice on one tag, an address that _fb_address_ok refuses, a value outside
+    _FB_VALUES, a download attribute
+    that _FB_DOWNLOAD_RE does not accept; and, for elements on the list, an <a> or <p> inside a hidden
+    <button>, an <a> inside an <a>, a <script> inside a <table>, <td> or <th>,
+    inside an <svg> anything but <path .../> and <circle .../> (no text
+    except blanks), a self-closing tag other than those two shapes in an <svg>, text that is not blank inside a
+    <script>, inside an open <p> any element but
+    a, code, span and strong, an end tag that does not close the innermost open element, and an element other than a
+    void one still open at the end of the page; and a comment (the parser's comment event, which also covers
+    <!-->, <!---> and a bogus comment such as <!x>), a processing instruction or a declaration other than
+    <!doctype html>. So a paragraph is closed only by its own end tag. The first _FB_REFUSAL_CAP refusals each
+    name the page and the line; a last line gives the count of the rest and says they are not listed."""
+
+    def __init__(self, page):
+        super().__init__(convert_charrefs=True)
+        self.page, self.anchors, self.paras, self.refused, self._more = page, [], [], [], 0
+        self._stack = []  # the open elements: (tag, line, hidden button, index of the <p> it opened, its anchor)
+        self._open = {}  # the open elements by name, so no test walks the stack (a deep page stays linear)
+        self._hidden, self._para, self._para_line, self._in_anchors = 0, None, None, []
+
+    def _refuse(self, what, accepted, widen, line=None):
+        """One FB5 refusal: the page and the line, what stands there, what is accepted at this place and what
+        to do about it. widen names the list or the rule a right page needs changed, or is None when no list
+        accepts the form and only the page can change."""
+        if widen is None:
+            remedy = "no list accepts this form, so a right page writes it as accepted here"
+        elif widen.startswith("_PageParser."):
+            remedy = ("if the page is right, change the rule in {} in tools/check_artifact_checksums.py, with one "
+                      "accepted vector".format(widen))
+        elif widen in ("_FB_ELEMENTS", "_FB_VALUES"):
+            remedy = ("if the page is right, widen {} in tools/check_artifact_checksums.py and its frozen copy in "
+                      "_packaging_vectors together; the self-test makes the accepted vector".format(widen))
+        elif widen in ("_FB_HOSTS", "_FB_IN_P", "_FB_SVG_SHAPES"):
+            remedy = ("if the page is right, widen {} in tools/check_artifact_checksums.py and its frozen copy in "
+                      "_packaging_vectors together, with one accepted vector".format(widen))
+        else:
+            remedy = ("if the page is right, widen {} in tools/check_artifact_checksums.py with one accepted "
+                      "vector".format(widen))
+        if len(self.refused) < _FB_REFUSAL_CAP:
+            self.refused.append("{}:{}: {}; accepted here: {}. If the page is wrong, change its source {} and "
+                                "regenerate; {} (FB5)".format(
+                                    self.page, line or self.getpos()[0], what, accepted,
+                                    _FB_SOURCES.get(self.page, "under site/draft-src/"), remedy))
+        else:
+            self._more += 1
+
+    def _attributes(self, tag, attrs):
+        listed = _FB_ELEMENTS[tag]
+        hrefs = [value or "" for key, value in attrs if key == "href"]
+        seen = set()
+        for key, value in attrs:
+            if key in seen:
+                self._refuse("the attribute {} again on the same <{}>".format(_short(key), tag),
+                             "each attribute once on a tag", None)
+            seen.add(key)
+            if key == "download" and tag == "a":
+                match = _FB_DOWNLOAD_RE.fullmatch(hrefs[0]) if self.page == FALLBACK_PAGE and hrefs else None
+                if match is None or value not in (None, "", match.group(1)):
+                    self._refuse("download={} on <a href={}>".format(
+                        _short(value), _short(hrefs[0] if hrefs else None)),
+                        "a download attribute only on the fallback page's link to a versioned skill zip, empty or "
+                        "naming that zip", "_FB_DOWNLOAD_RE")
+            elif key not in listed:
+                self._refuse("the attribute {} on <{}>".format(_short(key), tag), "on <{}> only {}".format(
+                    tag, ", ".join(listed) or "no attribute"), "_FB_ELEMENTS")
+            elif key in _FB_ADDRESS and not _fb_address_ok(value, tag == "a" and key == "href"):
+                form = _fb_address(value)
+                if not (tag == "a" and key == "href"):
+                    accepted, widen = ("for {} on <{}> only /path with one leading slash, no #fragment and no "
+                                       "https, and with no space, ASCII control character or backslash".format(
+                                           key, tag)), None
+                elif form is not None and form[0] == "https":
+                    accepted, widen = ("#fragment, /path with one leading slash (a link to this site is written "
+                                       "so), or https:// in lower case, only to a host of _FB_HOSTS, each with no "
+                                       "space, ASCII control character or backslash; the host is compared whole, an "
+                                       "ASCII host in lower case, any other as written: "
+                                       "{}".format(", ".join(sorted(_FB_HOSTS)))), "_FB_HOSTS"
+                else:
+                    accepted, widen = ("#fragment, /path with one leading slash (a link to this site is written "
+                                       "so), or https:// in lower case, only to a host of _FB_HOSTS, each with no "
+                                       "space, ASCII control character or backslash"), None
+                self._refuse("the address {}={} on <{}>".format(key, _short(value), tag), accepted, widen)
+            elif (tag, key) in _FB_VALUES and value not in _FB_VALUES[(tag, key)]:
+                self._refuse("{}={} on <{}>".format(key, _short(value), tag), "{} {}".format(
+                    key, " or ".join(repr(v) for v in _FB_VALUES[(tag, key)])), "_FB_VALUES")
+
+    def handle_starttag(self, tag, attrs):
+        line, names = self.getpos()[0], [key for key, _ in attrs]
+        if tag in _FB_ELEMENTS:
+            self._attributes(tag, attrs)
+        else:
+            self._refuse("the element <{}>".format(tag), "the {} elements of _FB_ELEMENTS".format(len(_FB_ELEMENTS)),
+                         "_FB_ELEMENTS")
+        if tag in ("a", "p") and self._hidden:
+            self._refuse("<{}> inside a hidden <button>".format(tag), "no <a> and no <p> in a hidden <button>",
+                         "_PageParser.handle_starttag")
+        if tag == "a" and self._in_anchors:
+            self._refuse("<a> inside the open <a> of line {}".format(self._in_anchors[-1]["line"]),
+                         "no <a> inside an <a>", "_PageParser.handle_starttag")
+        if tag == "script" and any(self._open.get(name) for name in ("table", "td", "th")):
+            self._refuse("<script> inside a <table>, <td> or <th>", "no <script> inside a <table>, <td> or <th>",
+                         "_PageParser.handle_starttag")
+        if self._open.get("svg") and tag in _FB_SVG_SHAPES:
+            self._refuse("<{}> not written self-closing directly in an <svg>".format(tag),
+                         "<{} .../>, written self-closing directly in an <svg>".format(tag), None)
+        elif self._open.get("svg"):
+            self._refuse("<{}> inside an <svg>".format(tag), "<path .../> and <circle .../> only", "_FB_SVG_SHAPES")
+        if self._para is not None and tag not in _FB_IN_P:
+            self._refuse("<{}> begins inside the open <p> of line {}".format(tag, self._para_line),
+                         "inside a <p> only {}".format(", ".join(sorted(_FB_IN_P))), "_FB_IN_P")
+        opened = None
+        if tag == "p":
+            self.paras.append([])
+            opened = len(self.paras) - 1
+            if self._para is None:
+                self._para, self._para_line = opened, line
+        anchor = None
+        if tag == "a":
+            anchor = {"hrefs": [value or "" for key, value in attrs if key == "href"], "text": [],
+                      "para": self._para, "line": line}
+            self.anchors.append(anchor)
+        if tag not in _FB_VOID:
+            hidden = tag == "button" and "hidden" in names
+            self._stack.append((tag, line, hidden, opened, anchor))
+            self._open[tag] = self._open.get(tag, 0) + 1
+            self._hidden += hidden
+            if anchor is not None:
+                self._in_anchors.append(anchor)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in _FB_SVG_SHAPES and self._stack and self._stack[-1][0] == "svg":
+            self._attributes(tag, attrs)
+            return
+        # Only directly in an <svg> can a longer _FB_SVG_SHAPES accept the tag; elsewhere the page must change.
+        widen = "_FB_SVG_SHAPES" if self._stack and self._stack[-1][0] == "svg" else None
+        if tag in _FB_SVG_SHAPES or self._open.get("svg"):
+            accepted = "a self-closing tag only for <path/> or <circle/> directly in an <svg>"
+        elif tag in _FB_VOID:
+            accepted = "a tag outside an <svg> only without the slash, as <{} ...>".format(tag)
+        else:
+            accepted = "a tag outside an <svg> only without the slash, as <{0} ...> with its own </{0}>".format(tag)
+        self._refuse("<{}/>, a self-closing tag".format(tag), accepted, widen)
+        self.handle_starttag(tag, attrs)
+        if tag not in _FB_VOID:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if not self._stack or self._stack[-1][0] != tag:
+            self._refuse("</{}> where the innermost open element is {}".format(
+                tag, "<{}> of line {}".format(*self._stack[-1][:2]) if self._stack else "none"),
+                "only the end tag of the innermost open element", "_PageParser.handle_endtag")
+            if not self._open.get(tag):
+                return
+        while self._stack:
+            entry = self._stack.pop()
+            self._open[entry[0]] -= 1
+            self._hidden -= entry[2]
+            if entry[4] is not None:
+                self._in_anchors.pop()
+            if entry[3] is not None and entry[3] == self._para:
+                self._para = None
+            if entry[0] == tag:
+                break
+
+    def handle_data(self, data):
+        # html.parser gives all text of an open <script> here, in one piece or several, and at close() the rest of
+        # a script never closed; a browser runs such text when the script has no src, and in a form such as
+        # <!--<script> reads the rest of the page as script text where html.parser still reads elements, so any of
+        # it that is not blank is refused.
+        if data.strip() and self._open.get("script"):
+            self._refuse("text inside a <script> (a browser runs it when the script has no src, and some forms of it "
+                         "hide the rest of the page from the reader while this check still reads that markup)",
+                         "a <script> with no text that is not blank", None)
+        if data.strip() and self._open.get("svg"):
+            self._refuse("text inside an <svg>", "<path .../> and <circle .../> only, and no text except blanks",
+                         None)
+        if self._para is not None:
+            self.paras[self._para].append(data)
+        if self._in_anchors:
+            self._in_anchors[-1]["text"].append(data)
+
+    _NO_MARKUP = "no comment, processing instruction or declaration but <!doctype html>"
+
+    def handle_comment(self, data):
+        self._refuse("a comment {}".format(_short(data)), self._NO_MARKUP, "_PageParser.handle_comment")
+
+    def handle_pi(self, data):
+        self._refuse("a processing instruction {}".format(_short(data)), self._NO_MARKUP, "_PageParser.handle_pi")
+
+    def handle_decl(self, decl):
+        if decl != "doctype html":
+            self._refuse("the declaration <!{}>".format(decl), self._NO_MARKUP, "_PageParser.handle_decl")
+
+    def unknown_decl(self, data):
+        self._refuse("the declaration <![{}]>".format(data), self._NO_MARKUP, "_PageParser.unknown_decl")
+
+    def close(self):
+        super().close()
+        for entry in self._stack:
+            self._refuse("<{}> still open at the end of the page".format(entry[0]),
+                         "a void element only, or one closed by its own end tag", "_PageParser.close", entry[1])
+        if self._more:
+            self.refused.append("{}: {} more FB5 refusal(s) on this page are not listed; only the first {} are. "
+                                "Correct those and run the check again (FB5)".format(
+                                    self.page, self._more, _FB_REFUSAL_CAP))
+
+
+def _fb_read(root, path, tag):
+    """FB. The text of root/path, or None when nothing stands at that path (a folder above it missing, or a file
+    where a folder above it should be). The page is opened without following
+    a symbolic link and without waiting, and its type is read from the opened file: anything but a regular file
+    (a symbolic link, dangling or not, a folder, a FIFO) is exit 2, as is one that cannot be read or decoded
+    as UTF-8."""
+    try:
+        fd = os.open(root / path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (FileNotFoundError, NotADirectoryError):  # nothing there, or a file where a folder above it should be
+        return None
+    except OSError as exc:
+        raise GateError("cannot open {} ({}) as a regular file without following a symbolic link: {}".format(
+            path, tag, exc.strerror or type(exc).__name__))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise GateError("{} is not a regular file ({})".format(path, tag))
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as exc:
+        raise GateError("cannot read {} ({}): {}".format(path, tag, exc))
+    finally:
+        os.close(fd)
+    try:
+        return b"".join(chunks).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise GateError("cannot decode {} as UTF-8 ({}): {}".format(path, tag, exc))
+
+
+def _fb_page(page, text):
+    parser = _PageParser(page)
+    parser.feed(text)
+    parser.close()
+    return parser
+
+
+def _fb_decoded(href):
+    """FB. href (as html.parser gives it) with tabs and line ends dropped and percent codes decoded until
+    nothing changes."""
+    text = href.replace("\t", "").replace("\n", "").replace("\r", "")
+    while True:
+        decoded = unquote(text)
+        if decoded == text:
+            return text
+        text = decoded
+
+
+def _fb_shown(parts):
+    return " ".join("".join(parts).split())
+
+
+def check_fallback_page(root, version, digests):
+    """FB (release commits, from PACKAGING_FIRST_VERSION on). FB1 the fallback page exists. FB2 the install page
+    has exactly one anchor whose href (tabs and line ends dropped, percent codes decoded) holds "fallback" in
+    any letter case; that href reads /install/fallback/ exactly, the link's text is FALLBACK_LINK_TEXT and the
+    text of its <p> is FALLBACK_TEXT. FB3 the fallback page has exactly one anchor whose href reads
+    /downloads/<the target's skill archive> exactly, and that archive is recorded. FB4 every other <a> href on
+    the fallback page that holds .zip in any letter case once decoded so, or a backslash, reads that archive's
+    checksum address (/downloads/<archive>.sha256) exactly. FB5 is not here: check_page_markup runs it at
+    every state. An anchor without an href is skipped; one with two is a finding. A page missing is a
+    finding; one that is not a regular file, cannot be read or is not UTF-8 is exit 2."""
+    out = []
+    entry = _fb_read(root, ENTRY_PAGE, "FB2")
+    if entry is None:
+        out.append("{} is missing, so nothing links the fallback page {} (FB2)".format(ENTRY_PAGE, FALLBACK_URL))
+    else:
+        parsed = _fb_page(ENTRY_PAGE, entry)
+        for anchor in parsed.anchors:
+            if len(anchor["hrefs"]) > 1:
+                out.append("{}:{}: an anchor carries {} href attributes {!r}; a link carries one (FB2)".format(
+                    ENTRY_PAGE, anchor["line"], len(anchor["hrefs"]), anchor["hrefs"]))
+        hits = [a for a in parsed.anchors if len(a["hrefs"]) == 1
+                and "fallback" in _fb_decoded(a["hrefs"][0]).casefold()]
+        if len(hits) != 1:
+            out.append("{} must carry exactly one link to {}, got {} (FB2)".format(ENTRY_PAGE, FALLBACK_URL, len(hits)))
+        else:
+            anchor = hits[0]
+            para = _fb_shown(parsed.paras[anchor["para"]]) if anchor["para"] is not None else None
+            if anchor["hrefs"][0] != FALLBACK_URL:
+                out.append("{}:{}: the link to the fallback page must read href=\"{}\" exactly, got {} (FB2)".format(
+                    ENTRY_PAGE, anchor["line"], FALLBACK_URL, _short(anchor["hrefs"][0])))
+            if _fb_shown(anchor["text"]) != FALLBACK_LINK_TEXT or para != FALLBACK_TEXT:
+                out.append("{}:{}: the link to {} must be the template's fallback_line, a paragraph reading {!r} "
+                           "with the link on {!r}; got the paragraph {} and the link {} (FB2)".format(
+                               ENTRY_PAGE, anchor["line"], FALLBACK_URL, FALLBACK_TEXT, FALLBACK_LINK_TEXT,
+                               _short(para), _short(_fb_shown(anchor["text"]))))
+    page = _fb_read(root, FALLBACK_PAGE, "FB1")
+    if page is None:
+        out.append("{} is missing: from {} on a release publishes the fallback install page (FB1)".format(
+            FALLBACK_PAGE, PACKAGING_FIRST_VERSION))
+        return out
+    parsed = _fb_page(FALLBACK_PAGE, page)
+    want = "/downloads/" + skill_archive(version)
+    hits = []
+    for anchor in parsed.anchors:
+        if not anchor["hrefs"]:
+            continue
+        if len(anchor["hrefs"]) > 1:
+            out.append("{}:{}: an anchor carries {} href attributes {!r}; a link carries one (FB3)".format(
+                FALLBACK_PAGE, anchor["line"], len(anchor["hrefs"]), anchor["hrefs"]))
+            continue
+        href = anchor["hrefs"][0]
+        if href == want:
+            hits.append(anchor)
+            continue
+        decoded = _fb_decoded(href)
+        if href != want + ".sha256" and (".zip" in decoded.casefold() or "\\" in href or "\\" in decoded):
+            out.append("{}:{}: links {}, which is neither {} nor {}.sha256 written exactly so (FB4)".format(
+                FALLBACK_PAGE, anchor["line"], _short(href), want, want))
+    if len(hits) != 1:
+        out.append("{} must carry exactly one link to {}, the release's skill archive, written exactly so, got {} "
+                   "(FB3)".format(FALLBACK_PAGE, want, len(hits)))
+    if ARTIFACT_ROOT + skill_archive(version) not in digests:
+        out.append("{} links {}, which release {} does not record (FB3)".format(FALLBACK_PAGE, want, version))
+    return out
+
+
+def check_page_markup(root):
+    """FB5, at every state of the tree (dormant, between releases and on a release commit): each of the two
+    install pages that exists is held to the allow-list (_PageParser). A page that does not exist adds nothing,
+    so a tree without site/ ends as before; one that is not a regular file, cannot be read or is not UTF-8 is
+    exit 2 at every state, as at a release."""
+    out = []
+    for page in (ENTRY_PAGE, FALLBACK_PAGE):
+        text = _fb_read(root, page, "FB5")
+        if text is not None:
+            out += _fb_page(page, text).refused
+    return out
+
 # --- the two states ---------------------------------------------------------------------------------
 
 def dormant(evidence):
@@ -823,6 +1362,7 @@ def armed(root, releases, evidence):
         findings += check_latest_alias(root, version, plugins)
         findings += check_evidence_pairing(evidence, digests)
         findings += check_evidence_release(evidence, version)
+        findings += check_fallback_page(root, version, digests)  # FB1 to FB4: release commits only (FB5 in run)
     for path, expected in sorted(digests.items()):
         got = hash_file(root, path)
         if got != expected:
@@ -840,13 +1380,15 @@ def armed(root, releases, evidence):
 
 def armed_between(root, releases, evidence):
     """A release carries artifacts and changelog.toml carries [unreleased] (between releases). Runs every
-    armed check that hashes no file and compares no value with a recorded digest: R1, A1/A2, B4, C2, C1 against
-    the plugin set the record names (ruling Q1 (b): the live roster comparison runs on release commits only),
-    the R2 record and retained presence, A3 presence (with the Q3 (b) waiver, X4), L1/S1/P1 format, L2, and P2
-    (the evidence page's release heading and Version field name the target release; it hashes no file and
-    compares no digest).
-    A4, the R2 bytes check and A5 do not run. Prints its status, returns findings; raises GateError (exit 2) as
-    armed() does."""
+    armed check except FB1 to FB4 that hashes no file and compares no value with a recorded digest: R1, A1/A2,
+    B4, C2, C1 against the plugin set the record names (ruling Q1 (b): the live roster comparison runs on
+    release commits only), the R2 record and retained presence, A3 presence (with the Q3 (b) waiver, X4),
+    L1/S1/P1 format, L2, P2 (the evidence page's release heading and Version field name the target release; it
+    hashes no file and compares no digest). It also runs C3 (the record's own roster) and L3 (no latest alias
+    for a plugin the record does not name), which armed() does not run, and FB5 (check_page_markup), which run()
+    calls on a release commit.
+    FB1 to FB4, A4, the R2 bytes check and A5 do not run. Prints its status, returns findings; raises GateError
+    (exit 2) as armed() does."""
     findings = check_ratchet(releases)
     target = latest_armed(releases)
     digests = validate_table(target["version"], target["artifacts"])
@@ -876,6 +1418,7 @@ def armed_between(root, releases, evidence):
     for path in sorted(digests):
         if path != waived:
             check_present(root, path, "A3")
+    findings += check_page_markup(root)  # FB5, before the banner; a missing page adds nothing
     if not findings:
         ran = ("record, presence, containment, catalogue, sums, aliases and evidence format"
                if packaging_applies(target["version"]) else "record, presence and containment")
@@ -940,6 +1483,8 @@ def run(root):
             findings = armed_between(root, releases, evidence)
         else:
             findings = armed(root, releases, evidence)
+        if mode != "between":  # armed_between runs FB5 itself, before its banner
+            findings += check_page_markup(root)  # FB5; a missing page adds nothing
     except GateError as exc:
         print("error: {}; fail-closed".format(exc), file=sys.stderr)
         return 2
@@ -1058,6 +1603,15 @@ def _pkg_layout(target, earlier=None):
         "/downloads/{} /downloads/{} 302\n".format(build_plugin_release.latest_name(p), plugin_archive(p, target))
         for p in PLUGINS) + "/downloads/{} /downloads/{} 302\n".format(
         build_plugin_release.SKILL_LATEST_NAME, skill_archive(target))).encode()
+    # FB: both install pages, as literal HTML copied in part from the generated pages, not made by gen_draft_site
+    # (this gate stays independent of it), the zip link built from skill_archive of the target.
+    files[ENTRY_PAGE] = ("<main>\n<p><a href=\"/downloads/{}\">Download the AIQT skill</a> (zip).</p>\n<p>If you "
+                         "don&#x27;t have a skill upload option, <a href=\"{}\">here&#x27;s what you can try</a>."
+                         "</p>\n</main>\n".format(skill_archive(target), FALLBACK_URL)).encode()
+    files[FALLBACK_PAGE] = ("<main>\n<section id=\"any-attach\">\n<p><a href=\"/downloads/aiqt-instructions.md\">"
+                            "instructions file</a></p>\n</section>\n<p><a href=\"/downloads/{}\">Download the AIQT "
+                            "zip file</a></p>\n<p><a href=\"/install/\">Back to the install steps</a></p>\n</main>\n"
+                            .format(skill_archive(target))).encode()
     return files, specs
 
 
@@ -1075,6 +1629,8 @@ def _pkg_write(base, files, specs, unreleased=None):
         if isinstance(data, tuple) and data[0] == "mode-000":
             p.write_bytes(data[1])
             os.chmod(p, 0)
+        elif isinstance(data, tuple) and data[0] == "fifo":
+            os.mkfifo(p)
         elif isinstance(data, tuple):
             os.symlink(data[1], p)
         else:
@@ -1083,16 +1639,17 @@ def _pkg_write(base, files, specs, unreleased=None):
 
 
 def _packaging_vectors(base_tmp, failures):
-    """The packaging checks (C1, C2, R2, L1, S1, L2, P1, P2, B4): each vector names the exit and the check tag
-    its finding must carry, so a check with its part removed fails here even when another check also fires."""
+    """The packaging checks (C1, C2, C3, R2, L1, S1, L2, L3, P1, P2, B4, FB): each vector names the exit and the
+    check tag its finding must carry, so a check with its part removed fails here even when another check also
+    fires."""
     v = PACKAGING_FIRST_VERSION
     skill, instr = ARTIFACT_ROOT + skill_archive(v), ARTIFACT_ROOT + "aiqt-instructions.md"
     a_zip, h_zip = ARTIFACT_ROOT + plugin_archive("aiqt", v), ARTIFACT_ROOT + plugin_archive("aiqt-hooks", v)
 
     def vector(label, want_rc, tag, mutate=None, target=v, earlier=None, unreleased=None, status=None,
                not_status=None):
-        """`tag` is the reason a failing vector's output must carry; `status` is the mode line a passing
-        vector must print, and `not_status` a text it must not print."""
+        """`tag` is the reason a failing vector's output must carry; `status` is a text the vector must
+        print, and `not_status` a text it must not print."""
         files, specs = _pkg_layout(target, earlier)
         if mutate is not None:
             mutate(files, specs[-1][1], specs)
@@ -1598,6 +2155,388 @@ def _packaging_vectors(base_tmp, failures):
     vector("rel-sums-digest-changed", 1, "S1", edit(SUMS_PATH, hexes[a_zip], "1" * 64))
     vector("rel-evidence-digest-changed", 1, "P1", edit(EVIDENCE_PATH, hexes[a_zip], "2" * 64))
 
+    # FB, the fallback install page and its entry line (FB1 to FB4 on release commits only, FB5 at every state).
+    # Each negative vector but FB-dormant-page-refused changes the fixture in one respect (one edit, or one edit and
+    # the file it needs; the [unreleased] table of a between row aside), and each names the clause its finding must
+    # carry; the gate exits 0 on each with the calls of check_fallback_page in armed() and of check_page_markup in run()
+    # and armed_between() taken out, but for FB-zip-unrecorded, which C1 refuses too.
+    # Most rows also fail with that clause taken out alone, but not a row that two rules refuse: the row
+    # FB-refused-data-download is refused by the download rule and by the address rule, so it is red only with both
+    # taken out.
+    # The vectors are literal HTML, not made by gen_draft_site.
+    zip_a = '<a href="/downloads/{}">Download the AIQT zip file</a>'.format(skill_archive(v))
+    entry_a = '<a href="{}">here&#x27;s what you can try</a>'.format(FALLBACK_URL)
+
+    def beside(name):
+        return edit(FALLBACK_PAGE, zip_a, zip_a + ' <a href="{}">another</a>'.format(name))
+
+    def page_bytes(path, data):
+        return lambda files, table, specs: files.update({path: data})
+
+    def page_directory(files, table, specs):
+        files[FALLBACK_PAGE] = None
+        files[FALLBACK_PAGE + "/index.html"] = b"<p>a directory stands where the page should</p>\n"
+
+    def both(first, second):
+        def apply(files, table, specs):
+            first(files, table, specs)
+            second(files, table, specs)
+        return apply
+    vector("FB-pass", 0, None)
+    vector("FB-pass-retained", 0, None, target="1.1.2", earlier=v)
+    vector("FB-page-missing", 1, "FB1", page_bytes(FALLBACK_PAGE, None))
+    vector("FB-entry-missing", 1, "FB2", page_bytes(ENTRY_PAGE, b"<main><p>Install AIQT.</p></main>\n"))
+    vector("FB-entry-page-absent", 1, "FB2", page_bytes(ENTRY_PAGE, None))
+    vector("FB-entry-reworded", 1, "FB2", edit(ENTRY_PAGE, "If you don&#x27;t", "If you do not"))
+    vector("FB-entry-link-moved", 1, "FB2", edit(
+        ENTRY_PAGE, "If you don&#x27;t have a skill upload option, " + entry_a,
+        '<a href="{}">If you don&#x27;t have a skill upload option</a>, here&#x27;s what you can try'.format(
+            FALLBACK_URL)))
+    vector("FB-zip-link-missing", 1, "FB3", edit(FALLBACK_PAGE, zip_a, "Download the AIQT zip file"))
+    vector("FB-zip-unrecorded", 1, "FB3", drop(skill))
+    vector("FB-alias-beside", 1, "FB4", beside("/downloads/" + build_plugin_release.SKILL_LATEST_NAME))
+    vector("FB-stable-alias-beside", 1, "FB4", beside("/downloads/aiqt-skill.zip"))
+    vector("FB-stale-beside", 1, "FB4", beside("/downloads/" + skill_archive("1.0.6")))
+    vector("FB-plugin-beside", 1, "FB4", beside("/downloads/" + plugin_archive("aiqt", v)))
+    # The inputs the clauses do not name, as decided in the module docstring's FB entry.
+    vector("FB-zip-fragment", 1, "FB3", edit(FALLBACK_PAGE, skill_archive(v) + '"', skill_archive(v) + '#get"'))
+    vector("FB-zip-query", 1, "FB3", edit(FALLBACK_PAGE, skill_archive(v) + '"', skill_archive(v) + '?dl=1"'))
+    vector("FB-zip-other-case", 1, "FB3", edit(FALLBACK_PAGE, "/downloads/" + skill_archive(v),
+                                               "/downloads/" + skill_archive(v).upper()))
+    vector("FB-zip-full-address", 1, "FB3", edit(FALLBACK_PAGE, '"/downloads/' + skill_archive(v),
+                                                 '"' + SITE_ORIGIN + "/downloads/" + skill_archive(v)))
+    vector("FB-zip-duplicate-href", 1, "FB3", edit(FALLBACK_PAGE, zip_a, zip_a.replace(
+        "<a href=", '<a href="/downloads/{}" href='.format(build_plugin_release.SKILL_LATEST_NAME))))
+    vector("FB-zip-only-in-comment", 1, "FB3", edit(FALLBACK_PAGE, zip_a, "<!-- " + zip_a + " -->"))
+    vector("FB-zip-twice", 1, "FB3", edit(FALLBACK_PAGE, zip_a, zip_a + " " + zip_a))
+    vector("FB-alias-in-comment", 1, "FB5", edit(FALLBACK_PAGE, zip_a, zip_a + ' <!-- <a href="/downloads/'
+                                                + build_plugin_release.SKILL_LATEST_NAME + '">x</a> -->'))
+    vector("FB-alias-relative-beside", 1, "FB4", beside("../../downloads/" + build_plugin_release.SKILL_LATEST_NAME))
+    vector("FB-entry-fragment", 1, "FB2", edit(ENTRY_PAGE, FALLBACK_URL + '"', FALLBACK_URL + '#steps"'))
+    vector("FB-entry-query", 1, "FB2", edit(ENTRY_PAGE, FALLBACK_URL + '"', FALLBACK_URL + '?from=install"'))
+    vector("FB-entry-other-case", 1, "FB2", edit(ENTRY_PAGE, '"' + FALLBACK_URL, '"/Install/Fallback/'))
+    vector("FB-entry-full-address", 1, "FB2", edit(ENTRY_PAGE, '"' + FALLBACK_URL, '"' + SITE_ORIGIN + FALLBACK_URL))
+    vector("FB-entry-duplicate-href", 1, "FB2", edit(ENTRY_PAGE, entry_a, entry_a.replace(
+        "<a href=", '<a href="/install/details/" href=')))
+    vector("FB-entry-only-in-comment", 1, "FB2", edit(ENTRY_PAGE, entry_a, "<!-- " + entry_a + " -->"))
+    vector("FB-entry-twice", 1, "FB2", edit(ENTRY_PAGE, "</main>", '<p><a href="{}">x</a></p></main>'.format(
+        FALLBACK_URL)))
+    vector("FB-page-unreadable", 2, "FB1", page_directory)
+    vector("FB-page-not-utf8", 2, "FB1", page_bytes(FALLBACK_PAGE, b"<p>\xff</p>\n"))
+    vector("FB-entry-not-utf8", 2, "FB2", page_bytes(ENTRY_PAGE, b"<p>\xff</p>\n"))
+    # A page is opened without following a symbolic link and without waiting (a FIFO), and must be a regular file.
+    vector("FB-page-symlink", 2, "FB1", both(page_bytes(FALLBACK_PAGE, ("symlink", "real.html")), page_bytes(
+        "site/install/fallback/real.html", _pkg_layout(v)[0][FALLBACK_PAGE])))
+    vector("FB-entry-symlink", 2, "FB2", both(page_bytes(ENTRY_PAGE, ("symlink", "real.html")), page_bytes(
+        "site/install/real.html", _pkg_layout(v)[0][ENTRY_PAGE])))
+    vector("FB-page-dangling-symlink", 2, "FB1", page_bytes(FALLBACK_PAGE, ("symlink", "nowhere.html")))
+    if hasattr(os, "mkfifo"):
+        vector("FB-page-fifo", 2, "FB1", page_bytes(FALLBACK_PAGE, ("fifo",)))
+        vector("FB-entry-fifo", 2, "FB2", page_bytes(ENTRY_PAGE, ("fifo",)))
+    # The doubled-href findings of FB3 and FB2, beside an otherwise good page (FB5 refuses the second href too).
+    vector("FB-zip-page-doubled-href-alone", 1, "FB3", edit(FALLBACK_PAGE, "</main>", '<p><a href="/downloads/'
+                                                           'aiqt-instructions.md" href="/x">x</a></p></main>'))
+    vector("FB-entry-doubled-href-alone", 1, "FB2", edit(ENTRY_PAGE, "</main>", '<p><a href="/install/details/" '
+                                                         'href="/x">x</a></p></main>'))
+    # FB4: any other href that holds .zip once decoded, or a backslash, is the archive's checksum address or refused.
+    vector("FB-checksum-beside-accepted", 0, None, beside("/downloads/" + skill_archive(v) + ".sha256"))
+    vector("FB-checksum-without-zip", 1, "FB3", edit(FALLBACK_PAGE, zip_a, zip_a.replace(
+        skill_archive(v) + '"', skill_archive(v) + '.sha256"')))
+    vector("FB-checksum-other-version", 1, "FB4", beside("/downloads/" + skill_archive("1.0.6") + ".sha256"))
+    vector("FB-checksum-alias", 1, "FB4", beside("/downloads/" + build_plugin_release.SKILL_LATEST_NAME + ".sha256"))
+    vector("FB-alias-backslash", 1, "FB4", beside("\\downloads\\" + build_plugin_release.SKILL_LATEST_NAME))
+    vector("FB-backslash-no-zip", 1, "FB4", beside("\\\\other.example\\x"))
+    vector("FB-alias-percent-encoded", 1, "FB4", beside("/downloads/aiqt-latest%2Ezip"))
+    vector("FB-alias-tab-split", 1, "FB4", beside("/downloads/aiqt-latest.z&#9;ip"))
+    vector("FB-zip-other-host", 1, "FB4", beside("https://github.com/downloads/" + skill_archive(v)))
+    vector("FB-no-zip-accepted", 0, None, beside("/downloads/aiqt-instructions.md"))
+    vector("FB-entry-second-backslash", 1, "FB2", edit(ENTRY_PAGE, "</main>",
+                                                       '<p><a href="\\install\\fallback\\">x</a></p></main>'))
+    vector("FB-entry-second-encoded", 1, "FB2", edit(ENTRY_PAGE, "</main>",
+                                                     '<p><a href="/install/%66allback/">x</a></p></main>'))
+    # An anchor without an href is skipped on both pages; a byte order mark before a page changes nothing.
+    vector("FB-anchor-without-href-accepted", 0, None, both(
+        edit(FALLBACK_PAGE, "</main>", '<p><a class="top">top</a></p></main>'),
+        edit(ENTRY_PAGE, "</main>", '<p><a class="top">top</a></p></main>')))
+    vector("FB-page-bom-accepted", 0, None, both(edit(FALLBACK_PAGE, "<main>", "\ufeff<main>"),
+                                                edit(ENTRY_PAGE, "<main>", "\ufeff<main>")))
+    # FB5: markup copied from the generated pages passes (the doctype, a hidden button, the two icons, code and span
+    # in a <p>); markup outside the allow-list is refused on either page.
+    icons = ('<header><button class="scheme" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true">'
+             '<path d="M20 14z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/>'
+             '<path d="M12 2v2"/></svg></button></header>\n<main>\n<pre><button class="copy" type="button" hidden>'
+             'Copy</button>steps</pre>\n<p><code>x</code> and <span>y</span></p>\n')
+    vector("FB-generator-markup-accepted", 0, None, both(
+        edit(FALLBACK_PAGE, "<main>\n", "<!doctype html>\n" + icons), edit(ENTRY_PAGE, "<main>\n", icons)))
+    for name, markup in (("template", "<template><p>t</p></template>"), ("noscript", "<noscript>n</noscript>"),
+                         ("base", '<base href="/x/">'), ("area", '<map><area href="/x"></map>'),
+                         ("form", '<form action="/x"></form>'), ("iframe", '<iframe src="/x"></iframe>'),
+                         ("meta-refresh", '<meta http-equiv="refresh" content="0;url=/x">'),
+                         ("comment", "<!-- x -->"), ("comment-short", "<!-->"), ("comment-short-dash", "<!--->"),
+                         ("comment-bogus", "<!x>"), ("pi", "<?x y?>"), ("cdata", "<![CDATA[x]]>"),
+                         ("other-doctype", "<!DOCTYPE html>"), ("hidden-a", '<a hidden href="/x">h</a>'),
+                         ("hidden-p", "<p hidden>h</p>"),
+                         ("hidden-button-a", '<button hidden><a href="/x">a</a></button>'),
+                         ("hidden-button-p", "<button hidden><p>p</p></button>"),
+                         ("svg-a", '<svg><a href="/x"></a></svg>'), ("svg-open-path", "<svg><path d=\"x\"></path></svg>"),
+                         ("svg-text", "<svg>t</svg>"), ("path-outside-svg", '<path d="x"/>'),
+                         ("self-closing-p", "<p/>"),
+                         ("p-in-p", "<p>a<p>b</p></p>"), ("block-in-p", "<p>a<div>b</div></p>"),
+                         ("stray-end-in-p", "<p>a</div>b</p>"), ("stray-end", "<span>x</span></span>"),
+                         ("a-in-a", '<p><a href="/x"><a href="/y">y</a></a></p>')):
+        vector("FB-refused-" + name, 1, "FB5", edit(FALLBACK_PAGE, "</main>", markup + "</main>"))
+    vector("FB-refused-p-open-at-end", 1, "FB5", edit(FALLBACK_PAGE, "</main>\n", "</main>\n<p>open\n"))
+    # No list accepts text inside an <svg>, so the advice of that refusal sends the reader to the page and names no
+    # list to widen.
+    vector("FB-refused-svg-text-advice", 1, "FB5", edit(FALLBACK_PAGE, "</main>", "<svg>t</svg></main>"),
+           status="text inside an <svg>; accepted here: <path .../> and <circle .../> only, and no text except blanks. "
+                  "If the page is wrong, change its source site/draft-src/install-fallback.toml and regenerate; no list "
+                  "accepts this form, so a right page writes it as accepted here (FB5)\n", not_status="_FB_")
+    # Text inside a <script> that is not blank is refused whatever it holds: <!--<script> makes a browser read the
+    # rest of the page as script text, while html.parser ends the script at the next </script> and reads the links
+    # after it. A line break alone is blank, so the last of these rows is accepted.
+    vector("FB-refused-script-escape", 1, "FB5", edit(FALLBACK_PAGE, "<main>", "<main><script><!--<script></script>"))
+    vector("FB-refused-script-text", 1, "FB5", edit(FALLBACK_PAGE, "</main>", "<script>document.title = 'x';</script>"
+                                                    "</main>"))
+    vector("FB-accepted-script-src-line-break", 0, None, edit(FALLBACK_PAGE, "</main>",
+                                                              '<script src="/a.js">\n</script></main>'))
+    # The one iframe is one finding, so this count shows that FB5 runs once: here on a release commit, in
+    # FB-between-page-refused and FB-between-entry-refused between releases, in FB-dormant-page-refused when dormant.
+    one_finding = "FAIL: 1 artifact-checksum finding(s)"
+    vector("FB-entry-refused-iframe", 1, "FB5", edit(ENTRY_PAGE, "</main>", '<iframe src="/x"></iframe></main>'),
+           status=one_finding)
+    vector("FB-entry-refused-comment-short", 1, "FB5", edit(ENTRY_PAGE, "</main>", "<!--></main>"))
+    # Forms a list of refused markup let through; each must be refused by the allow-list.
+    zip_name = skill_archive(v)
+    for name, markup in (("dialog", "<dialog><p>x</p></dialog>"), ("select", "<select><option>x</option></select>"),
+                         ("details-open", "<details open><summary>s</summary><p>x</p></details>"),
+                         ("object", '<object data="/x"></object>'), ("embed", '<embed src="/x">'),
+                         ("link-prefetch", '<link rel="prefetch" href="/x">'), ("video", '<video src="/x"></video>'),
+                         ("input-formaction", '<input type="submit" formaction="/x">'),
+                         ("button-formaction", '<button type="button" formaction="/x">b</button>'),
+                         ("style-attribute", '<p style="display:none">x</p>'),
+                         ("svg-shape-attribute", '<svg><path d="M0 0" onclick="x"/></svg>'),
+                         ("data-download", '<p><a href="data:application/octet-stream;base64,UEsFBg==" '
+                                           'download="{}">x</a></p>'.format(zip_name)),
+                         ("download-rename", '<p><a href="/downloads/aiqt-instructions.md" download="{}">x</a></p>'
+                          .format(zip_name))):
+        vector("FB-refused-" + name, 1, "FB5", edit(FALLBACK_PAGE, "</main>", markup + "</main>"))
+    for name, href in (("javascript", "javascript:location='/downloads/aiqt-skill-1.0.6.z'+'ip'"),
+                       ("http", "http://aiqt.ai/install/"), ("other-scheme", "ftp://aiqt.ai/x"),
+                       ("scheme-upper-case", "HTTPS://aiqt.ai/"), ("scheme-tab", "ht&#9;tps://aiqt.ai/"),
+                       ("scheme-line-end", "https:&#10;//aiqt.ai/"), ("scheme-control", "java\x01script:x"),
+                       ("relative-path", "install/"), ("two-slashes", "//other.example/x"),
+                       ("slash-backslash", "/\\other.example/x"), ("empty", ""),
+                       ("root-tab", "/&#9;/other.example/x")):
+        vector("FB-refused-href-" + name, 1, "FB5", beside(href))
+    # The host of an https link is one of _FB_HOSTS, compared whole and, when it is ASCII, in lower case; each row
+    # passes every other rule.
+    for name, href in (("other", "https://other.example/aiqt-skill"),
+                       ("userinfo", "https://github.com@other.example/"),
+                       ("port", "https://github.com:443/"), ("trailing-dot", "https://github.com./"),
+                       ("ends-like", "https://notgithub.com/"),
+                       ("listed-then-more", "https://github.com.other.example/")):
+        vector("FB-refused-host-" + name, 1, "FB5", beside(href))
+    # Every src and every <link> href is a root-relative path: a listed host or a fragment there is refused by the
+    # rule by place alone.
+    for name, markup in (("script-src-https", '<script src="https://github.com/x.js"></script>'),
+                         ("link-href-https", '<link rel="stylesheet" href="https://github.com/x.css">'),
+                         ("img-src-https", '<img alt="x" src="https://github.com/p.png">'),
+                         ("script-src-fragment", '<script src="#x"></script>')):
+        vector("FB-refused-" + name, 1, "FB5", edit(FALLBACK_PAGE, "</main>", markup + "</main>"))
+    # What stays refused on the elements of the install page's table, cards and folded parts. The first four hold the
+    # rule on a <script> there, one of them for each element the rule names.
+    script = '<script src="/x.js"></script>'
+    for name, markup in (("script-in-table-cell", "<table><tbody><tr><td>" + script + "</td></tr></tbody></table>"),
+                         ("script-in-table", "<table>" + script + "</table>"),
+                         ("script-in-td", "<td>" + script + "</td>"), ("script-in-th", "<th>" + script + "</th>"),
+                         ("table-event", '<table onclick="x"></table>'), ("tr-event", '<tr onclick="x"></tr>'),
+                         ("td-event", '<td onclick="x">x</td>'), ("li-event", '<li onclick="x">x</li>'),
+                         ("details-event", '<details ontoggle="x"></details>'),
+                         ("td-style", '<td style="display:none">x</td>'),
+                         ("table-unknown-attribute", '<table data-unknown="x"></table>'),
+                         ("td-javascript", '<td><a href="javascript:x">x</a></td>'),
+                         ("table-in-p", "<p><table></table></p>"),
+                         ("attribute-twice", '<code id="say-chat" id="say-chat">x</code>')):
+        vector("FB-refused-" + name, 1, "FB5", edit(ENTRY_PAGE, "</main>", markup + "</main>"), status=one_finding)
+    # A value outside _FB_VALUES, one row for each entry that no other row refuses alone.
+    for name, markup in (("a-rel", '<a href="/x" rel="noreferrer">x</a>'),
+                         ("a-target", '<a href="/x" target="_self">x</a>'),
+                         ("button-type", '<button type="submit">b</button>'),
+                         ("link-type", '<link rel="icon" type="image/png" href="/x.png">'),
+                         ("meta-charset", '<meta charset="latin1">'),
+                         ("caption-class", '<caption class="x">x</caption>'), ("code-id", '<code id="x">x</code>'),
+                         ("code-role", '<code role="button">x</code>'), ("code-tabindex", '<code tabindex="1">x</code>'),
+                         ("div-tabindex", '<div tabindex="1">x</div>'), ("h2-class", '<h2 class="x">x</h2>'),
+                         ("li-id", '<li id="x">x</li>'), ("table-class", '<table class="x"></table>'),
+                         ("th-colspan", '<th colspan="4">x</th>'), ("th-scope", '<th scope="row">x</th>')):
+        vector("FB-refused-value-" + name, 1, "FB5", edit(FALLBACK_PAGE, "</main>", markup + "</main>"))
+    vector("FB-refused-download-zip-renamed", 1, "FB5", edit(FALLBACK_PAGE, zip_a, zip_a.replace(
+        "<a href=", '<a download="other.zip" href=')))
+    vector("FB-entry-refused-download", 1, "FB5", edit(ENTRY_PAGE, '<a href="/downloads/',
+                                                       '<a download href="/downloads/'))
+    vector("FB-refused-past-cap", 1, "FB5", edit(FALLBACK_PAGE, "</main>", "<iframe></iframe>" * 21 + "</main>"),
+           status="1 more FB5 refusal(s) on this page are not listed")
+    # Accepted: the forms of an <a> address (a listed host in any letter case) and the download attribute on the
+    # release's zip link.
+    for name, href in (("fragment", "#main-content"), ("root", "/"), ("https-host", "https://github.com/"),
+                       ("https-host-upper-case", "https://GitHub.COM/x")):
+        vector("FB-accepted-href-" + name, 0, None, beside(href))
+    vector("FB-accepted-download-on-zip", 0, None, edit(FALLBACK_PAGE, zip_a, zip_a.replace(
+        "<a href=", "<a download href=")))
+    vector("FB-accepted-download-naming-zip", 0, None, edit(FALLBACK_PAGE, zip_a, zip_a.replace(
+        "<a href=", '<a download="{}" href='.format(zip_name))))
+
+    # One accepted vector for each element of the allow-list and for each value of an attribute that is not free
+    # in its value, generated from the tables; an entry this cannot build fails here by name.
+    def listed_markup(tag, only=None):
+        attrs = "".join(' {}="{}"'.format(key, only[1] if only else "/x/" if key in _FB_ADDRESS else
+                                          _FB_VALUES[(tag, key)][0] if (tag, key) in _FB_VALUES else "v")
+                        for key in ((only[0],) if only else _FB_ELEMENTS[tag]))
+        if tag in _FB_SVG_SHAPES:
+            return "<svg><{}{}/></svg>".format(tag, attrs)
+        return "<{0}{1}>{2}".format(tag, attrs, "" if tag in _FB_VOID else "</{}>".format(tag))
+
+    listed = [(tag, None) for tag in sorted(_FB_ELEMENTS)]
+    listed += [(tag, (key, value)) for (tag, key), values in sorted(_FB_VALUES.items()) for value in values]
+    for tag, only in listed:
+        label = "FB-accepted-" + tag + (re.sub(r"[^A-Za-z0-9.-]", "-", "-{}-{}".format(*only)) if only else "")
+        try:
+            markup = listed_markup(tag, only)
+        except Exception as exc:  # a new kind of entry needs its vector written here
+            failures.append("packaging {}: the FB5 list entry has no accepted vector ({})".format(label, exc))
+            continue
+        vector(label, 0, None, both(edit(FALLBACK_PAGE, "</main>", markup + "</main>"),
+                                    edit(ENTRY_PAGE, "</main>", markup + "</main>")))
+    # Literal rows for what the lists took from the install page with its table of assistants: any one of those
+    # entries taken out of its list and the frozen copy together turns at least one of these rows red.
+    taken = [(tag, "<{0}>x</{0}>".format(tag)) for tag in (
+        "caption", "details", "strong", "summary", "table", "tbody", "td", "th", "thead", "tr")]
+    taken += [("{}-{}-{}".format(tag, key, value), '<{0} {1}="{2}">x</{0}>'.format(tag, key, value))
+              for tag, key, value in (
+                  ("button", "aria-label", "copy"), ("caption", "class", "vh"), ("code", "aria-label", "block"),
+                  ("code", "id", "check-zip"), ("code", "id", "install-prompt"), ("code", "id", "plugin-add"),
+                  ("code", "id", "plugin-get"), ("code", "id", "say-chat"), ("code", "id", "say-code"),
+                  ("code", "role", "group"), ("code", "tabindex", "0"), ("div", "tabindex", "0"),
+                  ("h2", "class", "h3"), ("li", "id", "plugin"), ("li", "id", "skill"), ("table", "class", "where"),
+                  ("th", "colspan", "3"), ("th", "scope", "col"), ("th", "scope", "rowgroup"))]
+    taken += [("host-" + host, '<a href="https://{}/">x</a>'.format(host)) for host in (
+        "agentskills.io", "code.claude.com", "code.visualstudio.com", "docs.cline.bot", "docs.devin.ai",
+        "docs.github.com", "docs.grok.com", "docs.replit.com", "geminicli.com", "grok.com", "help.openai.com",
+        "junie.jetbrains.com", "kiro.dev", "learn.chatgpt.com", "learn.microsoft.com", "manus.im", "opencode.ai",
+        "support.claude.com", "support.google.com", "support.microsoft.com", "www.perplexity.ai")]
+    taken.append(("strong-in-p", "<p><strong>x</strong></p>"))
+    for name, markup in taken:
+        vector("FB-accepted-install-" + name, 0, None, both(edit(FALLBACK_PAGE, "</main>", markup + "</main>"),
+                                                            edit(ENTRY_PAGE, "</main>", markup + "</main>")))
+    # A frozen copy of seven lists, compared whole. The generated rows above are made from the live lists, so a
+    # change to a list mostly moves its generated rows with it; a row turns red only for some entries (deleting span
+    # from _FB_ELEMENTS turns FB-generator-markup-accepted red, adding p to _FB_VOID turns FB-pass red, adding
+    # other.example to _FB_HOSTS turns FB-refused-host-other red). This comparison is red for any change to one
+    # place alone, until both places change.
+    frozen = {
+        "_FB_ELEMENTS": {
+            "a": ("aria-current", "aria-label", "class", "href", "rel", "target"),
+            "body": (),
+            "button": ("aria-label", "aria-pressed", "class", "data-copy", "data-scheme-toggle", "hidden", "type"),
+            "caption": ("class",),
+            "circle": ("cx", "cy", "r"),
+            "code": ("aria-label", "id", "role", "tabindex"),
+            "details": (),
+            "div": ("class", "tabindex"),
+            "footer": ("class",),
+            "h1": (),
+            "h2": ("class", "id"),
+            "head": (),
+            "header": ("class",),
+            "html": ("class", "lang"),
+            "img": ("alt", "class", "src"),
+            "li": ("class", "id"),
+            "link": ("href", "rel", "type"),
+            "main": ("id",),
+            "meta": ("charset", "content", "name", "property"),
+            "nav": ("aria-label", "class"),
+            "ol": ("class",),
+            "p": ("aria-live", "class", "id", "role"),
+            "path": ("d",),
+            "pre": ("class", "id", "tabindex"),
+            "script": ("data-cfasync", "defer", "src"),
+            "section": ("data-family-section", "id"),
+            "span": ("aria-hidden", "class"),
+            "strong": (),
+            "summary": (),
+            "svg": ("aria-hidden", "class", "fill", "focusable", "height", "stroke", "stroke-linecap",
+                    "stroke-linejoin", "stroke-width", "viewbox", "width"),
+            "table": ("class",),
+            "tbody": (),
+            "td": (),
+            "th": ("colspan", "scope"),
+            "thead": (),
+            "title": (),
+            "tr": (),
+            "ul": ("aria-label", "class"),
+        },
+        "_FB_VALUES": {
+            ("a", "rel"): ("noopener noreferrer",),
+            ("a", "target"): ("_blank",),
+            ("button", "type"): ("button",),
+            ("caption", "class"): ("vh",),
+            ("code", "id"): ("check-zip", "install-prompt", "plugin-add", "plugin-get", "say-chat", "say-code"),
+            ("code", "role"): ("group",),
+            ("code", "tabindex"): ("0",),
+            ("div", "tabindex"): ("0",),
+            ("h2", "class"): ("h3",),
+            ("li", "id"): ("plugin", "skill"),
+            ("link", "rel"): ("apple-touch-icon", "icon", "stylesheet"),
+            ("link", "type"): ("image/svg+xml",),
+            ("meta", "charset"): ("utf-8",),
+            ("table", "class"): ("where",),
+            ("th", "colspan"): ("3",),
+            ("th", "scope"): ("col", "rowgroup"),
+        },
+        "_FB_ADDRESS": frozenset(("href", "src")),
+        "_FB_HOSTS": frozenset(("agentskills.io", "antigravity.google", "auditthis.ai", "cleanlanguage.ai",
+                                "code.claude.com", "code.visualstudio.com", "docs.cline.bot", "docs.devin.ai",
+                                "docs.github.com", "docs.grok.com", "docs.replit.com", "geminicli.com",
+                                "github.com", "grclibrary.ai", "grok.com", "help.openai.com",
+                                "junie.jetbrains.com", "kiro.dev", "learn.chatgpt.com", "learn.microsoft.com",
+                                "manus.im", "opencode.ai", "opfiles.ai", "orcid.org", "posluns.ca",
+                                "secureconfig.ai", "support.claude.com", "support.google.com",
+                                "support.microsoft.com", "www.linkedin.com", "www.perplexity.ai")),
+        "_FB_VOID": frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+                               "track", "wbr")),
+        "_FB_IN_P": frozenset(("a", "code", "span", "strong")),
+        "_FB_SVG_SHAPES": frozenset(("path", "circle")),
+    }
+    live = {"_FB_ELEMENTS": _FB_ELEMENTS, "_FB_VALUES": _FB_VALUES, "_FB_ADDRESS": _FB_ADDRESS, "_FB_HOSTS": _FB_HOSTS,
+            "_FB_VOID": _FB_VOID, "_FB_IN_P": _FB_IN_P, "_FB_SVG_SHAPES": _FB_SVG_SHAPES}
+    differ = [name for name in frozen if frozen[name] != live[name]]
+    if differ:
+        failures.append("packaging FB5: {} differs from its frozen copy in _packaging_vectors; the list and its "
+                        "frozen copy change together, with a vector for the change".format(", ".join(differ)))
+    # FB5 runs between releases on a page that exists; a missing page, or a file where its folder should be,
+    # stays silent there (RESIDUALS FB) and is FB1 at a release. A refused page prints no BETWEEN RELEASES banner.
+    page_iframe = edit(FALLBACK_PAGE, "</main>", '<iframe src="/x"></iframe></main>')
+    vector("FB-between-page-refused", 1, "FB5", page_iframe, unreleased=dev(), status=one_finding,
+           not_status="BETWEEN RELEASES")
+    vector("FB-between-entry-refused", 1, "FB5", edit(ENTRY_PAGE, "</main>", '<iframe src="/x"></iframe></main>'),
+           unreleased=dev(), status=one_finding, not_status="BETWEEN RELEASES")
+    if hasattr(os, "mkfifo"):
+        vector("FB-between-page-fifo", 2, "FB5", page_bytes(FALLBACK_PAGE, ("fifo",)), unreleased=dev(),
+               not_status="BETWEEN RELEASES")
+
+    def no_record(files, table, specs):  # dormant: no release records checksums and the evidence page holds none
+        specs[-1] = (v, None)
+        files[EVIDENCE_PATH] = _EVIDENCE_CLEAN.encode()
+    vector("FB-dormant-page-refused", 1, "FB5", both(no_record, page_iframe), status=one_finding)
+    vector("FB-between-page-missing-silent", 0, None, page_bytes(FALLBACK_PAGE, None), unreleased=dev(),
+           status=between)
+    vector("FB-between-entry-missing-silent", 0, None, page_bytes(ENTRY_PAGE, None), unreleased=dev(),
+           status=between)
+    parent_is_file = both(page_bytes(FALLBACK_PAGE, None), page_bytes("site/install/fallback", b"x\n"))
+    vector("FB-page-parent-is-file", 1, "FB1", parent_is_file)
+    vector("FB-between-page-parent-is-file-silent", 0, None, parent_is_file, unreleased=dev(), status=between)
+
     # The threshold must not drift between the three tools that use it.
     import gen_skill
     if not (PACKAGING_FIRST_VERSION == gen_skill.PACK_ALIGN_FIRST_VERSION
@@ -1677,7 +2616,17 @@ def self_test_main(_mkdtemp=None, _vectors=True):
                    "catches a digest-only edit to a retained plugin archive's entry",
                    "is exit 2 naming it, even when a qualifying candidate is also",
                    "establish that the record is historically authentic", "it does check by R2 the",
-                   "banner is printed only when these", "(C3", "(L3)"):
+                   "banner is printed only when these", "(C3", "(L3)",
+                   "FB1 to FB4 run on release commits only: between releases nothing here notices a missing",
+                   "FB1 to FB4 do not run: between releases nothing here notices a missing fallback page or entry",
+                   "read style sheets or scripts: CSS that hides or moves words or links passes it, and so does what a",
+                   "script on the page does; a page of a host on _FB_HOSTS can hold anything, and nobody checks its",
+                   "and an address of ours without .zip that the site answers with a zip passes FB4",
+                   "sends to another host passes FB5 as any other path of this site does, for a script's src as for a link",
+                   "FB2 to FB4 judge such a path by its own characters only",
+                   "page of ours with other markup or another host is refused until the list is widened",
+                   "only the anchors and the FB5 markup, not the page's wording or a step that is wrong; a symbolic",
+                   "it is kept as defence"):
         if phrase not in doc:
             failures.append("disclosure: the module docstring must state {!r}".format(phrase))
     # Two retired phrases below are split into adjacent literals (the same strings at run time) so that
@@ -1831,10 +2780,12 @@ def self_test_main(_mkdtemp=None, _vectors=True):
     print("SELF-TEST PASS: the inertness companion, the dormant clean path and D1 honesty catch, and "
           "each armed fail case (A1 path, A2 malformed, A3 missing, A4 mismatch, A5 stale evidence, R1 "
           "forward ratchet), the invalid-UTF-8 evidence fail-closed, and the packaging checks (C1 completeness "
-          "with the aiqt-skill-<V>.zip skill name and the marketplace's plugin list, C2 version shape, R2 retention "
+          "with the aiqt-skill-<V>.zip skill name and the marketplace's plugin list, C2 version shape, C3 the roster "
+          "the record names, R2 retention "
           "from each release's record, L1 catalog link, S1 SHA256SUMS, L2 latest aliases including the skill's, "
-          "P1 evidence "
-          "pairing, P2 evidence release heading and Version field, B4 containment, the split freeze after an armed "
+          "L3 a stale plugin alias, P1 evidence "
+          "pairing, P2 evidence release heading and Version field, B4 containment, FB the fallback install page and its "
+          "entry line, the split freeze after an armed "
           "release refused by R1, A3 and A4, the threshold constant), the release-commits-only split "
           "(BETWEEN RELEASES "
           "with no digest compared, the [unreleased] bound, the format keep-guards and the release controls) "

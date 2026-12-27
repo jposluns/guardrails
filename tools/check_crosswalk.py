@@ -554,6 +554,255 @@ def pointer_warnings(cw):
     return warnings
 
 
+def _lstat_beneath_root(root, rel):
+    """lstat the entry at rel beneath a handle opened on the root, following no link: its stat result, or
+    None when that entry or a directory above it is not there. A look that fails raises JournalError or
+    OSError, and the caller says what could not be looked at."""
+    root_fd = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return _journal._lstat_contained(root_fd, rel)
+    finally:
+        _journal._close_fd_yielding(root_fd)
+
+
+def _not_a_directory_words(st):
+    """What to call an entry that is no directory, for the refusals of the journal leg."""
+    return ("a symbolic link (not followed)" if stat.S_ISLNK(st.st_mode)
+            else "a regular file" if stat.S_ISREG(st.st_mode)
+            else "an entry that is not a directory")
+
+
+def _journal_names(jr_fd, where):
+    """The names of the entries in the journal open at jr_fd, sorted, listed through that handle. A listing
+    that fails is a GateError (exit 2)."""
+    try:
+        return sorted(_journal._listdir_fresh(jr_fd, "the journal directory"))
+    except _journal.JournalError as exc:
+        raise GateError("cannot list {} ({}), so completed cutovers were not checked; make sure that you can "
+                        "read and enter the journal directory, and run this gate again".format(where, exc))
+
+
+def _moved_words(name, where, what):
+    """The refusal of an entry that did not stay as it was while this gate looked at it."""
+    return ("the entry {!r} in {} was listed and {}, so completed cutovers were not checked; make sure that "
+            "nothing is changing the journal, and run this gate again".format(name, where, what))
+
+
+def _leads_to_directory(jr_fd, name):
+    """True when the link name in the journal open at jr_fd leads to a directory. This look follows the link;
+    nothing behind it is opened. A link whose target cannot be looked at reads as False."""
+    try:
+        return stat.S_ISDIR(os.stat(name, dir_fd=jr_fd).st_mode)
+    except OSError:
+        return False
+
+
+def _look_at_entry(jr_fd, name, where):
+    """lstat one entry of the journal open at jr_fd: its stat result when it is a directory, or None when it
+    is to be skipped. Skipped is an entry named lock or lock.break that is gone again or is no directory,
+    except a link that is seen to lead to a directory. A look that fails, any other entry that is gone again
+    and any other entry that is not a directory are each a GateError (exit 2)."""
+    lock_name = name in ("lock", "lock.break")
+    try:
+        st = _journal._lstat_at(jr_fd, name)
+    except _journal.JournalError as exc:
+        raise GateError("cannot look at the entry {!r} in {} ({}), so completed cutovers were not "
+                        "checked; make sure that you can read and enter the journal directory, and run "
+                        "this gate again".format(name, where, exc))
+    if st is None:
+        if lock_name:
+            return None
+        raise GateError(_moved_words(name, where, "is gone again"))
+    if stat.S_ISDIR(st.st_mode):
+        return st
+    if not lock_name:
+        raise GateError("the entry {!r} in {} is {} where only transaction directories, lock and "
+                        "lock.break belong, so completed cutovers were not checked; put the real "
+                        "transaction directory back, or move the entry out of the journal if it never "
+                        "was one, and run this gate again"
+                        .format(name, where, _not_a_directory_words(st)))
+    if stat.S_ISLNK(st.st_mode) and _leads_to_directory(jr_fd, name):
+        raise GateError("the entry {!r} in {} is a symbolic link to a directory (not followed), which a "
+                        "cutover never makes, so completed cutovers were not checked; put the real directory "
+                        "back, or move the link out of the journal if it never was one, and run this gate "
+                        "again".format(name, where))
+    return None
+
+
+def _read_transaction(jr_fd, name, where, judge):
+    """Look at the entry name of the journal open at jr_fd, open it if it is a directory, and read it through
+    that one handle (_read_held_transaction), which is closed on every way out. The INTENT object of a
+    completed cutover goes to judge(name, intent), which returns a list of findings. Returns (True, those
+    findings) for a completed cutover, else (False, []). A directory that is gone when it is opened, one that
+    cannot be opened, and one without a finding that no longer stands at its name (_check_still_there) are
+    each a GateError (exit 2)."""
+    seen = _look_at_entry(jr_fd, name, where)
+    if seen is None:
+        return False, []
+    try:
+        txn_fd = _journal._open_txn_beneath(jr_fd, name)
+    except FileNotFoundError:
+        raise GateError(_moved_words(name, where, "is gone again"))
+    except OSError as exc:
+        raise GateError(_unread_words(name, where, exc))
+    try:
+        intent = _read_held_transaction(jr_fd, txn_fd, name, where, seen)
+        findings = [] if intent is None else judge(name, intent)
+        if not findings:
+            _check_still_there(jr_fd, txn_fd, name, where)
+        return intent is not None, findings
+    finally:
+        _journal._close_fd_yielding(txn_fd)
+
+
+def _check_still_there(jr_fd, txn_fd, name, where):
+    """A GateError (exit 2) unless the directory open at txn_fd still stands at name in the journal open at
+    jr_fd. If it does not, what stands there now was not read. A cutover that goes on or is taken back
+    changes what is in its directory and never which directory stands at the name."""
+    try:
+        held = os.fstat(txn_fd)
+        still = _journal._lstat_at(jr_fd, name)
+    except (_journal.JournalError, OSError) as exc:
+        raise GateError(_unread_words(name, where, exc))
+    if still is None:
+        raise GateError(_moved_words(name, where, "is gone again"))
+    if (still.st_dev, still.st_ino) != (held.st_dev, held.st_ino):
+        raise GateError(_moved_words(name, where, "was replaced"))
+
+
+def _unread_words(name, where, exc):
+    """The refusal of a transaction whose directory or log could not be read."""
+    return ("the transaction {!r} in {} could not be read ({}), so completed cutovers were not checked; make "
+            "sure that you can read and enter its directory and read its log, a regular file named "
+            "frames.log, and run this gate again".format(name, where, exc))
+
+
+def _look_beside_log(txn_fd, inside, name, where):
+    """Look at what the transaction directory open at txn_fd holds beside its log; inside is its listing.
+    tools/migrate.py makes only frames.log and the directory preimages there, and only files in preimages.
+    Any other directory beside the log is a GateError (exit 2) that names it, since a transaction in it would
+    not be read; so is a look that fails. Any other entry beside the log, a directory in preimages, and a
+    preimages that cannot be listed each get a note, which changes no exit."""
+    others = sorted(set(inside) - {"frames.log", "preimages"})
+    try:
+        folders = [entry for entry in others if _is_directory(txn_fd, entry)]
+    except _journal.JournalError as exc:
+        raise GateError(_unread_words(name, where, exc))
+    if folders:
+        raise GateError("the transaction directory {!r} in {} holds, beside its frames.log, a directory that no "
+                        "cutover makes there ({}), so what is in it was not read and completed cutovers were not "
+                        "checked; a likely cause is a transaction or a whole journal that was moved or copied "
+                        "into this one; move each transaction that the journal lacks up into the journal "
+                        "directory itself, move the rest out of the journal, and run this gate again"
+                        .format(name, where, ", ".join(repr(entry) for entry in folders)))
+    if others:
+        print("note: the transaction directory {!r} in {} holds, beside its frames.log, what no cutover makes "
+              "there ({}); it was not read, so a log among it was not checked"
+              .format(name, where, ", ".join(repr(entry) for entry in others)), file=sys.stderr)
+    if "preimages" not in inside:
+        return
+    try:
+        pre_fd = os.open("preimages", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=txn_fd)
+        try:
+            folders = [entry for entry in sorted(_journal._listdir_fresh(pre_fd, "the preimages directory"))
+                       if _is_directory(pre_fd, entry)]
+        finally:
+            _journal._close_fd_yielding(pre_fd)
+    except (_journal.JournalError, OSError) as exc:
+        print("note: the entry preimages of the transaction {!r} in {} could not be listed ({}), so it is not "
+              "known whether a transaction was moved into it".format(name, where, exc), file=sys.stderr)
+        return
+    if folders:
+        print("note: the preimages directory of the transaction {!r} in {} holds a directory, which no cutover "
+              "makes there ({}); it was not read; if it is a transaction, move it up into the journal directory "
+              "itself".format(name, where, ", ".join(repr(entry) for entry in folders)), file=sys.stderr)
+
+
+def _is_directory(dir_fd, name):
+    """True when the entry name of the directory open at dir_fd is a real directory; a link is none. A look
+    that fails raises JournalError."""
+    st = _journal._lstat_at(dir_fd, name)
+    return st is not None and stat.S_ISDIR(st.st_mode)
+
+
+def _read_held_transaction(jr_fd, txn_fd, name, where, seen):
+    """Read the transaction directory open at txn_fd; seen is what the look at its name found. Returns the
+    INTENT object of a completed cutover (_validated_completed_cutover), else None.
+
+    A directory that is not empty and holds no frames.log is a GateError (exit 2): the record of a
+    transaction is missing, or it never was a transaction, or an older tools/migrate.py stopped there before
+    its cutover began. For a directory named lock or lock.break that is no fault, and it is skipped. An empty
+    directory passes, if it is unchanged since the look and still stands at its name. A directory that was
+    replaced before it was opened, a log that is gone when it is read, and a log that cannot be read or is
+    corrupt are each a GateError (exit 2). What stands beside a log is looked at by _look_beside_log.
+
+    The log is read once, and that read is judged: a log that is changed afterwards changes nothing here.
+
+    One note is printed for a log that ends without the frame that finishes the transaction, and for one with
+    left-over bytes behind its last whole frame. A note changes no exit."""
+    try:
+        inside = _journal._listdir_fresh(txn_fd, "the transaction directory")
+        # Looked at after the listing: the tools/migrate.py of today makes the log before anything else here.
+        log = _journal._lstat_at(txn_fd, "frames.log")
+        held = os.fstat(txn_fd)
+        still = _journal._lstat_at(jr_fd, name)
+        # A directory that was emptied, removed or made anew since the look lists as empty, like one that
+        # always was, and a new one can get the old inode number. One that no one touched keeps both times of
+        # the look and still stands at its name. In one that changed, a cutover may have made its log since.
+        untouched = (still is not None and (still.st_dev, still.st_ino) == (held.st_dev, held.st_ino)
+                     and (held.st_mtime_ns, held.st_ctime_ns) == (seen.st_mtime_ns, seen.st_ctime_ns))
+        if log is None and not inside and not untouched:
+            log = _journal._lstat_at(txn_fd, "frames.log")
+    except (_journal.JournalError, OSError) as exc:
+        raise GateError(_unread_words(name, where, exc))
+    if (held.st_dev, held.st_ino) != (seen.st_dev, seen.st_ino):
+        raise GateError(_moved_words(name, where, "was replaced"))
+    if log is None and not inside:
+        if untouched:
+            return None
+        raise GateError(_moved_words(name, where, "is gone again" if still is None else "was replaced or changed"))
+    if log is None:
+        if name in ("lock", "lock.break"):
+            return None
+        raise GateError("the transaction directory {!r} in {} is not empty and holds no frames.log, so the "
+                        "record of the transaction is missing and completed cutovers were not checked; likely "
+                        "causes are an ignore rule that keeps the log out of a commit, a journal that was "
+                        "copied one level too deep, and a log that was renamed or lost; bring the record back "
+                        "from where the journal was written; an older version of tools/migrate.py also leaves "
+                        "such a directory when it stops before its cutover begins; if this is one, or if it never "
+                        "was a transaction, move the directory out of the journal; then run this gate again"
+                        .format(name, where))
+    _look_beside_log(txn_fd, inside, name, where)
+    try:
+        frames, torn, _ = _journal.read_frames(jr_fd, name, txn_fd=txn_fd)
+        if not frames and not torn:                       # an absent log reads like one of 0 bytes
+            log = _journal._lstat_at(txn_fd, "frames.log")
+        intent = _validated_completed_cutover(jr_fd, name, frames=frames)
+    except (_journal.JournalError, OSError) as exc:
+        # The system refused a read, as itself or as the cause of a JournalError; the log is not judged.
+        if isinstance(exc, OSError) or isinstance(exc.__context__, OSError):
+            raise GateError(_unread_words(name, where, exc))
+        raise GateError("corrupt journal transaction {!r} in {} ({}), so completed cutovers were not checked; "
+                        "bring its log back whole from where the journal was written, and run this gate again"
+                        .format(name, where, exc))
+    if log is None:
+        raise GateError(_moved_words(name, where, "lost its frames.log"))
+    finished = bool(frames) and frames[-1][0] in (_journal.F_COMPLETE, _journal.F_RC)
+    if intent is None and not finished:
+        why = ("its log ends without the frame that finishes it" if frames
+               else "its log holds no whole frame" if torn else "its log is empty")
+        if torn:
+            why += ", and left-over bytes stand at its end"
+        print("note: the transaction {!r} in {} was not checked: {}; a cutover that is still running, was "
+              "stopped or was refused before it began leaves such a log, and so does a log that was cut short"
+              .format(name, where, why), file=sys.stderr)
+    elif finished and torn:
+        print("note: the transaction {!r} in {} has left-over bytes behind the last whole frame of its log; "
+              "it was read up to that frame, and those bytes were not checked".format(name, where),
+              file=sys.stderr)
+    return intent
+
+
 def check_unit_coverage(root, cw):
     """9.1 (C7): each executed (COMPLETE) cutover transaction MUST have covered a WHOLE crosswalk
     component. do_cutover binds a cutover to a real connected component (rejecting an unknown --unit) and
@@ -569,10 +818,46 @@ def check_unit_coverage(root, cw):
     against a clause-id. An engine-produced transaction always records the full component (do_cutover
     derives it from components(), never a subset), so this catches an unknown unit and a tampered or
     hand-written partial-component header; a forged header claiming a whole component it did not touch is
-    outside this clause-level binding, exactly as the journal's accident-recovery model is."""
-    journal_root = root / JOURNAL_REL
-    if not journal_root.is_dir():
+    outside this clause-level binding, exactly as the journal's accident-recovery model is.
+
+    THE JOURNAL PATH: before anything in the journal is read, its path is looked at beneath an open handle
+    on the root, without following a link. No entry there is taken as no journal, and this leg reports
+    nothing. A real directory is read. Any other entry (a regular file, or a symlink, wherever it leads), a
+    symlinked directory above it, and a look that fails are each a GateError (exit 2) that names the path
+    and what was found or what failed.
+
+    THE JOURNAL ENTRIES: they are listed once through the open journal handle, then taken one at a time; what
+    arrives after that listing is not seen. Each real directory is opened at the look and read through that
+    one handle (_read_transaction). One that is not empty and holds no frames.log is a GateError (exit 2),
+    since no record of a transaction is there to read. An empty one passes when nothing touched it between
+    the look and the read; one that was touched is a GateError (exit 2), unless a log stands in it by then,
+    which is read. An entry named lock or lock.break is read only when it is a directory with a frames.log,
+    and is else skipped, except that a link of that name that is seen to lead to a directory is a GateError
+    (exit 2), and so is a directory of that name that changes hands under this leg. Every other entry that is
+    not a directory, a directory that goes away or is replaced before it is opened, a directory other than
+    preimages beside a frames.log, and a fault of the listing of the journal or of a transaction directory, of
+    a look at an entry of either, or of the read of a log, are each a GateError (exit 2).
+
+    ONE READ: each log is read once and judged from that read. When that gives no finding, the name must still
+    hold the directory that was read, else that is a GateError (exit 2). A finding stands without that look.
+
+    THE NOTES: a transaction whose log ends without the frame that finishes it is not checked, left-over bytes
+    behind the last whole frame of a log are not read as a frame, and what else stands beside a log or as a
+    directory in preimages is not read. Each gets a note on stderr, which is no finding and changes no
+    exit."""
+    try:
+        st = _lstat_beneath_root(root, JOURNAL_REL)
+    except (_journal.JournalError, OSError) as exc:
+        raise GateError("cannot look at the journal path {} under {} ({}), so completed cutovers were not "
+                        "checked; make sure that every directory above the journal is a real directory you "
+                        "can read, not a link, and run this gate again".format(JOURNAL_REL, root, exc))
+    if st is None:
         return []
+    if not stat.S_ISDIR(st.st_mode):
+        raise GateError("the journal path {} under {} holds {} where the journal directory belongs, so "
+                        "completed cutovers were not checked; put the real journal directory back, or remove "
+                        "the entry if no cutover ever ran here, and run this gate again"
+                        .format(JOURNAL_REL, root, _not_a_directory_words(st)))
     findings = []
     comps = components(cw)
     component_preds = {key: sorted({m.get("predecessor-clause-id") for m in rows})
@@ -580,55 +865,54 @@ def check_unit_coverage(root, cw):
     component_succs = {key: sorted({m.get("successor-clause-id") for m in rows})
                        for key, rows in comps.items()}
     have_completed = False
+    where = "the journal {} under {}".format(JOURNAL_REL, root)
+
+    def coverage(name, intent):
+        """The findings on one completed cutover, given its INTENT object."""
+        header = intent.get("header", {})
+        unit = header.get("unit")
+        if not unit:
+            return ["terminal transaction {} names no unit (9.1)".format(name)]
+        if unit not in component_preds:
+            return ["terminal transaction {} names unit {!r} which is not a connected component of the "
+                    "crosswalk (9.1)".format(name, unit)]
+        # C7: the recorded predecessor AND successor sets must each be a list of strings that
+        # equals the component's canonical mapped set. A split-component cutover that omits a successor
+        # is caught here, not only a missing predecessor.
+        recorded_p = header.get("component-predecessors")
+        recorded_s = header.get("component-successors")
+        if not _is_str_list(recorded_p) or not _is_str_list(recorded_s):
+            return ["terminal transaction {} records a non-list component-predecessors/successors header "
+                    "(9.1)".format(name)]
+        found = []
+        if sorted(recorded_p) != component_preds[unit]:
+            found.append("terminal transaction {} did not cover the whole component {!r}: its "
+                         "recorded predecessor set {} does not equal the component's mapped "
+                         "predecessor set {} (9.1)".format(name, unit, sorted(recorded_p),
+                                                            component_preds[unit]))
+        if sorted(recorded_s) != component_succs[unit]:
+            found.append("terminal transaction {} did not cover the whole component {!r}: its "
+                         "recorded successor set {} does not equal the component's mapped "
+                         "successor set {} (9.1)".format(name, unit, sorted(recorded_s),
+                                                          component_succs[unit]))
+        return found
+
     # F1: read each txn journal contained beneath a trusted journal-root handle reached by a no-follow
     # walk from the repo root, so an ancestor symlink on the txn path cannot redirect the read off-tree.
     try:
         jr_fd = _journal.open_journal_root_from_path(root, JOURNAL_REL)
     except (_journal.JournalError, OSError) as exc:
-        raise GateError("cannot open journal root ({})".format(exc))
+        raise GateError("cannot open {} ({}), so completed cutovers were not checked; make sure that it is a "
+                        "real directory you can read and enter, and run this gate again".format(where, exc))
     try:
-        for entry in sorted(journal_root.iterdir()):
-            if not entry.is_dir():
-                continue
+        for name in _journal_names(jr_fd, where):
             # Route through the SINGLE validated classification. Only a genuinely COMPLETE cutover
             # ([INTENT, COMPLETE] AND header kind == "cutover") is coverage-gated; a mismatched-txn or
             # invalid-sequence journal fails closed (GateError), and a rolled-back, open, un-adopt, or
             # other non-cutover terminal is not mis-selected as a completed cutover.
-            try:
-                intent = _validated_completed_cutover(jr_fd, entry)
-            except _journal.JournalError as exc:
-                raise GateError("corrupt journal transaction {} ({})".format(entry.name, exc))
-            if intent is None:
-                continue
-            have_completed = True
-            header = intent.get("header", {})
-            unit = header.get("unit")
-            if not unit:
-                findings.append("terminal transaction {} names no unit (9.1)".format(entry.name))
-                continue
-            if unit not in component_preds:
-                findings.append("terminal transaction {} names unit {!r} which is not a connected "
-                                "component of the crosswalk (9.1)".format(entry.name, unit))
-                continue
-            # C7: the recorded predecessor AND successor sets must each be a list of strings that
-            # equals the component's canonical mapped set. A split-component cutover that omits a successor
-            # is caught here, not only a missing predecessor.
-            recorded_p = header.get("component-predecessors")
-            recorded_s = header.get("component-successors")
-            if not _is_str_list(recorded_p) or not _is_str_list(recorded_s):
-                findings.append("terminal transaction {} records a non-list "
-                                "component-predecessors/successors header (9.1)".format(entry.name))
-                continue
-            if sorted(recorded_p) != component_preds[unit]:
-                findings.append("terminal transaction {} did not cover the whole component {!r}: its "
-                                "recorded predecessor set {} does not equal the component's mapped "
-                                "predecessor set {} (9.1)".format(entry.name, unit, sorted(recorded_p),
-                                                                   component_preds[unit]))
-            if sorted(recorded_s) != component_succs[unit]:
-                findings.append("terminal transaction {} did not cover the whole component {!r}: its "
-                                "recorded successor set {} does not equal the component's mapped "
-                                "successor set {} (9.1)".format(entry.name, unit, sorted(recorded_s),
-                                                                component_succs[unit]))
+            completed, found = _read_transaction(jr_fd, name, where, coverage)
+            have_completed = have_completed or completed
+            findings += found
     finally:
         _journal._close_fd_yielding(jr_fd)
     if have_completed and not cw.get("mapping"):
@@ -679,13 +963,24 @@ def _migration_state_present(root):
 
 
 def run(root):
+    """Run every leg against the install at root: 0 clean or not applicable, 1 with findings printed. A
+    GateError (exit 2) is left to the caller. The look at the crosswalk file follows no link: nothing there
+    is partial state, and a look that fails is refused as a migration directory that could not be read. A
+    link there is not refused by that look; _load_toml follows it."""
     mig, arc, pin = _migration_state_present(root)
     if not (mig or arc or pin):
         print("NOT APPLICABLE: no migration state (.aiqt/migration, .aiqt/archive, and a pin are all "
               "absent); this repo is not an adopter install")
         return 0
     cw_path = root / CROSSWALK_REL
-    if not cw_path.exists():
+    try:
+        cw_st = _lstat_beneath_root(root, CROSSWALK_REL)
+    except (_journal.JournalError, OSError) as exc:
+        raise GateError("the migration directory {} under {} could not be read ({}), so it is not known "
+                        "whether {} is there; make sure that this directory and every directory above it is "
+                        "a real directory you can read and enter, not a link, and run this gate again"
+                        .format(MIGRATION_REL, root, exc, CROSSWALK_REL))
+    if cw_st is None:
         raise GateError("PARTIAL migration state: {} is present but {} is absent (partial state is "
                         "malformed, never dormant)".format(
                             MIGRATION_REL if mig else (ARCHIVE_REL if arc else PIN_REL), CROSSWALK_REL))
@@ -855,6 +1150,791 @@ def _close_vectors(base):
     return (("check_crosswalk site _read_archive_payload: finally while an exception unwinds", True, "AR",
              read_payload(True), lambda e: e is sent),
             ("check_crosswalk site _read_archive_payload: normal path", False, "BR", read_payload(False), None))
+
+
+def _row_install(base, name):
+    """A clean install at base / name, with no journal, for the rows on the journal and the crosswalk."""
+    return _build_install(base / name, _clean_crosswalk()[0], [_LEGACY_ONE, _LEGACY_TWO],
+                          [("succ.a", _SUCC_A), ("succ.b", _SUCC_B)])
+
+
+def _row_outcome(call, *args):
+    """call(*args) with its output dropped, as (what it returned, ""), or (2, the words) for a GateError."""
+    import io
+    from contextlib import redirect_stdout, redirect_stderr
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        try:
+            return call(*args), ""
+        except GateError as exc:
+            return 2, str(exc)
+        except Exception as exc:    # noqa: BLE001  a crash is a red row, never the end of the self-test
+            return type(exc).__name__, str(exc)
+
+
+def _row_denied(path, label, look=os.lstat):
+    """True when this user may not look at path (or do what look does with it). Else say aloud that the row
+    was not run, and False."""
+    try:
+        look(path)
+    except PermissionError:
+        return True
+    except FileNotFoundError:
+        pass
+    print("SELF-TEST NOTE: the row for {} was NOT RUN and is not counted: the mode set for it does "
+          "not stop this user (root?)".format(label))
+    return False
+
+
+def _journal_path_rows(base):
+    """What stands at the journal path of an otherwise clean install. A regular file, a pipe, a symlink that
+    leads nowhere and a symlink to a real directory are refused (exit 2), and nothing behind the last one is
+    listed or read; a directory above the journal that cannot be read, a look that raises OSError and a root
+    that is itself a link are refused; no entry at all passes. Returns (failures, number of rows run)."""
+    ns = globals()
+    outcome = _row_outcome
+    failures, ran = [], 0
+
+    def install(name):
+        return _row_install(base, name)
+
+    regular = install("journal-regular-file")
+    (regular / JOURNAL_REL).write_text("not a directory\n", encoding="utf-8")
+    got, words = outcome(run, regular)
+    if got != 2 or JOURNAL_REL not in words or "holds a regular file" not in words:
+        failures.append("journal path: a regular file there must be refused by name (exit 2), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    pipe = install("journal-pipe")
+    os.mkfifo(str(pipe / JOURNAL_REL))
+    got, words = outcome(run, pipe)
+    if got != 2 or JOURNAL_REL not in words or "holds an entry that is not a directory" not in words:
+        failures.append("journal path: a pipe there must be refused by name (exit 2), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    dangling = install("journal-dangling-link")
+    os.symlink("missing-journal-target", str(dangling / JOURNAL_REL))
+    got, words = outcome(run, dangling)
+    if got != 2 or JOURNAL_REL not in words or "holds a symbolic link" not in words:
+        failures.append("journal path: a link that leads nowhere must be refused by name (exit 2), got {} "
+                        "{!r}".format(got, words))
+    ran += 1
+
+    # The directory behind the link holds one empty transaction directory: followed, it is listed, read as
+    # nothing opened, and the gate passes (0).
+    linked = install("journal-link-to-directory")
+    (base / "journal-elsewhere" / "txn.behind").mkdir(parents=True)
+    os.symlink(str(base / "journal-elsewhere"), str(linked / JOURNAL_REL))
+    behind = []
+    real_list, real_read = _journal._listdir_fresh, ns["_validated_completed_cutover"]
+
+    def list_spy(held_fd, label):
+        behind.append("list {}".format(label))
+        return real_list(held_fd, label)
+
+    def read_spy(jr_fd, entry, **held):
+        behind.append("read {}".format(entry))
+        return real_read(jr_fd, entry, **held)
+    _journal._listdir_fresh, ns["_validated_completed_cutover"] = list_spy, read_spy
+    try:
+        got, words = outcome(run, linked)
+    finally:
+        _journal._listdir_fresh, ns["_validated_completed_cutover"] = real_list, real_read
+    if got != 2 or behind:
+        failures.append("journal path: a link to a real directory must be refused (exit 2) with nothing "
+                        "behind it read, got {} {!r}, touched {}".format(got, words, behind))
+    ran += 1
+
+    got, words = outcome(run, install("journal-absent"))
+    if got != 0:
+        failures.append("journal path: an install with no journal must pass (0), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    faulty = install("journal-look-raises")
+    real_look = ns.get("_lstat_beneath_root")
+
+    def look_spy(root, rel):
+        if rel == JOURNAL_REL:
+            raise OSError("injected at the look")
+        return real_look(root, rel)
+    ns["_lstat_beneath_root"] = look_spy
+    try:
+        got, words = outcome(run, faulty)
+    finally:
+        ns["_lstat_beneath_root"] = real_look
+    if got != 2 or "cannot look at the journal path" not in words or "injected at the look" not in words:
+        failures.append("journal path: a look that raises OSError must be refused (exit 2), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    # Called directly: run() already refuses a root that is a link, at its look at the crosswalk file.
+    os.symlink(str(faulty), str(base / "journal-root-link"))
+    got, words = outcome(check_unit_coverage, base / "journal-root-link", _load_toml(faulty / CROSSWALK_REL))
+    if got != 2 or "cannot look at the journal path" not in words:
+        failures.append("journal path: a root that is a link must be refused at the look (exit 2), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    # Called directly: run() already refuses an unreadable migration directory before this leg.
+    shut = install("journal-parent-unreadable")
+    cw = _load_toml(shut / CROSSWALK_REL)
+    os.chmod(shut / MIGRATION_REL, 0)
+    try:
+        if _row_denied(shut / JOURNAL_REL, "an unreadable directory above the journal"):
+            got, words = outcome(check_unit_coverage, shut, cw)
+            if got != 2 or "cannot look at the journal path {}".format(JOURNAL_REL) not in words:
+                failures.append("journal path: an unreadable directory above it must be refused (exit 2), "
+                                "got {} {!r}".format(got, words))
+            ran += 1
+    finally:
+        os.chmod(shut / MIGRATION_REL, 0o755)
+    return failures, ran
+
+
+def _journal_entry_rows(base):
+    """The entries of the journal of an otherwise clean install. A link, wherever it leads, a regular file, a
+    pipe, an entry that cannot be looked at, an entry that is gone again and a journal that can be listed but
+    not entered are refused (exit 2); the journal of a real cutover passes with no note. The entries named
+    lock and lock.break have rows of their own (_lock_name_rows). Returns (failures, number of rows run)."""
+    import migrate
+    failures, ran = [], 0
+    real_list, real_open = _journal._listdir_fresh, _journal.open_journal_root_from_path
+
+    def journal(name):
+        root = _row_install(base, name)
+        (root / JOURNAL_REL / "txn.one").mkdir(parents=True)
+        return root
+
+    def expect(label, root, want, *said):
+        got, words = _row_outcome(run, root)
+        if got != want or any(part not in words for part in said):
+            failures.append("journal entry: {} must give exit {} and say {}, got {} {!r}"
+                            .format(label, want, list(said), got, words))
+        return 1
+
+    dangling = journal("entry-dangling-link")
+    os.symlink("missing-transaction", str(dangling / JOURNAL_REL / "txn.link"))
+    ran += expect("a link that leads nowhere", dangling, 2, JOURNAL_REL, "'txn.link'", "is a symbolic link")
+
+    linked = journal("entry-link-to-directory")
+    (base / "transaction-elsewhere").mkdir()
+    os.symlink(str(base / "transaction-elsewhere"), str(linked / JOURNAL_REL / "txn.link"))
+    ran += expect("a link to a real directory", linked, 2, JOURNAL_REL, "'txn.link'", "is a symbolic link")
+
+    regular = journal("entry-regular-file")
+    (regular / JOURNAL_REL / "txn.file").write_text("not a directory\n", encoding="utf-8")
+    ran += expect("a regular file", regular, 2, JOURNAL_REL, "'txn.file'", "is a regular file")
+
+    pipe = journal("entry-pipe")
+    os.mkfifo(str(pipe / JOURNAL_REL / "txn.pipe"))
+    ran += expect("a pipe", pipe, 2, JOURNAL_REL, "'txn.pipe'", "is an entry that is not a directory")
+
+    # Mode 0444 lets this user open the journal but not enter it. The first row accepts a refusal at the
+    # listing or at the look at an entry; on Linux it comes at the listing, which opens the journal again
+    # through its handle. The second row hands the listing back from the handle itself, so the look at the
+    # entry is what fails.
+    shut = journal("entry-journal-not-entered")
+    os.chmod(shut / JOURNAL_REL, 0o444)
+    try:
+        if _row_denied(shut / JOURNAL_REL / "txn.one", "a journal that can be listed but not entered"):
+            ran += expect("a journal that can be listed but not entered", shut, 2, JOURNAL_REL,
+                          "completed cutovers were not checked")
+            _journal._listdir_fresh = lambda held_fd, label: os.listdir(held_fd)
+            ran += expect("an entry that cannot be looked at", shut, 2, JOURNAL_REL,
+                          "cannot look at the entry 'txn.one'")
+    finally:
+        _journal._listdir_fresh = real_list
+        os.chmod(shut / JOURNAL_REL, 0o755)
+
+    _journal._listdir_fresh = lambda held_fd, label: real_list(held_fd, label) + ["txn.gone"]
+    try:
+        ran += expect("an entry that is gone again", journal("entry-gone"), 2, JOURNAL_REL, "'txn.gone'")
+    finally:
+        _journal._listdir_fresh = real_list
+
+    # An empty directory takes the place of the journal after it was opened: the entries are still those of
+    # the open one, which holds a regular file.
+    swapped = journal("entry-journal-swapped")
+    (swapped / JOURNAL_REL / "txn.file").write_text("not a directory\n", encoding="utf-8")
+
+    def open_then_swap(root, rel):
+        held = real_open(root, rel)
+        os.rename(str(root / rel), str(root / "journal-moved"))
+        (root / rel).mkdir()
+        return held
+    _journal.open_journal_root_from_path = open_then_swap
+    try:
+        ran += expect("a journal swapped after it was opened", swapped, 2, JOURNAL_REL, "'txn.file'")
+    finally:
+        _journal.open_journal_root_from_path = real_open
+
+    honest = _row_install(base, "entry-real-cutover")
+    staged = base / "entry-real-cutover-staged"
+    _write(staged / "quiescence.ok", "ok\n")
+    _write(staged / "payload" / "moved.md", "moved\n")
+    _write(staged / "plan.json", '{"ops": [{"op": "create", "path": "moved.md"}]}')
+    unit = sorted(components(_load_toml(honest / CROSSWALK_REL)))[0]
+    got, words = _row_outcome(migrate.do_cutover, honest, staged, unit)
+    if got != 0:
+        failures.append("journal entry: the cutover for the row did not complete, got {} {!r}"
+                        .format(got, words))
+    ran += _row_expect(failures, "journal entry: the journal of a real cutover", honest, 0)
+    return failures, ran
+
+
+def _row_log(root, rel, types=None, whole=True, tail=b""):
+    """Write a frames.log into the directory rel of the journal of the install root, made if it is not
+    there: one frame for each of types (by default a finished cutover), then the bytes tail. The recorded
+    unit is the first component of the crosswalk; with whole=False one of its two predecessors is left out,
+    which the gate reports as a finding (1) if it reads the log."""
+    import json
+    unit, rows = sorted(components(_load_toml(root / CROSSWALK_REL)).items())[0]
+    preds = sorted({m["predecessor-clause-id"] for m in rows})
+    succs = sorted({m["successor-clause-id"] for m in rows})
+    intent = {"txn": "row", "ops": [], "header": {"unit": unit, "kind": "cutover",
+                                                  "component-predecessors": preds if whole else preds[:1],
+                                                  "component-successors": succs}}
+    data = b"".join(_journal._frame(ftype, json.dumps(intent if ftype == _journal.F_INTENT
+                                                      else {"txn": "row"}).encode())
+                    for ftype in types or (_journal.F_INTENT, _journal.F_COMPLETE))
+    folder = root / JOURNAL_REL / rel
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "frames.log").write_bytes(data + tail)
+
+
+def _row_expect(failures, label, root, want, said=(), unsaid=(), note=None):
+    """Run the gate on root and add a failure unless it gives the exit want, says every part of said and no
+    part of unsaid in its refusal, and prints exactly one note, which holds every part of note, or none when
+    note is None. Returns 1, the number of rows run."""
+    import io
+    from contextlib import redirect_stdout, redirect_stderr
+    err = io.StringIO()
+    with redirect_stdout(io.StringIO()), redirect_stderr(err):
+        try:
+            got, words = run(root), ""
+        except GateError as exc:
+            got, words = 2, str(exc)
+        except Exception as exc:    # noqa: BLE001  a crash is a red row, never the end of the self-test
+            got, words = type(exc).__name__, str(exc)
+    notes = [line for line in err.getvalue().splitlines() if line.startswith("note:")]
+    if (got != want or any(part not in words for part in said) or any(part in words for part in unsaid)
+            or len(notes) != (note is not None) or any(part not in notes[0] for part in note or ())):
+        failures.append("{} must give exit {}, say {} and not {}, and note {}, got {} {!r}, notes {}"
+                        .format(label, want, list(said), list(unsaid), note, got, words, notes))
+    return 1
+
+
+def _transaction_log_rows(base):
+    """What a transaction directory holds. One that is not empty and has no frames.log is refused (exit 2);
+    an empty one passes. A log that is not finished, or has left-over bytes at its end, gets one note and
+    changes no exit; a finished cutover and a finished rollback get none. A log or a directory that cannot be
+    read is refused, and is not called corrupt. Returns (failures, number of rows run)."""
+    failures, ran = [], 0
+    missing = ("is not empty and holds no frames.log", "ignore rule", "one level too deep", "renamed or lost",
+               "bring the record back", "an older version of tools/migrate.py also leaves such a directory",
+               "never was a transaction, move the directory out of the journal")
+    intent, complete, rip, rc = _journal.F_INTENT, _journal.F_COMPLETE, _journal.F_RIP, _journal.F_RC
+
+    def install(name):
+        return _row_install(base, name)
+
+    bare = install("log-ignored")
+    _write(bare / JOURNAL_REL / "txn.bare" / "preimages" / "0", "old bytes\n")
+    ran += _row_expect(failures, "missing log: preimages with no log", bare, 2, ("'txn.bare'",) + missing)
+
+    # An older tools/migrate.py made preimages before the log: a plan that only creates left it empty.
+    older = install("log-older-version")
+    (older / JOURNAL_REL / "txn.older" / "preimages").mkdir(parents=True)
+    ran += _row_expect(failures, "missing log: an empty preimages, as an older version leaves it", older, 2,
+                       ("'txn.older'",) + missing)
+
+    deep = install("log-one-level-too-deep")
+    _row_log(deep, "journal/txn.bad", whole=False)
+    ran += _row_expect(failures, "missing log: a journal one level too deep", deep, 2, ("'journal'",) + missing)
+
+    renamed = install("log-renamed")
+    _row_log(renamed, "txn.bad", whole=False)
+    os.rename(str(renamed / JOURNAL_REL / "txn.bad" / "frames.log"),
+              str(renamed / JOURNAL_REL / "txn.bad" / "frames.log.old"))
+    ran += _row_expect(failures, "missing log: a renamed log", renamed, 2, ("'txn.bad'",) + missing)
+
+    empty = install("log-empty-directory")
+    (empty / JOURNAL_REL / "txn.empty").mkdir(parents=True)
+    ran += _row_expect(failures, "missing log: an empty transaction directory", empty, 0)
+
+    cut = _journal._frame(complete, b'{"txn":"row"}')[:20]
+    for label, types, tail, note in (
+            ("a log with no finishing frame", (intent,), b"", ("'txn.x'", "was not checked", "without the frame")),
+            ("a rollback that did not end", (intent, rip), b"", ("'txn.x'", "was not checked", "without the frame")),
+            ("a log whose last frame is cut", (intent,), cut,
+             ("'txn.x'", "was not checked", "without the frame", "left-over bytes")),
+            ("a log whose first frame is cut", None, cut, ("'txn.x'", "was not checked", "no whole frame")),
+            ("a log of 0 bytes", None, b"", ("'txn.x'", "was not checked", "its log is empty",
+                                             "or was refused before it began")),
+            ("a rollback that ended", (intent, rip, rc), b"", None),
+            ("a finished cutover", (intent, complete), b"", None)):
+        root = install("log-note-" + label.replace(" ", "-"))
+        _row_log(root, "txn.x", types=types, tail=tail)
+        if types is None:
+            (root / JOURNAL_REL / "txn.x" / "frames.log").write_bytes(tail)
+        ran += _row_expect(failures, "note: " + label, root, 0, note=note)
+
+    extra = install("log-note-left-over")
+    _row_log(extra, "txn.x", whole=False, tail=b"left-over")
+    ran += _row_expect(failures, "note: left-over bytes behind a finished cutover, which is still checked", extra,
+                       1, note=("'txn.x'", "left-over bytes behind the last whole frame"))
+
+    corrupt = install("log-corrupt")
+    _write(corrupt / JOURNAL_REL / "txn.x" / "frames.log", "not a frame\nnot a frame\n")
+    ran += _row_expect(failures, "log: a corrupt log", corrupt, 2,
+                       ("corrupt journal transaction 'txn.x'", "bring its log back whole"))
+
+    shut = install("log-unreadable")
+    _row_log(shut, "txn.x")
+    log = shut / JOURNAL_REL / "txn.x" / "frames.log"
+    os.chmod(log, 0)
+    try:
+        if _row_denied(log, "a log that this user may not read", look=lambda path: open(path, "rb").close()):
+            ran += _row_expect(failures, "log: a log that this user may not read", shut, 2,
+                               ("the transaction 'txn.x'", "could not be read", "make sure that you can read"),
+                               unsaid=("corrupt",))
+    finally:
+        os.chmod(log, 0o600)
+
+    # The look at the name succeeds and the open is refused: a cutover that left out a predecessor is in there.
+    barred = install("log-directory-unreadable")
+    _row_log(barred, "txn.x", whole=False)
+    folder = barred / JOURNAL_REL / "txn.x"
+    os.chmod(folder, 0)
+    try:
+        if _row_denied(folder, "a transaction directory that this user may not open", look=os.listdir):
+            ran += _row_expect(failures, "log: a transaction directory that this user may not open", barred, 2,
+                               ("the transaction 'txn.x'", "could not be read", "read and enter its directory"),
+                               unsaid=("corrupt",))
+    finally:
+        os.chmod(folder, 0o755)
+
+    closed = install("log-journal-not-opened")
+    (closed / JOURNAL_REL).mkdir()
+    os.chmod(closed / JOURNAL_REL, 0)
+    try:
+        if _row_denied(closed / JOURNAL_REL / "x", "a journal that this user may not open"):
+            ran += _row_expect(failures, "log: a journal that this user may not open", closed, 2,
+                               ("cannot open the journal {}".format(JOURNAL_REL), "make sure that it is a real "
+                                "directory you can read and enter", "run this gate again"))
+    finally:
+        os.chmod(closed / JOURNAL_REL, 0o755)
+    return failures, ran
+
+
+def _beside_log_rows(base):
+    """What stands beside the log of a transaction. A directory other than preimages is refused by name (exit
+    2): a transaction moved into another one, and a journal copied into one. A second log, a directory in
+    preimages and a preimages that is no directory each get one note and change no exit. A log and preimages
+    with files get no word. Returns (failures, number of rows run)."""
+    failures, ran = [], 0
+
+    def install(name):
+        root = _row_install(base, name)
+        _row_log(root, "txn.a")
+        return root, root / JOURNAL_REL / "txn.a"
+
+    root, entry = install("beside-clean")
+    _write(entry / "preimages" / "0", "old bytes\n")
+    ran += _row_expect(failures, "beside the log: preimages with a file", root, 0)
+
+    way_on = ("'txn.a'", "beside its frames.log", "up into the journal directory itself")
+    root, entry = install("beside-moved")
+    _row_log(root, "txn.b", whole=False)
+    os.rename(str(entry.parent / "txn.b"), str(entry / "txn.b"))
+    ran += _row_expect(failures, "beside the log: a transaction moved into another one", root, 2,
+                       ("('txn.b')",) + way_on)
+
+    root, entry = install("beside-journal")
+    _row_log(root, "txn.a/journal/txn.b", whole=False)
+    ran += _row_expect(failures, "beside the log: a journal copied into a transaction", root, 2,
+                       ("('journal')",) + way_on)
+
+    root, entry = install("beside-second-log")
+    _row_log(root, "txn.b", whole=False)
+    os.rename(str(entry.parent / "txn.b" / "frames.log"), str(entry / "frames.log.old"))
+    (entry.parent / "txn.b").rmdir()
+    ran += _row_expect(failures, "beside the log: a second log", root, 0,
+                       note=("'txn.a'", "('frames.log.old')", "it was not read"))
+
+    root, entry = install("beside-in-preimages")
+    _write(entry / "preimages" / "0", "old bytes\n")
+    _row_log(root, "txn.a/preimages/txn.b", whole=False)
+    ran += _row_expect(failures, "beside the log: a transaction moved into preimages", root, 0,
+                       note=("'txn.a'", "preimages", "('txn.b')", "it was not read"))
+
+    root, entry = install("beside-preimages-file")
+    _write(entry / "preimages", "not a directory\n")
+    ran += _row_expect(failures, "beside the log: preimages is a regular file", root, 0,
+                       note=("'txn.a'", "preimages", "could not be listed"))
+    return failures, ran
+
+
+def _fault_rows(base):
+    """A system error at each step of the journal leg that opens, looks or reads, injected there: the opening
+    of the journal, the first and the second look at the open transaction directory, a look at what stands
+    beside the log, and the look at the open log. Each is refused (exit 2) and none ends in a traceback.
+    Returns (failures, number of rows run)."""
+    failures, ran = [], 0
+    real_stat, real_look = os.fstat, _journal._lstat_at
+    real_open = _journal.open_journal_root_from_path
+    unread = ("the transaction 'txn.x'", "could not be read", "injected", "run this gate again")
+    for i, (label, step, after, said) in enumerate((
+            ("the opening of the journal", "open", 0, ("cannot open the journal", "injected")),
+            ("the first look at the open directory", "txn.x", 0, unread),
+            ("the second look at the open directory", "txn.x", 1, unread),
+            ("a look beside the log", "other", 0, unread),
+            ("the look at the open log", "txn.x/frames.log", 0, unread))):
+        root = _row_install(base, "fault-{}".format(i))
+        _row_log(root, "txn.x")
+        if step == "other":
+            _write(root / JOURNAL_REL / "txn.x" / "other", "x\n")
+        target = None if step in ("open", "other") else os.lstat(root / JOURNAL_REL / step)
+        passes = [None] * after
+
+        def open_spy(at, rel):
+            if step == "open":
+                raise OSError("injected")
+            return real_open(at, rel)
+
+        def stat_spy(fd):
+            found = real_stat(fd)
+            if target is not None and (found.st_dev, found.st_ino) == (target.st_dev, target.st_ino):
+                if not passes:
+                    raise OSError("injected")
+                passes.pop()
+            return found
+
+        def look_spy(pfd, name):
+            if step == name == "other":
+                raise _journal.JournalError("injected")
+            return real_look(pfd, name)
+        os.fstat, _journal._lstat_at, _journal.open_journal_root_from_path = stat_spy, look_spy, open_spy
+        try:
+            ran += _row_expect(failures, "fault: " + label, root, 2, said, unsaid=("corrupt",))
+        finally:
+            os.fstat, _journal._lstat_at, _journal.open_journal_root_from_path = real_stat, real_look, real_open
+    return failures, ran
+
+
+def _lock_name_rows(base):
+    """The entries named lock and lock.break. A directory of either name that holds a frames.log is read like
+    a transaction: a whole cutover passes, one that left out a predecessor is a finding (1), a corrupt log is
+    refused (exit 2). A link to a real directory is refused (exit 2). A regular file, a directory with no log,
+    a link that leads nowhere, a link behind a directory that this user may not enter and an entry that is
+    gone again are skipped (0). Returns (failures, number of rows run)."""
+    failures, ran = [], 0
+    for name in ("lock", "lock.break"):
+        def install(what):
+            root = _row_install(base, "{}-{}".format(name, what))
+            (root / JOURNAL_REL).mkdir()
+            return root, root / JOURNAL_REL / name
+
+        root, entry = install("file")
+        entry.write_text("{}", encoding="utf-8")
+        ran += _row_expect(failures, "{}: a regular file".format(name), root, 0)
+
+        root, entry = install("empty-directory")
+        entry.mkdir()
+        ran += _row_expect(failures, "{}: an empty directory".format(name), root, 0)
+
+        root, entry = install("directory-with-no-log")
+        _write(entry / "other", "x\n")
+        ran += _row_expect(failures, "{}: a directory with no log".format(name), root, 0)
+
+        root, entry = install("whole")
+        _row_log(root, name)
+        ran += _row_expect(failures, "{}: a directory with a whole cutover".format(name), root, 0)
+
+        root, entry = install("half")
+        _row_log(root, name, whole=False)
+        ran += _row_expect(failures, "{}: a directory with a cutover that left out a predecessor".format(name),
+                           root, 1)
+
+        root, entry = install("corrupt")
+        _write(entry / "frames.log", "not a frame\nnot a frame\n")
+        ran += _row_expect(failures, "{}: a directory with a corrupt log".format(name), root, 2,
+                           ("corrupt journal transaction {!r}".format(name),))
+
+        root, entry = install("link-to-directory")
+        _row_log(root, "../../../lock-elsewhere", whole=False)
+        os.symlink(str(root / "lock-elsewhere"), str(entry))
+        ran += _row_expect(failures, "{}: a link to a real directory".format(name), root, 2,
+                           ("the entry {!r}".format(name), "a symbolic link to a directory"))
+
+        root, entry = install("dead-link")
+        os.symlink("missing-target", str(entry))
+        ran += _row_expect(failures, "{}: a link that leads nowhere".format(name), root, 0)
+
+        root, entry = install("link-behind-a-shut-directory")
+        _row_log(root, "../../../shut/elsewhere", whole=False)
+        os.symlink(str(root / "shut" / "elsewhere"), str(entry))
+        os.chmod(root / "shut", 0)
+        try:
+            if _row_denied(root / "shut" / "elsewhere", "{} as a link behind a shut directory".format(name)):
+                ran += _row_expect(failures, "{}: a link behind a shut directory".format(name), root, 0)
+        finally:
+            os.chmod(root / "shut", 0o755)
+
+        root, entry = install("gone-again")
+        real_list = _journal._listdir_fresh
+        _journal._listdir_fresh = lambda held_fd, label: real_list(held_fd, label) + [name]
+        try:
+            ran += _row_expect(failures, "{}: listed and gone again".format(name), root, 0)
+        finally:
+            _journal._listdir_fresh = real_list
+    return failures, ran
+
+
+def _moved_transaction_rows(base):
+    """A transaction directory that changes while the gate looks at it. Removed, renamed or replaced before it
+    is opened, it is refused (exit 2). Renamed or replaced after that, it is still read through the open
+    handle: a cutover that left out a predecessor is a finding (1), and any other one is refused (exit 2),
+    since what stands at the name was not read. One that is emptied, removed or made anew before its log is
+    read is refused (exit 2), and so is an empty one that is removed or replaced. A log that changes after it
+    was read changes no answer. A cutover that starts, finishes or is taken back meanwhile is no change to
+    refuse. Returns (failures, number of rows run)."""
+    import shutil
+    import time
+    failures, ran = [], 0
+    real_open, real_read = _journal._open_txn_beneath, _journal.read_frames
+    real_list, real_look, real_stat = _journal._listdir_fresh, _journal._lstat_at, os.fstat
+
+    def replace(entry):
+        os.rename(str(entry), str(entry.parent.parent / "moved"))
+        entry.mkdir()
+
+    def rename(entry):
+        os.rename(str(entry), str(entry.parent.parent / "moved"))
+
+    def drop_log(entry):
+        (entry / "frames.log").unlink()
+
+    def remake(entry):
+        shutil.rmtree(entry)
+        entry.mkdir()
+
+    def start(entry):
+        _row_log(entry.parents[3], entry.name, whole=False)
+
+    def replace_whole(entry):
+        replace(entry)
+        _row_log(entry.parents[3], entry.name)
+
+    def drop_log_and_set_time_back(entry):
+        drop_log(entry)
+        before = os.lstat(entry).st_ctime_ns
+        for _ in range(200):    # until a coarse clock has moved on; the times of the look are older still
+            os.utime(entry, (0, 0))
+            if os.lstat(entry).st_ctime_ns != before:
+                break
+            time.sleep(0.01)
+
+    def trade_names(entry):
+        spare = entry.parent.parent / "spare"
+        os.rename(str(entry), str(spare))
+        os.rename(str(entry.parent / "txn.other"), str(entry))
+        os.rename(str(spare), str(entry.parent / "txn.other"))
+
+    def new_log(entry, **log):
+        drop_log(entry)
+        _row_log(entry.parents[3], entry.name, **log)
+
+    def open_log(entry):
+        new_log(entry, whole=False, types=(_journal.F_INTENT,))
+
+    def whole_log(entry):
+        new_log(entry)
+
+    def empty_log(entry):
+        drop_log(entry)
+        (entry / "frames.log").write_bytes(b"")
+
+    def finish(entry):
+        _row_log(entry.parents[3], entry.name)
+
+    def take_back(entry):
+        _row_log(entry.parents[3], entry.name, types=(_journal.F_INTENT, _journal.F_RIP, _journal.F_RC))
+
+    for i, (when, change, log, want, said, note) in enumerate((
+            ("before the open", shutil.rmtree, "half", 2, "is gone again", None),
+            ("before the open", rename, "half", 2, "is gone again", None),
+            ("before the open", replace, "half", 2, "was replaced", None),
+            ("before the open", remake, "half", 2, "was replaced", None),
+            ("before the open", replace_whole, "half", 2, "was replaced", None),
+            ("after the open", shutil.rmtree, "half", 2, "is gone again", None),
+            ("after the open", rename, "half", 1, "", None),
+            ("after the open", replace, "half", 1, "", None),
+            ("after the open", rename, "open", 2, "is gone again", ("without the frame",)),
+            ("after the open", rename, "whole", 2, "is gone again", None),
+            ("after the open", replace, "whole", 2, "was replaced", None),
+            ("after the open", trade_names, "whole", 2, "was replaced", None),
+            ("after the read", open_log, "half", 1, "", None),
+            ("after the read", whole_log, "half", 1, "", None),
+            ("after the read", empty_log, "half", 1, "", None),
+            ("after the read", drop_log, "half", 1, "", None),
+            ("after the read", finish, "open", 0, "", ("without the frame",)),
+            ("after the read", take_back, "open", 0, "", ("without the frame",)),
+            ("before the listing", drop_log_and_set_time_back, "half", 2, "was replaced or changed", None),
+            ("before the listing", shutil.rmtree, "half", 2, "is gone again", None),
+            ("before the listing", remake, "half", 2, "was replaced", None),
+            ("before the listing", drop_log, "half", 2, "was replaced or changed", None),
+            ("before the read", drop_log, "half", 2, "lost its frames.log", None),
+            ("before the open", shutil.rmtree, "no", 2, "is gone again", None),
+            ("after the open", shutil.rmtree, "no", 2, "is gone again", None),
+            ("after the open", replace, "no", 2, "was replaced", None),
+            ("after the listing", start, "no", 1, "", None),
+            ("after the look at the log", start, "no", 1, "", None),
+            ("after the times were read", shutil.rmtree, "no", 2, "is gone again", None),
+            ("after the times were read", replace, "no", 2, "was replaced or changed", None))):
+        root = _row_install(base, "moved-{}".format(i))
+        entry = root / JOURNAL_REL / "txn.moved"
+        if log == "no":
+            entry.mkdir(parents=True)
+        else:
+            _row_log(root, "txn.moved", whole=log == "whole",
+                     types=(_journal.F_INTENT,) if log == "open" else None)
+        if change is trade_names:
+            _row_log(root, "txn.other", whole=False)
+        os.utime(entry, (0, 0))    # an old directory, so that one made anew differs on a coarse clock too
+        left, opened = [change], []
+
+        def act(now):
+            if now == when and left:
+                left.pop()(entry)
+
+        def open_spy(jr_fd, txn_dir):
+            act("before the open")
+            held = real_open(jr_fd, txn_dir)
+            opened.append(held)
+            act("after the open")
+            return held
+
+        def stat_spy(fd):
+            found = real_stat(fd)
+            if fd in opened:
+                act("after the times were read")
+            return found
+
+        def list_spy(held_fd, label):
+            if label != "the transaction directory":
+                return real_list(held_fd, label)
+            act("before the listing")
+            listed = real_list(held_fd, label)
+            act("after the listing")
+            return listed
+
+        def look_spy(pfd, name):
+            found = real_look(pfd, name)
+            if name == "frames.log":
+                act("after the look at the log")
+            return found
+
+        def read_spy(*args, **kwargs):
+            act("before the read")
+            found = real_read(*args, **kwargs)
+            act("after the read")
+            return found
+        _journal._open_txn_beneath, _journal.read_frames = open_spy, read_spy
+        _journal._listdir_fresh, _journal._lstat_at, os.fstat = list_spy, look_spy, stat_spy
+        try:
+            ran += _row_expect(failures, "moved transaction: {} {}, {} log".format(change.__name__, when, log),
+                               root, want, (said,), note=note)
+        finally:
+            _journal._open_txn_beneath, _journal.read_frames = real_open, real_read
+            _journal._listdir_fresh, _journal._lstat_at, os.fstat = real_list, real_look, real_stat
+        if left:
+            failures.append("moved transaction: the change {} {} was never made".format(change.__name__, when))
+    return failures, ran
+
+
+def _journal_handle_rows(base):
+    """Each handle the journal leg opens is closed again: the open descriptors of this process before and
+    after a call are compared (migrate._fd_leak_check). The look beneath the root, a journal that passes, one
+    with a finding, and four refusals on different ways out are each a row. Returns (failures, number of
+    rows run); where the descriptors cannot be listed, a row is not run, and that is said aloud."""
+    import migrate
+    failures, ran = [], 0
+
+    def install(name, **log):
+        root = _row_install(base, "handles-" + name)
+        _row_log(root, "txn.x", **log)
+        return root
+
+    whole = install("whole")
+    _write(whole / JOURNAL_REL / "txn.x" / "preimages" / "0", "old bytes\n")
+    nested = install("nested")
+    (nested / JOURNAL_REL / "txn.x" / "txn.y").mkdir()
+    no_log = install("no-log")
+    os.rename(str(no_log / JOURNAL_REL / "txn.x" / "frames.log"), str(no_log / JOURNAL_REL / "txn.x" / "other"))
+    corrupt = install("corrupt", tail=b"not a frame\nnot a frame\n")
+    stray = install("stray")
+    (stray / JOURNAL_REL / "txn.y").write_text("not a directory\n", encoding="utf-8")
+    ns = globals()
+    for label, call, want in (
+            ("the look beneath the root", lambda: _lstat_beneath_root(whole, JOURNAL_REL) and 0, 0),
+            ("a journal that passes", lambda: run(whole), 0),
+            ("a journal with a finding", lambda: run(install("half", whole=False)), 1),
+            ("a missing log", lambda: run(no_log), 2),
+            ("a directory beside the log", lambda: run(nested), 2),
+            ("a corrupt log", lambda: run(corrupt), 2),
+            ("a regular file as an entry", lambda: run(stray), 2)):
+        got = []
+        verdict, detail = migrate._fd_leak_check(lambda: got.append(ns["_row_outcome"](call)))
+        if verdict is None:
+            print("SELF-TEST NOTE: the row for the handles of {} was NOT RUN and is not counted: {}"
+                  .format(label, detail))
+            continue
+        if verdict is not True or got[0][0] != want:
+            failures.append("journal handles: {} must give {} and leave no handle open, got {}, {}"
+                            .format(label, want, got[0], detail))
+        ran += 1
+    return failures, ran
+
+
+def _crosswalk_file_rows(base):
+    """The look at the crosswalk file of an otherwise clean install: nothing there is partial state, a link
+    to the real file passes, and a migration directory that cannot be read is refused as that and not as
+    an absent crosswalk. Returns (failures, number of rows run)."""
+    failures, ran = [], 0
+
+    missing = _row_install(base, "crosswalk-missing")
+    (missing / CROSSWALK_REL).unlink()
+    got, words = _row_outcome(run, missing)
+    if got != 2 or "PARTIAL" not in words or "{} is absent".format(CROSSWALK_REL) not in words:
+        failures.append("crosswalk file: nothing there must be called absent (exit 2), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    linked = _row_install(base, "crosswalk-link")
+    os.rename(str(linked / CROSSWALK_REL), str(linked / "crosswalk-elsewhere.toml"))
+    os.symlink(str(linked / "crosswalk-elsewhere.toml"), str(linked / CROSSWALK_REL))
+    got, words = _row_outcome(run, linked)
+    if got != 0:
+        failures.append("crosswalk file: a link to the real file must pass (0), got {} {!r}"
+                        .format(got, words))
+    ran += 1
+
+    shut = _row_install(base, "crosswalk-directory-unreadable")
+    os.chmod(shut / MIGRATION_REL, 0)
+    try:
+        if _row_denied(shut / CROSSWALK_REL, "an unreadable migration directory"):
+            got, words = _row_outcome(run, shut)
+            if (got != 2 or "is absent" in words
+                    or "migration directory {} under".format(MIGRATION_REL) not in words):
+                failures.append("crosswalk file: an unreadable migration directory must be refused as that "
+                                "(exit 2), got {} {!r}".format(got, words))
+            ran += 1
+    finally:
+        os.chmod(shut / MIGRATION_REL, 0o755)
+    return failures, ran
 
 
 def self_test():
@@ -1434,6 +2514,19 @@ def self_test():
         except GateError:
             pass
         n += 1
+
+        # What stands at the journal path: anything but a real directory or nothing at all is refused.
+        path_failures, path_runs = _journal_path_rows(tmp / "journal-path")
+        failures.extend(path_failures)
+        n += path_runs
+
+        # The entries of the journal, what the transaction directories hold, and the look at the crosswalk file.
+        for rows, name in ((_journal_entry_rows, "journal-entry"), (_transaction_log_rows, "transaction-log"),
+                           (_beside_log_rows, "beside-log"), (_fault_rows, "fault"), (_lock_name_rows, "lock-name"), (_moved_transaction_rows, "moved-transaction"),
+                           (_journal_handle_rows, "journal-handle"), (_crosswalk_file_rows, "crosswalk-file")):
+            row_failures, row_runs = rows(tmp / name)
+            failures.extend(row_failures)
+            n += row_runs
 
         # #378: the representative _close_fd_yielding site, each vector green and red under its flip.
         close_failures, close_runs = _journal._st_close_check(vars(_journal), _close_vectors(tmp / "close"))

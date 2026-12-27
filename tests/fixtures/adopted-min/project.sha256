@@ -84,7 +84,7 @@ d1fc619136c3fea415cb78219972411accfd5fa54ed80c9f995f2b60e22bec5f  own-copy  .cla
 10f3addc005116937671bd2be90da3fde26828f6678226fb131ca4c500dcd7ac  own-copy  .claude/rules/aiqt/20-PROGR-repeated-failure-triggers-premise-review.md
 bb9f3b8e737355cec4f8e48e81ffb645ac04eebf9b6fe4ab867709f781034c10  own-copy  .claude/rules/aiqt/30-SPEED-background-work-during-ci-waits.md
 75399e14d8cf70ec1a9cfdd598eaab44b07721355b29f7c1e09d5aef483e1e8b  own-copy  .claude/rules/aiqt/40-COST-cost-tier.md
-0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3  own-copy  .claude/rules/security/SECA-resource-bounds.md
+a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef  own-copy  .claude/rules/security/SECA-resource-bounds.md
 3887d72029fda00c8045e62f17f1400a012d3209d4dadd08a9a616c8178639d4  own-copy  .claude/rules/security/SECA-verified-restore-path.md
 27f7ee1833bd5d0f21699ea9c1c4f7b8e93ad448861b509f08154ab5cb37ceca  own-copy  .claude/rules/security/SECC-data-boundary.md
 c1b18d883729b2f1871a3575265763fe5470ed1ebd90080e7bfa8e44e9a7f9f6  own-copy  .claude/rules/security/SECC-egress-destinations.md

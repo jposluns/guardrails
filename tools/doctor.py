@@ -158,7 +158,11 @@ def assert_pin_and_manifest(root_fd, root):
         return Result("pin-and-manifest", MALFORMED, str(exc))
     installed = 0
     if txn is not None and txn.get("phase") == "committed":
-        for op in txn.get("op", []):
+        try:
+            ops = pin._transition_ops(txn)
+        except pin.PinError as exc:
+            return Result("pin-and-manifest", MALFORMED, str(exc))
+        for op in ops:
             kind, path = op.get("op"), op.get("path")
             post = op.get("poststate") or {}
             if kind in ("create", "write"):
@@ -300,13 +304,14 @@ def assert_reverse_step(root_fd, root):
     reversal input), fail-closed."""
     try:
         txn = pin.read_transition(root_fd)
+        ops = pin._transition_ops(txn) if txn is not None else []
     except pin.PinError as exc:
         return Result("reverse-step", MALFORMED, str(exc))
     if txn is None:
         return Result("reverse-step", NA, "no transition to reverse")
     tid = txn.get("transition-id")
     checked = 0
-    for op in txn.get("op", []):
+    for op in ops:
         pre = op.get("prestate") or {}
         ref = pre.get("payload")
         if ref in (None, ""):
@@ -326,8 +331,11 @@ def assert_reverse_step(root_fd, root):
 
 
 def assert_transition(root_fd, root):
-    """An interrupted pin-transition (phase != committed) is reported with the safe recovery direction and
-    FAILs (it blocks any new pin operation, 4.4). The doctor is READ-ONLY: it names the recovery, it does
+    """An interrupted pin-transition (phase != committed) is reported with the safe recovery direction, or, when
+    `recover` refuses its record, with the file to put back, and FAILs (it blocks any new pin operation, 4.4); with an
+    unknown phase, or none, it is MALFORMED. While an un-adopt intent is there `recover` looks at it before this record, so
+    the line on such a record then names the phase and says that, with no direction and no file to put back:
+    assert_unadopt_intent reports the intent. The doctor is READ-ONLY: it names the recovery, it does
     not perform it (that is a separate explicit pin.py invocation with authorization)."""
     try:
         txn = pin.read_transition(root_fd)
@@ -338,17 +346,27 @@ def assert_transition(root_fd, root):
     phase = txn.get("phase")
     if phase == "committed":
         return Result("transition", PASS, "transition {} is committed".format(txn.get("transition-id")))
+    if _present(root_fd, pin.UNADOPT_REL):
+        status, what = (FAIL, "the") if phase in ("prepared", "applied") else (MALFORMED, "an unknown")
+        return Result("transition", status, "transition {} carries {} phase {!r}; an un-adopt intent is there, which "
+                      "`recover` looks at before this record".format(txn.get("transition-id"), what, phase))
+    way = pin._not_committed(root_fd, txn, _present(root_fd, pin.PIN_REL))
+    refused = "" if way.endswith(pin.UNFINISHED_PIN) else ": " + way          # a record that `recover` refuses
+    if refused and phase in ("prepared", "applied"):
+        return Result("transition", FAIL, "transition {} is not committed{}"
+                      .format(txn.get("transition-id"), refused))
     if phase == "prepared":
         return Result("transition", FAIL,
-                      "transition {} interrupted at PREPARED (no swap applied); safe recovery direction: "
-                      "REVERSE (discard the transition, retain the prior pin) via an explicit recovery "
-                      "invocation".format(txn.get("transition-id")))
+                      "transition {} interrupted at PREPARED (files of the pin may already be there, or a `recover` "
+                      "kept a path); safe recovery direction: REVERSE (discard the transition, retain the prior pin) via an explicit recovery "
+                      "invocation. First {}".format(txn.get("transition-id"), pin.UNFINISHED_PIN))
     if phase == "applied":
         return Result("transition", FAIL,
-                      "transition {} interrupted at APPLIED (swap applied, pin not published); recovery "
-                      "direction: FORWARD to finish the commit or REVERSE to restore the preimages, via an "
-                      "explicit recovery invocation".format(txn.get("transition-id")))
-    return Result("transition", MALFORMED, "transition carries an unknown phase {!r}".format(phase))
+                      "transition {} interrupted at APPLIED (swap applied and the pin not finished, or taken "
+                      "back by a `recover` that kept a path); recovery direction: FORWARD to finish the commit or "
+                      "REVERSE to restore the preimages, via an explicit recovery invocation. First {}"
+                      .format(txn.get("transition-id"), pin.UNFINISHED_PIN))
+    return Result("transition", MALFORMED, "transition carries an unknown phase {!r}{}".format(phase, refused))
 
 
 def assert_state_completeness(root_fd, root):
@@ -389,8 +407,8 @@ def assert_unadopt_intent(root_fd, root):
     if intent is None:
         return Result("unadopt-intent", NA, "no un-adopt in progress")
     return Result("unadopt-intent", FAIL,
-                  "an un-adopt is in progress or interrupted (transition {}); run `recover` to complete it"
-                  .format(intent.get("transition-id")))
+                  "an un-adopt is in progress or interrupted (transition {}); run {}"
+                  .format(intent.get("transition-id"), pin.UNFINISHED_UN_ADOPT))
 
 
 ASSERTIONS = (assert_state_completeness, assert_pin_and_manifest, assert_history_chain,
@@ -476,6 +494,10 @@ def run(root):
             except _journal.JournalError as exc:
                 results.append(Result(fn.__name__, MALFORMED,
                                       "contained-path error (a symlink or traversal was refused): {}".format(exc)))
+            except OSError as exc:
+                if not _journal._fd_release_raised(exc):  # only an error of a close is turned into a result here
+                    raise
+                results.append(Result(fn.__name__, MALFORMED, "cannot read the pin state (a close failed: {})".format(exc)))
     finally:
         _journal._close_fd_yielding(root_fd)
     for r in results:
