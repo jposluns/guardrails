@@ -1600,6 +1600,59 @@ def _outcome(result, code, *needles, hard=None, info=None):
     return (got if got == want else (got, result.out[-400:], result.err[-300:])), want
 
 
+def _processor_seconds():
+    """The processor time, user and system, of this process and of its children that ended and were waited
+    for, in seconds."""
+    spent = os.times()
+    return time.process_time() + spent.children_user + spent.children_system
+
+
+def _cost(name, budget, want, work, tries=3, read=_processor_seconds):
+    """(work(), whether it cost less than budget, (name, readings, budget)): the processor seconds of one run of
+    work are one reading. One reading can come out far over what the same work costs in the next, so work is run
+    again after a reading that is not under budget, until tries readings are taken; work that is slow each time
+    is over budget in all of them. A result other than want ends the runs at once: it is given back, and its
+    reading is the last one."""
+    readings = []
+    while True:
+        start = read()
+        got = work()
+        readings.append(read() - start)
+        if got != want or readings[-1] < budget or len(readings) >= tries:
+            return got, readings[-1] < budget, (name, readings, budget)
+
+
+def _ratio(name, want, normal, slow, read=_processor_seconds):
+    """(slow(), whether it cost at least RATIO_MIN times what normal() costs, the text a red row prints). Both
+    are read in this process, one after the other, so a faster processor makes both smaller. A normal reading
+    can come out far too high, which would make the ratio small, so normal is run three times and its smallest
+    reading counts, as NORMAL_FLOOR when it is smaller than that. A smallest reading of zero is refused. A result
+    of normal other than want ends the runs at once: it is given back with False and a text whose last reading is
+    its own."""
+    readings = []
+    for work in (normal, normal, normal, slow):
+        start = read()
+        got = work()
+        readings.append(read() - start)
+        if got != want and len(readings) < 4:
+            return got, False, "{}: normal form {} s of processor time, the last with a wrong result".format(
+                name, " then ".join("{:.6f}".format(reading) for reading in readings))
+    cost, least = readings.pop(), min(readings)
+    counted = max(least, NORMAL_FLOOR)
+    text = "{}: normal form {} s, counted as {:.6f} s, slow form {:.6f} s of processor time, ratio {:.6f}, wanted {}"
+    return got, least > 0 and cost / counted >= RATIO_MIN, text.format(
+        name, " then ".join("{:.6f}".format(reading) for reading in readings), counted, cost, cost / counted, RATIO_MIN)
+
+
+def _costed(want, got, *costs):
+    """(got, want) for check() of a row that judges a cost: costs holds the last part of each _cost or _ratio
+    result. A mismatch carries each of them, so a red row says what it measured."""
+    if got != want:
+        got = (got, [cost if isinstance(cost, str) else "{}: {} s of processor time, budget {} s".format(
+            cost[0], " then ".join("{:.6f}".format(reading) for reading in cost[1]), cost[2]) for cost in costs])
+    return got, want
+
+
 def _cases_record(fx):
     c, f = fx.c, _completed(fx.c)
     pair = HANDBACK + "\n"
@@ -2340,18 +2393,30 @@ def _cases_negative(fx):
 SCAN_PAIR = 1000
 SCAN_MIXED = 500
 KEEP_PAIR = 500
+# The four budgets below are seconds of processor time, judged by _cost. One reading under the budget is enough, so
+# none of the four sees work that is slow only in the first or second reading, such as a slow form behind a cache.
+# The comments at the budgets below add to this and do not repeat it.
 SERIAL_RUN = 1 << 16
+# This budget does not see time that the stem reading spends waiting; the reading starts no child.
 SERIAL_BUDGET = 0.1
 STRIP_RUN = 1 << 11
+# This budget does not see time that the strip spends waiting; the strip starts no child.
 STRIP_BUDGET = 0.1
 DIGIT_RUN = 1 << 13
+# This budget does not see time that the line reading spends waiting; the reading starts no child.
 DIGIT_BUDGET = 0.1
-# The whole-tool bound: each adversarial run (_stress_runs) finishes within STRESS_BUDGET seconds and writes
-# at most STRESS_OUTPUT bytes. The time bound is wall-clock time, so it holds only on a host that runs these
-# lints within it.
+# The whole-tool bound: each adversarial run (_stress_runs) costs less than STRESS_BUDGET seconds, the git
+# children it waited for included, and writes at most STRESS_OUTPUT bytes. The time bound is processor time, so
+# it holds only on a host whose processor runs these lints within it.
+# This budget does not see time spent waiting, for the disk or for a child, nor a child that was never waited for.
 STRESS_BUDGET = 6.0
 STRESS_OUTPUT = 1 << 16
 STRESS_LONG = 90000
+# A slow form judged by _ratio costs at least RATIO_MIN times its normal form.
+RATIO_MIN = 10
+# The least that _ratio counts for a normal form, in seconds: os.times gives the user and the system time of ended
+# children in clock ticks, 0.01 s each at 100 ticks a second.
+NORMAL_FLOOR = 0.02
 
 
 def _stress_runs(commit):
@@ -2438,16 +2503,20 @@ def _cases_scan(fx):
     check("scan/indexed-equals-traversal", runs, [(1, 7, True, True), (1, 5, True, True)])
     # The serial-stem rule on a stem with a letter and a long digit run and no hyphen: the linear reading
     # (_serial_stem) makes a fixed number of passes over the stem, where the unanchored SERIAL_STEM_RE retries
-    # ".*-" from every digit. The bound is wall-clock time, so it holds only on a host that does the linear
-    # reading of SERIAL_RUN digits within SERIAL_BUDGET seconds; the verdicts, with and without a "-123" tail,
-    # are asserted with it.
-    def serial_work():
+    # ".*-" from every digit. The bound is processor time, so it holds only on a host whose processor does the
+    # linear reading of SERIAL_RUN digits within SERIAL_BUDGET seconds; the verdicts, with and without a "-123"
+    # tail, are asserted with it.
+    # A revert row of a budget takes one reading: the slow form is over the budget in its first. A stray high reading
+    # there can make such a row green although the form is quick.
+    stem_want = (False, True)
+    def serial_work(tries=3):
         stem = "record" + "1" * SERIAL_RUN
-        start = time.perf_counter()
-        got = (is_file_key(stem), is_file_key(stem + "-123"))
-        return got + (time.perf_counter() - start < SERIAL_BUDGET,)
-    check("scan/serial-stem-linear-work", serial_work(), (False, True, True))
-    check("revert/serial-stem-linear-off", _without("serial-stem-linear", serial_work), (False, True, False))
+        got, within, cost = _cost("the stem reading", SERIAL_BUDGET, stem_want,
+                                  lambda: (is_file_key(stem), is_file_key(stem + "-123")), tries)
+        return got + (within,), cost
+    check("scan/serial-stem-linear-work", *_costed(stem_want + (True,), *serial_work()))
+    check("revert/serial-stem-linear-off",
+          *_costed(stem_want + (False,), *_without("serial-stem-linear", lambda: serial_work(1))))
     # The linear reading gives the pattern's verdict on every stem of up to 7 characters drawn from a letter, a
     # digit, "-", LF and a non-ASCII digit, and on named stems around the LF, CR and hyphen rules.
     stems = ["".join(chars) for size in range(8) for chars in itertools.product("a1-\n\N{ARABIC-INDIC DIGIT THREE}",
@@ -2458,54 +2527,130 @@ def _cases_scan(fx):
           (len(stems), [stem for stem in stems if _serial_stem(stem) != bool(SERIAL_STEM_RE.search(stem))]),
           (97668, []))
     # The strip loop on words of STRIP_RUN repeated citations: _stripped moves one end index, where
-    # _stripped_rounds searches the whole word once per citation. The bound is wall-clock time, so it holds only
-    # on a host that does the linear strip of these words within STRIP_BUDGET seconds; the stripped words are
-    # asserted with it.
-    def strip_work():
-        start = time.perf_counter()
-        got = tuple(_stripped(word) for word in ("x" + ":1" * STRIP_RUN, "x" + ":1-2" * STRIP_RUN,
-                                                 "a1-123" + ":4-567:8" * STRIP_RUN))
-        return got + (time.perf_counter() - start < STRIP_BUDGET,)
-    check("scan/strip-linear-work", strip_work(), ("x", "x", "a1-123", True))
-    check("revert/strip-linear-off", _without("strip-linear", strip_work), ("x", "x", "a1-123", False))
+    # _stripped_rounds searches the whole word once per citation. The bound is processor time, so it holds only
+    # on a host whose processor does the linear strip of these words within STRIP_BUDGET seconds; the stripped
+    # words are asserted with it.
+    strip_want = ("x", "x", "a1-123")
+    def strip_work(tries=3):
+        got, within, cost = _cost("the strip", STRIP_BUDGET, strip_want, lambda: tuple(_stripped(word) for word in (
+            "x" + ":1" * STRIP_RUN, "x" + ":1-2" * STRIP_RUN, "a1-123" + ":4-567:8" * STRIP_RUN)), tries)
+        return got + (within,), cost
+    check("scan/strip-linear-work", *_costed(strip_want + (True,), *strip_work()))
+    check("revert/strip-linear-off",
+          *_costed(strip_want + (False,), *_without("strip-linear", lambda: strip_work(1))))
     check("file/strip-linear-equals-rounds", _strip_equivalence(), (272907, 0, []))
     # The three round patterns on a run of DIGIT_RUN zeros: with the atomic zero group each reads the run once,
     # where "0*" before "[0-9]+" splits it every way when the lookahead after it refuses an "x". The bound is
-    # wall-clock time, so it holds only on a host that reads these lines within DIGIT_BUDGET seconds; the round
-    # keys, with an "x" and with a space after the run, are asserted with it. Each row: the work id, its revert
-    # id, the seams the line is read with, the text before the run and the key it gives.
+    # processor time, so it holds only on a host whose processor reads these lines within DIGIT_BUDGET seconds;
+    # the round keys, with an "x" and with a space after the run, are asserted with it. Each row: the work id,
+    # its revert id, the seams the line is read with, the text before the run and the key it gives.
     for work_id, revert_id, seams, head, key in (
             ("scan/round-digits-linear-work", "revert/digit-run-linear-off/round", (), "leg ", "leg 0"),
             ("scan/round-loose-digits-linear-work", "revert/digit-run-linear-off/round-loose", ("round-boundary",),
              "xleg ", "leg 0"),
             ("scan/plan-joined-digits-linear-work", "revert/digit-run-linear-off/plan-joined", (), "plan",
              "plan 0")):
-        def digit_work(head=head):
+        digit_want = ([], [key])
+        def digit_work(tries=3, head=head, want=digit_want):
             run = head + "0" * DIGIT_RUN
-            start = time.perf_counter()
-            got = tuple([found for cls, found, _written in line_tokens(run + end) if cls == "ROUND"]
-                        for end in ("x", " "))
-            return got + (time.perf_counter() - start < DIGIT_BUDGET,)
-        check(work_id, _without(seams, digit_work), ([], [key], True))
-        check(revert_id, _without(seams + ("digit-run-linear",), digit_work), ([], [key], False))
+            got, within, cost = _cost("the line reading", DIGIT_BUDGET, want, lambda: tuple(
+                [found for cls, found, _written in line_tokens(run + end) if cls == "ROUND"]
+                for end in ("x", " ")), tries)
+            return got + (within,), cost
+        check(work_id, *_costed(digit_want + (True,), *_without(seams, digit_work)))
+        check(revert_id, *_costed(digit_want + (False,),
+                                  *_without(seams + ("digit-run-linear",), lambda: digit_work(1))))
     # Each changed pattern gives the old one's match spans, group spans included, so the same keys.
     for equal_id, new, old in (
             ("round/digits-linear-equals-zeros", ROUND_RE, ROUND_ZEROS_RE),
             ("round/loose-digits-linear-equals-zeros", ROUND_LOOSE_RE, ROUND_LOOSE_ZEROS_RE),
             ("round/plan-joined-linear-equals-zeros", PLAN_JOINED_RE, PLAN_JOINED_ZEROS_RE)):
         check(equal_id, _digit_run_equivalence(new, old), (70108, 0, []))
-    # The whole tool on each adversarial run: its exit, and whether it finished within STRESS_BUDGET seconds and
-    # wrote at most STRESS_OUTPUT bytes (stdout and stderr together, UTF-8).
-    stress = []
-    for name, new, old, entries, code in _stress_runs(fx.c):
+    # The whole tool on each adversarial run: its exit, and whether it cost less than STRESS_BUDGET seconds of
+    # processor time and wrote at most STRESS_OUTPUT bytes (stdout and stderr together, UTF-8). A wrong exit or too
+    # many bytes ends the row there, and the runs after it are not made.
+    def bounded(result):
+        return result.code, len(result.out.encode("utf-8")) + len(result.err.encode("utf-8")) <= STRESS_OUTPUT
+    def stress_work(name, new, old, entries, code):
         keep = fx.keep(new, entries) if entries is not None else None
-        start = time.perf_counter()
-        result = fx.lint(new, old, keep=keep, checkout=fx.repo)
-        took = time.perf_counter() - start
-        size = len(result.out.encode("utf-8")) + len(result.err.encode("utf-8"))
-        stress.append((name, result.code, took < STRESS_BUDGET, size <= STRESS_OUTPUT))
-    check("stress/whole-tool-bounded", stress, [(name, code, True, True) for name, _n, _o, _k, code
-                                                in _stress_runs(fx.c)])
+        got, within, cost = _cost(name, STRESS_BUDGET, (code, True),
+                                  lambda: bounded(fx.lint(new, old, keep=keep, checkout=fx.repo)))
+        return (name, got[0], within, got[1]), cost
+    runs, stress = _stress_runs(fx.c), []
+    for run in runs:
+        stress.append(stress_work(*run))
+        if stress[-1][0][1::2] != (run[-1], True):
+            break
+    check("stress/whole-tool-bounded", *_costed([(run[0], run[-1], True, True) for run in runs],
+                                                [got for got, _cost_row in stress],
+                                                *[cost_row for _got, cost_row in stress]))
+    # With the skip and both caps of the pin check off, its readers read the one long line of the "unpinned" run,
+    # at a cost quadratic in its length: the exit is 0 and the size within STRESS_OUTPUT, and the run costs at least
+    # RATIO_MIN times what it costs with them on.
+    unpinned = [run for run in runs if run[0] == "unpinned"][0]
+    unpinned_want = (0, True)
+    def unpinned_run():
+        return bounded(fx.lint(unpinned[1], unpinned[2], checkout=fx.repo))
+    got, slower, cost = _ratio("unpinned", unpinned_want, unpinned_run, lambda: _without(
+        ("pin-skip", "pin-work-budget", "pin-line-cap"), unpinned_run))
+    check("revert/pin-reader-bounds-off", *_costed(unpinned_want + (True,), got + (slower,), cost))
+    # The judge itself, on made-up readings: a stray one is followed by another and the row stays green, work
+    # that is under budget in none of the three is refused, also when its last reading is the budget itself, and a
+    # red row prints every reading beside the budget.
+    def judged(*costs, work=lambda: "got"):
+        marks = iter([mark for cost in costs for mark in (0.0, cost)])
+        return _cost("made up", 1.0, "got", work, read=lambda: next(marks))
+    check("cost/stray-reading-retaken", judged(5.0, 0.5), ("got", True, ("made up", [5.0, 0.5], 1.0)))
+    slow = judged(5.0, 1.0, 1.0)
+    check("cost/slow-in-every-reading", slow, ("got", False, ("made up", [5.0, 1.0, 1.0], 1.0)))
+    check("cost/red-row-says-readings", _costed(True, *slow[1:]), (
+        (False, ["made up: 5.000000 then 1.000000 then 1.000000 s of processor time, budget 1.0 s"]), True))
+    # A wrong result over the budget, in the first and in the second run: it is given back with its reading, and the
+    # results that were not asked for show that no further run was made.
+    def asked(judge, *results):
+        left = iter(results)
+        return judge(lambda: next(left)), list(left)
+    wrong = asked(lambda work: judged(5.0, 0.5, work=work), "wrong", "got")
+    check("cost/wrong-result-first", wrong, (("wrong", False, ("made up", [5.0], 1.0)), ["got"]))
+    check("cost/wrong-result-second", asked(lambda work: judged(5.0, 4.0, 0.5, work=work), "got", "wrong", "got"),
+          (("wrong", False, ("made up", [5.0, 4.0], 1.0)), ["got"]))
+    # The ratio, on made-up readings, the slow one first: ten times passes and just under it is refused, the
+    # smallest normal reading counts, one of zero is refused and one under NORMAL_FLOOR counts as that, and a row
+    # that is red after all four runs prints both costs and the ratio.
+    def rated(slow_cost, *normal_costs, work=lambda: "normal"):
+        marks = iter([mark for cost in normal_costs + (slow_cost,) for mark in (0.0, cost)])
+        return _ratio("made up", "normal", work, lambda: "slow", read=lambda: next(marks))
+    check("cost/ratio-of-ten", [rated(cost, 1.0, 1.0, 1.0)[:2] for cost in (9.999, 10.0)],
+          [("slow", False), ("slow", True)])
+    check("cost/ratio-smallest-normal", rated(10.0, 5.0, 1.0, 3.0)[:2], ("slow", True))
+    check("cost/ratio-normal-zero", [rated(10.0, *costs)[1] for costs in ((0.0, 0.0, 0.0), (1.0, 0.0, 1.0))],
+          [False, False])
+    check("cost/ratio-normal-under-floor", [rated(cost, 0.001, 0.001, 0.001)[1] for cost in (0.19, 0.21)],
+          [False, True])
+    check("cost/red-row-says-ratio", _costed(True, *rated(9.0, 2.0, 1.0, 4.0)[1:]), (
+        (False, ["made up: normal form 2.000000 then 1.000000 then 4.000000 s, counted as 1.000000 s, slow form "
+                 "9.000000 s of processor time, ratio 9.000000, wanted 10"]), True))
+    # A wrong result in each of the three normal runs, and what a red row prints of a wrong result.
+    normals = [asked(lambda work: rated(30.0, 1.0, 2.0, 3.0, work=work), *results) for results in (
+        ("wrong", "normal", "normal"), ("normal", "wrong", "normal"), ("normal", "normal", "wrong"))]
+    said = "made up: normal form {} s of processor time, the last with a wrong result"
+    check("cost/ratio-wrong-normal", normals, [
+        (("wrong", False, said.format("1.000000")), ["normal", "normal"]),
+        (("wrong", False, said.format("1.000000 then 2.000000")), ["normal"]),
+        (("wrong", False, said.format("1.000000 then 2.000000 then 3.000000")), [])])
+    check("cost/red-row-says-wrong-result", [
+        _costed(("got", True), wrong[0][:2], wrong[0][2]),
+        _costed(("slow", True), normals[1][0][:2], normals[1][0][2])],
+        [((("wrong", False), ["made up: 5.000000 s of processor time, budget 1.0 s"]), ("got", True)),
+         ((("wrong", False), [said.format("1.000000 then 2.000000")]), ("slow", True))])
+    # The processor time of a child that was waited for counts: this one runs until it has used burn seconds.
+    burn = 0.2
+    start = _processor_seconds()
+    subprocess.run([sys.executable, "-I", "-B", "-c", "import time\nwhile time.process_time() < {}:\n"
+                    "    sum(range(10000))".format(burn)], timeout=120, check=True)
+    counted = _processor_seconds() - start
+    check("cost/child-time-counted", *_costed(
+        True, counted >= burn / 2, "a child used {} s of processor time, counted {:.6f} s".format(burn, counted)))
 
 
 def _digit_run_lines():
