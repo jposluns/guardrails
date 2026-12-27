@@ -46,8 +46,9 @@ regular file, so an entry swapped after the fstatat neither follows a link nor b
 asserts each refusal by its own reason, not by the exit code alone.
 
 Confinement. Every file this tool opens for reading or writing under the repository root, in every run
-mode, is reached one component at a time beneath the handle of the directory above it (_open_dir, _open_beneath):
-each directory is opened with O_DIRECTORY and O_NOFOLLOW relative to its parent's descriptor and the last component
+mode, except the FILE of --catalogue, is reached one component at a time beneath the handle of the directory above
+it (_open_dir, _open_beneath): each directory is opened with O_DIRECTORY and O_NOFOLLOW relative to its parent's
+descriptor and the last component
 with O_NOFOLLOW, so a symlink at any component below the root (site/, site/downloads, a release file, changelog.toml,
 a plugin root or its .claude-plugin, among others) is exit 2 and is never followed out of the repository. --out
 writes the same way beneath the handle of the new directory it creates. The root itself is opened as given and not
@@ -71,9 +72,12 @@ lstat decides which finding to report and, for an entry it shows absent or prese
 absent skills entry (skill_dir_problems) and an absent hooks manifest the gensrc registry does not name
 (bridge_declaration) pass on it alone, and a bridge-root entry it lists is a stray on it alone; none of those
 entries is ever read, and every byte of the repository's release inputs and outputs this tool
-reads or writes goes through a handle. Outside that scope: Python's import of tools/gen_skill
+reads or writes goes through a handle. Outside that scope: the FILE of --catalogue, Python's import of tools/gen_skill
 (--check and --self-test), its imports of tools/_gen_common and tools/_plugin_release_model at startup in every
-mode and the self-test's reads of its sibling tools' sources go by path.
+mode, its import of tools/check_release_cut (--check, --catalogue and --self-test, for the git environment),
+which puts opf/tools first on sys.path and imports opf/tools/_semver, and the self-test's reads of its
+sibling tools' sources go by path. The FP git reads (below) are git's own, not this tool's
+handle reads.
 
 Identity and dependency gate, read from the plugin.json inside each built archive (never from disk): name
 equals the marketplace entry name and the plugin directory name; version equals the release version <V> and
@@ -265,21 +269,151 @@ non-empty output list, a declared target missing on disk fails closed, and no re
 first cut. The release-state files are protected by the recorded digests, which
 tools/check_artifact_checksums.py compares on release commits only, and by this tool's --check.
 
+Folder parity (FP, folder_parity_check). The marketplace catalogue installs a plugin from its folder at a pinned
+commit, while the download page serves the archive; FP compares the two by the names, bytes and fields below.
+--check runs run_check and then FP (check_main); both always run and the exit is the higher of the two. run_check
+itself, the default run and --out are unchanged; FP runs under --check and --self-test, and --catalogue (below)
+shares its git launcher, index reader and folder rules. Inputs:
+VERSION, the repository marketplace, .aiqt/gensrc.json, .gitattributes, git and, at a bare X.Y.Z VERSION at or above
+PACKAGING_FIRST_VERSION, each plugin archive, every file as the git index holds it, through one reader
+(_fp_index_files) and the parsers the working-tree readers use (_fp_inputs); a file the index does not hold, holds
+unmerged or holds at a mode other than 100644 is exit 2 naming it, as is one that does not parse. In all that follows
+on FP and --catalogue, a bare X.Y.Z VERSION is one at or above PACKAGING_FIRST_VERSION, and one below it is judged as
+a development VERSION is. FP and --catalogue judge the git index and HEAD
+and nothing else. What still touches the disk: the check in _fp_commit that the root is the work tree's top level
+(os.path.samefile, which looks at the two folders and reads no file), the look at $GIT_DIR/info/attributes
+(below), the tools' own code they import and --catalogue's own FILE. A change that is not staged is not seen here.
+gen_manifest.py --check compares the working-tree bytes of the files the release manifest lists (the plugin files,
+VERSION, the marketplace, .aiqt/gensrc.json and .gitattributes among them) with the manifest there; neither shows
+that the working tree equals the index. git runs as
+`git --no-replace-objects --literal-pathspecs` with the commit-graph, fsmonitor,
+automatic maintenance (gc.auto, gc.autoDetach, maintenance.auto) and protocol pins of the sibling gates, core.attributesFile
+at os.devnull, core.ignoreCase pinned on the command line (false, and for the second check-attr call below true), a
+bound of FP_GIT_TIMEOUT seconds per call and the environment of
+tools/check_release_cut.py
+git_environment (imported) plus GIT_GRAFT_FILE at os.devnull, as tools/check_version_monotonicity.py _git_env adds
+it; a missing git, a call past its bound or a non-zero git exit is exit 2, but for the one exit by which git show-ref
+--exists answers that a ref is not there (_fp_tag_commit). The commit-graph, fsmonitor, automatic maintenance and
+protocol pins are not held by a test here: no row of this self-test turns red without them.
+  What FP judges is the git index, the tree the next commit records: where the index equals HEAD, as in a fresh
+  checkout, that is HEAD. An entry added with intent only (git add -N) at a path FP compares breaks that (the index
+  names it, the next tree leaves it out), so it is exit 2: git diff-index --name-status gives another answer for it
+  under --ita-invisible-in-index than without. A release commit is checked before it exists (the staged
+  tree), so FP does not require the index to equal HEAD; it prints whether they are equal at the paths it compares, naming each (the four inputs,
+  each plugin folder, the .gitattributes files that can apply to them and, at a bare X.Y.Z VERSION, each plugin
+  archive; _fp_judged_specs) and, when not, the paths that differ (at most _FP_NOTE_PATHS named), and that never
+  changes the exit. The exceptions: at a bare X.Y.Z VERSION, when refs/tags/v<VERSION> peeled to a commit names
+  HEAD, the release commit already exists, so a whole index that differs from HEAD is exit 2, through the function
+  --catalogue uses (_fp_require_index_at_head); a tag that exists and names no commit is exit 2, and so is one that is
+  present and cannot be read (an empty file, garbage, a symbolic ref to nothing or the null id in its place); a tag
+  that git confirms is missing (_fp_tag_commit) or one naming another commit changes nothing. Git's error output is
+  escaped as names are. Every
+  path FP prints from the index, an archive or a file is escaped as ascii() escapes it. The work tree's top level
+  must be the repository root and
+  HEAD must name a commit (else exit 2). For each plugin root P the repository marketplace lists, from `git
+  ls-files -s -z -- P/`: an unmerged entry is exit 2; the index must hold a file under P/; every entry is mode
+  100644 (an executable file, a symbolic link or a gitlink is a finding named by its kind); every entry is covered
+  by a .aiqt/gensrc.json target; every path of the index, plugin folder or not, passes portable_name_problems
+  whole, from the repository root (the portable-name rules of the code of the catalogue's folder gate,
+  verify_plugin_folder.py step 3: control characters, < > : " | ? * and a backslash, a part ending in a dot or space,
+  the reserved device names CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-9 and LPT1-9 in any letter case and with any
+  extension (not COM0 or LPT0, which no source we follow lists), a collision after NFC, case folding and NFC,
+  ancestors included, a file that is also a folder; and a name that is not ASCII, a path that is not UTF-8 among
+  them), since a client's file system may take two names for one, such as plugin/AIQT/extra.md beside
+  plugin/aiqt, or refuse a name; the index must hold a .gitattributes; and `git check-attr --cached`, which reads
+  the .gitattributes files of the index only (nested files and macros of the root file included), gives for every
+  entry filter, working-tree-encoding and ident each unspecified or unset, and eol lf (a non-empty
+  $GIT_DIR/info/attributes is exit 2, since it changes check-attr's answer and no clone has it). With eol lf a
+  checkout writes the blob's bytes whatever text, crlf or a macro such as binary says, and core.autocrlf does not
+  apply. check-attr is asked twice, with core.ignoreCase pinned false and pinned true (the pin decides, whatever the
+  repository's own key says), and each answer must pass: a fresh clone or init sets core.ignoreCase by itself on a
+  file system that does not tell letter case apart, and set true it lets an attribute line in another case match. A
+  finding under one of the two alone ends with the words "where core.ignoreCase is" and that value. A path of the
+  index that is, after case folding, a .gitattributes that can apply to a plugin file but is not one by its exact
+  name (.GitAttributes in the root, PLUGIN/.gitattributes) is a finding even where no other path collides with it:
+  such a file system can give it to git as .gitattributes (_fp_case_attribute_files). A .gitattributes in a folder
+  above a plugin root that is a symbolic link in the index is a finding.
+  FP prints, in every run that gets that far, the one sentence _FP_SCOPE: "FP judges the git index and HEAD only:
+  what is not staged is not judged here; gen_manifest.py --check compares the working-tree bytes of the files the
+  release manifest lists with the manifest there; neither shows that the working tree equals the index".
+  Nothing is written to the repository.
+  At a bare X.Y.Z VERSION FP also reads each plugin archive under site/downloads from the git index, through the
+  same git calls and the same MAX_READ_BYTES bound as the plugin files (an archive the index does not hold is exit
+  2: it must be staged before --check; one held at a mode other than 100644 is exit 2; a zip that cannot be read is
+  exit 2), and compares it with the plugin folder of the index: no repeated member, no member absent from the folder
+  and no folder file absent from the archive, equal bytes, version needed to extract 10 or 20, general purpose flags
+  0, no extra field in a member's central record (one can give the member another name in a program that unpacks
+  it; deterministic_zip writes none) and each member's mode (external_attr >> 16) equal to FP_MEMBER_MODE, 0644,
+  the mode deterministic_zip writes. An entry at a mode other
+  than 100644 is a finding by its mode; a gitlink names no blob, so its bytes are not compared with the archive's,
+  while the blobs of a symbolic link and of an executable file are read and compared. And the archive must be, byte
+  for byte, the one deterministic_zip makes from the blobs of the folder; that is not compared for a plugin folder
+  that holds a gitlink, which is a finding already; where it is compared, a path that is, from the plugin folder,
+  longer than the 65535 bytes a zip can name is exit 2. The bytes come from the zipfile of the running Python, so
+  another Python release may write other bytes for a right archive. An archive rebuilt in the
+  working tree and not staged is not
+  judged. A development VERSION builds and reads no archive, so those comparisons do not run there.
+  The rest of --check (run_check) reads the working tree: it compares the recorded digests and SHA256SUMS with the
+  archives there, and those archives with the plugin files there, while FP compares the archives of the index with
+  the folders of the index. The two halves speak of the same archive only where the index equals the working tree,
+  as in a fresh checkout.
+  What FP does not show: before a commit it proves the staged tree and no commit; a run in a checkout whose index
+  equals HEAD, as CI makes for the pull request that lands the release, proves that commit. It does not show that
+  the archive is the one the download page serves (the recorded digests judge the served bytes); that every
+  client checks out these bytes, since what a client's own core.autocrlf, core.fileMode, core.attributesFile or
+  its info/attributes changes is not shown; file systems that do not keep a name or a mode, or that take two names
+  for one in ways portable_name_problems does not judge, such as Windows short names (GITATT~1); the length of a
+  path, which is not judged but for the bound of a zip above; and
+  which of the archive's container properties is wrong (the low 16 bits of external_attr, the extra field of a local
+  header, comments, gaps and overlaps between entries, the local header against the central record, data past a
+  member's size, the compression method, member order, dates, the creating system), since only the comparison of the
+  whole bytes judges them, but for three: in a member FP reads, an overlap of entries, another local name and a
+  compression method zipfile does not know are exit 2, since zipfile refuses them (two central records of one name at
+  one offset are the repeated member finding).
+--catalogue FILE (catalogue_check). A separate mode, absent from --check and every other run: FILE is the drafted
+jposluns/plugins marketplace.json, a path the operator names, read as given (not beneath the root handle; a FIFO
+with no writer blocks the run). It runs
+at a bare X.Y.Z VERSION only (a development VERSION is exit 2). C is the commit the tag refs/tags/v<VERSION> names,
+peeled to a commit through FP's git launcher; a missing tag, one that is present and cannot be read, one that does not
+resolve to a commit, one whose commit is not HEAD, and an index that differs from HEAD are each exit 2 with its own
+text. An absent, unreadable or
+non-JSON FILE is exit 2. Each entry whose name is a plugin of the repository marketplace must have the source
+{"source": "git-subdir", "url": CATALOGUE_REPO_URL, "path": plugin/<name>, "sha": C}, the skill plugin's entry must
+be present, no such entry may repeat, and an entry that is not an object or has no string name is a finding (exit 1
+for each). An entry whose name is a plugin of the repository marketplace may hold only the keys of _FP_ENTRY_KEYS
+(name, source, description, version, author, homepage, repository, license, keywords, category and tags), and its
+version, when given, must be the release version; any other key in it is a finding that names it, and so is a
+pluginRoot key under metadata of the catalogue (exit 1 for each). The values of the entry's other keys are not judged,
+nor is any other key under metadata or of the catalogue itself but plugins, and nothing is said here about what a
+client does with a key. Since the index equals C, each plugin it judges is held at C to the same rules FP uses
+(_fp_folder_problems): its root, and each folder above it, is a folder that holds a file, and every entry in it is
+at mode 100644; a failure is a finding (exit 1) led by "FPC at the release commit". Whichever entries
+the catalogue lists, every path of the index passes portable_name_problems as in FP, each failure a finding with
+the same lead. --catalogue does not judge the attributes of a plugin file, a .gitattributes in other letters or one
+above a plugin root that is a symbolic link, the
+.aiqt/gensrc.json coverage or an archive; FP, which --check runs, judges each of them in the same git index. FILE's
+path is printed escaped as names are. An entry of another name whose source url is CATALOGUE_REPO_URL (case, trailing
+slashes and .git aside) or whose source path is the path of a plugin root of the repository (any leading ./ and
+trailing slashes aside) is a finding that names which of the two. The path is judged without the url, so an entry of
+another project at such a path is a finding too. An entry that matches neither is not seen, even where it points
+here: another spelling of the url, a github source that names the repository with repo, a path with a doubled slash
+inside it, a .. part or a leading slash, and a source that is not an object.
+The catalogue is shared with other plugins: an entry with another name and neither is printed
+by name as not judged, and a plugin of this repository other than the skill plugin that has no entry is printed as not judged
+(not a failure). The pass line names the plugins it judged and claims nothing for the others.
+
 Not implemented here (stated, not guessed), and this is the one place each residue is stated:
-  - The git index mode check on members that the plan's 1.2 lists is not built in packaging changes 3 and
-    4; it is residue, not covered by another check. This tool reads the working tree, never the git index.
-    The archive bytes do not depend on a member's mode (deterministic_zip writes 0644 for every member; T1
-    varies the modes and the umask), and a symlink on disk is refused by T4. What stays unchecked is a
-    member tracked at 100755 (or another mode than 100644): it would be packed as 0644 without a refusal,
-    so its executable bit would be lost in the archive. Every tracked file under plugin/ was at 100644 when
-    this was written (git ls-files -s, 10 files).
+  - The git index mode check on members that the plan's 1.2 lists is built by FP under --check (a tracked mode
+    other than 100644 is a finding there). The default run and --out still read the working tree, not the git
+    index, and still pack every member at 0644 without judging its tracked mode.
   - Any claude CLI validation or install test (plan section 4, U1 to U7, undocumented and left to change 5).
 
-  build_plugin_release.py              write the release files for the current release (release state only)
-  build_plugin_release.py --check      verify the release files (exit 1 on drift)
-  build_plugin_release.py --out DIR    build every plugin archive, marketplace.json and SHA256SUMS into a new
-                                       directory DIR at the plugins' own version (any state; pre-cut checks)
-  build_plugin_release.py --self-test  temp-root fixtures; an unavailable temp directory is a NOT RUN failure
+  build_plugin_release.py                  write the release files for the current release (release state only)
+  build_plugin_release.py --check          verify the release files and folder parity (exit 1 on drift)
+  build_plugin_release.py --out DIR        build every plugin archive, marketplace.json and SHA256SUMS into a new
+                                           directory DIR at the plugins' own version (any state; pre-cut checks)
+  build_plugin_release.py --catalogue FILE judge the drafted catalogue entries against the release tag
+  build_plugin_release.py --self-test      temp-root fixtures; an unavailable temp directory is a NOT RUN failure
 
 Exit convention: 0 clean or NOT APPLICABLE, 1 drift or a finding, 2 fail-closed (unreadable or malformed
 input, a refused member, a refused identity or dependency, a refused overwrite).
@@ -305,9 +439,22 @@ import json
 import os
 import re
 import stat
+import struct
 import zipfile
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+
+# The errors of two decompressors zipfile may call (_fp_archive_problems). Python can be built without either module:
+# zipfile then loads all the same and refuses a member of that method with a RuntimeError, which stands in here.
+try:
+    from lzma import LZMAError
+except ImportError:
+    LZMAError = RuntimeError
+try:
+    from compression.zstd import ZstdError
+except ImportError:
+    ZstdError = RuntimeError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _gen_common import repo_root, load_toml  # noqa: E402
@@ -327,6 +474,7 @@ from _plugin_release_model import (  # noqa: E402
     latest_name, skill_archive_name, archive_rel, archive_url, version_tuple, sha256_hex, _O_CLOEXEC, _O_DIRECTORY,
     _O_NOFOLLOW, _FILE_FLAGS, _component_problem, _open_dir,
     _open_beneath, _read_confined, _open_toml_confined, _read_bytes, release_state, load_repo_marketplace,
+    parse_tree_version, release_of,
     name_problem, strict_json, parse_repo_marketplace, plugin_roots, parse_bridge, ROLE_SKILL, ROLE_ENFORCEMENT,
     bridge_reserved, load_releases, parse_releases, parse_archive, recorded_plugins, recorded_archives,
     MAX_READ_BYTES, _close_fd_propagating, _close_fd_yielding,
@@ -485,7 +633,11 @@ def load_gensrc(root):
     or block target ending with /; NaN or Infinity (strict_json); and an entry whose sources is present
     but not an array of strings, or names a path outside the repository or holds a control character
     (source_problem)."""
-    raw = _read_bytes(root, GENSRC_PARTS, "the gensrc registry")
+    return parse_gensrc(_read_bytes(root, GENSRC_PARTS, "the gensrc registry"))
+
+
+def parse_gensrc(raw):
+    """load_gensrc on the bytes of .aiqt/gensrc.json, wherever they were read."""
     try:
         entries = strict_json(raw.decode("utf-8"))["generated"]
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
@@ -526,7 +678,11 @@ def load_gensrc(root):
 
 def gensrc_coverage(root):
     """(file targets, tree prefixes) of .aiqt/gensrc.json (load_gensrc): what counts as a generated, owned file."""
-    entries = load_gensrc(root)
+    return coverage_of(load_gensrc(root))
+
+
+def coverage_of(entries):
+    """gensrc_coverage on the entries of load_gensrc or parse_gensrc."""
     files = {e["target"] for e in entries if e["kind"] == "file"}
     trees = tuple(e["target"] for e in entries if e["kind"] == "tree")
     return files, trees
@@ -2080,6 +2236,709 @@ def run_check(root):
     return 0
 
 
+# --- FP: folder parity (the plugin folders of the git index against the archives) ----------------------------
+
+# The git launcher's program name (a self-test seam: FPB sets it to a missing program to show git absent is exit 2).
+FP_GIT = "git"
+# The bound on each FP git call, in seconds: tools/check_release_cut.py TIMEOUT (30), the bound its own git reads use;
+# FP's calls read one index, one tree comparison and the plugin blobs, well inside it on this repository.
+FP_GIT_TIMEOUT = 30
+GITATTRIBUTES_PARTS = (".gitattributes",)
+# The repository the marketplace catalogue entry must name for each plugin it lists from this repository (the
+# pinned-folder model: url, path plugin/<name>, sha C).
+CATALOGUE_REPO_URL = "https://github.com/jposluns/guardrails.git"
+FP_VERSION_NEEDED = frozenset({10, 20})
+# The member mode deterministic_zip writes (external_attr >> 16); a tree entry's mode stays 100644.
+FP_MEMBER_MODE = 0o644
+FP_ATTRS = ("filter", "working-tree-encoding", "eol", "ident")
+# The only keys an entry that --catalogue judges may hold.
+_FP_ENTRY_KEYS = ("name", "source", "description", "version", "author", "homepage", "repository", "license", "keywords",
+                  "category", "tags")
+# The kind of an index entry, by its mode.
+_FP_KINDS = {"100644": "a regular file", "100755": "an executable file", "120000": "a symbolic link",
+             "160000": "a gitlink (submodule)"}
+# At most this many paths are named in each FP note.
+_FP_NOTE_PATHS = 10
+# The one sentence on what FP does not judge, printed with every FP run that gets as far as its notes.
+_FP_SCOPE = ("FP judges the git index and HEAD only: what is not staged is not judged here; gen_manifest.py --check "
+             "compares the working-tree bytes of the files the release manifest lists with the manifest there; "
+             "neither shows that the working tree equals the index")
+_FP_BAD_CHARS = frozenset('<>:"|?*\\')
+_FP_RESERVED = frozenset(["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+                         + ["COM{}".format(i) for i in range(1, 10)] + ["LPT{}".format(i) for i in range(1, 10)])
+
+
+def _fp_git_env():
+    """The environment of every git launch FP makes: tools/check_release_cut.py git_environment() (imported, the
+    one definition: every inherited GIT_ variable dropped, system and global config and the system attributes file
+    off, HOME and XDG_CONFIG_HOME at os.devnull, replace objects and lazy fetches off), plus GIT_GRAFT_FILE at
+    os.devnull, as tools/check_version_monotonicity.py _git_env adds it."""
+    from check_release_cut import git_environment  # noqa: PLC0415  only --check, --catalogue and --self-test
+    env = git_environment()
+    env["GIT_GRAFT_FILE"] = os.devnull
+    return env
+
+
+def _fp_git(root, args, stdin=b"", env=None, ignore_case=False, absent_exit=None):
+    """stdout bytes of `git -C root <args>` under _fp_git_env() with the sibling gates' option pins, literal
+    pathspecs, no attributes file from any config, and core.ignoreCase pinned on the command line to ignore_case
+    (false unless the caller asks; that pin, not the repository's own key, decides, and set true it lets an attribute
+    line in another case match). A missing git, an OSError, a call that runs past
+    FP_GIT_TIMEOUT or a non-zero exit is BuildError (exit 2): a git read that fails is never read as empty. The one
+    exception is absent_exit, the exit by which the command asked answers that a thing is not there: it gives None."""
+    import subprocess  # noqa: PLC0415  only --check, --catalogue and --self-test launch git
+    # f-strings, so that the scan of tools/selftest_git_fixture_env.py reads the key of every -c option.
+    argv = [FP_GIT, "--no-replace-objects", "--literal-pathspecs", "-c", "core.commitGraph=false",
+            "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "gc.autoDetach=false",
+            "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "-c", f"core.attributesFile={os.devnull}",
+            "-c", f"core.ignoreCase={'true' if ignore_case else 'false'}", "-C", str(root)] + list(args)
+    try:
+        proc = subprocess.run(argv, input=stdin, capture_output=True, env=env or _fp_git_env(),
+                              timeout=FP_GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise BuildError("FP git {} ran past its {} s bound (FP_GIT_TIMEOUT) and was stopped".format(
+            args[0], FP_GIT_TIMEOUT))
+    except OSError as exc:
+        raise BuildError("FP git is not available: {}".format(exc))
+    if absent_exit is not None and proc.returncode == absent_exit:
+        return None
+    if proc.returncode != 0:
+        raise BuildError("FP git {} failed (exit {}): {}".format(
+            args[0], proc.returncode, _fp_show(proc.stderr.decode("utf-8", "replace").strip()[:300])))
+    return proc.stdout
+
+
+def _fp_path(raw):
+    """The one path git printed on a line of its own (rev-parse), as the name the file system calls take: os.fsdecode
+    keeps a byte that is not UTF-8, and exactly one final newline, git's own, is dropped, so a name that ends in a
+    newline keeps it."""
+    return os.fsdecode(raw[:-1] if raw.endswith(b"\n") else raw)
+
+
+def _fp_commit(root):
+    """The HEAD commit of the work tree whose top level is root. Exit 2 (BuildError) outside a git work tree, when
+    the top level is not root, or when HEAD names no commit."""
+    top = _fp_path(_fp_git(root, ["rev-parse", "--show-toplevel"]))
+    try:
+        same = os.path.samefile(top, root)
+    except OSError as exc:
+        raise BuildError("FP cannot compare the git top level {!r} with the root: {}".format(top, exc))
+    if not same:
+        raise BuildError("FP the git work tree's top level {!r} is not the repository root".format(top))
+    out = _fp_git(root, ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"]).decode("ascii", "replace")
+    commit = out.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+        raise BuildError("FP HEAD names no commit ({!r})".format(commit[:80]))
+    return commit
+
+
+def _fp_names(raw):
+    """The paths of NUL-separated git --name-only -z output, each decoded as UTF-8 (BuildError otherwise)."""
+    out = []
+    for rec in raw.split(b"\0"):
+        if rec:
+            try:
+                out.append(rec.decode("utf-8"))
+            except UnicodeDecodeError:
+                raise BuildError("FP git printed a path that is not UTF-8: {!r}".format(rec[:120]))
+    return out
+
+
+def _fp_entries(raw):
+    """{path: (mode, oid)} from `git ls-files -s -z` output (the index). An entry at a stage other than 0 (an
+    unmerged path) is BuildError (exit 2): the tree a commit would record cannot be established, so it is never
+    judged as a file."""
+    out = {}
+    for rec in raw.split(b"\0"):
+        if not rec:
+            continue
+        head, sep, path = rec.partition(b"\t")
+        fields = head.split(b" ")
+        if not sep or len(fields) != 3:
+            raise BuildError("FP git printed a malformed entry {!r}".format(rec[:120]))
+        try:
+            name = path.decode("utf-8")
+        except UnicodeDecodeError:
+            raise BuildError("FP git printed a path that is not UTF-8: {!r}".format(path[:120]))
+        mode, oid, stage = (f.decode("ascii", "replace") for f in fields)
+        if stage != "0":
+            raise BuildError("FP {} is unmerged in the git index (stage {}); the tree a commit would record "
+                             "cannot be established".format(_fp_show(name), _fp_show(stage)))
+        out[name] = (mode, oid)
+    return out
+
+
+def _fp_blobs(root, oids):
+    """{oid: bytes} for each blob, read with one `git cat-file --batch`; a missing or non-blob object, a size that is
+    not an integer or above MAX_READ_BYTES or output that does not parse is BuildError (exit 2). The whole output of
+    the call is held in memory before any size is compared with MAX_READ_BYTES, so that bound does not limit the
+    memory this read uses."""
+    want = sorted(set(oids))
+    raw = _fp_git(root, ["cat-file", "--batch"], stdin="".join(o + "\n" for o in want).encode("ascii"))
+    out, pos = {}, 0
+    for oid in want:
+        end = raw.find(b"\n", pos)
+        fields = raw[pos:end].split(b" ") if end != -1 else []
+        if len(fields) != 3 or fields[0].decode("ascii", "replace") != oid or fields[1] != b"blob":
+            raise BuildError("FP git cat-file did not give blob {} ({!r})".format(oid, raw[pos:pos + 120]))
+        if not re.fullmatch(rb"[0-9]+", fields[2]):
+            raise BuildError("FP git cat-file --batch printed a size that is not an integer for object {}: "
+                             "{!r}".format(oid, fields[2][:40]))
+        size = int(fields[2])
+        if size > MAX_READ_BYTES:
+            raise BuildError("FP blob {} is larger than {} bytes (MAX_READ_BYTES)".format(oid, MAX_READ_BYTES))
+        data = raw[end + 1:end + 1 + size]
+        if len(data) != size or raw[end + 1 + size:end + 2 + size] != b"\n":
+            raise BuildError("FP git cat-file output for blob {} is truncated".format(oid))
+        out[oid] = data
+        pos = end + 2 + size
+    return out
+
+
+def _fp_attributes(root, paths, ignore_case=False):
+    """{path: {attribute: value}} for FP_ATTRS, read by `git check-attr --cached` with core.ignoreCase pinned to
+    ignore_case, which reads the .gitattributes files of the git index only (never the working tree's), so the
+    attributes are the ones the commit made from that index holds. A repository-local attributes file
+    ($GIT_DIR/info/attributes) that is present and not empty can change what check-attr reports while no clone has
+    it, so it is exit 2, as is any output that does not parse."""
+    local = _fp_path(_fp_git(root, ["rev-parse", "--git-path", "info/attributes"]))
+    local_path = os.path.join(str(root), local)
+    try:
+        st = os.lstat(local_path)
+    except FileNotFoundError:
+        st = None
+    except OSError as exc:
+        raise BuildError("FP cannot examine {}: {}".format(_fp_show(local), _fp_show(exc)))
+    if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_size != 0):
+        raise BuildError("FP {} is present and not an empty file; a repository-local attributes file can change "
+                         "check-attr's answer, so the clone's attributes cannot be established".format(
+                             _fp_show(local)))
+    raw = _fp_git(root, ["check-attr", "-z", "--stdin", "--cached"] + list(FP_ATTRS),
+                  stdin=b"".join(p.encode("utf-8") + b"\0" for p in paths), ignore_case=ignore_case)
+    parts = raw.split(b"\0")
+    if parts[-1] != b"" or (len(parts) - 1) % 3:
+        raise BuildError("FP git check-attr printed output that does not parse")
+    out = {p: {} for p in paths}
+    for i in range(0, len(parts) - 1, 3):
+        path, attr, value = (x.decode("utf-8", "replace") for x in parts[i:i + 3])
+        if path not in out or attr not in FP_ATTRS:
+            raise BuildError("FP git check-attr answered for {!r} {!r}, which was not asked".format(path, attr))
+        out[path][attr] = value
+    for p in paths:
+        if set(out[p]) != set(FP_ATTRS):
+            raise BuildError("FP git check-attr gave no answer for every attribute of {}".format(_fp_show(p)))
+    return out
+
+
+def _fp_attribute_place(path, rels):
+    """Whether path's last part is .gitattributes and its folder is the root, a folder above a plugin root in rels,
+    a plugin root or a folder inside one: where git reads a .gitattributes that can apply to a plugin file."""
+    folder, _sep, last = path.rpartition("/")
+    return last == ".gitattributes" and any(
+        not folder or (rel + "/").startswith(folder + "/") or folder.startswith(rel + "/") for rel in rels)
+
+
+def _fp_index_names(root):
+    """Every path of the git index, from the repository root (one `git ls-files -z`), decoded with surrogateescape:
+    a path that is not UTF-8 then holds a character that is not ASCII, which portable_name_problems refuses."""
+    return sorted({raw.decode("utf-8", "surrogateescape") for raw in _fp_git(root, ["ls-files", "-z"]).split(b"\0")
+                   if raw})
+
+
+def _fp_case_attribute_files(names, rels):
+    """FP: a path of names (_fp_index_names) that is such a .gitattributes after str.casefold of the whole path, and
+    not one by its exact name, is a finding: a file system that does not tell letter case apart can give it to git as
+    .gitattributes. portable_name_problems sees an ASCII such name only where it collides with another path;
+    this sees one that stands alone, such as plugin/.GITATTRIBUTES. A name that differs from .gitattributes by a
+    character that is not ASCII is refused there; Windows short names are not judged."""
+    folded = [rel.casefold() for rel in rels]
+    return ["FP {} is a .gitattributes in other letters where git reads one for a plugin file; a file system that "
+            "does not tell letter case apart can give it to git as .gitattributes".format(_fp_show(p))
+            for p in sorted(names) if _fp_attribute_place(p.casefold(), folded) and not _fp_attribute_place(p, rels)]
+
+
+def portable_name_problems(paths):
+    """FP: the portable-name rules of the marketplace catalogue's folder gate (verify_plugin_folder.py, the code of
+    its step 3, whose docstring names fewer device names; restated here, no code taken from it): no control
+    character or < > : " | ? * \\ in a part, no part ending in a dot or a space, no reserved Windows device name
+    (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-9, LPT1-9, in any letter case, with or without an extension; COM0
+    and LPT0 are not refused, as no source we follow lists them), no two names, ancestors included, equal after NFC
+    normalization, case folding and NFC again, and no file that is also a folder; and, beyond that gate, no
+    character that is not ASCII, for which the archive builder would set another flag. FP and --catalogue call it
+    on every path of the git index (_fp_index_names), whole, from the repository root."""
+    import unicodedata  # noqa: PLC0415
+    out = []
+    keys = {}
+    files = set(paths)
+    for path in sorted(files):
+        parts = path.split("/")
+        if any(ord(c) > 127 for c in path):
+            out.append("FP {} is not a portable name: it holds a character that is not ASCII".format(_fp_show(path)))
+        for part in parts:
+            if any(ord(c) < 32 or ord(c) == 127 or c in _FP_BAD_CHARS for c in part):
+                out.append("FP {} is not a portable name: a part holds a control character or one of "
+                           "< > : \" | ? * \\".format(_fp_show(path)))
+            if part.endswith((".", " ")):
+                out.append("FP {} is not a portable name: part {} ends in a dot or a space".format(
+                    _fp_show(path), ascii(part)))
+            if part.split(".")[0].rstrip(" ").upper() in _FP_RESERVED:
+                out.append("FP {} is not a portable name: part {} is a reserved device name".format(
+                    _fp_show(path), ascii(part)))
+        for i in range(1, len(parts) + 1):
+            name = "/".join(parts[:i])
+            if i < len(parts) and name in files:
+                out.append("FP {} is both a file and a folder".format(_fp_show(name)))
+            key = unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
+            keys.setdefault(key, set()).add(name)
+    for key in sorted(keys):
+        if len(keys[key]) > 1:
+            out.append("FP names collide after case folding: {}".format(
+                ", ".join(_fp_show(n) for n in sorted(keys[key]))))
+    return sorted(set(out))
+
+
+def _fp_archive_problems(label, data, tree, blobs):
+    """FP on one archive (data) against tree ({member name: (mode, oid)}, the plugin folder of the git index): names
+    (repeated, only in the archive, only in the tree), each member's version needed to extract (in
+    FP_VERSION_NEEDED), general purpose flags (none), extra field of its central record (none), mode
+    (external_attr >> 16 equal to FP_MEMBER_MODE, the mode
+    deterministic_zip writes; the low 16 bits are not judged here) and bytes. A zip that cannot be read
+    is BuildError (exit 2)."""
+    # Every warning of this block is hidden. The zipfile module of Python 3.14 warns, when it reads, of two central
+    # records at one offset (a repeated member, a finding here) and of an empty unicode path field 0x7075 (an extra
+    # field, a finding here); its other warnings come from writing an archive or setting its comment.
+    import warnings  # noqa: PLC0415
+    out = []
+    label = _fp_show(label)
+    try:
+        with warnings.catch_warnings(action="ignore"), zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+            # orig_filename: zipfile cuts filename at a NUL, so the name as the archive records it is judged.
+            names = [i.orig_filename for i in infos]
+            for n in sorted({n for n in names if names.count(n) > 1}):
+                out.append("FP {} names member {} more than once".format(label, _fp_show(n)))
+            for info in infos:
+                n = info.orig_filename
+                shown = _fp_show(n)
+                if info.extract_version not in FP_VERSION_NEEDED:
+                    out.append("FP {} member {} has version needed to extract {}, not 10 or 20".format(
+                        label, shown, info.extract_version))
+                if info.flag_bits:
+                    out.append("FP {} member {} has general purpose flags {:#06x}, not 0".format(
+                        label, shown, info.flag_bits))
+                if info.extra:
+                    out.append("FP {} member {} has an extra field in its central record, which the builder does not "
+                               "write".format(label, shown))
+                if info.external_attr >> 16 != FP_MEMBER_MODE:
+                    out.append("FP {} member {} has mode {:o}, not {:o} (the mode the builder writes)".format(
+                        label, shown, info.external_attr >> 16, FP_MEMBER_MODE))
+                if n not in tree:
+                    out.append("FP {} member {} is not in the plugin folder in the git index (a name "
+                               "difference)".format(label, shown))
+                elif tree[n][1] in blobs and zf.read(info) != blobs[tree[n][1]]:
+                    out.append("FP {} member {} bytes differ from its file in the git index".format(label, shown))
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, RuntimeError, ValueError, EOFError,
+            OSError, zlib.error, LZMAError, ZstdError, OverflowError) as exc:
+        raise BuildError("FP {} is not a readable zip: {}".format(label, _fp_show(str(exc))))
+    for n in sorted(set(tree) - set(names)):
+        out.append("FP {} has no member {} that the plugin folder in the git index holds (a name "
+                   "difference)".format(label, _fp_show(n)))
+    return out
+
+
+def _fp_show(name):
+    """name with every character outside printable ASCII escaped as ascii() escapes it, without the quotes, so a
+    name holding a newline or a control character prints on its own line as one escaped field."""
+    return ascii(str(name))[1:-1]
+
+
+def _fp_bounded(paths):
+    """At most _FP_NOTE_PATHS of paths, printable, with a count of the rest."""
+    shown = ", ".join(ascii(p) for p in paths[:_FP_NOTE_PATHS])
+    rest = len(paths) - _FP_NOTE_PATHS
+    return shown + (" and {} more".format(rest) if rest > 0 else "")
+
+
+def _fp_tag_commit(root, version):
+    """(tag, oid, C) for refs/tags/v<version>: oid is the object the tag ref names (None when the tag does not exist)
+    and C that object peeled to a commit (None when the tag is absent or does not resolve to a commit, with the git
+    error as the fourth item). The tag is absent only when git show-ref --exists answers so; a ref of that name that is
+    present and cannot be read, or a look-up that fails, is BuildError (exit 2). Shared by --catalogue and FP."""
+    tag = "refs/tags/v" + version
+    out = _fp_git(root, ["for-each-ref", "--format=%(refname)%00%(objectname)", tag])
+    oids = [rec.split(b"\0", 1)[1].decode("ascii", "replace") for rec in out.split(b"\n")
+            if rec.split(b"\0", 1)[0] == tag.encode("ascii") and b"\0" in rec]
+    if not oids:
+        # for-each-ref leaves out a ref it cannot read and still exits 0, so an empty list does not show that the tag is
+        # absent. git show-ref --exists looks up this one name and reads no object: exit 2 where no ref of that name is
+        # there, 0 where one is (a symbolic ref to nothing and the null id included), another exit where the look-up
+        # fails (an empty file, garbage, a file it may not read, a git without that option).
+        try:
+            there = _fp_git(root, ["show-ref", "--exists", tag], absent_exit=2)
+        except BuildError as exc:
+            raise BuildError("FP the release tag {} is present and cannot be read, or git cannot look it up: {}".format(
+                tag, exc))
+        if there is not None:
+            raise BuildError("FP the release tag {} is present and cannot be read: git show-ref --exists finds it and "
+                             "git for-each-ref lists no object for it".format(tag))
+        return tag, None, None, None
+    try:
+        peeled = _fp_git(root, ["rev-parse", "--verify", "--end-of-options", oids[0] + "^{commit}"])
+    except BuildError as exc:
+        return tag, oids[0], None, exc
+    return tag, oids[0], peeled.decode("ascii", "replace").strip(), None
+
+
+def _fp_require_index_at_head(root, head, lead):
+    """BuildError (exit 2) when the whole git index differs from HEAD: lead, the paths that differ (at most
+    _FP_NOTE_PATHS named, ascii-escaped), and a path that is not UTF-8 named with its own text. Shared by
+    --catalogue and FP at the commit the release tag names."""
+    # Both calls: one added with intent only (git add -N) is listed by the first alone where HEAD lacks the path, and
+    # by the second alone where HEAD holds an empty regular file of the same mode there. Without
+    # --ignore-submodules=none, a submodule's ignore = all, in .gitmodules or the repository config, would hide from
+    # both calls a staged gitlink that is added, taken out or moved to another commit.
+    raw = b"".join(_fp_git(root, ["diff-index", "--cached", "--name-only", "-z", "--no-renames",
+                                  "--ignore-submodules=none"] + f + [head])
+                   for f in ([], ["--ita-invisible-in-index"]))
+    recs = sorted({rec for rec in raw.split(b"\0") if rec})
+    for rec in recs:
+        try:
+            rec.decode("utf-8")
+        except UnicodeDecodeError:
+            raise BuildError("{}: the git index differs from HEAD at a path that is not UTF-8 ({}); it judges C "
+                             "only in a checkout whose index equals HEAD".format(lead, ascii(rec[:120])))
+    if recs:
+        staged = [rec.decode("utf-8") for rec in recs]
+        raise BuildError("{}: the git index differs from HEAD at {} path(s) ({}); it judges C only in a "
+                         "checkout whose index equals HEAD".format(lead, len(staged), _fp_bounded(staged)))
+
+
+_FP_INPUTS = ("/".join(VERSION_PARTS), "/".join(REPO_MARKETPLACE_PARTS), "/".join(GENSRC_PARTS),
+              "/".join(GITATTRIBUTES_PARTS))
+
+
+def _fp_index_files(root, rels, why):
+    """{rel: bytes} of each repository path in rels as the git index holds it: the one reader of the inputs of FP
+    and --catalogue and of the plugin archives. A path the index does not hold (named with why), holds unmerged
+    (_fp_entries) or holds at a mode other than 100644 is BuildError (exit 2); the bytes come through _fp_blobs and
+    its MAX_READ_BYTES bound."""
+    index = _fp_entries(_fp_git(root, ["ls-files", "-s", "-z", "--"] + list(rels)))
+    oids = {}
+    for rel in rels:
+        if rel not in index:
+            raise BuildError("FP {} is not staged in the git index{}".format(_fp_show(rel), why))
+        mode, oid = index[rel]
+        if mode != "100644":
+            raise BuildError("FP {} is in the git index at mode {}, not 100644 ({})".format(
+                _fp_show(rel), mode, _FP_KINDS.get(mode, "an unknown kind")))
+        oids[rel] = oid
+    blobs = _fp_blobs(root, list(oids.values()))
+    return {rel: blobs[oid] for rel, oid in oids.items()}
+
+
+def _fp_inputs(root):
+    """(version, marketplace, coverage) from VERSION, the repository marketplace and .aiqt/gensrc.json as the git
+    index holds them (_fp_index_files, .gitattributes included), parsed by the parsers the working-tree readers use
+    (parse_tree_version and release_of, parse_repo_marketplace, parse_gensrc and coverage_of), with their refusals."""
+    got = _fp_index_files(root, _FP_INPUTS, "; FP and --catalogue read it from the git index only")
+    version = release_of(parse_tree_version(got[_FP_INPUTS[0]]))
+    return version, parse_repo_marketplace(got[_FP_INPUTS[1]]), coverage_of(parse_gensrc(got[_FP_INPUTS[2]]))
+
+
+def _fp_judged_specs(roots, version):
+    """The literal pathspecs FP compares between the git index and HEAD: the inputs (_FP_INPUTS),
+    each plugin folder, every .gitattributes that can apply to a file in one (the root file and one in each folder
+    above a plugin root; those inside a plugin folder are under its pathspec) and, at a bare X.Y.Z VERSION at or above
+    PACKAGING_FIRST_VERSION, each plugin archive."""
+    specs = set(_FP_INPUTS)
+    for name, rel in roots:
+        parts = rel.split("/")
+        for i in range(1, len(parts)):
+            specs.add("/".join(parts[:i]) + "/.gitattributes")
+        specs.add(rel + "/")
+        if version is not None:
+            specs.add(archive_rel(name, version))
+    return sorted(specs)
+
+
+def _fp_folder_problems(name, rel, index):
+    """(tree, findings) for the plugin root rel of plugin name, from index ({path: (mode, oid)}, `git ls-files -s`):
+    tree holds the entries under rel/. No entry there is a finding: rel, or a folder above it, is then not a folder
+    that holds a file (a symbolic link in its place included). Every entry at a mode other than 100644 is a finding
+    named by its kind. The one set of these rules, shared by FP and --catalogue."""
+    prefix = rel + "/"
+    tree = {p: v for p, v in index.items() if p.startswith(prefix)}
+    findings = []
+    if not tree:
+        findings.append("FP plugin {}: the git index holds no file under {}".format(_fp_show(name), _fp_show(prefix)))
+    for p, (mode, _oid) in sorted(tree.items()):
+        if mode != "100644":
+            findings.append("FP {} is tracked at mode {}, not 100644 ({})".format(
+                _fp_show(p), mode, _FP_KINDS.get(mode, "an unknown kind")))
+    return tree, findings
+
+
+def folder_parity_problems(root):
+    """FP: the findings (exit 1) and notes (printed, no exit) of the plugin folders of the git index, the tree the
+    next commit records (an entry added with intent only is exit 2), against the rules a pinned-folder install
+    needs and, at a bare X.Y.Z VERSION at or above PACKAGING_FIRST_VERSION, against the archive each would be served as.
+    Raises BuildError (exit 2) on any input it cannot establish. See the module
+    docstring (FP) for what runs in which state."""
+    commit = _fp_commit(root)
+    version, mp, coverage = _fp_inputs(root)
+    findings, notes = [], []
+    roots = list(plugin_roots(mp))
+    if version is not None:
+        tag, oid, tagged, exc = _fp_tag_commit(root, version)
+        if oid is not None and tagged is None:
+            raise BuildError("FP the release tag {} names no commit: {}".format(tag, exc))
+        if tagged == commit:
+            # HEAD is the tagged release commit C: what is judged must be C itself, so the whole index must equal it.
+            _fp_require_index_at_head(root, commit, "FP at the commit the release tag {} names".format(tag))
+    specs = _fp_judged_specs(roots, version)
+    diff = ["diff-index", "--cached", "--name-status", "-z", "--no-renames", "--ignore-submodules=none", commit,
+            "--"] + specs
+    seen, hidden = (_fp_names(_fp_git(root, diff[:6] + f + diff[6:])) for f in ([], ["--ita-invisible-in-index"]))
+    # An entry added with intent only (git add -N) makes the (path, status) sets of the two calls differ: a path HEAD
+    # lacks is in the first alone; a path HEAD holds is D in the second and, in the first, has another status or, for
+    # a regular file that is empty in HEAD, at the same mode, no line.
+    ita = sorted(set(zip(seen[1::2], seen[::2])) ^ set(zip(hidden[1::2], hidden[::2])))
+    if ita:
+        raise BuildError("FP entries added with intent only (git add -N): {}; the git index names each and holds no "
+                         "content for it, and the tree the next commit records leaves it out".format(
+                             _fp_bounded(sorted({p for p, _status in ita}))))
+    staged = seen[1::2]
+    what = ", ".join(ascii(s) for s in specs)
+    if staged:
+        notes.append("FP judged the git index, which differs from HEAD {} at {} of the path(s) it compares ({}): "
+                     "{}".format(commit, len(staged), what, _fp_bounded(staged)))
+    else:
+        notes.append("FP judged the git index, which equals HEAD {} at every path it compares ({})".format(
+            commit, what))
+    notes.append(_FP_SCOPE)
+    index = _fp_entries(_fp_git(root, ["ls-files", "-s", "-z", "--"] + specs))
+    trees = {}
+    for name, rel in roots:
+        prefix = rel + "/"
+        tree, found = _fp_folder_problems(name, rel, index)
+        findings += found
+        for p in sorted(tree):
+            if not is_covered(p, coverage):
+                findings.append("FP {} is covered by no .aiqt/gensrc.json target".format(_fp_show(p)))
+        trees[name] = (prefix, tree)
+    findings += ["FP {} is a symbolic link".format(_fp_show(p)) for p, v in index.items() if p in specs and v[0] == "120000"]
+    names = _fp_index_names(root)
+    findings += portable_name_problems(names)
+    findings += _fp_case_attribute_files(names, [rel for _n, rel in roots])
+    paths = sorted(p for _n, (_pre, tree) in trees.items() for p in tree)
+    if paths:
+        # The attributes are asked with core.ignoreCase pinned false and pinned true; a finding under one alone says so.
+        by_case = {}
+        for case in (False, True):
+            got_case = by_case[case] = []
+            for p, got in sorted(_fp_attributes(root, paths, case).items()):
+                for attr in ("filter", "working-tree-encoding"):
+                    if got[attr] not in ("unspecified", "unset"):
+                        got_case.append("FP {} has the {} attribute ({}); its checked-out bytes would depend on the "
+                                        "client".format(_fp_show(p), attr, _fp_show(got[attr])))
+                if got["ident"] not in ("unspecified", "unset"):
+                    got_case.append("FP {} has the ident attribute ({}); a checkout would expand $Id$ in it".format(
+                        _fp_show(p), _fp_show(got["ident"])))
+                if got["eol"] != "lf":
+                    got_case.append("FP {} has eol {}, not lf".format(_fp_show(p), _fp_show(got["eol"])))
+        findings += [f for f in by_case[False] if f in by_case[True]]
+        for case in (False, True):
+            findings += ["{}, where core.ignoreCase is {}".format(f, str(case).lower()) for f in by_case[case]
+                         if f not in by_case[not case]]
+    if version is not None:
+        arcs = _fp_index_files(root, [archive_rel(name, version) for name, _rel in roots], "; at release {} each "
+                               "plugin archive must be staged (git add it) before --check, which reads it from the "
+                               "index".format(version))
+        # A gitlink (160000) names a commit, not a blob; its mode finding is already made.
+        blobs = _fp_blobs(root, [oid for _n, (_pre, tree) in trees.items() for m, oid in tree.values()
+                                 if m != "160000"])
+        for name, (prefix, tree) in trees.items():
+            rel = archive_rel(name, version)
+            members = {p[len(prefix):]: v for p, v in tree.items()}
+            findings += _fp_archive_problems(rel, arcs[rel], members, blobs)
+            # The whole bytes: an unpacking program can read what zipfile does not (a local header, data past a
+            # member's size). Only a gitlink, itself a finding, leaves a blob not held.
+            if all(oid in blobs for _m, oid in members.values()):
+                try:
+                    built = deterministic_zip({n: blobs[oid] for n, (_m, oid) in members.items()})
+                except struct.error as exc:
+                    # Only a member name too long for its 16-bit length field raises this there.
+                    raise BuildError("FP {} cannot be built from the plugin folder in the git index: a path there is "
+                                     "longer than the 65535 bytes a zip can name ({})".format(_fp_show(rel), exc))
+                if arcs[rel] != built:
+                    findings.append("FP {} is not, byte for byte, the archive the builder makes from the plugin folder "
+                                    "in the git index; stage the plugin folder, rebuild the archive and stage it, "
+                                    "with the Python that built the release".format(_fp_show(rel)))
+    return version, commit, findings, notes
+
+
+def folder_parity_check(root):
+    """--check's folder parity leg (FP): 0 clean, 1 on a finding, 2 when an input cannot be established. The notes
+    (whether the judged index equals HEAD, and _FP_SCOPE) are printed in every case that gets that far and never
+    change the exit."""
+    try:
+        version, commit, findings, notes = folder_parity_problems(root)
+    except (BuildError, OSError, ValueError) as exc:
+        print("error: folder parity: {}; fail-closed".format(exc), file=sys.stderr)
+        return 2
+    for n in notes:
+        print(_printable("(note) " + n))
+    if findings:
+        print("FAIL: {} folder parity finding(s)".format(len(findings)))
+        for f in findings:
+            print(_printable("  " + f))
+        return 1
+    print("PASS: plugin folder parity holds in the git index (HEAD {}; {})".format(
+        commit, "release {}: each archive equals its folder in the index".format(version) if version
+        else "development state: folders in the index only; no archive compared"))
+    return 0
+
+
+def check_main(root):
+    """--check: run_check, then FP (folder_parity_check); both always run, and the exit is the higher of the two."""
+    return max(run_check(root), folder_parity_check(root))
+
+
+def _fp_release_commit(root, version, head):
+    """C for --catalogue: refs/tags/v<version> peeled to a commit, which must be HEAD, in a checkout whose index
+    equals HEAD. Each refusal is BuildError (exit 2) with its own text."""
+    tag, oid, c, exc = _fp_tag_commit(root, version)
+    if oid is None:
+        raise BuildError("--catalogue: the release tag {} does not exist (C is the commit it names)".format(tag))
+    if c is None:
+        raise BuildError("--catalogue: the release tag {} does not resolve to a commit: {}".format(tag, exc))
+    if c != head:
+        raise BuildError("--catalogue: the release tag {} names commit {}, not HEAD {}; run it at the tagged "
+                         "commit".format(tag, _fp_show(c[:80]), head))
+    _fp_require_index_at_head(root, head, "--catalogue")
+    return c
+
+
+def _fp_source_ours(source, ours):
+    """Which of two tests a catalogue source object matches, as words for the finding, or None: its url is
+    CATALOGUE_REPO_URL (case, trailing slashes and .git aside), or its path is the path of a plugin root of ours (any
+    leading ./ and trailing slashes aside; the url is not looked at). The module docstring (--catalogue) lists the
+    forms that point here and match neither."""
+    def key(url):
+        url = url.lower().rstrip("/")
+        return url[:-4] if url.endswith(".git") else url
+    if not isinstance(source, dict):
+        return None
+    url, path = source.get("url"), source.get("path")
+    if isinstance(url, str) and key(url) == key(CATALOGUE_REPO_URL):
+        return "its source url {} is this repository".format(_fp_show(url))
+    if isinstance(path, str) and re.sub(r"^(\./)+", "", path).rstrip("/") in ours.values():
+        return "its source path {} is the path of a plugin root of this repository".format(_fp_show(path))
+    return None
+
+
+def catalogue_problems(root, path):
+    """--catalogue FILE: the drafted jposluns/plugins marketplace.json (FILE, a path the operator names, read as
+    given) judged against C, the commit the release tag v<VERSION> names, which must be HEAD, at a bare X.Y.Z
+    VERSION at or above PACKAGING_FIRST_VERSION. Every entry whose name is a plugin of the repository marketplace must
+    have source {"source": "git-subdir", "url": CATALOGUE_REPO_URL, "path": plugin/<name>, "sha": C}, no key outside
+    _FP_ENTRY_KEYS and, when it has a version, the release version; the catalogue must have no pluginRoot key under
+    metadata; the skill plugin's entry must be present; an entry that is not an object or has no string name, or has
+    another name and a source that
+    _fp_source_ours matches, is a finding; and, at C, each plugin it judges
+    must pass _fp_folder_problems (its root a folder that holds a file, every entry at mode 100644), each
+    failure a finding, and every path of the index passes portable_name_problems. Returns (version, C, findings,
+    notes, judged). Raises BuildError (exit 2) on an absent, unreadable or non-JSON FILE, a development VERSION or a
+    bare one below PACKAGING_FIRST_VERSION, a missing, unreadable or wrong tag, an index that differs from HEAD, or a
+    git read that fails."""
+    try:
+        with open(path, "rb") as fh:
+            raw = _read_bounded(fh, path)
+    except OSError as exc:
+        raise BuildError("--catalogue {} cannot be read: {}".format(_fp_show(path), _fp_show(exc)))
+    try:
+        catalogue = strict_json(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise BuildError("--catalogue {} is not JSON: {}".format(_fp_show(path), _fp_show(exc)))
+    head = _fp_commit(root)
+    version, mp, _coverage = _fp_inputs(root)
+    if version is None:
+        raise BuildError("--catalogue runs at a bare X.Y.Z VERSION at or above {} only (C is the release commit)".format(
+            PACKAGING_FIRST_VERSION))
+    commit = _fp_release_commit(root, version, head)
+    # Every path of the index, which equals C, whichever entries the catalogue lists.
+    named = ["FPC at the release commit: " + f for f in portable_name_problems(_fp_index_names(root))]
+    if not isinstance(catalogue, dict) or not isinstance(catalogue.get("plugins"), list):
+        return version, commit, ["FPC the catalogue has no plugins array"] + named, [], []
+    ours = dict(plugin_roots(mp))
+    findings, notes, seen = named, [], []
+    for i, entry in enumerate(catalogue["plugins"]):
+        if not isinstance(entry, dict):
+            findings.append("FPC catalogue entry {} is not an object".format(i))
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str):
+            findings.append("FPC catalogue entry {} has no string name".format(i))
+            continue
+        if name not in ours:
+            why = _fp_source_ours(entry.get("source"), ours)
+            if why:
+                findings.append("FPC entry {} is not a plugin name of this repository, but {}; the catalogue lists "
+                                "this repository's plugins under their own names ({})".format(
+                                    _fp_show(name), why, ", ".join(sorted(ours))))
+            else:
+                notes.append("catalogue entry {} is not a plugin of this repository; not judged".format(ascii(name)))
+            continue
+        seen.append(name)
+        want = {"source": "git-subdir", "url": CATALOGUE_REPO_URL, "path": ours[name], "sha": commit}
+        if entry.get("source") != want:
+            findings.append("FPC entry {} source is {}, not {}".format(
+                _fp_show(name), ascii(entry.get("source")), ascii(want)))
+        for key in sorted(set(entry) - set(_FP_ENTRY_KEYS)):
+            findings.append("FPC entry {} has the key {}, which is not one of {}".format(
+                _fp_show(name), _fp_show(key), ", ".join(_FP_ENTRY_KEYS)))
+        if "version" in entry and entry["version"] != version:
+            findings.append("FPC entry {} has version {}, not the release version {}".format(
+                _fp_show(name), ascii(entry["version"]), version))
+    metadata = catalogue.get("metadata")
+    if isinstance(metadata, dict) and "pluginRoot" in metadata:
+        findings.append("FPC the catalogue has the key pluginRoot under metadata")
+    if SKILL_PLUGIN_NAME not in seen:
+        findings.append("FPC the catalogue has no {} entry".format(SKILL_PLUGIN_NAME))
+    for name in sorted(ours):
+        if name not in seen and name != SKILL_PLUGIN_NAME:
+            notes.append("plugin {} of this repository has no catalogue entry; not judged".format(_fp_show(name)))
+    for name in sorted({n for n in seen if seen.count(n) > 1}):
+        findings.append("FPC the catalogue lists {} more than once".format(_fp_show(name)))
+    judged = sorted(set(seen))
+    if judged:
+        # The index equals HEAD, which is C (_fp_release_commit), so its entries are those of the pinned commit.
+        index = _fp_entries(_fp_git(root, ["ls-files", "-s", "-z", "--"] + [ours[n] + "/" for n in judged]))
+        for name in judged:
+            findings += ["FPC at the release commit: " + f
+                         for f in _fp_folder_problems(name, ours[name], index)[1]]
+    return version, commit, findings, notes, judged
+
+
+def catalogue_check(root, path):
+    """--catalogue FILE: 0 when every judged entry pins C, 1 on a finding, 2 when an input cannot be established."""
+    try:
+        version, commit, findings, notes, judged = catalogue_problems(root, path)
+    except (BuildError, OSError, ValueError) as exc:
+        print("error: {}; fail-closed".format(exc), file=sys.stderr)
+        return 2
+    for n in notes:
+        print(_printable("(note) " + n))
+    if findings:
+        print("FAIL: {} catalogue finding(s)".format(len(findings)))
+        for f in findings:
+            print(_printable("  " + f))
+        return 1
+    print("PASS: the catalogue pins {} of release {} at {}; no other entry is judged".format(
+        ", ".join(_fp_show(n) for n in judged), version, commit))
+    return 0
+
+
 def _below(path, bases):
     """The components of path below the first of bases it lies under lexically, () for a base itself, else None."""
     for base in bases:
@@ -2421,8 +3280,9 @@ def _fx_bridge_tree(base, tree_version="1.1.1\n", listed=(), bridge=_FX_BRIDGE, 
     return base
 
 
-# Self-test rows that could not run as this user (a mode-000 fixture this user can still read, as root can): each
-# is named in the self-test's own output, never passed silently.
+# Self-test rows that could not run as this user (a mode-000 fixture this user can still read, as root can) or on this
+# file system (one that refuses a name that is not UTF-8): each is named in the self-test's own output, never passed
+# silently.
 _SELF_TEST_NOT_RUN = []
 
 
@@ -2542,22 +3402,100 @@ def self_test_main(_mkdtemp=None, _cases=None):
           "descriptor fails after the mkdir), or naming one it cannot remove, and naming one the cleanup removed "
           "before its parent's close failed as removed, "
           "M-R1 a stray passing --check on a development tree and refused by --out, "
-          "and the threshold constant all hold")
+          "FP-1 to FP-19 folder parity (a clean pass; a 100755 entry; a name or byte difference; a filter or "
+          "working-tree-encoding attribute; a reserved name; a case collision; a missing eol; version needed 45, and "
+          "10 no finding of its own; an archive absent from the index or corrupt, a failing git call, a gensrc registry "
+          "absent from the index or unparseable there and an absent, unreadable or non-JSON --catalogue each failing "
+          "closed; .gitattributes or an archive unmerged in the index, the gensrc registry staged as a symbolic link "
+          "and .gitattributes not staged each failing closed), FP-78 VERSION staged at 100755 failing closed, FPW a working copy of "
+          "VERSION, the gensrc registry, .gitattributes, a plugin file or an archive missing, changed, unreadable, "
+          "a FIFO or a link, or a failing required filter in the working .gitattributes, changing no exit and no "
+          "output of FP or --catalogue (each run under a bound of its own, unless a real-time timer is armed "
+          "already), FPR no diff-files or hash-object "
+          "call, FP-79 to FP-81 the catalogue "
+          "refusing a plugin root, a folder above it or a folder inside it committed as a symbolic link, FP-82 the "
+          "catalogue path printed escaped (of a FILE that is missing and of one that is not JSON), FPA an uncovered "
+          "tracked plugin file, FPB the git states (a staged change judged and "
+          "noted, no commit, no work tree, another top level, no git, and --check running both legs), FP-20 to "
+          "FP-29 (a forbidden character, a trailing dot, a file that is also a folder, a repeated archive member, "
+          "non-zero general purpose flags, a plugin folder the index does not hold, no .gitattributes in the index, "
+          "an unstaged .gitattributes change not judged, and an info/attributes that is not empty, is a link or a "
+          "folder, or cannot be examined), FP-30 an archive member at 0444, FP-31 to FP-40 the catalogue (a wrong url; "
+          "a missing "
+          "tag, a tag at an earlier commit, a staged change and a tag naming no commit each exit 2; an entry of "
+          "another plugin and an absent hooks entry noted; an entry that is not an object or has no string name), "
+          "FP-41 to FP-45 the index judged (a staged release commit passing, one wrong archive byte there, an "
+          "unstaged plugin edit not judged, the index equal to HEAD, an archive of an unstaged edit not judged), "
+          "FP-55 and "
+          "FP-56 the archive read from the index (a wrong staged byte, a rebuilt archive left unstaged), FP-58 to "
+          "FP-60 the tagged commit (equal passing, a difference exit 2, untagged noted), FP-61 a name that is not "
+          "UTF-8 outside the plugin folders a finding, FP-62 stale stat data passing, FP-63 unset filter and "
+          "working-tree-encoding passing, FP-64 an escaped member name, FP-46 to FP-49 "
+          "ident in the root file, a nested file and a root macro, and -ident passing, FP-50 to FP-52 a symlink, a "
+          "gitlink and an unmerged entry, FP-53 a git call past its bound, FP-54 a blob size that is not an "
+          "integer, FPG git output that does not parse (top level, HEAD, entries, blobs and the blob size bound, "
+          "check-attr), FPV a git that refuses check-attr --cached, and FPC the catalogue entry judged against the "
+          "tag at HEAD (no plugins array, no aiqt entry, a repeated entry), FP-65 to FP-70 VERSION, the marketplace "
+          "and gensrc read from the index (an unstaged edit of each changing nothing FP judges, one of VERSION or the "
+          "marketplace nothing --catalogue judges, and one of VERSION leaving the parity finding printed under "
+          "--check), FP-71 and FP-72 a rewritten 100755 file and newline name leaving the index judged, FP-73 and "
+          "FP-74 an "
+          "archive staged at 100755 or as a symbolic link, FP-75 and FP-76 a release tag naming a tree or a missing "
+          "object, FP-77 a two-line git error printed on one line, FP-83 and FP-84 a symbolic link and a gitlink "
+          "at a bare VERSION a finding (also through --check), FP-85 an entry added with intent only failing closed "
+          "(two in two plugin folders both named), "
+          "FP-86 a corrupt DEFLATE member failing closed, FP-87 a VERSION in the index that does not parse failing "
+          "closed, FP-88 the portable-name rules (each refused character but the colon, and a name that is not ASCII, "
+          "among them), FP-89 a catalogue entry of "
+          "another name with this repository's url or the path of a plugin root a finding, FP-90 the catalogue "
+          "refusing an entry added with intent only, at a path HEAD lacks and at an empty file HEAD holds, FP-91 a "
+          "gitlink taken out of the index seen under a submodule's ignore = all, FP-92 an attribute line in another "
+          "case unsetting nothing under core.ignoreCase, FP-93 and FP-94 an attribute line in another case asking "
+          "eol=crlf a finding where core.ignoreCase is true and one asking eol=lf passing, FP-95 a .gitattributes in "
+          "other letters where git reads one a finding and one in another folder passing, FP-96 a member name with a "
+          "NUL judged whole, FP-97 a core.attributesFile of the repository config not read, FP-98 a pathspec with a star "
+          "read literally, FP-99 the portable-name rules on every path of the index (a folder or a file in other "
+          "letters beside a plugin folder, also in --catalogue, a dotless i, a case pair, a reserved name and a "
+          "trailing dot outside the plugin folders, the console names CONIN$ and CONOUT$ bare, with an ending and as "
+          "a folder, also in --catalogue, and names that look alike, COM0 and LPT0 passing), FP-100 a replace ref "
+          "changing no byte FP reads, FP-101 two central records at one offset a repeated member with no warning "
+          "printed, FP-102 an extra field in a member's central record a finding, FP-103 to FP-107 an archive zipfile "
+          "reads as the folder and whose bytes are not the builder's a finding (data past a member's size with and "
+          "without the local header changed, the DOS folder bit, an extra field in a local header, an archive "
+          "comment), FP-108 to FP-111 corrupt LZMA or Zstandard data, a header offset too large for seek and a "
+          "tracked path longer than a zip can name each failing closed, FP-112 and FP-113 a staged rename named by "
+          "both its paths (at the tagged commit exit 2, at a development VERSION noted), FP-114 and FP-115 "
+          "--no-renames passed in both git calls of each of those two comparisons, FP-116 to FP-118 --catalogue "
+          "through the command line (a right file, a wrong one, and one that begins with a hyphen, is empty or is "
+          "missing, none writing), FP-119 --check through the command line (a 100755 entry, and a wrong staged archive "
+          "byte beside a right working copy), FP-120 a parity leg that cannot judge making --check exit 2, FP-121 the "
+          "keys of a judged catalogue entry (a wrong version and an unknown key, each in the skill plugin's entry and in "
+          "the hooks plugin's, a null version, a pluginRoot under metadata, every accepted key passing), "
+          "FP-122 a git directory or a repository root whose name holds a byte that is not "
+          "UTF-8, and a root whose name ends in a newline, FP-123 a release tag present as a loose ref that cannot be "
+          "read, FP-124 the forms of a packed release tag, FP-125 the caller's GIT_DIR not reaching git, FP-126 the "
+          "repository's graft file not opened, FP-127 a tag at another commit changing nothing, FP-128 a "
+          ".gitattributes above a plugin root compared with HEAD, FP-129 ten paths named in a note and the rest "
+          "counted, FP-130 the source kind and the hooks plugin's source of a catalogue entry, FP-131 an empty "
+          "info/attributes accepted, FP-132 a .gitattributes above a plugin root staged as a symbolic link a finding, "
+          "FP-133 a bare VERSION below PACKAGING_FIRST_VERSION judged as a development one (FP comparing no archive, "
+          "--catalogue exit 2), FP-134 a --catalogue FILE that repeats a key exit 2, "
+          "FP-9 eol unset, and the threshold constant all hold")
     return 0
 
 
 def _self_test_verdict(failures, not_run):
-    """The self-test's exit for its failures and its NOT RUN rows (not_run, the labels _fx_unreadable recorded),
-    printing each: 1 when either is non-empty, else 0. A NOT RUN row is never a pass (row D2)."""
+    """The self-test's exit for its failures and its NOT RUN rows (not_run, the labels in _SELF_TEST_NOT_RUN, each
+    naming its own row), printing each: 1 when either is non-empty, else 0. A NOT RUN row is never a pass (row D2)."""
     for label in not_run:
-        print("NOT RUN: B9 {}".format(label))
+        print("NOT RUN: {}".format(label))
     if not failures and not not_run:
         return 0
     print("SELF-TEST FAIL:")
     for f in failures:
         print("  - " + f)
     for label in not_run:
-        print("  - NOT RUN: B9 {}; coverage that did not run FAILS the self-test".format(label))
+        print("  - NOT RUN: {}; coverage that did not run FAILS the self-test".format(label))
     return 1
 
 
@@ -4877,6 +5815,1524 @@ def _self_test_b16(tmp, expect):
         check("{}, a bridge plugin depending on aiqt twice under [plugin] name aiqt".format(
             "--check on a development tree" if fn is run_check else "default run"), rc, text, want_rc, want)
     _self_test_d(tmp, expect)
+    _self_test_fp(tmp, expect)
+
+
+# A fixed identity and date for the FP fixture commits, passed only to the fixture's own git calls.
+_FP_FX_ENV = {"GIT_AUTHOR_NAME": "aiqt self-test", "GIT_AUTHOR_EMAIL": "aiqt-self-test",
+              "GIT_COMMITTER_NAME": "aiqt self-test", "GIT_COMMITTER_EMAIL": "aiqt-self-test",
+              "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+
+
+def _fp_fx_git(base, *args, stdin=b""):
+    """A fixture git call under the scrubbed environment (_fp_git_env) plus the fixed identity; base only."""
+    env = _fp_git_env()
+    env.update(_FP_FX_ENV)
+    return _fp_git(base, list(args), stdin=stdin, env=env)
+
+
+def _fp_fx_commit(base):
+    _fp_fx_git(base, "add", "-A")
+    _fp_fx_git(base, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "fixture")
+
+
+def _fp_fx_archives(base, version=_FX_V):
+    """Write each plugin's archive of the working tree (deterministic_zip) under site/downloads."""
+    coverage = gensrc_coverage(base)
+    (base / "site/downloads").mkdir(parents=True, exist_ok=True)
+    for name in ("aiqt", "aiqt-hooks"):
+        (base / archive_rel(name, version)).write_bytes(
+            deterministic_zip(collect_members(base, "plugin/" + name, coverage)))
+
+
+def _fp_fx(base, tree_version="1.1.1\n", attributes="* text eol=lf\n", archives=True, extra=None):
+    """A real git repository: the self-test tree (_fx_tree), a .gitattributes, any extra {path: text}, one commit
+    under the fixed identity, then (archives) each plugin archive built from it, committed in a second commit, so
+    the index holds them as a release commit does and equals HEAD."""
+    _fx_tree(base, tree_version=tree_version)
+    (base / ".gitattributes").write_text(attributes, encoding="utf-8")
+    for rel, text in (extra or {}).items():
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text, encoding="utf-8")
+    _fp_fx_git(base, "init", "-q", "--template=", "-b", "main")
+    _fp_fx_commit(base)
+    if archives:
+        _fp_fx_archives(base)
+        _fp_fx_commit(base)
+    return base
+
+
+def _fp_fx_stage(base, rel):
+    """Stage the one fixture path rel (git add)."""
+    _fp_fx_git(base, "add", "--", rel)
+
+
+def _fp_rezip(path, edit, stage=True):
+    """Rewrite the archive at path with edit(name, info, data) -> (info, data) or None (drop); extra members come from
+    edit(None, None, None) as [(name, data)]. With stage the rewritten archive is staged (FP reads the archive from
+    the git index); path is <fixture>/site/downloads/<archive>."""
+    with zipfile.ZipFile(io.BytesIO(path.read_bytes())) as zf:
+        items = [(i, zf.read(i)) for i in zf.infolist()]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for info, data in items:
+            got = edit(info.filename, info, data)
+            if got is not None:
+                zf.writestr(got[0], got[1])
+        for name, data in edit(None, None, None) or ():
+            info = zipfile.ZipInfo(name, date_time=ZIP_EPOCH)
+            info.create_system = 3
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, data)
+    path.write_bytes(buf.getvalue())
+    if stage:
+        _fp_fx_stage(path.parents[2], "site/downloads/" + path.name)
+
+
+def _self_test_fp(tmp, expect):
+    """FP-1 to FP-134 (folder parity and --catalogue; no row is FP-57), FPA (a tracked file no registry target covers),
+    FPB (the git states), FPC (--catalogue), FPG and FPV (git output through the FP_GIT seam), FPR (the git calls made)
+    and FPW (the working copies changing nothing): each row() call asserts an exit and a text of the output; for a
+    finding, a note or an error that text is its own check's, except where a comment says so. FP-114, FP-115 and FPR
+    judge the arguments of git calls and no output, and FP-116 to FP-120 run main."""
+    a_arc = archive_rel("aiqt", _FX_V)
+
+    def row(tag, fn, args, want_rc, want_text):
+        rc, text = _run_mode(fn, *args)
+        wants = want_text if isinstance(want_text, tuple) else (want_text,)
+        expect(tag, rc == want_rc and any(w in text for w in wants),
+               "must be exit {} naming {!r} (exit {}: {!r})".format(want_rc, want_text, rc, text[-400:]))
+
+    def fx(label, **kw):
+        return _fp_fx(tmp / ("fp-" + label), **kw)
+
+    def attributes_after(label, text):
+        """A committed fixture whose .gitattributes is then changed and committed alone, so no file is re-read
+        through the new attribute."""
+        base = fx(label)
+        (base / ".gitattributes").write_text(text, encoding="utf-8")
+        _fp_fx_git(base, "add", "--", ".gitattributes")
+        _fp_fx_git(base, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "attributes")
+        return base
+
+    def staged_attributes(label, rel, text, stage=True, **kw):
+        """A committed fixture whose attributes file rel is then written and (stage) staged, never committed."""
+        base = fx(label, **kw)
+        (base / rel).write_text(text, encoding="utf-8")
+        if stage:
+            _fp_fx_git(base, "add", "--", rel)
+        return base
+
+    def tag(base):
+        _fp_fx_git(base, "-c", "tag.gpgsign=false", "tag", "-a", "-m", "release", "v" + _FX_V)
+
+    try:
+        _fp_fx_git(tmp, "--version")
+    except BuildError as exc:
+        expect("FP", False, "NOT RUN: no git for the folder parity fixtures ({}); coverage that did not run FAILS "
+               "the self-test".format(exc))
+        return
+
+    r = fx("1")
+    row("FP-1", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+    r = fx("1-dev", tree_version="1.1.1-dev\n", archives=False)
+    row("FP-1", folder_parity_check, (r,), 0, "development state: folders in the index only")
+
+    r = fx("2")
+    _fp_fx_git(r, "update-index", "--chmod=+x", "plugin/aiqt/LICENSE")
+    _fp_fx_git(r, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "x")
+    row("FP-2", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE is tracked at mode 100755, not 100644")
+
+    r = fx("3")
+    _fp_rezip(r / a_arc, lambda n, i, d: (i, d) if n is not None else [("skills/aiqt/extra.md", b"x\n")])
+    row("FP-3", folder_parity_check, (r,), 1, "member skills/aiqt/extra.md is not in the plugin folder in the git index")
+
+    r = fx("3-tree")
+    _fp_rezip(r / a_arc, lambda n, i, d: (None if n == "LICENSE" else (i, d)) if n is not None else [])
+    row("FP-3", folder_parity_check, (r,), 1, "has no member LICENSE that the plugin folder in the git index holds")
+
+    def member_mode(mode):
+        def edit(n, i, d):
+            if n is None:
+                return []
+            if n == "LICENSE":
+                i.external_attr = mode << 16
+            return i, d
+        return edit
+    # FP-2 (archive) and FP-30: a member at 0755 and one at 0444 each fail the exact mode check (the only branch
+    # that names "the mode the builder writes"); FP-1 is the builder's own archive passing it.
+    r = fx("2-archive")
+    _fp_rezip(r / a_arc, member_mode(0o755))
+    row("FP-2", folder_parity_check, (r,), 1, "member LICENSE has mode 755, not 644 (the mode the builder writes)")
+    r = fx("30")
+    _fp_rezip(r / a_arc, member_mode(0o444))
+    row("FP-30", folder_parity_check, (r,), 1, "member LICENSE has mode 444, not 644 (the mode the builder writes)")
+
+    r = fx("a-uncovered", tree_version="1.1.1-dev\n", archives=False, extra={"plugin/aiqt/stray.txt": "x\n"})
+    row("FPA", folder_parity_check, (r,), 1, "plugin/aiqt/stray.txt is covered by no .aiqt/gensrc.json target")
+
+    r = fx("4")
+    _fp_rezip(r / a_arc, lambda n, i, d: ((i, d + b"x") if n == "LICENSE" else (i, d)) if n is not None else [])
+    row("FP-4", folder_parity_check, (r,), 1, "member LICENSE bytes differ from its file in the git index")
+
+    r = attributes_after("5", "* text eol=lf\nplugin/aiqt/LICENSE filter=lfs\n")
+    row("FP-5", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has the filter attribute (lfs)")
+
+    r = attributes_after("6", "* text eol=lf\nplugin/aiqt/LICENSE working-tree-encoding=UTF-16\n")
+    row("FP-6", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has the working-tree-encoding attribute (UTF-16)")
+
+    r = fx("7", extra={"plugin/aiqt/skills/aiqt/CON.md": "x\n"})
+    row("FP-7", folder_parity_check, (r,), 1, "part 'CON.md' is a reserved device name")
+
+    r = fx("8", extra={"plugin/aiqt/skills/aiqt/skill.md": "x\n"})
+    row("FP-8", folder_parity_check, (r,), 1, "names collide after case folding: plugin/aiqt/skills/aiqt/SKILL.md, "
+        "plugin/aiqt/skills/aiqt/skill.md")
+
+    r = attributes_after("9", "* text eol=lf\nplugin/aiqt/LICENSE !eol\n")
+    row("FP-9", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has eol unspecified, not lf")
+    r = attributes_after("9-unset", "* text eol=lf\nplugin/aiqt/LICENSE -eol\n")
+    row("FP-9", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has eol unset, not lf")
+
+    def needed(version):
+        def edit(n, i, d):
+            if n is None:
+                return []
+            if n == "LICENSE":
+                i.extract_version = version
+            return i, d
+        return edit
+    r = fx("10")
+    _fp_rezip(r / a_arc, needed(45))
+    row("FP-10", folder_parity_check, (r,), 1, "member LICENSE has version needed to extract 45, not 10 or 20")
+    # Version needed 10 is no finding of its own: the one finding is of the whole bytes, since the builder writes 20.
+    r = fx("10-ten")
+    _fp_rezip(r / a_arc, needed(10))
+    row("FP-10", folder_parity_check, (r,), 1, "FAIL: 1 folder parity finding(s)\n  FP {} is not, byte for byte, the "
+        "archive the builder makes".format(a_arc))
+
+    # FP-11: an archive the git index does not hold is exit 2 (a working copy beside it does not count).
+    r = fx("11")
+    _fp_fx_git(r, "rm", "-q", "--cached", "--", a_arc)
+    # This row proves the not-staged branch by its text and not by its exit: without it the lookup raises KeyError.
+    row("FP-11", folder_parity_check, (r,), 2, "{} is not staged in the git index; at release".format(a_arc))
+
+    r = fx("12")
+    (r / a_arc).write_bytes(b"not a zip\n")
+    _fp_fx_stage(r, a_arc)
+    row("FP-12", folder_parity_check, (r,), 2, "{} is not a readable zip".format(a_arc))
+
+    r = fx("13")
+    (r / ".git/index").write_bytes(b"DIRC corrupt")
+    row("FP-13", folder_parity_check, (r,), 2, "FP git ls-files failed")
+
+    # FP-14: the inputs come from the git index (_fp_index_files): one it does not hold, or holds unparseable, is
+    # exit 2; a working copy alone is never read for the verdict. The absent row proves the not-staged branch by its
+    # text and not by its exit: without it the lookup raises KeyError.
+    r = fx("14-absent")
+    _fp_fx_git(r, "update-index", "--force-remove", "--", ".aiqt/gensrc.json")
+    row("FP-14", folder_parity_check, (r,), 2, "FP .aiqt/gensrc.json is not staged in the git index; FP and "
+        "--catalogue read it from the git index only")
+    r = fx("14-unparseable")
+    (r / ".aiqt/gensrc.json").write_text("{", encoding="utf-8")
+    _fp_fx_stage(r, ".aiqt/gensrc.json")
+    row("FP-14", folder_parity_check, (r,), 2, "the gensrc registry is malformed")
+
+    r = fx("15")
+    tag(r)
+    row("FP-15", catalogue_check, (r, str(tmp / "fp-15-absent.json")), 2, "fp-15-absent.json cannot be read")
+    bad = tmp / "fp-15-bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    row("FP-15", catalogue_check, (r, str(bad)), 2, "fp-15-bad.json is not JSON")
+    unreadable = tmp / "fp-15-unreadable.json"
+    unreadable.write_text("{}", encoding="utf-8")
+    os.chmod(unreadable, 0)
+    try:
+        if _fx_unreadable(unreadable, "fp-15-catalogue-unreadable"):
+            row("FP-15", catalogue_check, (r, str(unreadable)), 2, "fp-15-unreadable.json cannot be read")
+    finally:
+        os.chmod(unreadable, 0o600)
+
+    # FPC: the catalogue entry judged against C, the commit the annotated tag v1.1.1 names at HEAD; a matching one
+    # passes, a wrong sha, path or url is exit 1.
+    commit = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+
+    def catalogue(label, sha, path="plugin/aiqt", url=CATALOGUE_REPO_URL, extra=()):
+        p = tmp / "fp-c-{}.json".format(label)
+        p.write_text(json.dumps({"name": "plugins", "plugins": [{"name": "aiqt", "source": {
+            "source": "git-subdir", "url": url, "path": path, "sha": sha}}] + list(extra)}), encoding="utf-8")
+        return str(p)
+    row("FPC", catalogue_check, (r, catalogue("ok", commit)), 0,
+        "PASS: the catalogue pins aiqt of release 1.1.1 at {}; no other entry is judged".format(commit))
+    row("FPC", catalogue_check, (r, catalogue("sha", "0" * 40)), 1, "FPC entry aiqt source is")
+    row("FPC", catalogue_check, (r, catalogue("path", commit, "plugin/other")), 1, "FPC entry aiqt source is")
+    row("FP-31", catalogue_check, (r, catalogue("url", commit, url="https://example.invalid/x.git")), 1,
+        "FPC entry aiqt source is {'source': 'git-subdir', 'url': 'https://example.invalid/x.git'")
+    d = fx("c-dev", tree_version="1.1.1-dev\n", archives=False)
+    # This row proves the development VERSION guard by its text and exit only. Without the guard no other branch
+    # refuses this input: the version None would reach _fp_tag_commit and end in an uncaught TypeError, so the
+    # guard is the line that keeps every input from ending that way.
+    row("FPC", catalogue_check, (d, catalogue("dev", commit)), 2, "runs at a bare X.Y.Z VERSION at or above 1.1.1 only")
+    # FP-32 to FP-35: C is the tag's commit; no tag, a tag at an earlier commit and a staged change are each
+    # refused (exit 2) with their own text, and a lightweight tag that names a tree does not resolve to a commit.
+    r = fx("32")
+    row("FP-32", catalogue_check, (r, catalogue("ok", commit)), 2, "the release tag refs/tags/v1.1.1 does not exist")
+    r = fx("33")
+    tag(r)
+    tagged = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    (r / "README.md").write_text("later\n", encoding="utf-8")
+    _fp_fx_commit(r)
+    row("FP-33", catalogue_check, (r, catalogue("ok", tagged)), 2, "the release tag refs/tags/v1.1.1 names commit "
+        "{}, not HEAD".format(tagged))
+    r = fx("34")
+    tag(r)
+    (r / "plugin/aiqt/LICENSE").write_text("staged\n", encoding="utf-8")
+    _fp_fx_git(r, "add", "plugin/aiqt/LICENSE")
+    row("FP-34", catalogue_check, (r, catalogue("ok", commit)), 2, "the git index differs from HEAD at 1 path(s)")
+    r = fx("35")
+    tree_oid = _fp_fx_git(r, "rev-parse", "HEAD^{tree}").decode("ascii").strip()
+    _fp_fx_git(r, "update-ref", "refs/tags/v" + _FX_V, tree_oid)
+    # This row proves its branch by its text and not by its exit: without it the run ends in a TypeError.
+    row("FP-35", catalogue_check, (r, catalogue("ok", commit)), 2, "does not resolve to a commit")
+
+    # FP-36 to FP-40: entries the catalogue run does not judge, and entries it refuses.
+    r = fx("36")
+    tag(r)
+    commit = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    row("FP-36", catalogue_check, (r, catalogue("other", commit, extra=[{"name": "other\nx", "source": {}}])), 0,
+        "(note) catalogue entry 'other\\nx' is not a plugin of this repository; not judged")
+    row("FP-37", catalogue_check, (r, catalogue("hooks-absent", commit)), 0,
+        "(note) plugin aiqt-hooks of this repository has no catalogue entry; not judged")
+    row("FP-38", catalogue_check, (r, catalogue("notobj", commit, extra=["aiqt"])), 1,
+        "FPC catalogue entry 1 is not an object")
+    row("FP-39", catalogue_check, (r, catalogue("noname", commit, extra=[{"source": {}}])), 1,
+        "FPC catalogue entry 1 has no string name")
+    row("FP-40", catalogue_check, (r, catalogue("intname", commit, extra=[{"name": 7}])), 1,
+        "FPC catalogue entry 1 has no string name")
+    # FP-89: an entry of another name with our url or the path of a plugin root is a finding, whatever its sha;
+    # an entry of another project at another path passes, not judged.
+    for label, url, path, sha, rc, want in (
+            ("legacy-wrong", CATALOGUE_REPO_URL, "plugin/aiqt", "0" * 40, 1, "FPC entry aiqt-legacy is not a plugin "
+             "name of this repository, but its source url https://github.com/jposluns/guardrails.git is this"),
+            ("legacy-right", CATALOGUE_REPO_URL.upper()[:-4] + "/", "plugin/aiqt", commit, 1, "FPC entry aiqt-legacy "
+             "is not a plugin name of this repository, but its source url HTTPS://GITHUB.COM/JPOSLUNS/GUARDRAILS/"),
+            ("legacy-path", "https://example.invalid/x.git", "./plugin/aiqt-hooks/", commit, 1, "but its source path "
+             "./plugin/aiqt-hooks/ is the path of a plugin root of this repository"),
+            ("legacy-other", "https://example.invalid/x.git", "plugins/x", "1" * 40, 0, "(note) catalogue entry "
+             "'aiqt-legacy' is not a plugin of this repository; not judged")):
+        row("FP-89", catalogue_check, (r, catalogue(label, commit, extra=[{"name": "aiqt-legacy", "source": {
+            "source": "git-subdir", "url": url, "path": path, "sha": sha}}])), rc, want)
+    # FP-90: an entry added with intent only outside the plugin folders, at an empty file HEAD holds (taken out of the
+    # index and added again) and at a path HEAD lacks, is a whole index that differs from HEAD, exit 2.
+    for label, rel in (("90-empty", "empty.txt"), ("90-new", "new.txt")):
+        r = fx(label, extra={"empty.txt": ""})
+        tag(r)
+        at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+        if rel == "empty.txt":
+            _fp_fx_git(r, "update-index", "--force-remove", "--", rel)
+        else:
+            (r / rel).write_text("new\n", encoding="utf-8")
+        _fp_fx_git(r, "add", "-N", "--", rel)
+        row("FP-90", catalogue_check, (r, catalogue(label, at_head)), 2,
+            "the git index differs from HEAD at 1 path(s) ({})".format(ascii(rel)))
+    # FP-91: a gitlink taken out of the index only, under a submodule's ignore = all in the committed .gitmodules or in
+    # the repository config: before the tag a path FP names as different from HEAD, at the tag exit 2 in both modes.
+    modules = '[submodule "s"]\n\tpath = plugin/aiqt/sub\n\turl = ./s\n'
+    for label, text in (("91-modules", modules + "\tignore = all\n"), ("91-config", modules)):
+        r = fx(label, extra={".gitmodules": text})
+        _fp_fx_git(r, "update-index", "--add", "--cacheinfo", "160000,{},plugin/aiqt/sub".format("1" * 40))
+        _fp_fx_git(r, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "gitlink")
+        if label == "91-config":
+            _fp_fx_git(r, "config", "submodule.s.ignore", "all")
+        _fp_fx_git(r, "update-index", "--force-remove", "--", "plugin/aiqt/sub")
+        row("FP-91", folder_parity_check, (r,), 0, "): 'plugin/aiqt/sub'\n")
+        tag(r)
+        at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+        for fn, args in ((folder_parity_check, (r,)), (catalogue_check, (r, catalogue(label, at_head)))):
+            row("FP-91", fn, args, 2, "the git index differs from HEAD at 1 path(s) ('plugin/aiqt/sub')")
+    # FP-92: an attribute line in another case does not unset an attribute where the repository config has
+    # core.ignoreCase true: the call with the pin false still sees the filter.
+    r = fx("92", attributes="* text eol=lf\nplugin/aiqt/LICENSE filter=x\nPLUGIN/AIQT/LICENSE -filter\n")
+    _fp_fx_git(r, "config", "core.ignoreCase", "true")
+    row("FP-92", folder_parity_check, (r,), 1, "FP plugin/aiqt/LICENSE has the filter attribute (x); its checked-out "
+        "bytes would depend on the client, where core.ignoreCase is false")
+    # FP-93 and FP-94: an attribute line in another case that asks eol=crlf is a finding where core.ignoreCase is
+    # true; one that asks eol=lf changes nothing and passes.
+    r = attributes_after("93", "* text eol=lf\nPLUGIN/AIQT/LICENSE eol=crlf\n")
+    row("FP-93", folder_parity_check, (r,), 1, "FP plugin/aiqt/LICENSE has eol crlf, not lf, where core.ignoreCase "
+        "is true")
+    r = attributes_after("94", "* text eol=lf\nPLUGIN/AIQT/LICENSE eol=lf\n")
+    row("FP-94", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+    # FP-95: a .gitattributes in other letters where git reads one for a plugin file is a finding; one in another
+    # folder is not. The one inside a plugin folder collides with no other name and is covered by the registry, so this
+    # rule alone finds it.
+    for label, rel, rc, want in (
+            ("95-inside", "plugin/aiqt/skills/aiqt/.GitAttributes", 1, "FAIL: 1 folder parity finding(s)\n  FP "
+             "plugin/aiqt/skills/aiqt/.GitAttributes is a .gitattributes in other letters where git reads one for a "
+             "plugin file"),
+            ("95-root", ".GitAttributes", 1, "FP .GitAttributes is a .gitattributes in other letters where git "
+             "reads one for a plugin file"),
+            ("95-folder", "PLUGIN/.gitattributes", 1, "FP PLUGIN/.gitattributes is a .gitattributes in other "
+             "letters where git reads one for a plugin file"),
+            ("95-docs", "docs/.GitAttributes", 0, "each archive equals its folder in the index")):
+        row("FP-95", folder_parity_check, (fx(label, extra={rel: "plugin/aiqt/LICENSE filter=x\n"}),), rc, want)
+    # FP-96: a member named LICENSE, a NUL and Q (zipfile cuts filename at the NUL) is judged by its whole name.
+    r = fx("96")
+
+    def nul_name(n, i, d):
+        if n == "LICENSE":
+            i.filename = "LICENSE\0Q"
+        return (i, d) if n is not None else []
+    _fp_rezip(r / a_arc, nul_name)
+    row("FP-96", folder_parity_check, (r,), 1, "member LICENSE\\x00Q is not in the plugin folder in the git index")
+    row("FP-96", folder_parity_check, (r,), 1, "has no member LICENSE that the plugin folder in the git index holds")
+    # FP-97: an attributes file named by the repository config's core.attributesFile is not read.
+    r = fx("97")
+    (tmp / "fp-97.attributes").write_text("plugin/aiqt/LICENSE filter=x\n", encoding="utf-8")
+    _fp_fx_git(r, "config", "core.attributesFile", str(tmp / "fp-97.attributes"))
+    row("FP-97", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+    # FP-98: under a plugin root p*/aiqt, FP compares p*/.gitattributes as a literal pathspec, so a staged change of
+    # pz/.gitattributes, which the pattern p* would match, is not among the paths FP compares.
+    r = fx("98", tree_version="1.1.1-dev\n", archives=False, extra={"p*/aiqt/LICENSE": "x\n", "pz/.gitattributes": ""})
+    mp_path = r / ".claude-plugin/marketplace.json"
+    mp = json.loads(mp_path.read_text(encoding="utf-8"))
+    mp["plugins"][0]["source"] = "./p*/aiqt"
+    mp_path.write_text(json.dumps(mp), encoding="utf-8")
+    _fp_fx_commit(r)
+    (r / "pz/.gitattributes").write_text("* -text\n", encoding="utf-8")
+    _fp_fx_stage(r, "pz/.gitattributes")
+    row("FP-98", folder_parity_check, (r,), 1, "(note) FP judged the git index, which equals HEAD")
+    # FP-99: every path of the index, plugin folder or not, passes portable_name_problems in FP and, for the first
+    # three and the console names, in --catalogue; names that look alike and do not collide pass, and so do COM0 and
+    # LPT0, which the rule does not refuse (a stated limit).
+    for label, rel, want in (
+            ("99-conin", "CONIN$", "FP CONIN$ is not a portable name: part 'CONIN$' is a reserved device name"),
+            ("99-conout", "docs/conout$.txt", "FP docs/conout$.txt is not a portable name: part 'conout$.txt' is a "
+             "reserved device name"),
+            ("99-conin-dir", "docs/Conin$/x.md", "FP docs/Conin$/x.md is not a portable name: part 'Conin$' is a "
+             "reserved device name"),
+            ("99-dir", "plugin/AIQT/extra.md", "FP names collide after case folding: plugin/AIQT, plugin/aiqt\n"),
+            ("99-top", "Plugin/aiqt/hooks.json", "FP names collide after case folding: Plugin, plugin\n"),
+            ("99-lic", "plugin/AIQT/LICENSE", "FP names collide after case folding: plugin/AIQT/LICENSE, "
+             "plugin/aiqt/LICENSE\n"),
+            ("99-dotless", "plug\u0131n/x.md", "FP plug\\u0131n/x.md is not a portable name: it holds a character "
+             "that is not ASCII"),
+            ("99-docs", "docs/Read.md", "FP names collide after case folding: docs/Read.md, docs/read.md"),
+            ("99-nul", "nul.md", "FP nul.md is not a portable name: part 'nul.md' is a reserved device name"),
+            ("99-dot", "docs./x.md", "FP docs./x.md is not a portable name: part 'docs.' ends in a dot or a space")):
+        r = fx(label, extra={rel: "other\n", "docs/read.md": "x\n"})
+        row("FP-99", folder_parity_check, (r,), 1, "\n  " + want)
+        if label in ("99-dir", "99-top", "99-lic", "99-conin", "99-conout", "99-conin-dir"):
+            tag(r)
+            at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+            row("FP-99", catalogue_check, (r, catalogue(label, at_head)), 1,
+                "\n  FPC at the release commit: " + want)
+    r = fx("99-clean", extra={"docs/read.md": "x\n", "docs/read-me.md": "x\n", "docs/readme.md": "x\n",
+                              "docs/read.md.txt": "x\n", "plugins/aiqt/x.md": "x\n", "plugin-aiqt/x.md": "x\n",
+                              "COM0": "x\n", "docs/lpt0.txt": "x\n"})
+    row("FP-99", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+    # FP-100: replace objects are off, so a refs/replace ref naming another blob for plugin/aiqt/LICENSE changes no
+    # byte FP reads. They are off twice, by --no-replace-objects and by GIT_NO_REPLACE_OBJECTS in the environment, so
+    # this row fails only when both are taken out.
+    r = fx("100")
+    other = _fp_fx_git(r, "hash-object", "-w", "--stdin", stdin=b"other\n").decode("ascii").strip()
+    lic = _fp_fx_git(r, "rev-parse", ":plugin/aiqt/LICENSE").decode("ascii").strip()
+    _fp_fx_git(r, "update-ref", "refs/replace/" + lic, other)
+    row("FP-100", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+
+    # FP-16 to FP-19 and FP-78: the inputs are read from the git index, so the plan's unreadable and absent inputs
+    # are inputs the index holds unmerged, holds at another mode or does not hold, each exit 2 by its own text.
+    def unmerge(base, rel):
+        oid = _fp_fx_git(base, "rev-parse", "HEAD:" + rel).decode("ascii").strip()
+        _fp_fx_git(base, "update-index", "--index-info", stdin=("0 {}\t{}\n".format("0" * 40, rel) + "".join(
+            "100644 {} {}\t{}\n".format(oid, s, rel) for s in (1, 2, 3))).encode("utf-8"))
+    r = fx("16")
+    unmerge(r, ".gitattributes")
+    row("FP-16", folder_parity_check, (r,), 2, "FP .gitattributes is unmerged in the git index (stage 1)")
+    r = fx("17")
+    unmerge(r, a_arc)
+    row("FP-17", folder_parity_check, (r,), 2, "FP {} is unmerged in the git index (stage 1)".format(a_arc))
+    r = fx("18")
+    gensrc_oid = _fp_fx_git(r, "rev-parse", "HEAD:.aiqt/gensrc.json").decode("ascii").strip()
+    _fp_fx_git(r, "update-index", "--cacheinfo", "120000,{},.aiqt/gensrc.json".format(gensrc_oid))
+    row("FP-18", folder_parity_check, (r,), 2, "FP .aiqt/gensrc.json is in the git index at mode 120000, not 100644 "
+        "(a symbolic link)")
+    r = fx("19")
+    _fp_fx_git(r, "update-index", "--force-remove", "--", ".gitattributes")
+    row("FP-19", folder_parity_check, (r,), 2, "FP .gitattributes is not staged in the git index; FP and "
+        "--catalogue read it from the git index only")
+    r = fx("78")
+    _fp_fx_git(r, "update-index", "--chmod=+x", "--", "VERSION")
+    row("FP-78", folder_parity_check, (r,), 2, "FP VERSION is in the git index at mode 100755, not 100644 (an "
+        "executable file)")
+
+    # FPW: FP and --catalogue judge the git index and HEAD and nothing else. With a right index, at a development
+    # VERSION and at a bare one (the tag at HEAD), each working copy below missing, changed, unreadable, a FIFO or a
+    # link, and a required clean filter that fails set in the working .gitattributes, gives the exit and the output
+    # of the clean working tree, one fixture per VERSION and each state put back after its run. Each run has a bound
+    # of its own (a read of a working FIFO would block), its SIGALRM handler put back after it. Where the caller has
+    # a real-time timer armed already, the rows run without that bound: to borrow the timer would mean to put it back
+    # with the time of the run taken off, and these rows do not need that.
+    def fpw_bounded(fn, *args, bound=20):
+        import signal  # noqa: PLC0415  only this row sets an alarm
+        if signal.getitimer(signal.ITIMER_REAL)[0]:
+            return _run_mode(fn, *args)
+
+        def stop(_sig, _frame):
+            raise TimeoutError("FPW row bound of {} s".format(bound))
+        handler = signal.signal(signal.SIGALRM, stop)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, bound)
+            try:
+                return _run_mode(fn, *args)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+        finally:
+            signal.signal(signal.SIGALRM, handler)
+
+    def fpw_armed():
+        """The real-time timer before and after one fpw_bounded run, armed here only where the caller has none."""
+        import signal  # noqa: PLC0415  only this row arms a timer
+        own = not signal.getitimer(signal.ITIMER_REAL)[0]
+        if own:
+            signal.setitimer(signal.ITIMER_REAL, 3600)
+        try:
+            before = signal.getitimer(signal.ITIMER_REAL)[0]
+            fpw_bounded(folder_parity_check, r)
+            return before, signal.getitimer(signal.ITIMER_REAL)[0]
+        finally:
+            if own:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+    armed = fpw_armed()
+    expect("FPW", 0 < armed[1] < armed[0], "a real-time timer that is armed must outlive a bounded run, with the time "
+           "of the run off it (before and after: {!r})".format(armed))
+    for vlabel, version_text, arcs in (("dev", "1.1.1-dev\n", False), ("bare", "1.1.1\n", True)):
+        r = fx("w-" + vlabel, tree_version=version_text, archives=arcs)
+        tag(r)
+        cat = catalogue("w-" + vlabel, _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip())
+        clean = [_run_mode(fn, *args) for fn, args in ((folder_parity_check, (r,)), (catalogue_check, (r, cat)))]
+        expect("FPW", clean[0][0] == 0 and "PASS: plugin folder parity holds" in clean[0][1] and (
+            clean[1][0] == 0 if arcs else "runs at a bare X.Y.Z VERSION at or above 1.1.1 only" in clean[1][1]),
+            "the clean {} fixture must pass ({!r})".format(vlabel, clean))
+        cases = [(rel, kind) for rel in ("VERSION", ".aiqt/gensrc.json", ".gitattributes", "plugin/aiqt/LICENSE",
+                                         a_arc) for kind in ("missing", "changed", "unreadable", "fifo", "link")]
+        for rel, kind in cases + [(".gitattributes", "filter")]:
+            p = r / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            saved_bytes = p.read_bytes() if p.is_file() else None
+            try:
+                if kind == "filter":
+                    _fp_fx_git(r, "config", "filter.fpreq.clean", "false")
+                    _fp_fx_git(r, "config", "filter.fpreq.required", "true")
+                    p.write_text("* text eol=lf filter=fpreq\n", encoding="utf-8")
+                    lic = r / "plugin/aiqt/LICENSE"
+                    lic.write_bytes(lic.read_bytes())
+                    os.utime(lic, (1, 1))
+                elif os.path.lexists(p):
+                    os.unlink(p)
+                if kind in ("changed", "unreadable"):
+                    p.write_bytes(b"changed\n")
+                    if kind == "unreadable":
+                        os.chmod(p, 0)
+                elif kind == "fifo":
+                    os.mkfifo(p)
+                elif kind == "link":
+                    os.symlink(os.devnull, p)
+                got = [fpw_bounded(fn, *args) for fn, args in ((folder_parity_check, (r,)),
+                                                                (catalogue_check, (r, cat)))]
+                expect("FPW", got == clean, "{} {} {} must change no exit and no output ({!r} against {!r})".format(
+                    vlabel, ascii(rel), kind, got, clean))
+            finally:
+                if kind == "filter":
+                    _fp_fx_git(r, "config", "--unset", "filter.fpreq.required")
+                if os.path.lexists(p):
+                    if not os.path.islink(p):
+                        os.chmod(p, 0o600)
+                    os.unlink(p)
+                if saved_bytes is not None:
+                    p.write_bytes(saved_bytes)
+
+    # FPB: the git states. A staged change under a plugin folder is judged as the index holds it and named in a
+    # note; a repository with no commit, a tree outside any git work tree and a missing git are each exit 2.
+    r = fx("b-index", tree_version="1.1.1-dev\n", archives=False)
+    (r / "plugin/aiqt/LICENSE").write_text("staged\n", encoding="utf-8")
+    _fp_fx_git(r, "add", "plugin/aiqt/LICENSE")
+    row("FPB", folder_parity_check, (r,), 0, "the git index, which differs from HEAD")
+    r = _fx_tree(tmp / "fp-b-nocommit")
+    (r / ".gitattributes").write_text("* text eol=lf\n", encoding="utf-8")
+    _fp_fx_git(r, "init", "-q", "--template=", "-b", "main")
+    # This row and the next prove only _fp_git's non-zero exit branch, whose text any failing rev-parse prints; no
+    # text of their own marks the no-commit or no-work-tree state.
+    row("FPB", folder_parity_check, (r,), 2, "FP git rev-parse failed")
+    r = _fx_tree(tmp / "fp-b-nogit")
+    (r / ".gitattributes").write_text("* text eol=lf\n", encoding="utf-8")
+    # Outside any work tree rev-parse fails; under some enclosing repository its top level is not this root.
+    row("FPB", folder_parity_check, (r,), 2, ("FP git rev-parse failed", "is not the repository root"))
+    outer = _fp_fx(tmp / "fp-b-outer", tree_version="1.1.1-dev\n", archives=False)
+    r = _fx_tree(outer / "inner")
+    (r / ".gitattributes").write_text("* text eol=lf\n", encoding="utf-8")
+    row("FPB", folder_parity_check, (r,), 2, "is not the repository root")
+    # The same with an inner root holding a whole release tree, its archives included, tracked and committed by the
+    # enclosing repository: only the top-level branch can end this run (without it the run passes, exit 0).
+    outer = _fp_fx(tmp / "fp-b-outer-full", tree_version="1.1.1-dev\n", archives=False)
+    r = _fx_tree(outer / "inner")
+    (r / ".gitattributes").write_text("* text eol=lf\n", encoding="utf-8")
+    _fp_fx_archives(r)
+    _fp_fx_commit(outer)
+    row("FPB", folder_parity_check, (r,), 2, "is not the repository root")
+    r = fx("b-nobinary")
+    saved = globals()["FP_GIT"]
+    globals()["FP_GIT"] = str(tmp / "fp-no-such-git")
+    try:
+        row("FPB", folder_parity_check, (r,), 2, "FP git is not available")
+    finally:
+        globals()["FP_GIT"] = saved
+    # check_main runs both legs: a 100755 entry that run_check alone passes (exit 0) is exit 1 through --check.
+    r = fx("b-main", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "update-index", "--chmod=+x", "plugin/aiqt/LICENSE")
+    _fp_fx_git(r, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "x")
+    row("FPB", run_check, (r,), 0, "PASS: plugin release files hold")
+    row("FPB", check_main, (r,), 1, "plugin/aiqt/LICENSE is tracked at mode 100755")
+    # And the other way round: a wrong archive in the working tree only, which the parity leg alone passes (exit 0),
+    # is exit 1 through --check, by run_check's own finding.
+    own, allow = _fx_lists([archive_rel(n, _FX_V).split("/")[-1] for n in ("aiqt", "aiqt-hooks")])
+    r = fx("b-main-tree", extra={".aiqt/core/ownership.toml": own, "tools/check_portability.py": allow})
+    (r / a_arc).write_bytes((r / a_arc).read_bytes() + b"x")
+    row("FPB", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+    row("FPB", check_main, (r,), 1, "{} is out of date with the build".format(a_arc))
+
+    # FP-41 to FP-45: the release commit before it is made (a bare VERSION, a changed plugin file and its new
+    # archives staged, HEAD still the development commit) passes and says the index differs from HEAD; one wrong
+    # archive byte there is exit 1; an unstaged plugin edit is not judged, and the one scope sentence says so; the
+    # CI shape says the index equals HEAD; and an unstaged edit with an archive built from it is not judged.
+    def release_shape(label):
+        base = fx(label, tree_version="1.1.1-dev\n", archives=False)
+        (base / "VERSION").write_text(_FX_V + "\n", encoding="utf-8")
+        (base / "plugin/aiqt/LICENSE").write_text("changed for the release\n", encoding="utf-8")
+        _fp_fx_archives(base)
+        _fp_fx_git(base, "add", "-A")
+        return base
+    r = release_shape("41")
+    row("FP-41", folder_parity_check, (r,), 0, ("(note) FP judged the git index, which differs from HEAD",))
+    expect("FP-41", _run_mode(folder_parity_check, r)[1].count("each archive equals its folder in the index") == 1,
+           "the staged release shape must pass the archive comparison")
+    r = release_shape("42")
+    _fp_rezip(r / a_arc, lambda n, i, d: ((i, d[:-1] + b"X") if n == "LICENSE" else (i, d)) if n is not None else [])
+    row("FP-42", folder_parity_check, (r,), 1, "member LICENSE bytes differ from its file in the git index")
+    r = fx("43", tree_version="1.1.1-dev\n", archives=False)
+    (r / "plugin/aiqt/LICENSE").write_text("unstaged\n", encoding="utf-8")
+    row("FP-43", folder_parity_check, (r,), 0, "(note) FP judges the git index and HEAD only: what is not staged is "
+        "not judged here; gen_manifest.py --check compares the working-tree bytes of the files the release manifest "
+        "lists with the manifest there; neither shows that the working tree equals the index\n")
+    r = fx("44")
+    row("FP-44", folder_parity_check, (r,), 0, "(note) FP judged the git index, which equals HEAD")
+    # FP-45: a right staged archive with an unstaged plugin edit and an archive rebuilt from it in the working tree
+    # passes: the index is judged.
+    r = fx("45")
+    (r / "plugin/aiqt/LICENSE").write_text("unstaged\n", encoding="utf-8")
+    _fp_fx_archives(r)
+    row("FP-45", folder_parity_check, (r,), 0, "release 1.1.1: each archive equals its folder in the index")
+
+    # FP-55 and FP-56: the archive is read from the git index. One wrong byte staged with a right working copy is
+    # exit 1; a staged plugin edit whose rebuilt archive is left unstaged is exit 1 (the staged archive is the old
+    # one).
+    r = fx("55")
+    good = (r / a_arc).read_bytes()
+    _fp_rezip(r / a_arc, lambda n, i, d: ((i, d[:-1] + b"X") if n == "LICENSE" else (i, d)) if n is not None else [])
+    (r / a_arc).write_bytes(good)
+    row("FP-55", folder_parity_check, (r,), 1, "member LICENSE bytes differ from its file in the git index")
+    r = fx("56")
+    (r / "plugin/aiqt/LICENSE").write_text("staged for the release\n", encoding="utf-8")
+    _fp_fx_stage(r, "plugin/aiqt/LICENSE")
+    _fp_fx_archives(r)
+    row("FP-56", folder_parity_check, (r,), 1, "member LICENSE bytes differ from its file in the git index")
+
+    # FP-58 to FP-60: at the commit the release tag names, the whole index must equal HEAD (exit 2 otherwise, as
+    # --catalogue); untagged, a difference is a note; tagged and equal passes.
+    r = fx("58")
+    tag(r)
+    row("FP-58", folder_parity_check, (r,), 0, "(note) FP judged the git index, which equals HEAD")
+    r = fx("59")
+    tag(r)
+    (r / "README.md").write_text("staged elsewhere\n", encoding="utf-8")
+    _fp_fx_stage(r, "README.md")
+    row("FP-59", folder_parity_check, (r,), 2, "FP at the commit the release tag refs/tags/v1.1.1 names: the git "
+        "index differs from HEAD at 1 path(s) ('README.md')")
+    r = fx("60")
+    (r / "plugin/aiqt/LICENSE").write_text("staged, untagged\n", encoding="utf-8")
+    _fp_fx_archives(r)
+    _fp_fx_git(r, "add", "-A")
+    row("FP-60", folder_parity_check, (r,), 0, "(note) FP judged the git index, which differs from HEAD")
+
+    # FP-61: a tracked name that is not UTF-8 outside every plugin folder, staged, is a finding of the portable-name
+    # rules (decoded with surrogateescape it holds a character that is not ASCII); at the tagged commit the whole
+    # index is compared with HEAD first and it is exit 2 with its own text.
+    r = fx("61", tree_version="1.1.1-dev\n", archives=False)
+    (r / "docs").mkdir(exist_ok=True)
+    with open(os.path.join(str(r).encode("utf-8"), b"docs/odd-\xff.txt"), "wb") as fh:
+        fh.write(b"x\n")
+    _fp_fx_git(r, "add", "-A")
+    row("FP-61", folder_parity_check, (r,), 1, "FP docs/odd-\\udcff.txt is not a portable name: it holds a character "
+        "that is not ASCII")
+    r = fx("61-tag")
+    tag(r)
+    (r / "docs").mkdir(exist_ok=True)
+    with open(os.path.join(str(r).encode("utf-8"), b"docs/odd-\xff.txt"), "wb") as fh:
+        fh.write(b"x\n")
+    _fp_fx_git(r, "add", "-A")
+    # This row proves the non-UTF-8 branch by its text and not by its exit: without it another exit 2 text prints.
+    row("FP-61", folder_parity_check, (r,), 2, "the git index differs from HEAD at a path that is not UTF-8 "
+        "(b'docs/odd-\\xff.txt')")
+
+    # FP-62: a file written again with the same bytes (stale index stat data) passes; the index is judged.
+    r = fx("62", tree_version="1.1.1-dev\n", archives=False)
+    lic_bytes = (r / "plugin/aiqt/LICENSE").read_bytes()
+    (r / "plugin/aiqt/LICENSE").write_bytes(lic_bytes)
+    os.utime(r / "plugin/aiqt/LICENSE", (1, 1))
+    listed = _fp_fx_git(r, "diff-files", "--name-only", "-z").decode("utf-8")
+    text62 = _run_mode(folder_parity_check, r)[1]
+    expect("FP-62", "plugin/aiqt/LICENSE" in listed and "PASS: plugin folder parity holds" in text62,
+           "a path with stale stat data only must pass ({!r}; {!r})".format(listed, text62[-300:]))
+
+    # FP-63: unset filter and working-tree-encoding give the blob's bytes and pass; the set forms stay refused
+    # (FP-5, FP-6).
+    r = attributes_after("63", "* text eol=lf -filter -working-tree-encoding\n")
+    row("FP-63", folder_parity_check, (r,), 0, "PASS: plugin folder parity holds in the git index")
+
+    # FP-64: a member name holding a newline prints as one escaped field on its finding line.
+    r = fx("64")
+    _fp_rezip(r / a_arc, lambda n, i, d: (i, d) if n is not None else [("x\nPASS: y", b"x\n")])
+    row("FP-64", folder_parity_check, (r,), 1, "\n  FP {} member x\\nPASS: y is not in the plugin folder in the git "
+        "index (a name difference)\n".format(a_arc))
+
+    # FP-65 to FP-70: VERSION, the marketplace and .aiqt/gensrc.json come from the git index for FP and --catalogue;
+    # an unstaged working copy of each changes nothing FP judges, one of VERSION or the marketplace nothing --catalogue
+    # judges, and one of VERSION leaves the parity finding printed under --check.
+    r = fx("65")
+    _fp_rezip(r / a_arc, lambda n, i, d: ((i, d[:-1] + b"X") if n == "LICENSE" else (i, d)) if n is not None else [])
+    (r / "VERSION").write_text("1.1.2-dev\n", encoding="utf-8")
+    row("FP-65", folder_parity_check, (r,), 1, "member LICENSE bytes differ from its file in the git index")
+    row("FP-65", check_main, (r,), 1, "member LICENSE bytes differ from its file in the git index")
+    r = fx("66", tree_version="1.1.1-dev\n", archives=False)
+    (r / "VERSION").write_text(_FX_V + "\n", encoding="utf-8")
+    row("FP-66", folder_parity_check, (r,), 0, "development state: folders in the index only")
+    mp_rel = "/".join(REPO_MARKETPLACE_PARTS)
+
+    def drop_hooks(base):
+        data = json.loads((base / mp_rel).read_text(encoding="utf-8"))
+        data["plugins"] = [p for p in data["plugins"] if p.get("name") != "aiqt-hooks"]
+        (base / mp_rel).write_text(json.dumps(data), encoding="utf-8")
+    r = fx("67")
+    h_arc = archive_rel("aiqt-hooks", _FX_V)
+    _fp_rezip(r / h_arc, lambda n, i, d: (i, d + b"x") if n is not None else [])
+    drop_hooks(r)
+    row("FP-67", folder_parity_check, (r,), 1, "FP {} member".format(h_arc))
+    r = fx("68", tree_version="1.1.1-dev\n", archives=False, extra={"plugin/aiqt/stray.txt": "x\n"})
+    reg = json.loads((r / ".aiqt/gensrc.json").read_text(encoding="utf-8"))
+    reg["generated"].append({"kind": "file", "target": "plugin/aiqt/stray.txt"})
+    (r / ".aiqt/gensrc.json").write_text(json.dumps(reg), encoding="utf-8")
+    row("FP-68", folder_parity_check, (r,), 1, "plugin/aiqt/stray.txt is covered by no .aiqt/gensrc.json target")
+    r = fx("69")
+    tag(r)
+    c69 = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    (r / "VERSION").write_text("1.1.2-dev\n", encoding="utf-8")
+    row("FP-69", catalogue_check, (r, catalogue("v69", c69)), 0, "PASS: the catalogue pins aiqt of release 1.1.1")
+    r = fx("70")
+    tag(r)
+    c70 = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    drop_hooks(r)
+    row("FP-70", catalogue_check, (r, catalogue("v70", c70)), 0,
+        "(note) plugin aiqt-hooks of this repository has no catalogue entry; not judged")
+
+    # FP-71 and FP-72: a working copy written again with the same bytes, at mode 100755 and under a name holding a
+    # newline, leaves FP judging the index.
+    r = fx("71", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "update-index", "--chmod=+x", "plugin/aiqt/LICENSE")
+    _fp_fx_git(r, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "x")
+    os.chmod(r / "plugin/aiqt/LICENSE", 0o755)
+    for label, rel in (("71", "plugin/aiqt/LICENSE"), ("72", "plugin/aiqt/a\nb.md")):
+        if label == "72":
+            r = fx("72", tree_version="1.1.1-dev\n", archives=False, extra={rel: "x\n"})
+        (r / rel).write_bytes((r / rel).read_bytes())
+        os.utime(r / rel, (1, 1))
+        listed = _fp_fx_git(r, "diff-files", "--name-only", "-z").decode("utf-8")
+        text = _run_mode(folder_parity_check, r)[1]
+        expect("FP-" + label, rel in listed and "FP judged the git index" in text,
+               "a path written again with the same bytes must leave the index judged ({!r}; {!r})".format(
+                   listed, text[-300:]))
+
+    # FP-73 and FP-74: an archive the index holds at another mode is exit 2 by its kind.
+    r = fx("73")
+    _fp_fx_git(r, "update-index", "--chmod=+x", "--", a_arc)
+    row("FP-73", folder_parity_check, (r,), 2, "FP {} is in the git index at mode 100755, not 100644 (an "
+        "executable file)".format(a_arc))
+    r = fx("74")
+    arc_oid = _fp_fx_git(r, "rev-parse", "HEAD:" + a_arc).decode("ascii").strip()
+    _fp_fx_git(r, "update-index", "--cacheinfo", "120000,{},{}".format(arc_oid, a_arc))
+    row("FP-74", folder_parity_check, (r,), 2, "FP {} is in the git index at mode 120000, not 100644 (a symbolic "
+        "link)".format(a_arc))
+
+    # FP-75 and FP-76: a release tag that exists and names no commit (a tree, a missing object) is exit 2.
+    r = fx("75")
+    _fp_fx_git(r, "update-ref", "refs/tags/v" + _FX_V,
+               _fp_fx_git(r, "rev-parse", "HEAD^{tree}").decode("ascii").strip())
+    row("FP-75", folder_parity_check, (r,), 2, "FP the release tag refs/tags/v1.1.1 names no commit")
+    r = fx("76")
+    (r / ".git/refs/tags").mkdir(parents=True, exist_ok=True)
+    (r / ".git/refs/tags/v1.1.1").write_text("1" * 40 + "\n", encoding="ascii")
+    row("FP-76", folder_parity_check, (r,), 2, "FP the release tag refs/tags/v1.1.1 names no commit")
+
+    # FP-46 to FP-49 and FP-26, FP-27: the attributes come from the git index (git check-attr --cached). ident in
+    # the root file, in a nested file and through a root macro, each staged, is exit 1; -ident passes; the same
+    # ident change left unstaged is not judged (exit 0); and an index with no .gitattributes is exit 2.
+    r = staged_attributes("46", ".gitattributes", "* text eol=lf\nplugin/aiqt/LICENSE ident\n",
+                          tree_version="1.1.1-dev\n", archives=False)
+    row("FP-46", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has the ident attribute (set)")
+    r = staged_attributes("47", "plugin/.gitattributes", "aiqt/LICENSE ident\n", tree_version="1.1.1-dev\n",
+                          archives=False)
+    row("FP-47", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has the ident attribute (set)")
+    r = staged_attributes("48", ".gitattributes", "[attr]fpmacro ident\n* text eol=lf\nplugin/aiqt/LICENSE fpmacro\n",
+                          tree_version="1.1.1-dev\n", archives=False)
+    row("FP-48", folder_parity_check, (r,), 1, "plugin/aiqt/LICENSE has the ident attribute (set)")
+    r = staged_attributes("49", ".gitattributes", "* text eol=lf -ident\n", tree_version="1.1.1-dev\n",
+                          archives=False)
+    row("FP-49", folder_parity_check, (r,), 0, "development state: folders in the index only")
+    r = staged_attributes("27", ".gitattributes", "* text eol=lf\nplugin/aiqt/LICENSE ident\n", stage=False,
+                          tree_version="1.1.1-dev\n", archives=False)
+    row("FP-27", folder_parity_check, (r,), 0, "development state: folders in the index only")
+    r = fx("26", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "rm", "-q", "--cached", "--", ".gitattributes")
+    # These two rows prove the not-staged branch by their text and not by their exit: without it a KeyError.
+    row("FP-26", folder_parity_check, (r,), 2, "FP .gitattributes is not staged in the git index")
+    r = fx("26-nested", tree_version="1.1.1-dev\n", archives=False, extra={"plugin/.gitattributes": "** text eol=lf\n"})
+    _fp_fx_git(r, "rm", "-q", "--cached", "--", ".gitattributes")
+    row("FP-26", folder_parity_check, (r,), 2, "FP .gitattributes is not staged in the git index")
+
+    # FP-50 to FP-52: one form of the kind for index entries: a symlink and a gitlink are named by kind, and an
+    # unmerged entry is exit 2, never judged as a file.
+    r = fx("50", tree_version="1.1.1-dev\n", archives=False)
+    lic = _fp_fx_git(r, "rev-parse", "HEAD:plugin/aiqt/LICENSE").decode("ascii").strip()
+    head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    _fp_fx_git(r, "update-index", "--add", "--cacheinfo", "120000,{},plugin/aiqt/link".format(lic))
+    row("FP-50", folder_parity_check, (r,), 1, "plugin/aiqt/link is tracked at mode 120000, not 100644 (a symbolic "
+        "link)")
+    r = fx("51", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "update-index", "--add", "--cacheinfo", "160000,{},plugin/aiqt/sub".format(head))
+    row("FP-51", folder_parity_check, (r,), 1, "plugin/aiqt/sub is tracked at mode 160000, not 100644 (a gitlink")
+    r = fx("52", tree_version="1.1.1-dev\n", archives=False)
+    unmerged = "0 {}\tplugin/aiqt/LICENSE\n".format("0" * 40) + "".join(
+        "100644 {} {}\tplugin/aiqt/LICENSE\n".format(lic, s) for s in (1, 2, 3))
+    _fp_fx_git(r, "update-index", "--index-info", stdin=unmerged.encode("ascii"))
+    row("FP-52", folder_parity_check, (r,), 2, "FP plugin/aiqt/LICENSE is unmerged in the git index (stage 1)")
+
+    # FP-83: at a bare VERSION a symbolic link and a gitlink are exit 1 by their kind, the archive holding a member of
+    # that name; a gitlink names a commit, so no blob is read for it. FP-84: --check there, run_check passing.
+    for label, mode, oid, kind in (("83-link", "120000", lic, "a symbolic link"),
+                                   ("83-sub", "160000", head, "a gitlink")):
+        r = fx(label)
+        _fp_fx_git(r, "update-index", "--add", "--cacheinfo", "{},{},plugin/aiqt/sub".format(mode, oid))
+        _fp_rezip(r / a_arc, lambda n, i, d: (i, d) if n is not None else [("sub", b"licence\n")])
+        row("FP-83", folder_parity_check, (r,), 1, "FP plugin/aiqt/sub is tracked at mode {}, not 100644 ({}".format(
+            mode, kind))
+    own, allow = _fx_lists([archive_rel(n, _FX_V).split("/")[-1] for n in ("aiqt", "aiqt-hooks")])
+    r = fx("84", extra={".aiqt/core/ownership.toml": own, "tools/check_portability.py": allow})
+    _fp_fx_git(r, "update-index", "--add", "--cacheinfo", "160000,{},plugin/aiqt/sub".format(head))
+    row("FP-84", run_check, (r,), 0, "PASS: plugin release files hold (release 1.1.1)")
+    row("FP-84", check_main, (r,), 1, "FP plugin/aiqt/sub is tracked at mode 160000, not 100644 (a gitlink")
+
+    # FP-85: an entry added with intent only, at a path HEAD lacks and at one HEAD holds, at a development and at a
+    # bare VERSION, is exit 2 by its own text.
+    for vlabel, version_text, arcs in (("dev", "1.1.1-dev\n", False), ("bare", "1.1.1\n", True)):
+        for rel in ("plugin/aiqt/skills/aiqt/new.md", "plugin/aiqt/LICENSE"):
+            r = fx("85-{}-{}".format(vlabel, len(rel)), tree_version=version_text, archives=arcs)
+            (r / rel).write_text("new\n", encoding="utf-8")
+            if rel.endswith("LICENSE"):
+                _fp_fx_git(r, "update-index", "--force-remove", "--", rel)
+            _fp_fx_git(r, "add", "-N", "--", rel)
+            row("FP-85", folder_parity_check, (r,), 2, "FP entries added with intent only (git add -N): {};".format(
+                ascii(rel)))
+    # FP-85: two entries added with intent only, in two plugin folders, are both named.
+    r = fx("85-two", tree_version="1.1.1-dev\n", archives=False)
+    for rel in ("plugin/aiqt/new.md", "plugin/aiqt-hooks/new.md"):
+        (r / rel).write_text("new\n", encoding="utf-8")
+        _fp_fx_git(r, "add", "-N", "--", rel)
+    row("FP-85", folder_parity_check, (r,), 2, "FP entries added with intent only (git add -N): "
+        "'plugin/aiqt-hooks/new.md', 'plugin/aiqt/new.md';")
+
+    # FP-86: a DEFLATE member whose data is corrupt is a zip that cannot be read (zlib.error), exit 2.
+    r = fx("86")
+
+    def deflated(n, i, d):
+        if n == "LICENSE":
+            i.compress_type = zipfile.ZIP_DEFLATED
+        return (i, d) if n is not None else None
+    _fp_rezip(r / a_arc, deflated, stage=False)
+    blob = bytearray((r / a_arc).read_bytes())
+    at = blob.find(b"PK\x03\x04")
+    while at != -1 and blob[at + 30:at + 37] != b"LICENSE":
+        at = blob.find(b"PK\x03\x04", at + 4)
+    blob[at + 37 + int.from_bytes(blob[at + 28:at + 30], "little")] = 0xFF
+    (r / a_arc).write_bytes(bytes(blob))
+    _fp_fx_stage(r, a_arc)
+    row("FP-86", folder_parity_check, (r,), 2, "is not a readable zip: Error -3 while decompressing data")
+
+    # FP-87: a VERSION in the git index that does not parse is exit 2 with the parser's text.
+    r = fx("87", tree_version="1.1.1-dev\n", archives=False)
+    (r / "VERSION").write_text("1.1\n", encoding="utf-8")
+    _fp_fx_stage(r, "VERSION")
+    row("FP-87", folder_parity_check, (r,), 2, "VERSION '1.1\\n' is not X.Y.Z or X.Y.Z-dev followed by one newline")
+
+    # FP-88: portable_name_problems itself; each arm, the NFC pair among them, and one name that passes.
+    for names, want in ((["a\x7fb"], "a\\x7fb is not a portable name: a part holds a control character"),
+                        (["x /y"], "part 'x ' ends in a dot or a space"),
+                        (["COM1.txt"], "part 'COM1.txt' is a reserved device name"),
+                        (["d/LPT9"], "part 'LPT9' is a reserved device name"),
+                        (["\u00e9", "e\u0301"], "names collide after case folding: e\\u0301, \\xe9"),
+                        (["A/x", "a/y"], "names collide after case folding: A, a"),
+                        (["caf\u00e9.md"], "caf\\xe9.md is not a portable name: it holds a character that is not "
+                                           "ASCII"),
+                        (["skills/aiqt/SKILL.md", "LICENSE"], None)):
+        got = portable_name_problems(names)
+        expect("FP-88", any(want in g for g in got) if want else got == [], "{} must give {!r} ({!r})".format(
+            ascii(names), want, got))
+    # Each refused character other than the colon, which FP-20 holds, is the one finding of its own name.
+    for c in '<>"|?*\\':
+        want = ["FP {} is not a portable name: a part holds a control character or one of < > : \" | ? * \\".format(
+            _fp_show("a" + c + "b"))]
+        got = portable_name_problems(["a" + c + "b"])
+        expect("FP-88", got == want, "a name with the character {} must give {!r} ({!r})".format(ascii(c), want, got))
+
+    # FP-20 to FP-29: the remaining portable-name, archive, folder and attributes-file branches.
+    r = fx("20", tree_version="1.1.1-dev\n", archives=False, extra={"plugin/aiqt/skills/aiqt/a:b.md": "x\n"})
+    row("FP-20", folder_parity_check, (r,), 1, "skills/aiqt/a:b.md is not a portable name: a part holds a control "
+        "character")
+    r = fx("21", tree_version="1.1.1-dev\n", archives=False, extra={"plugin/aiqt/skills/aiqt/x.": "x\n"})
+    row("FP-21", folder_parity_check, (r,), 1, "part 'x.' ends in a dot or a space")
+    import warnings  # noqa: PLC0415  zipfile warns when it writes the repeated name this fixture needs
+    r = fx("23")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _fp_rezip(r / a_arc, lambda n, i, d: (i, d) if n is not None else [("LICENSE", (r / "plugin/aiqt/LICENSE")
+                                                                             .read_bytes())])
+    row("FP-23", folder_parity_check, (r,), 1, "{} names member LICENSE more than once".format(a_arc))
+    # FP-101: a second central record of LICENSE at the same offset is the repeated member finding, and zipfile's
+    # warning on the overlap stays off stderr.
+    r = fx("101")
+    data = (r / a_arc).read_bytes()
+    eocd = data.rindex(b"PK\x05\x06")
+    count, size, off = (int.from_bytes(data[eocd + a:eocd + z], "little") for a, z in ((10, 12), (12, 16), (16, 20)))
+    cd, pos, rec = data[off:off + size], 0, b""
+    while pos < len(cd):
+        nl = int.from_bytes(cd[pos + 28:pos + 30], "little")
+        end = pos + 46 + sum(int.from_bytes(cd[pos + k:pos + k + 2], "little") for k in (28, 30, 32))
+        rec = cd[pos:end] if cd[pos + 46:pos + 46 + nl] == b"LICENSE" else rec
+        pos = end
+    (r / a_arc).write_bytes(data[:off] + cd + rec + data[eocd:eocd + 8] + (count + 1).to_bytes(2, "little") * 2
+                            + (size + len(rec)).to_bytes(4, "little") + data[eocd + 16:])
+    _fp_fx_stage(r, a_arc)
+    rc, text = _run_mode(folder_parity_check, r)
+    expect("FP-101", rc == 1 and "{} names member LICENSE more than once".format(a_arc) in text and rec
+           and "Warning" not in text, "must be exit 1 naming the repeated member, no warning (exit {}: {!r})".format(
+               rc, text[-400:]))
+    # FP-102: a member whose central record has an extra field is a finding, since the builder writes none; here a
+    # field of the kind 0x7075 gives LICENSE the name evil.md in a program that reads that field.
+    r = fx("102")
+    field = (b"\x75\x70" + (12).to_bytes(2, "little") + b"\x01" + zlib.crc32(b"LICENSE").to_bytes(4, "little")
+             + b"evil.md")
+
+    def with_extra(n, i, d):
+        if n is None:
+            return []
+        if n == "LICENSE":
+            i.extra = field
+        return i, d
+    _fp_rezip(r / a_arc, with_extra)
+    row("FP-102", folder_parity_check, (r,), 1,
+        "{} member LICENSE has an extra field in its central record".format(a_arc))
+
+    # FP-103 to FP-107: an archive zipfile reads as the plugin folder and whose bytes are not the builder's is one
+    # finding, by the comparison of the whole bytes alone.
+    def recontained(label, method=zipfile.ZIP_STORED, stream=b"licence\n", local=b"licence\n", extra=b"", attr=0,
+                    comment=b""):
+        """A fixture whose staged aiqt archive has LICENSE at method with the data stream, a local header giving the
+        CRC and size of local and holding extra, attr in the low 16 bits of its external attributes, and comment."""
+        base = fx(label)
+        data = (base / a_arc).read_bytes()
+        end = data.rindex(b"PK\x05\x06")
+        off = int.from_bytes(data[end + 16:end + 20], "little")
+        body, cd = data[:off], bytearray(data[off:end])
+        name_at = cd.index(b"LICENSE")
+        at = int.from_bytes(cd[name_at - 4:name_at], "little")
+        rest = at + 37 + len(b"licence\n")
+        new = (body[at:at + 8] + method.to_bytes(2, "little") + body[at + 10:at + 14]
+               + zlib.crc32(local).to_bytes(4, "little") + len(stream).to_bytes(4, "little")
+               + len(local).to_bytes(4, "little") + body[at + 26:at + 28] + len(extra).to_bytes(2, "little")
+               + b"LICENSE" + extra + stream)
+        moved = at + len(new) - rest
+        rec = name_at - 46
+        cd[rec + 10:rec + 12] = method.to_bytes(2, "little")
+        cd[rec + 20:rec + 24] = len(stream).to_bytes(4, "little")
+        cd[rec + 38:rec + 40] = attr.to_bytes(2, "little")
+        pos = 0
+        while pos < len(cd):
+            start = int.from_bytes(cd[pos + 42:pos + 46], "little")
+            if start > at:
+                cd[pos + 42:pos + 46] = (start + moved).to_bytes(4, "little")
+            pos += 46 + int.from_bytes(cd[pos + 28:pos + 30], "little")
+        (base / a_arc).write_bytes(body[:at] + new + body[rest:] + bytes(cd) + data[end:end + 16]
+                                   + (off + moved).to_bytes(4, "little") + len(comment).to_bytes(2, "little") + comment)
+        _fp_fx_stage(base, a_arc)
+        return base
+    longer = b"licence\nMORE BYTES\n"
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = packer.compress(longer) + packer.flush()
+    whole = ("FAIL: 1 folder parity finding(s)\n  FP {} is not, byte for byte, the archive the builder makes from the "
+             "plugin folder in the git index; stage the plugin folder, rebuild the archive and stage it, with the "
+             "Python that built the release\n".format(a_arc))
+    r = recontained("103", method=zipfile.ZIP_DEFLATED, stream=packed, local=longer)
+    row("FP-103", folder_parity_check, (r,), 1, whole)
+    r = recontained("104", method=zipfile.ZIP_DEFLATED, stream=packed)
+    row("FP-104", folder_parity_check, (r,), 1, whole)
+    r = recontained("105", attr=0x10)
+    row("FP-105", folder_parity_check, (r,), 1, whole)
+    r = recontained("106", extra=b"\xfe\xca\x02\x00hi")
+    row("FP-106", folder_parity_check, (r,), 1, whole)
+    r = recontained("107", comment=b"a comment")
+    row("FP-107", folder_parity_check, (r,), 1, whole)
+    # FP-108 to FP-110: a member whose LZMA or Zstandard data its decoder rejects while the check reads it, and one
+    # whose zip64 header offset is too large for seek, is a zip that cannot be read (LZMAError, ZstdError,
+    # OverflowError), exit 2.
+    # The data is written by hand, so the rows also run on a Python without lzma or zstd, where zipfile refuses the
+    # method by the second text.
+    unread = "FP {} is not a readable zip: ".format(a_arc)
+    r = recontained("108", method=zipfile.ZIP_LZMA, stream=b"\x09\x04\x05\x00\x5d\x00\x00\x80\x00" + b"\xff" * 16)
+    row("FP-108", folder_parity_check, (r,), 2, (
+        unread + "Corrupt input data", unread + "Compression requires the (missing) lzma module"))
+    r = recontained("109", method=zipfile.ZIP_ZSTANDARD, stream=b"not a zstd frame")
+    row("FP-109", folder_parity_check, (r,), 2, (
+        unread + "Unable to decompress Zstandard data", unread + "Compression requires the (missing) compression.zstd"))
+    r = fx("110")
+    data = (r / a_arc).read_bytes()
+    eocd = data.rindex(b"PK\x05\x06")
+    off = int.from_bytes(data[eocd + 16:eocd + 20], "little")
+    cd = bytearray(data[off:eocd])
+    at = cd.index(b"LICENSE")
+    cd[at - 16:at - 14] = (12).to_bytes(2, "little")
+    cd[at - 4:at] = b"\xff" * 4
+    cd[at + 7:at + 7] = b"\x01\x00\x08\x00" + (1 << 63).to_bytes(8, "little")
+    (r / a_arc).write_bytes(data[:off] + cd + data[eocd:eocd + 12] + len(cd).to_bytes(4, "little") + data[eocd + 16:])
+    _fp_fx_stage(r, a_arc)
+    row("FP-110", folder_parity_check, (r,), 2, unread + "Python int too large to convert to C")
+    # FP-111: a tracked path that is, from the plugin folder, one byte longer than a zip can name is exit 2 where the
+    # check calls the builder (struct.error).
+    r = fx("111")
+    lic = _fp_fx_git(r, "rev-parse", "HEAD:plugin/aiqt/LICENSE").decode("ascii").strip()
+    _fp_fx_git(r, "update-index", "--add", "--index-info", stdin="100644 {}\tplugin/aiqt/skills/{}\n".format(
+        lic, "x" * (65536 - len("skills/"))).encode("ascii"))
+    row("FP-111", folder_parity_check, (r,), 2, "FP {} cannot be built from the plugin folder in the git index: a path "
+        "there is longer than the 65535 bytes a zip can name".format(a_arc))
+    r = fx("24")
+    blob = bytearray((r / a_arc).read_bytes())
+    at = blob.find(b"PK\x01\x02")
+    while at != -1:
+        size = int.from_bytes(blob[at + 28:at + 30], "little")
+        if blob[at + 46:at + 46 + size] == b"LICENSE":
+            blob[at + 8:at + 10] = (int.from_bytes(blob[at + 8:at + 10], "little") | 0x0800).to_bytes(2, "little")
+        at = blob.find(b"PK\x01\x02", at + 46)
+    (r / a_arc).write_bytes(bytes(blob))
+    _fp_fx_stage(r, a_arc)
+    row("FP-24", folder_parity_check, (r,), 1, "member LICENSE has general purpose flags 0x0800, not 0")
+    r = fx("25", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "rm", "-r", "-q", "--cached", "--", "plugin/aiqt-hooks")
+    row("FP-25", folder_parity_check, (r,), 1, "FP plugin aiqt-hooks: the git index holds no file under "
+        "plugin/aiqt-hooks/")
+    r = fx("28", tree_version="1.1.1-dev\n", archives=False)
+    (r / ".git/info").mkdir()
+    (r / ".git/info/attributes").write_text("* -text\n", encoding="utf-8")
+    row("FP-28", folder_parity_check, (r,), 2, ".git/info/attributes is present and not an empty file")
+    # A link to an empty file and an empty folder are refused there too: neither is itself an empty file.
+    r = fx("28-link", tree_version="1.1.1-dev\n", archives=False)
+    (r / ".git/info").mkdir()
+    (r / ".git/info/empty").write_bytes(b"")
+    os.symlink("empty", r / ".git/info/attributes")
+    row("FP-28", folder_parity_check, (r,), 2, ".git/info/attributes is present and not an empty file")
+    r = fx("28-folder", tree_version="1.1.1-dev\n", archives=False)
+    (r / ".git/info/attributes").mkdir(parents=True)
+    row("FP-28", folder_parity_check, (r,), 2, ".git/info/attributes is present and not an empty file")
+    r = fx("29", tree_version="1.1.1-dev\n", archives=False)
+    (r / ".git/info").write_text("not a directory\n", encoding="utf-8")
+    row("FP-29", folder_parity_check, (r,), 2, "FP cannot examine .git/info/attributes")
+
+    # FPG: git output that does not parse, FPV: a git that refuses check-attr's --cached option, and FP-53: a git
+    # call that runs past FP_GIT_TIMEOUT. A fixture program stands in for git through the FP_GIT seam: it answers
+    # the one call under test, hands every other call to the real git by its absolute path, and records each call
+    # so the row can show its answer was used.
+    import shutil  # noqa: PLC0415  the real git's absolute path, for the fixture program only
+    saved = globals()["FP_GIT"]
+    real_git = shutil.which(saved)
+    if real_git is None:
+        expect("FPG", False, "NOT RUN: no absolute path for git; coverage that did not run FAILS the self-test")
+        return
+    real_git = os.path.abspath(real_git)
+    fake_body = (
+        "import json, subprocess, sys, time\n"
+        "args = sys.argv[1:]\n"
+        "at = args.index('-C') + 2 if '-C' in args else len(args)\n"
+        "sub = args[at] if at < len(args) else ''\n"
+        "def real(data=None):\n"
+        "    return subprocess.run([REAL] + args, input=sys.stdin.buffer.read() if data is None else data,\n"
+        "                          capture_output=True)\n"
+        "def answer(out=b'', err=b'', rc=0):\n"
+        "    with open(LOG, 'a', encoding='utf-8') as fh:\n"
+        "        fh.write(json.dumps(['answered', MODE, args]) + '\\n')\n"
+        "    sys.stdout.buffer.write(out)\n"
+        "    sys.stderr.buffer.write(err)\n"
+        "    sys.stdout.flush()\n"
+        "    sys.exit(rc)\n"
+        "with open(LOG, 'a', encoding='utf-8') as fh:\n"
+        "    fh.write(json.dumps(['call', MODE, args]) + '\\n')\n"
+        "if MODE == 'top' and sub == 'rev-parse' and '--show-toplevel' in args:\n"
+        "    answer(b'/nonexistent-fp-top\\n')\n"
+        "if MODE == 'head' and sub == 'rev-parse' and '--verify' in args:\n"
+        "    answer(real().stdout.upper())\n"
+        "if MODE == 'entry' and sub == 'ls-files' and 'plugin/aiqt/' in args:\n"
+        "    answer(real().stdout + b'100644 ' + b'0' * 40 + b'\\0')\n"
+        "if MODE == 'utf8' and sub == 'ls-files' and 'plugin/aiqt/' in args:\n"
+        "    answer(real().stdout + b'100644 ' + b'0' * 40 + b' 0\\tplugin/aiqt/\\xff\\0')\n"
+        "if MODE == 'folder' and sub == 'ls-files' and 'plugin/aiqt/' in args:\n"
+        "    answer(real().stdout + b'100644 ' + b'0' * 40 + b' 0\\tplugin/aiqt/LICENSE/x\\0')\n"
+        "if MODE == 'folder' and sub == 'ls-files' and '-s' not in args:\n"
+        "    answer(real().stdout + b'plugin/aiqt/LICENSE/x\\0')\n"
+        "if MODE in ('blob', 'big', 'trunc', 'size') and sub == 'cat-file':\n"
+        "    oid = sys.stdin.buffer.read().split(b'\\n')[0]\n"
+        "    answer({'blob': oid + b' tree 5\\nabcde\\n',\n"
+        "            'big': oid + b' blob ' + str(BIG).encode() + b'\\n' + b'x' * BIG + b'\\n',\n"
+        "            'trunc': oid + b' blob 5\\nab',\n"
+        "            'size': oid + b' blob 5x\\nabcde\\n'}[MODE])\n"
+        "if MODE.startswith('size-') and sub == 'cat-file':\n"
+        "    got = real().stdout\n"
+        "    head, _sep, rest = got.partition(b'\\n')\n"
+        "    f = head.split(b' ')\n"
+        "    form = {'size-plus': b'+' + f[2], 'size-under': b'0_' + f[2], 'size-space': b' ' + f[2]}[MODE]\n"
+        "    answer(f[0] + b' ' + f[1] + b' ' + form + b'\\n' + rest)\n"
+        "if MODE == 'err2' and sub == 'diff-index':\n"
+        "    answer(err=b'fatal: one\\nfatal: two\\n', rc=128)\n"
+        "if MODE == 'slow' and sub == 'diff-index':\n"
+        "    with open(LOG, 'a', encoding='utf-8') as fh:\n"
+        "        fh.write(json.dumps(['answered', MODE, args]) + '\\n')\n"
+        "    time.sleep(120)\n"
+        "if MODE.startswith('attr') and sub == 'check-attr':\n"
+        "    data = sys.stdin.buffer.read()\n"
+        "    if MODE == 'attr-option':\n"
+        "        answer(err=b\"error: unknown option `cached'\\nusage: git check-attr [-a | --all | <attr>...] [--] \"\n"
+        "               b'<pathname>...\\n', rc=129)\n"
+        "    got = real(data).stdout\n"
+        "    answer({'attr-parse': got + b'x', 'attr-unasked': got + b'plugin/aiqt/LICENSE\\0text\\0set\\0',\n"
+        "            'attr-missing': b''}[MODE])\n"
+        "import os\n"
+        "os.execv(REAL, [REAL] + args)\n")
+
+    def faked(tag, label, mode, want_rc, want_text, base, timeout=None):
+        prog = tmp / "fp-git-{}".format(label)
+        log = tmp / "fp-git-{}.log".format(label)
+        prog.write_text("#!{} -I\nMODE, LOG, REAL, BIG = {!r}, {!r}, {!r}, {!r}\n{}".format(
+            sys.executable, mode, str(log), real_git, MAX_READ_BYTES + 1, fake_body),
+            encoding="utf-8")
+        os.chmod(prog, 0o700)
+        saved_timeout = globals()["FP_GIT_TIMEOUT"]
+        globals()["FP_GIT"] = str(prog)
+        if timeout is not None:
+            globals()["FP_GIT_TIMEOUT"] = timeout
+        try:
+            row(tag, folder_parity_check, (base,), want_rc, want_text)
+        finally:
+            globals()["FP_GIT"] = saved
+            globals()["FP_GIT_TIMEOUT"] = saved_timeout
+        calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        expect(tag, any(json.loads(c)[0] == "answered" for c in calls),
+               "the fixture git must have answered the call under test ({} calls recorded)".format(len(calls)))
+
+    d = fx("g-dev", tree_version="1.1.1-dev\n", archives=False)
+    rel = fx("g-rel")
+    # top proves the samefile OSError branch by its text (without that branch the OSError ends the run as exit 2
+    # with Python's text); the branch for another top level is proved by the FPB row with an enclosing repository.
+    faked("FPG", "top", "top", 2, "FP cannot compare the git top level '/nonexistent-fp-top'", d)
+    # head proves the commit-shape branch alone: without it the uppercase answer passes (exit 0).
+    faked("FPG", "head", "head", 2, "FP HEAD names no commit", d)
+    # FP-77: git's error output of two lines prints escaped on the one error line. This row proves the escaping by
+    # its text and not by its exit, which is 2 either way.
+    faked("FP-77", "err2", "err2", 2, "error: folder parity: FP git diff-index failed (exit 128): fatal: one\\n"
+          "fatal: two; fail-closed\n", d)
+    faked("FPG", "entry", "entry", 2, "FP git printed a malformed entry", d)
+    faked("FPG", "utf8", "utf8", 2, "FP git printed a path that is not UTF-8", d)
+    # FP-22 proves the file-and-folder text is printed; its exit 1 also comes from the coverage finding for the
+    # added path, so the exit alone does not prove that branch.
+    faked("FP-22", "folder", "folder", 1, "FP plugin/aiqt/LICENSE is both a file and a folder", d)
+    # The blob rows need the release state: only there does FP read a blob.
+    faked("FPG", "blob", "blob", 2, "FP git cat-file did not give blob", rel)
+    faked("FPG", "big", "big", 2, "is larger than {} bytes (MAX_READ_BYTES)".format(MAX_READ_BYTES), rel)
+    faked("FPG", "trunc", "trunc", 2, "is truncated", rel)
+    faked("FP-54", "size", "size", 2, "FP git cat-file --batch printed a size that is not an integer for object", rel)
+    # size-plus and size-under give every blob's true bytes with a first size of +N or 0_N, which int() takes and
+    # the pattern refuses: only the pattern's branch can end these runs (without it they pass, exit 0).
+    faked("FP-54", "size-plus", "size-plus", 2, "printed a size that is not an integer for object", rel)
+    faked("FP-54", "size-under", "size-under", 2, "printed a size that is not an integer for object", rel)
+    # size-space (a size after two spaces) is refused earlier, by the field count, so it does not reach the pattern.
+    faked("FP-54", "size-space", "size-space", 2, "FP git cat-file did not give blob", rel)
+    faked("FPG", "attr-parse", "attr-parse", 2, "FP git check-attr printed output that does not parse", d)
+    # attr-unasked proves the unasked branch by its text; without it the run still ends as exit 2, through the
+    # no-answer branch. attr-missing proves the no-answer branch by its text; without it a KeyError escapes.
+    faked("FPG", "attr-unasked", "attr-unasked", 2, "which was not asked", d)
+    faked("FPG", "attr-missing", "attr-missing", 2, "FP git check-attr gave no answer for every attribute of", d)
+    faked("FPV", "attr-option", "attr-option", 2, "FP git check-attr failed (exit 129): error: unknown option "
+          "`cached'", d)
+    # The bound holds for every call of the run, so it leaves the earlier ones time on a loaded host and is still a
+    # twentieth of the 120 seconds the fixture git sleeps.
+    faked("FP-53", "slow", "slow", 2, "FP git diff-index ran past its 6 s bound (FP_GIT_TIMEOUT) and was stopped", d,
+          timeout=6)
+
+    # FPC: a catalogue with no plugins array, with no aiqt entry, and with the aiqt entry twice.
+    r = fx("c-more")
+    tag(r)
+    commit = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+
+    def entry(name):
+        return {"name": name, "source": {"source": "git-subdir", "url": CATALOGUE_REPO_URL, "path": "plugin/" + name,
+                                         "sha": commit}}
+    for label, body, want in (("noarray", {"name": "plugins", "plugins": {}}, "FPC the catalogue has no plugins array"),
+                              ("noaiqt", {"name": "plugins", "plugins": [entry("aiqt-hooks")]},
+                               "FPC the catalogue has no aiqt entry"),
+                              ("twice", {"name": "plugins", "plugins": [entry("aiqt"), entry("aiqt")]},
+                               "FPC the catalogue lists aiqt more than once")):
+        p = tmp / "fp-c-{}.json".format(label)
+        p.write_text(json.dumps(body), encoding="utf-8")
+        row("FPC", catalogue_check, (r, str(p)), 1, want)
+
+    # FPR: FP and --catalogue, through a fixture git that records every call, make no diff-files and no
+    # hash-object call (they read no file of the working tree through git).
+    prog, log = tmp / "fp-git-record", tmp / "fp-git-record.log"
+    prog.write_text("#!{} -I\nMODE, LOG, REAL, BIG = 'record', {!r}, {!r}, 0\n{}".format(
+        sys.executable, str(log), real_git, fake_body), encoding="utf-8")
+    os.chmod(prog, 0o700)
+    globals()["FP_GIT"] = str(prog)
+    try:
+        got = [_run_mode(folder_parity_check, r)[0], _run_mode(catalogue_check, r, str(p))[0]]
+    finally:
+        globals()["FP_GIT"] = saved
+    subs = []
+    for c in (log.read_text(encoding="utf-8").splitlines() if log.exists() else []):
+        args = json.loads(c)[2]
+        at = args.index("-C") + 2 if "-C" in args else len(args)
+        subs.append(args[at] if at < len(args) else "")
+    expect("FPR", got == [0, 1] and "ls-files" in subs and "check-attr" in subs
+           and not {"diff-files", "hash-object"} & set(subs),
+           "FP and --catalogue must call no diff-files and no hash-object (exits {}, calls {})".format(got, subs))
+
+    # FP-79 to FP-81: --catalogue judges, at C, each plugin root it judges by FP's own rules: plugin/aiqt or
+    # plugin/ committed as a symbolic link leaves no file under plugin/aiqt/, and a link inside the plugin folder is
+    # an entry at mode 120000, each exit 1 with the tag at HEAD.
+    link_oid = None
+    for label, gone, link, want in (
+            ("79", "plugin/aiqt", "plugin/aiqt", "FP plugin aiqt: the git index holds no file under plugin/aiqt/"),
+            ("80", "plugin", "plugin", "FP plugin aiqt: the git index holds no file under plugin/aiqt/"),
+            ("81", "plugin/aiqt/skills", "plugin/aiqt/skills",
+             "FP plugin/aiqt/skills is tracked at mode 120000, not 100644 (a symbolic link)")):
+        r = fx(label)
+        link_oid = _fp_fx_git(r, "hash-object", "-w", "--stdin", stdin=b"elsewhere").decode("ascii").strip()
+        names = _fp_names(_fp_fx_git(r, "ls-files", "-z", "--", gone + "/"))
+        _fp_fx_git(r, "update-index", "--force-remove", "-z", "--stdin", stdin=b"".join(
+            n.encode("utf-8") + b"\0" for n in names))
+        _fp_fx_git(r, "update-index", "--add", "--cacheinfo", "120000,{},{}".format(link_oid, link))
+        _fp_fx_git(r, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "link")
+        tag(r)
+        c = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+        row("FP-" + label, catalogue_check, (r, catalogue("l" + label, c)), 1,
+            "\n  FPC at the release commit: " + want + "\n")
+
+    # FP-82: the path of --catalogue's FILE prints escaped as names are, so a newline in it cannot start a line.
+    nl = str(tmp / "fp-c-nl\nPASS: x.json")
+    want = "error: --catalogue {} cannot be read: {}; fail-closed\n".format(
+        _fp_show(nl), _fp_show("[Errno 2] No such file or directory: " + repr(nl)))
+    rc, text = _run_mode(catalogue_check, r, nl)
+    expect("FP-82", rc == 2 and text == want, "must be exit 2 printing exactly {!r} (exit {}: {!r})".format(
+        want, rc, text))
+    # The same of a FILE that is there and is not JSON, whose message ends in the parser's own words.
+    nl = str(tmp / "fp-c-nl-bad\nPASS: x.json")
+    Path(nl).write_text("{not json", encoding="utf-8")
+    want = "error: --catalogue {} is not JSON: ".format(_fp_show(nl))
+    rc, text = _run_mode(catalogue_check, r, nl)
+    expect("FP-82", rc == 2 and text.startswith(want) and text.count("\n") == 1,
+           "must be exit 2 printing one line that begins {!r} (exit {}: {!r})".format(want, rc, text))
+
+    # FP-112 and FP-113: a file renamed in the index, with diff.renames = copies in the repository config, is named by
+    # both its paths: at the commit the release tag names in the exit 2 of the whole index against HEAD, and at a
+    # development VERSION in the note on the paths FP compares.
+    # FP-114 and FP-115: each of those two comparisons, seen through the fixture git that records every call, passes
+    # --no-renames in both of its git calls. git's own default gives the same answer today, so these two rows hold the
+    # option and not a behaviour.
+    old, new = "plugin/aiqt/skills/aiqt/SKILL.md", "plugin/aiqt/skills/aiqt/MOVED.md"
+    for label, pin, listing, tagged, want_rc, want in (
+            ("FP-112", "FP-114", "--name-only", True, 2, "FP at the commit the release tag refs/tags/v1.1.1 names: the "
+             "git index differs from HEAD at 2 path(s) ('{}', '{}')".format(new, old)),
+            ("FP-113", "FP-115", "--name-status", False, 0, "): '{}', '{}'\n(note) FP judges the git index and HEAD "
+             "only".format(new, old))):
+        r = fx(label[3:], tree_version="1.1.1\n" if tagged else "1.1.1-dev\n", archives=tagged)
+        if tagged:
+            tag(r)
+        os.rename(r / old, r / new)
+        _fp_fx_git(r, "add", "-A")
+        _fp_fx_git(r, "config", "diff.renames", "copies")
+        shown = _fp_fx_git(r, "diff-index", "--cached", "--name-status", "-z", "-M", "HEAD")
+        expect(label, shown == "R100\0{}\0{}\0".format(old, new).encode("ascii"),
+               "the fixture must hold one staged rename and nothing else ({!r})".format(shown))
+        row(label, folder_parity_check, (r,), want_rc, want)
+        log.unlink(missing_ok=True)
+        globals()["FP_GIT"] = str(prog)
+        try:
+            _run_mode(folder_parity_check, r)
+        finally:
+            globals()["FP_GIT"] = saved
+        calls = [json.loads(c)[2] for c in (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])]
+        calls = [c for c in calls if "diff-index" in c and listing in c]
+        expect(pin, ["--ita-invisible-in-index" in c for c in calls] == [False, True]
+               and all("--no-renames" in c for c in calls),
+               "both git diff-index {} calls must pass --no-renames (calls {})".format(listing, calls))
+
+    # FP-116 to FP-118: --catalogue through the command line (sys.argv and main): a right FILE is exit 0 with the PASS
+    # line, a wrong one is exit 1 with its finding, and a FILE that begins with a hyphen, an empty one and a missing one
+    # are each exit 2 with the usage line. None of them writes: every name, mode and byte under the fixture, its git
+    # index among them, is the same after the run.
+    def command_line(argv, base):
+        saved_argv = sys.argv
+        sys.argv = ["build_plugin_release.py"] + argv
+        try:
+            return main(base)
+        finally:
+            sys.argv = saved_argv
+
+    def on_disk(base):
+        """{path: (mode, bytes, or the target of a link, or None for a folder)} of base and all under it."""
+        out = {}
+        for p in [base] + sorted(base.rglob("*")):
+            mode = os.lstat(p).st_mode
+            out[str(p)] = (mode, os.readlink(p) if stat.S_ISLNK(mode) else p.read_bytes() if stat.S_ISREG(mode) else None)
+        return out
+    r = fx("116")
+    tag(r)
+    c = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    usage = "usage: build_plugin_release.py [--check | --self-test | --out DIR | --catalogue FILE]; fail-closed\n"
+    for label, argv, want_rc, want in (
+            ("FP-116", [catalogue("116", c)], 0,
+             "PASS: the catalogue pins aiqt of release 1.1.1 at {}; no other entry is judged\n".format(c)),
+            ("FP-117", [catalogue("117", "0" * 40)], 1, "FAIL: 1 catalogue finding(s)\n  FPC entry aiqt source is"),
+            ("FP-118", ["-fp-c-116.json"], 2, usage), ("FP-118", [""], 2, usage), ("FP-118", [], 2, usage)):
+        before = on_disk(r)
+        row(label, command_line, (["--catalogue"] + argv, r), want_rc, want)
+        after = on_disk(r)
+        expect(label, ".git/index" in {os.path.relpath(p, r) for p in before} and after == before,
+               "--catalogue {} must write nothing (changed: {})".format(argv, sorted(
+                   os.path.relpath(p, r) for p in set(before) | set(after) if before.get(p) != after.get(p))))
+
+    # FP-119: --check through the command line runs the folder parity leg. In each of the two states run_check alone is
+    # exit 0, and --check is exit 1 by FP's own finding: a 100755 entry at a development VERSION, and at 1.1.1 one wrong
+    # byte in the staged archive with a right working copy.
+    r = fx("119-mode", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "update-index", "--chmod=+x", "plugin/aiqt/LICENSE")
+    row("FP-119", run_check, (r,), 0, "PASS: plugin release files hold")
+    row("FP-119", command_line, (["--check"], r), 1, "FP plugin/aiqt/LICENSE is tracked at mode 100755, not 100644 (an "
+        "executable file)")
+    own, allow = _fx_lists([archive_rel(n, _FX_V).split("/")[-1] for n in ("aiqt", "aiqt-hooks")])
+    r = fx("119-byte", extra={".aiqt/core/ownership.toml": own, "tools/check_portability.py": allow})
+    good = (r / a_arc).read_bytes()
+    _fp_rezip(r / a_arc, lambda n, i, d: ((i, d[:-1] + b"X") if n == "LICENSE" else (i, d)) if n is not None else [])
+    (r / a_arc).write_bytes(good)
+    row("FP-119", run_check, (r,), 0, "PASS: plugin release files hold (release 1.1.1)")
+    row("FP-119", command_line, (["--check"], r), 1, "FP {} member LICENSE bytes differ from its file in the git "
+        "index".format(a_arc))
+    # FP-120: a parity leg that cannot judge (exit 2, no .gitattributes in the index) beside a run_check at exit 0 is
+    # exit 2 of the whole, through check_main and through the command line.
+    r = fx("120", tree_version="1.1.1-dev\n", archives=False)
+    _fp_fx_git(r, "rm", "-q", "--cached", "--", ".gitattributes")
+    row("FP-120", run_check, (r,), 0, "PASS: plugin release files hold")
+    for fn, args in ((check_main, (r,)), (command_line, (["--check"], r))):
+        row("FP-120", fn, args, 2, "error: folder parity: FP .gitattributes is not staged in the git index")
+
+    # FP-121: an entry --catalogue judges holds only the keys of _FP_ENTRY_KEYS and, when it has a version, the release
+    # version, and the catalogue has no pluginRoot key under metadata: each is the one finding of its run. An entry
+    # with every accepted key passes, beside an entry of another plugin whose keys are not judged.
+    r = fx("121")
+    tag(r)
+    at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    every = {"description": "d", "version": _FX_V, "author": {"name": "a"}, "homepage": "https://example.invalid/",
+             "repository": "https://example.invalid/r", "license": "Apache-2.0", "keywords": ["k"], "category": "c",
+             "tags": ["t"]}
+    for label, keys, metadata, want_rc, want in (
+            ("version", {"version": "1.1.2"}, {}, 1, "FAIL: 1 catalogue finding(s)\n  FPC entry aiqt has version "
+             "'1.1.2', not the release version 1.1.1\n"),
+            ("hooks", {"hooks": {}}, {}, 1, "FAIL: 1 catalogue finding(s)\n  FPC entry aiqt has the key hooks, which "
+             "is not one of name, source, description, version, author, homepage, repository, license, keywords, "
+             "category, tags\n"),
+            ("root", {}, {"pluginRoot": "./plugin"}, 1, "FAIL: 1 catalogue finding(s)\n  FPC the catalogue has the key "
+             "pluginRoot under metadata\n"),
+            ("every", every, {"description": "d"}, 0, "PASS: the catalogue pins aiqt of release 1.1.1")):
+        p = Path(catalogue("121-" + label, at_head, extra=[{"name": "other", "hooks": {}, "version": "9.9.9"}]))
+        body = json.loads(p.read_text(encoding="utf-8"))
+        body["plugins"][0].update(keys)
+        body["metadata"] = metadata
+        p.write_text(json.dumps(body), encoding="utf-8")
+        row("FP-121", catalogue_check, (r, str(p)), want_rc, want)
+    # The key and version rules hold for the hooks plugin's entry beside a right skill entry too, and a null version is
+    # a version that is not the release's.
+    for label, name, keys, want in (
+            ("hooks-key", "aiqt-hooks", {"hooks": {}}, "the key hooks, which is not one of name, source, description,"),
+            ("hooks-version", "aiqt-hooks", {"version": "1.1.2"}, "version '1.1.2', not the release version 1.1.1\n"),
+            ("null-version", "aiqt", {"version": None}, "version None, not the release version 1.1.1\n")):
+        entries = [{"name": n, "source": {"source": "git-subdir", "url": CATALOGUE_REPO_URL, "path": "plugin/" + n,
+                                          "sha": at_head}} for n in ("aiqt", "aiqt-hooks")]
+        next(e for e in entries if e["name"] == name).update(keys)
+        p = tmp / "fp-c-121-{}.json".format(label)
+        p.write_text(json.dumps({"name": "plugins", "plugins": entries}), encoding="utf-8")
+        row("FP-121", catalogue_check, (r, str(p)), 1, "FAIL: 1 catalogue finding(s)\n  FPC entry {} has {}".format(
+            name, want))
+
+    # FP-122: a path git prints keeps its own bytes. A non-empty info/attributes in a git directory outside the folder
+    # is exit 2 by its own text, under a plain name and under one that holds the byte FF (it sets the eol the committed
+    # file leaves out, so a run that misses it passes); and a repository root whose name ends in a newline or holds that
+    # byte is still the work tree's top level.
+    for label, name in (("122-git-plain", b"fp-122-git"), ("122-git-ff", b"fp-122-git-\xff"),
+                        ("122-top-newline", b"fp-122-top\n"), ("122-top-ff", b"fp-122-top-\xff")):
+        r = fx(label, attributes="* text\n" if "git" in label else "* text eol=lf\n")
+        moved = Path(os.fsdecode(os.path.join(os.fsencode(tmp), name)))
+        try:
+            os.rename(r / ".git" if "git" in label else r, moved)
+        except OSError as exc:
+            _SELF_TEST_NOT_RUN.append("fp-{} (this file system refuses the name {!r}: {})".format(
+                label, name, exc.strerror))
+            continue
+        if "git" in label:
+            (moved / "info").mkdir()
+            (moved / "info/attributes").write_text("* eol=lf\n", encoding="utf-8")
+            (r / ".git").write_bytes(b"gitdir: " + os.fsencode(moved) + b"\n")
+            row("FP-122", folder_parity_check, (r,), 2, "FP {}/info/attributes is present and not an empty file".format(
+                _fp_show(moved)))
+        else:
+            row("FP-122", folder_parity_check, (moved,), 0, "each archive equals its folder in the index")
+
+    # FP-123: a release tag that is present as a loose ref and cannot be read is exit 2 in both modes, with words that
+    # say so and never that it does not exist. git for-each-ref leaves each of these out and still exits 0.
+    # FP-124: the forms a packed ref takes. A tag object with its peeled line passes; the null id and a missing object
+    # name no commit; and a line git cannot parse ends the first git call that reads the refs.
+    missing_tag = "the release tag refs/tags/v1.1.1 "
+    unread_tag = missing_tag + "is present and cannot be read"
+    no_commit = (missing_tag + "names no commit", missing_tag + "does not resolve to a commit")
+    bad_line = ("FP git rev-parse failed (exit 128): fatal: unexpected line in .git/packed-refs",
+                "FP git rev-parse failed (exit 128): fatal: unterminated line in .git/packed-refs")
+    for number, label, text, want_rc, want in (
+            ("FP-123", "empty", "", 2, unread_tag),
+            ("FP-123", "garbage", "garbage\n", 2, unread_tag),
+            ("FP-123", "symref", "ref: refs/tags/none\n", 2, unread_tag),
+            ("FP-123", "null", "0" * 40 + "\n", 2, unread_tag),
+            ("FP-124", "good", "{tag} refs/tags/v1.1.1\n^{head}\n", 0, ("each archive equals its folder in the index",
+                                                                       "PASS: the catalogue pins aiqt of release")),
+            ("FP-124", "null", "0" * 40 + " refs/tags/v1.1.1\n", 2, no_commit),
+            ("FP-124", "missing", "1" * 40 + " refs/tags/v1.1.1\n", 2, no_commit),
+            ("FP-124", "garbage", "garbage refs/tags/v1.1.1\n", 2, bad_line),
+            ("FP-124", "short", "11111111 refs/tags/v1.1.1\n", 2, bad_line),
+            ("FP-124", "unended", "{head} refs/tags/v1.1.1", 2, bad_line)):
+        r = fx("{}-{}".format(number[3:], label))
+        at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+        tag(r)
+        tag_oid = _fp_fx_git(r, "rev-parse", "refs/tags/v" + _FX_V).decode("ascii").strip()
+        ref = r / ".git/refs/tags" / ("v" + _FX_V)
+        ref.unlink()
+        if number == "FP-123":
+            ref.write_text(text, encoding="ascii")
+        else:
+            (r / ".git/packed-refs").write_text("# pack-refs with: peeled fully-peeled sorted \n" + text.format(
+                tag=tag_oid, head=at_head), encoding="ascii")
+        for fn, args in ((folder_parity_check, (r,)), (catalogue_check, (r, catalogue(number[3:] + label, at_head)))):
+            row(number, fn, args, want_rc, want)
+            expect(number, "does not exist" not in _run_mode(fn, *args)[1],
+                   "a tag that is present ({}) must never be said not to exist".format(label))
+
+    # FP-125: the caller's GIT_ variables do not reach git: with GIT_DIR naming no repository the run is the same.
+    r = fx("125", tree_version="1.1.1-dev\n", archives=False)
+    saved_git_dir = os.environ.get("GIT_DIR")
+    os.environ["GIT_DIR"] = str(tmp / "fp-125-no-such-git-dir")
+    try:
+        row("FP-125", folder_parity_check, (r,), 0, "development state: folders in the index only")
+    finally:
+        if saved_git_dir is None:
+            del os.environ["GIT_DIR"]
+        else:
+            os.environ["GIT_DIR"] = saved_git_dir
+    # FP-126: the repository's own graft file is not opened: here it is a FIFO with no writer, at which a git that opens
+    # it waits until its bound (lowered for this row).
+    r = fx("126", tree_version="1.1.1-dev\n", archives=False)
+    (r / ".git/info").mkdir()
+    os.mkfifo(r / ".git/info/grafts")
+    saved_timeout = globals()["FP_GIT_TIMEOUT"]
+    globals()["FP_GIT_TIMEOUT"] = 10
+    try:
+        row("FP-126", folder_parity_check, (r,), 0, "development state: folders in the index only")
+    finally:
+        globals()["FP_GIT_TIMEOUT"] = saved_timeout
+    # FP-127: a release tag that names another commit than HEAD changes nothing: a staged change passes, as untagged.
+    r = fx("127")
+    tag(r)
+    (r / "README.md").write_text("later\n", encoding="utf-8")
+    _fp_fx_commit(r)
+    (r / "README.md").write_text("staged\n", encoding="utf-8")
+    _fp_fx_stage(r, "README.md")
+    row("FP-127", folder_parity_check, (r,), 0, "each archive equals its folder in the index")
+    # FP-128: a .gitattributes in a folder above a plugin root is among the paths FP compares with HEAD.
+    r = staged_attributes("128", "plugin/.gitattributes", "aiqt/LICENSE text\n", tree_version="1.1.1-dev\n",
+                          archives=False)
+    row("FP-128", folder_parity_check, (r,), 0, "): 'plugin/.gitattributes'\n")
+    # FP-129: of eleven staged paths a note names ten and counts the rest.
+    r = fx("129", tree_version="1.1.1-dev\n", archives=False)
+    for i in range(11):
+        (r / "plugin/aiqt/skills/aiqt/n{:02}.md".format(i)).write_text("x\n", encoding="utf-8")
+    _fp_fx_git(r, "add", "-A")
+    row("FP-129", folder_parity_check, (r,), 0, "'plugin/aiqt/skills/aiqt/n09.md' and 1 more\n")
+    # FP-130: each judged entry must have the exact source: another source kind, and a wrong sha of the hooks plugin
+    # beside a right skill entry, are each the one finding of their run.
+    r = fx("130")
+    tag(r)
+    at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    for label, name, key, value in (("kind", "aiqt", "source", "github"), ("hooks", "aiqt-hooks", "sha", "0" * 40)):
+        entries = [{"name": n, "source": {"source": "git-subdir", "url": CATALOGUE_REPO_URL, "path": "plugin/" + n,
+                                          "sha": at_head}} for n in ("aiqt", "aiqt-hooks")]
+        next(e for e in entries if e["name"] == name)["source"][key] = value
+        p = tmp / "fp-c-130-{}.json".format(label)
+        p.write_text(json.dumps({"name": "plugins", "plugins": entries}), encoding="utf-8")
+        row("FP-130", catalogue_check, (r, str(p)), 1, "FAIL: 1 catalogue finding(s)\n  FPC entry {} source is {{".format(
+            name))
+    # FP-131: an empty info/attributes changes no answer of check-attr and is accepted.
+    r = fx("131", tree_version="1.1.1-dev\n", archives=False)
+    (r / ".git/info").mkdir()
+    (r / ".git/info/attributes").write_bytes(b"")
+    row("FP-131", folder_parity_check, (r,), 0, "development state: folders in the index only")
+    # FP-132: a .gitattributes above a plugin root that the index holds as a symbolic link is a finding.
+    r = fx("132", tree_version="1.1.1-dev\n", archives=False)
+    os.symlink("elsewhere", r / "plugin/.gitattributes")
+    _fp_fx_stage(r, "plugin/.gitattributes")
+    row("FP-132", folder_parity_check, (r,), 1, "FAIL: 1 folder parity finding(s)\n  FP plugin/.gitattributes is a "
+        "symbolic link\n")
+    # FP-133: a bare VERSION below PACKAGING_FIRST_VERSION is judged as a development VERSION is, though a tag of that
+    # version names HEAD: FP compares no archive, and --catalogue does not run.
+    r = fx("133", tree_version="1.0.5\n", archives=False)
+    _fp_fx_git(r, "update-ref", "refs/tags/v1.0.5", "HEAD")
+    at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    row("FP-133", folder_parity_check, (r,), 0, "development state: folders in the index only; no archive compared")
+    row("FP-133", catalogue_check, (r, catalogue("133", at_head)), 2,
+        "error: --catalogue runs at a bare X.Y.Z VERSION at or above 1.1.1 only")
+    # FP-134: a FILE that repeats a key is exit 2, also where the last value, which json.loads keeps, is the right one.
+    r = fx("134")
+    tag(r)
+    at_head = _fp_fx_git(r, "rev-parse", "HEAD").decode("ascii").strip()
+    p = Path(catalogue("134", at_head))
+    p.write_text(p.read_text(encoding="utf-8").replace('"sha": ', '"sha": "0", "sha": '), encoding="utf-8")
+    row("FP-134", catalogue_check, (r, str(p)), 2, "fp-c-134.json is not JSON: JSON object repeats the key 'sha'")
 
 
 def _self_test_d(tmp, expect):
@@ -5507,6 +7963,8 @@ def _parse_args(argv):
         return ("self-test", None)
     if len(argv) == 2 and argv[0] == "--out" and argv[1] and not argv[1].startswith("-"):
         return ("out", Path(argv[1]))
+    if len(argv) == 2 and argv[0] == "--catalogue" and argv[1] and not argv[1].startswith("-"):
+        return ("catalogue", argv[1])
     return None
 
 
@@ -5514,14 +7972,17 @@ def main(_root=None):
     """The command line. _root is a self-test seam (B12) standing for repo_root()."""
     parsed = _parse_args(sys.argv[1:])
     if parsed is None:
-        print("usage: build_plugin_release.py [--check | --self-test | --out DIR]; fail-closed", file=sys.stderr)
+        print("usage: build_plugin_release.py [--check | --self-test | --out DIR | --catalogue FILE]; fail-closed",
+              file=sys.stderr)
         return 2
     mode, out = parsed
     if mode == "self-test":
         return self_test_main()
     root = repo_root() if _root is None else _root
     if mode == "check":
-        return run_check(root)
+        return check_main(root)
+    if mode == "catalogue":
+        return catalogue_check(root, out)
     if mode == "out":
         return run_out(root, out)
     return run_write(root)

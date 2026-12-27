@@ -319,12 +319,22 @@
 #                        onto main 80926c42: measured PACK 143027 on the refreshed tree, 408 units over the
 #                        ratchet 142619; rule files 126404; managed block 360 and file headers 16263. The
 #                        ratchet is set to the measured PACK.
+#                        Raised 143027 -> 144027 on 2026-12-26 under the maintainer's authorization of
+#                        2026-11-08 for raises up to 148000, when resource-bounds gained its paragraph on
+#                        a cap on rounds, retries, attempts, or launches, in total or per period, that
+#                        covers starts no check outside the assistant's control holds to the cap: how the
+#                        assistant records and counts the starts, what it does at and above the cap, and
+#                        what it does with a unit that started past the cap (secres.11 to secres.22 added;
+#                        secres.1 to secres.10 keep their text): measured PACK 143027 at the base 01c8e712
+#                        -> 144027 with this change (+1000 units); rule files 126404 -> 127404; managed
+#                        block 360 and file headers 16263 unchanged. The ratchet rises by the measured
+#                        delta, 143027 + 1000 = 144027, which leaves 3973 units of that authorization.
 #   ceiling              a reported PACK figure; not enforced, and PACK currently exceeds it. Its value
 #                        predates header counting, which added 16136 units to PACK at the 112222 ->
 #                        128358 ratchet raise; it was not raised with it.
 #   claude-code-version  the Claude Code build whose loading behaviour the gate models.
 #   binary-sha256        the SHA-256 of that build's binary.
-ratchet = 143027
+ratchet = 144027
 ceiling = 90000
 claude-code-version = "2.1.287"
 binary-sha256 = "3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0"

@@ -2291,11 +2291,12 @@ _CLOSE_SWEEP_DISPOSITIONS = (
      "own case, and the later case.close() in the command-line row's finally cleans up the fresh _Case() bound "
      "to case just before that try, never row 2's"),
     ("tools/pin.py", "do_recover", "TRY", "fd", "root_fd", 4,
-     _CS_P1.format("each fd, root_fd = root_fd, None runs before os.close(fd), so the handler's `if root_fd is "
-                   "not None` guard never reaches the closed number")),
+     _CS_P1.format("each fd, root_fd = root_fd, None runs before os.close(fd), so the two later closes of "
+                   "root_fd, each behind `if root_fd is not None`, never reach the closed number")),
     ("tools/pin.py", "do_recover", "AFTER", "fd", "root_fd", 4,
-     _CS_P1.format("each fd, root_fd = root_fd, None; os.close(fd) is followed by a return in its block, so the "
-                   "close of root_fd after the try never runs after it")),
+     _CS_P1.format("each block, from its fd, root_fd = root_fd, None; os.close(fd) on, ends in a return, so the close "
+                   "of root_fd after the try never runs after it, or, when it raises, `if root_fd is not None` stops "
+                   "it")),
     ("opf/tools/_opf_adopt_apply.py", "_self_test_checks", "AFTER", "jr_fd", "jr_fd", 3,
      _CS_FRESH.format("self-test legs", "leg's journal-root open, or its jr_fd = None ahead of one")),
     ("opf/tools/_opf_adopt_apply.py", "_self_test_checks", "AFTER", "root_fd", "root_fd", 10,
@@ -2771,7 +2772,7 @@ runpy.run_path(path, run_name="__main__")
 # up to 430 s, and every other entry gets the 30 s floor (4 * 4.02 = 16.08 s at most). The factor allows a run
 # four times slower than its slower measured run, about a host four times as loaded.
 # The bounds must also fit inside the whole run: tools/selftest_git_fixture_env.py kills
-# `check_release_cut.py --self-test --red-on-revert` at 2700 s (its CONFIG_MEMBER_BOUNDS entry), and a run
+# `check_release_cut.py --self-test --red-on-revert` at 3600 s (its CONFIG_MEMBER_BOUNDS entry), and a run
 # killed there never reaches the named failure below. A killed entry spends its bound, then at most
 # _CENSUS_KILL_WAIT s draining its pipes and at most _CENSUS_KILL_WAIT s polling its group empty, so an entry's
 # bound and post-kill waits come to at most its bound plus 2 * _CENSUS_KILL_WAIT s. _census_table_failures
@@ -2791,50 +2792,48 @@ runpy.run_path(path, run_name="__main__")
 # are each refused before launch), so they add no term to the sums below.
 # The census rows spend their own drains and waits on top of the table, each _census_run they make bounded at
 # 2 * TIMEOUT = 60 s plus the two post-kill waits (70 s at worst): with every one of those bounds spent in
-# full, the bound rows cost at worst 70 + 20 + 5 = 95 s (their 60 s and 10 s entries plus the grandchild
-# check), the interrupt and unreaped rows 75 s each, the exit-code row 70 s, the reaped-exit row 75 s, the
+# full, the bound rows cost at worst 70 + 20 = 90 s (their 60 s and 10 s entries; the grandchild check never
+# waits), the interrupt and unreaped rows 75 s each, the exit-code row 70 s, the reaped-exit row 75 s, the
 # drain-reaped row 130 s (its wrapper waits up to 60 s for the leader's exit before the drain runs), the
 # construction row 135 s (drain, exit-or-record wait, grandchild check), the sigchld row and the two kernel
 # sigchld rows about 0 s (nothing is launched), the two exit-outlived rows 25 s each (their 10 s bound,
 # both post-kill waits and the grandchild check), the two exit-at-bound rows and the three full-pipe
 # exit-at-bound rows 40 s each (their TIMEOUT s pause, which spans their 3 s bound, and both post-kill
-# waits) and the record publication row 40 s (its TIMEOUT s bound and both post-kill waits): about 945 s
+# waits) and the record publication row 40 s (its TIMEOUT s bound and both post-kill waits): about 940 s
 # together. The revert flips, run only under --red-on-revert, cost at worst 60 s (interrupt), 70 s (exit
-# code), 75 s (reaped exit), 130 s (drain reaped), 135 s (construction), 70 s (sigchld), 60 s and 70 s (the
+# code), 75 s (reaped exit), 130 s (drain reaped), 135 s (construction), 70 s (sigchld), 70 s each (the
 # two kernel sigchld flips, which launch), 25 s each (the two exit-outlived flips), 40 s each (the two
-# exit-at-bound flips and the full-pipe flip) and 40 s (the record publication flip): about 880 s together.
+# exit-at-bound flips and the full-pipe flip) and 40 s (the record publication flip): about 890 s together.
 # Like the table's 680 s, these sums count bounds and post-kill waits only: each launch's fork and exec and each
 # wait's poll overshoot are not in them and are not bounded by them.
 # Outside the census, the fixture cases and the mutation replays run their children through observe, each
-# call under subprocess.run's TIMEOUT = 30 s bound: the 242 fixture cases of test_cases() make 243 observe
-# calls (one each, and push-protected's push-bare call), at most 243 * 30 = 7290 s, and the 29 mutation
-# replays, run only under --red-on-revert, make one observe call each, at most 29 * 30 = 870 s. A call that
-# reaches its bound raises and ends the run, so each call can spend at most just under its bound.
+# call under subprocess.run's TIMEOUT = 30 s bound: the 310 fixture cases of test_cases() make 311 observe
+# calls (one each, and push-protected's push-bare call), at most 311 * 30 = 9330 s, and the 76 mutation
+# replays (the mutations table of _self_test_isolated), run only under --red-on-revert, make one observe call
+# each, at most 76 * 30 = 2280 s. A call that reaches its bound raises and ends the run, so each call can
+# spend at most just under its bound. No check recounts these terms: recount them when a census row, a flip,
+# a fixture case or a replay is added.
 # Not summed here, each with no bound summed above: the fixture builds' git calls (each under its own
 # TIMEOUT s bound, several per case, so their bounds would add thousands of seconds), observe's own git
 # reads, the close checks, entry-restore and the close-sweep reverts (in process). They are taken as
-# MEASURED: a plain --self-test run took 283.5 s on 2026-11-08 at a 1-minute load of 25 to 33, before the
-# kernel sigchld, exit-outlived, exit-at-bound and record publication rows were added, the seven entries
-# about 113 s of it (their second measured runs above), so the rest (the fixture cases, close checks and
-# entry-restore, the observe calls' own time included, so counted twice here) about 171 s; and one
-# --self-test --red-on-revert run on 2026-11-09 from 12:06:49 to 12:12:56 UTC, on 80 CPUs at a 1-minute load
-# of 23.9 at its start and 29.6 at its end, took 367.0 s wall and passed, its replays (the close-sweep
-# reverts and the mutation replays) 12.1 s of it (from its entry-restore line to its last line).
-# The worst case over those terms: a --self-test run's bounded terms come to at most 680 (table) + 945 (census
-# rows) + 7290 (fixture observe calls) = 8915 s (BOUND, leaving out each launch's fork and exec and each wait's
-# poll overshoot, as above), and the parts not summed add about 171 s (MEASURED, with no bound), about 9086 s; a
-# --red-on-revert run's bounded terms come to at most 8915 + 880 (flips) + 870 (mutation replays) = 10665 s
-# (BOUND, with the same exclusions), and the parts not summed add about 171 + 12.1 = 183.1 s (MEASURED), about
-# 10848.1 s. Neither total is a ceiling on a run's wall time: its measured parts have no bound. Both exceed the
-# 1200 s default member bound, as do the census bounds alone (680 + 945 + 880 = 2505 s), so the member carries
-# its own 2700 s entry in tools/selftest_git_fixture_env.py. That entry is BELOW the worst case ON PURPOSE, a
-# deliberate shorter deadline under the kill-timeout rule: the 30 s observe bounds summed are a ceiling no run
-# approaches, and a bound near it would let a hung run hold the config lane for over three hours. It is sized
-# from measured runs with a stated margin: about 7.4 times the slowest (367.0 s, --red-on-revert, the entry's
-# own comment records the runs), and it covers every census bound above spent in full plus the rest as measured
-# (2505 + 183.1 = 2688.1 s), not any worst case of that rest, which has no bound. A run that reaches it is
-# killed at its bound and reported as that lane's deadline (cannot evaluate, attributed to the bound), never as
-# a failure of this self-test.
+# MEASURED, from the two runs of 2026-12-18 that the CONFIG_MEMBER_BOUNDS entry's own comment records: a run's
+# rest is its wall time less its census window, which starts at its last census-budget-cross-check line and
+# ends at its last census row line, or at its last census flip line under --red-on-revert. The plain run's
+# rest was 484.9 s and the --red-on-revert run's 458.1 s. Each rest also holds the census table and the
+# observe calls, so the sum below counts their time twice.
+# The worst case over those terms: a --red-on-revert run's bounded terms come to at most 680 (table) + 940
+# (census rows) + 890 (flips) + 9330 (fixture observe calls) + 2280 (mutation replays) = 14120 s (BOUND, with
+# the exclusions above), and the larger rest adds 484.9 s (MEASURED, with no bound), about 14604.9 s. That
+# rest is the plain run's, so it holds no time for the close-sweep reverts (READ FROM SOURCE:
+# _self_test_isolated makes them only under red_on_revert). The total is not a ceiling on a run's wall time:
+# its measured part has no bound.
+# The member's 3600 s entry in tools/selftest_git_fixture_env.py is BELOW that worst case ON PURPOSE, a
+# deliberate shorter deadline under the kill-timeout rule: a bound near the worst case would let a hung run
+# hold the config lane for over four hours. The entry is every census bound above spent in full (680 + 940
+# + 890 = 2510 s) plus twice the rest as measured, rounded up to a multiple of 300 s: 2510
+# + 2 * 458.1 = 3426.2 s with the --red-on-revert run's rest and 2510 + 2 * 484.9 = 3479.8 s with the plain
+# run's, so 3600 s with either. A run that reaches it is killed at its bound and reported as that lane's
+# deadline (cannot evaluate, attributed to the bound), never as a failure of this self-test.
 _CENSUS_BOUND_CAP = 600
 _CENSUS_TOTAL_CAP = 720
 # The most a killed entry waits after its group kill, once for its pipes and once more for its group to empty.
@@ -4667,9 +4666,10 @@ def _census_exit_at_bound_flip_red(parent, script, race):
 def _census_exit_at_bound_full_flip_red(parent, script):
     """The full-pipe row at 983041 bytes against a copy of _census_run whose last-pass reads are put back to
     at most 16 reads of 65536 bytes per pipe: the byte-capped loop's header replaced by `for _ in range(16):`,
-    this file's own text otherwise untouched. The 16 reads then stop one byte short of the end of file and
-    the copy adds the descendant note with no descendant, and the real _census_exit_at_bound_full_row, run
-    with this module's _census_run swapped for the copy (restored in a finally), must report that note.
+    this file's own text otherwise untouched. The 16 reads then take every byte (983041 = 15 * 65536 + 1)
+    but not the end of file, which only a 17th read would find, so the copy adds the descendant note with no
+    descendant, and the real _census_exit_at_bound_full_row, run with this module's _census_run swapped for
+    the copy (restored in a finally), must report that note.
     Returns (failures, outcome): ([], "ran") when the row turned red, a named failure when it did not, and
     the row's skip reason with no failures when the stand-in's pipe could not be raised."""
     this = sys.modules[__name__]
@@ -5035,9 +5035,9 @@ def _self_test_isolated(red_on_revert):
                 print("FAIL " + failure, file=sys.stderr)
             check("census-exit-at-bound-" + race, not race_failures)
             print("PASS census-exit-at-bound-" + race)
-        # A pipe an exited leader left holding more than 16 reads' worth (983041 bytes, no descendant) is
-        # read to its end of file; at the cap set to 983040 bytes, 983040 bytes are read to the end and
-        # 983041 bytes are taken as held.
+        # A pipe an exited leader left holding 983041 bytes (15 * 65536 + 1: 16 reads take them and a 17th
+        # finds the end of file; no descendant) is read to its end of file; at the cap set to 983040 bytes,
+        # 983040 bytes are read to the end and 983041 bytes are taken as held.
         for name, size, cap in (("full", 983041, None), ("cap-at", 983040, 983040),
                                 ("cap-over", 983041, 983040)):
             full_failures, full_outcome = _census_exit_at_bound_full_row(

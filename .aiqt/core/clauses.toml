@@ -3095,7 +3095,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 26
 end-line = 27
 canonical-text = "Tool-call depth and recursion, token and cost budgets, and request rate are bounded, and the assistant\nfails safe when a bound is reached rather than continuing unchecked."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3105,7 +3105,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 26
 end-line = 27
 canonical-text = "Tool-call depth and recursion, token and cost budgets, and request rate are bounded, and the assistant\nfails safe when a bound is reached rather than continuing unchecked."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3115,7 +3115,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 26
 end-line = 27
 canonical-text = "Tool-call depth and recursion, token and cost budgets, and request rate are bounded, and the assistant\nfails safe when a bound is reached rather than continuing unchecked."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3125,7 +3125,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 26
 end-line = 27
 canonical-text = "Tool-call depth and recursion, token and cost budgets, and request rate are bounded, and the assistant\nfails safe when a bound is reached rather than continuing unchecked."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3135,7 +3135,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 26
 end-line = 27
 canonical-text = "Tool-call depth and recursion, token and cost budgets, and request rate are bounded, and the assistant\nfails safe when a bound is reached rather than continuing unchecked."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3145,7 +3145,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 26
 end-line = 27
 canonical-text = "Tool-call depth and recursion, token and cost budgets, and request rate are bounded, and the assistant\nfails safe when a bound is reached rather than continuing unchecked."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3155,7 +3155,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 27
 end-line = 29
 canonical-text = "Loops that call tools or spawn work\ncarry a limit and a timeout, so a manipulated or runaway agent cannot exhaust resources, run up cost, or\ncascade a failure across a system."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3165,7 +3165,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 27
 end-line = 29
 canonical-text = "Loops that call tools or spawn work\ncarry a limit and a timeout, so a manipulated or runaway agent cannot exhaust resources, run up cost, or\ncascade a failure across a system."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3175,7 +3175,7 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 29
 end-line = 31
 canonical-text = "Repeated failure of a downstream dependency suppresses further calls\nto it, a circuit breaker or an equivalent backoff that stops while failure persists and probes before\nfull traffic resumes, so a degraded component is relieved rather than amplified into a wider outage."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]
@@ -3185,7 +3185,127 @@ source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
 start-line = 29
 end-line = 31
 canonical-text = "Repeated failure of a downstream dependency suppresses further calls\nto it, a circuit breaker or an equivalent backoff that stops while failure persists and probes before\nfull traffic resumes, so a degraded component is relieved rather than amplified into a wider outage."
-source-digest = "0b2b4c237f74eed5d4bd1cc41a74cfc19484d17bfb718be515b4b6a1e69fa7e3"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.11"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 33
+end-line = 35
+canonical-text = "Where a cap on rounds, retries, attempts, or launches, in total or per period, covers unmetered starts,\nwhich no check outside the assistant's control holds to it, the assistant, alone or with others, enters\nevery start under that cap in one durable record no later than it is made, and a missed one once found."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.12"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 33
+end-line = 35
+canonical-text = "Where a cap on rounds, retries, attempts, or launches, in total or per period, covers unmetered starts,\nwhich no check outside the assistant's control holds to it, the assistant, alone or with others, enters\nevery start under that cap in one durable record no later than it is made, and a missed one once found."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.13"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 36
+end-line = 36
+canonical-text = "Before each start it reads the count from that record, never from memory"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.14"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 36
+end-line = 37
+canonical-text = "a recorded start counts\nunless confirmed as never made and unable to start later."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.15"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 37
+end-line = 38
+canonical-text = "With several actors, reading the count and\nentering the start are one step."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.16"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 38
+end-line = 38
+canonical-text = "The unit that reaches the cap runs on"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.17"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 38
+end-line = 39
+canonical-text = "no start is made while the\ncount is at or above it, even one a check admits."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.18"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 39
+end-line = 40
+canonical-text = "The assistant tells whoever set the cap, or the\noperator for its own, of any count above it."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.19"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 40
+end-line = 41
+canonical-text = "A unit the record's order confirms as started past the cap\nis stopped where that is safe"
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.20"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 41
+end-line = 42
+canonical-text = "the assistant tells them of it and what it did, and leaves its output\nunused until they allow it."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.21"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 41
+end-line = 42
+canonical-text = "the assistant tells them of it and what it did, and leaves its output\nunused until they allow it."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
+layer = "core"
+
+[[clause]]
+clause-id = "secres.22"
+corpus-id = "secres"
+source-path = ".aiqt/core/rules/security-seca-resource-bounds.md"
+start-line = 42
+end-line = 42
+canonical-text = "A defect that output shows is still handled as a finding."
+source-digest = "a5424d97141b0cb2f3d08b7eee5cba2cae7b65c24b52a3194a65255501c829ef"
 layer = "core"
 
 [[clause]]

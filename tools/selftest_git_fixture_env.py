@@ -1998,7 +1998,7 @@ CONFIG_MEMBER_BOUNDS = {
     # after the other on one worker: at their entries that is at least 8100 + 9600 = 17700 s (the
     # two smallest, c and e), after whatever that worker ran before them. On the malformed-config
     # lane's roster (every member outside CONFIG_EXCLUSIONS["malformed"]), with every member at its
-    # bound, that lane's four workers alone run 75300 s in roster order (66900 s with these five at
+    # bound, that lane's four workers alone run 75900 s in roster order (67500 s with these five at
     # 3600 s): a schedule of this table's entries, not a measured time, and the other lanes' rosters
     # differ. A lane that reaches the job limit is ended by it and fails with no member named.
     # HISTORY (no entry is sized from these figures now).
@@ -2050,28 +2050,27 @@ CONFIG_MEMBER_BOUNDS = {
     # less, measured before the member's census rows and revert flips existed; no config-lane
     # time of it since is known). It is sized from the standalone runs MEASURED below with a stated
     # margin, as a DELIBERATE SHORTER DEADLINE under the kill-timeout rule (see CHOICE).
-    # READ FROM SOURCE (tools/check_release_cut.py, its census budget comment), the worst case over
-    # named terms: a --red-on-revert run's bounded terms come to at most 10665 s, a BOUND that
-    # leaves out each launch's fork and exec and each wait's poll overshoot (the census table,
-    # census rows and revert flips spending their bounds in full, 680 + 945 + 880 s, and the 243
-    # fixture observe calls and the 29 mutation replays each running just under its 30 s TIMEOUT
-    # bound, 7290 + 870 s), plus about 183.1 s, MEASURED, with no bound (the parts with no bound
-    # summed there: the fixture builds' git calls, the close checks, entry-restore and the
-    # close-sweep reverts), about 10848.1 s. That sum is not a ceiling on a run's wall time: its
-    # measured parts have no bound. 2700 s is BELOW that worst case ON PURPOSE: the 30 s bounds
-    # summed are a ceiling no run approaches, and a bound near it would let a hung run hold this
-    # lane for over three hours. The margin: 2700 s is about 7.4 times the slowest run below
-    # (367.0 s), and it still covers the census bounds alone spent in full plus the measured rest as
-    # measured (2505 + 183.1 = 2688.1 s), which is above the 1200 s default. Reaching it kills the
-    # member at its bound and is reported by _run_member as this lane's deadline ("reached its
-    # 2700 s bound (cannot evaluate)"), never as a failure of the member.
-    # MEASURED (2026-11-09, 80-CPU host, load5 about 26 to 29, standalone, plain): one --self-test
-    # run took 283.4 s wall and one --self-test --red-on-revert run took 309.4 s wall, both passed.
-    # MEASURED (2026-11-09, 12:06:49 to 12:12:56 UTC, 80-CPU host, 1-minute load 23.9 at the start
-    # and 29.6 at the end, standalone, plain): one --self-test --red-on-revert run took 367.0 s
-    # wall and passed, its replays 12.1 s of it. These runs, with the margin above, size this
-    # entry.
-    ("tools/check_release_cut.py", "--self-test", "--red-on-revert"): 2700,
+    # READ FROM SOURCE (tools/check_release_cut.py, whose census budget comment derives each term
+    # and defines a run's census window and rest): a --red-on-revert run's bounded terms come to at
+    # most 14120 s, a BOUND that leaves out each launch's fork and exec and each wait's poll
+    # overshoot, and the larger rest MEASURED below adds 484.9 s, about 14604.9 s. That sum is not
+    # a ceiling on a run's wall time: its measured part has no bound. 3600 s is BELOW that worst
+    # case ON PURPOSE: a bound near it would let a hung run hold this lane for over four hours.
+    # The margin: the census bounds spent in full plus twice the rest, rounded up to a multiple of
+    # 300 s: 2510 + 2 * 458.1 = 3426.2 s with the --red-on-revert run's rest and 2510
+    # + 2 * 484.9 = 3479.8 s with the plain run's, so 3600 s with either, about 6.4 times the
+    # --red-on-revert run. Reaching it kills the member at its bound and is reported by _run_member
+    # as this lane's deadline ("reached its 3600 s bound (cannot evaluate)"), never as a failure of
+    # the member.
+    # MEASURED (2026-12-18, at commit 3d00554e7581650ba80d83134f63d49ef7e3808e, on a 96-CPU host
+    # that ran other work too, standalone, one run after the other, both passed): one --self-test
+    # run, 04:04:17 to 04:13:12 UTC, 1-minute load 50.03 at the start and 54.28 at the end, took
+    # 535.6 s wall, 50.7 s of it in its census window, so its rest is 484.9 s; one --self-test
+    # --red-on-revert run, 04:13:12 to 04:22:31 UTC, 1-minute load 54.28 at the start and 111.90 at
+    # the end, took 559.1 s wall, 101.0 s of it in its census window, so its rest is 458.1 s.
+    # HISTORY: the entry was 2700 s from 2026-11-10, sized from runs of 2026-11-09, the slowest
+    # 367.0 s.
+    ("tools/check_release_cut.py", "--self-test", "--red-on-revert"): 3600,
     # Sized outside SIZING, by its formula capped below 5766 s (see CHOICE). The account names no
     # time for this member: it is not among the nine the account names, and whether it is among the
     # 75 it reports, unnamed, as 62.42 s or less is not known; no account figure sizes it now.
@@ -2328,7 +2327,7 @@ SIZING_LATER_MEASURED = {
         "Standalone runs only (2026-10-29, CI 796 s, local 604.9 s), no config-lane time known:"
         " see this member's CONFIG_MEMBER_BOUNDS comment."),
     ("tools/check_release_cut.py", "--self-test", "--red-on-revert"): (
-        "Standalone runs only (2026-11-09), no config-lane time of the member with its census"
+        "Standalone runs only (2026-12-18), no config-lane time of the member with its census"
         " rows known: see this member's CONFIG_MEMBER_BOUNDS comment."),
     ("tools/selftest_aiqt_hooks.py",): (
         "Config-lane runs (2026-11-13, combined 1257.15 s, system 1250.08 s): see this member's"
@@ -6009,9 +6008,9 @@ _SCAN_ALLOWED_UNPINNED = (
      " the close-then-rebind body (red-leg mutant); the exec only defines the mutant function",
      1),
     ("tools/pin.py", "_recover_close_vectors", ("dynamic",),
-     "exec of do_recover's own source with its four ownership-first root_fd closes and its"
-     " owned-number handler guard put back as the pre-fix bodies (red-leg mutant); the exec"
-     " only defines the mutant function",
+     "exec of do_recover's own source with its four ownership-first root_fd closes and the"
+     " guards of its two later closes put back as the pre-fix bodies (red-leg mutant); the"
+     " exec only defines the mutant function",
      1),
 )
 
