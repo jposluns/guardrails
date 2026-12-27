@@ -1347,12 +1347,15 @@ command line is split on whitespace once and its tokens classified by a plain pr
 command line end; per opener, R6 measures its subject's length before reading it; and every word-run, command and
 file-name pattern is anchored at a token start. THE MEASURED SHAPES: in a child process capped at 1 GiB of address
 space (RLIMIT_AS) with a LINEAR_TIMEOUT-second timeout, which must exit 0 and print two finite, nonnegative times,
-each shape at 64 KiB must take at most LINEAR_FACTOR times as long as at 8 KiB plus LINEAR_SLACK seconds
-(the input is eight times larger; a pass whose time grows with the square of the input takes about 64 times as
-long). Every shape carries a lead that holds "nput", so each runs through the shared parsed-document reading, never
+each shape at 64 KiB must take at most LINEAR_FACTOR times the processor time it takes at 8 KiB plus LINEAR_SLACK
+seconds (the input is eight times larger; a pass whose time grows with the square of the input takes about 64 times
+as long). The processor time is that of the child process and of the processes it started and waited for, the
+parse child among them (_processor_seconds). Time spent only waiting is not seen unless it reaches the timeout, and
+the processor time of a process that nobody waited for is not seen. Every shape carries a lead that holds "nput",
+so each runs through the shared parsed-document reading, never
 the ASCII fast path, and the larger size sits exactly at that reading's text ceiling; a shape the reading's own
 bounds refuse (the whitespace-run shapes hit the whitespace-run prescan, the markup-run shape the nesting prescan)
-is timed through its refusal, which is the bounded behaviour an oversized or pathological brief gets. A shape is
+is measured through its refusal, which is the bounded behaviour an oversized or pathological brief gets. A shape is
 evidence only for the text it repeats. On the previous revision, with a 1 MiB size, a 60-second timeout and the
 parse-free fast path (measured to 60 s, not to completion), the three argument-tail shapes with a failing suffix
 (" -x.y" repeated then "!", " -x/y" repeated with no stop, " --a=b" repeated then " x") did not finish within 60 s;
@@ -9697,12 +9700,22 @@ def _p7_repo(base):
             for message, tree in (("genuine paths", trees[0]), ("replacement paths", trees[1]))]
     subprocess.run(git + ["replace", made[0], made[1]], check=True, capture_output=True, timeout=60, env=env)
     return repo, commits, tags[0], made[0]
-# The child caps its address space at 1 GiB, then times evaluate() on 8 KiB and 64 KiB briefs (the
-# larger exactly at the shared reading's text ceiling), each a lead that forces the parsed-document path
-# (it holds "nput", so the ASCII fast path never answers it), a prefix, one unit repeated, and a suffix.
-# A refusal (a prescan or deadline cannot-evaluate) is still a bounded evaluation and is timed as one.
+
+
+def _processor_seconds():
+    """The processor time, user and system, of this process and of its children that ended and were waited
+    for, in seconds."""
+    spent = os.times()
+    return time.process_time() + spent.children_user + spent.children_system
+
+
+# The child caps its address space at 1 GiB, then reads the processor time (_processor_seconds) before and
+# after evaluate() on 8 KiB and 64 KiB briefs (the larger exactly at the shared reading's text ceiling), each
+# a lead that forces the parsed-document path (it holds "nput", so the ASCII fast path never answers it), a
+# prefix, one unit repeated, and a suffix. A refusal (a prescan or deadline cannot-evaluate) is still a
+# bounded evaluation and is measured as one.
 LINEAR_CHILD = (
-    "import resource, sys, time\n"
+    "import resource, sys\n"
     "hard = resource.getrlimit(resource.RLIMIT_AS)[1]\n"
     "soft = 1 << 30 if hard == resource.RLIM_INFINITY else min(1 << 30, hard)\n"
     "resource.setrlimit(resource.RLIMIT_AS, (soft, hard))\n"
@@ -9714,19 +9727,32 @@ LINEAR_CHILD = (
     "for size in (1 << 13, 1 << 16):\n"
     "    body = size - len(lead) - len(prefix) - len(suffix)\n"
     "    data = (lead + prefix + (unit * (body // len(unit) + 1))[:body] + suffix).encode('utf-8')\n"
-    "    began = time.perf_counter()\n"
+    "    began = m._processor_seconds()\n"
     "    try:\n"
     "        m.evaluate(data, 'gamma', table)\n"
     "    except m.CannotEvaluate:\n"
     "        pass\n"
-    "    print(time.perf_counter() - began)\n")
+    "    print(m._processor_seconds() - began)\n")
+# stand-ins for the evaluate() call in LINEAR_CHILD, each spending 2.5 s at 64 KiB and a 64th of that at 8 KiB:
+# processor time of the child itself, a pause, and processor time of a process that the child waits for
+LINEAR_CHILD_CALL = "        m.evaluate(data, 'gamma', table)\n"
+LINEAR_SPEND = "        import subprocess, time\n        spend = 2.5 * (size / (1 << 16)) ** 2\n"
+LINEAR_OWN_WORK = (LINEAR_SPEND + "        until = time.process_time() + spend\n"
+                   "        while time.process_time() < until:\n"
+                   "            pass\n")
+LINEAR_PAUSE = LINEAR_SPEND + "        time.sleep(spend)\n"
+LINEAR_WAITED_WORK = (LINEAR_SPEND + "        burn = 'import sys, time\\n'\n"
+                      "        burn += 'while time.process_time() < float(sys.argv[1]): pass'\n"
+                      "        subprocess.run([sys.executable, '-I', '-c', burn, repr(spend)], check=True)\n")
 
 
 def _linear(unit, prefix="", suffix=""):
     """True when evaluate() on a 64 KiB brief (a parse-forcing lead, `prefix`, `unit` repeated, `suffix`)
-    takes at most LINEAR_FACTOR times as long as on the 8 KiB one plus LINEAR_SLACK seconds, both timed
-    in a child capped at 1 GiB (RLIMIT_AS) and stopped after LINEAR_TIMEOUT seconds; otherwise what went
-    wrong. The child must exit 0 and print exactly two finite, nonnegative times."""
+    takes at most LINEAR_FACTOR times the processor time it takes on the 8 KiB one plus LINEAR_SLACK seconds,
+    both read by _processor_seconds in a child capped at 1 GiB (RLIMIT_AS) and stopped after LINEAR_TIMEOUT
+    seconds by the clock; otherwise what went wrong. The child must exit 0 and print exactly two finite,
+    nonnegative times. Time spent only waiting is not seen unless it reaches LINEAR_TIMEOUT, and the processor
+    time of a process that nobody waited for is not seen."""
     try:
         done = subprocess.run([sys.executable, "-I", "-B", "-c", LINEAR_CHILD, str(Path(__file__).resolve().parent),
                                prefix, unit, suffix], capture_output=True, text=True, timeout=LINEAR_TIMEOUT)
@@ -9739,8 +9765,16 @@ def _linear(unit, prefix="", suffix=""):
     if done.returncode != 0 or not all(0.0 <= value < float("inf") for value in (small, large)):
         return "child exit {}, output {!r}: {}".format(done.returncode, done.stdout.strip()[-80:],
                                                       done.stderr.strip()[-200:])
-    return large <= LINEAR_FACTOR * small + LINEAR_SLACK or "64 KiB took {:.3f} s, 8 KiB {:.3f} s".format(
-        large, small)
+    return large <= LINEAR_FACTOR * small + LINEAR_SLACK or (
+        "64 KiB took {:.3f} s of processor time, 8 KiB {:.3f} s".format(large, small))
+
+
+def _linear_stand_in(work):
+    """What _linear judges with `work` in place of the evaluate() call of LINEAR_CHILD: "linear", "too slow" when
+    the bound is what failed, or _linear's own text for any other failure."""
+    with _patched(LINEAR_CHILD=_probe_replaced(LINEAR_CHILD, LINEAR_CHILD_CALL, work)):
+        judged = _linear("a")
+    return "linear" if judged is True else "too slow" if judged.startswith("64 KiB took ") else judged
 
 
 # THE REGEX AUDIT. Each compiled pattern reachable from this module's namespace (a global, an item of a tuple, list,
@@ -10660,6 +10694,12 @@ def self_test(report_path=None):
     with _patched(LINEAR_CHILD="print('nan')\nprint('nan')\n"):
         nan_child = _linear("a")
     check("perf/failed-child-not-linear", (failed_child is True, nan_child is True), (False, False))
+    # what the measured shapes judge: work that grows with the square of the size is too slow once it outgrows the
+    # bound, in the child itself and in a process it waits for, and a pause that grows the same way is not seen;
+    # beside the work of a real brief, about 5 s of such work at 64 KiB still pass
+    check("perf/square-work-not-linear", _linear_stand_in(LINEAR_OWN_WORK), "too slow")
+    check("perf/pause-not-judged", _linear_stand_in(LINEAR_PAUSE), "linear")
+    check("perf/waited-child-work-not-linear", _linear_stand_in(LINEAR_WAITED_WORK), "too slow")
     for check_id, unit, prefix, suffix in (
             ("perf/single-word-linear", "a", "", ""),
             ("perf/noun-run-linear", "a, ", "", ""),
@@ -10743,7 +10783,7 @@ def self_test(report_path=None):
                       "    data = (lead + prefix + (unit * (body // len(unit) + 1))[:body] + suffix).encode('utf-8')\n")
 
     def linear_texts(unit, prefix, suffix):
-        """The briefs LINEAR_CHILD times for `unit`, `prefix` and `suffix`, built as its loop builds them."""
+        """The briefs LINEAR_CHILD measures for `unit`, `prefix` and `suffix`, built as its loop builds them."""
         return [linear_lead + prefix + (unit * (body // len(unit) + 1))[:body] + suffix for body in (
             size - len(linear_lead) - len(prefix) - len(suffix) for size in linear_sizes)]
 
@@ -10807,8 +10847,9 @@ def self_test(report_path=None):
     d1_listed_answers = [(None, ("input", "notes"), False), (None, ("if", "denied"), True),
                          (",", ("rather", "than", "retry"), True), (",", ("retry",), True),
                          ("or", ("run", "it", "inline"), False), (",", ("report", "the", "refusal"), False)]
-    # the counted reads on the timed briefs discriminate deterministically; the timing beside them is the end-to-end
-    # bound every perf row shares (with the rescan restored it measured near its 16x bound, so it can pass alone)
+    # the counted reads on the timed briefs discriminate deterministically; the processor time beside them is the
+    # end-to-end bound the measured shapes share (with the rescan restored it measured near its 16x bound, so it can
+    # pass alone)
     check("perf/d1-fronted-list-linear", (
         all(line in LINEAR_CHILD for line in linear_builder),
         [d1_list_answers(text) for text in d1_timed_texts], d1_timed_reads(d1_timed_texts),
@@ -14952,8 +14993,8 @@ def self_test(report_path=None):
           "the regex audit reads the module-level patterns and COMMAND_FORMS (and, without claiming completeness, "
           "container and class globals and the production source's re calls), flags no pattern, "
           "detects the previous revisions' and loses its canary with each guard patched out; 44 repeated shapes "
-          "each evaluate within the linear growth bound at 64 KiB, through the parsed-document reading "
-          "with its size, whitespace-run and nesting bounds and its killed-at-the-deadline parse child, "
+          "each evaluate within the linear growth bound on processor time at 64 KiB, through the parsed-document "
+          "reading with its size, whitespace-run and nesting bounds and its killed-at-the-deadline parse child, "
           "in a capped child that must exit 0; the parse child's process group is killed after a normal "
           "exit too, a non-zero or signalled child and a result of the wrong shape or depth are refused, "
           "the child sees an empty environment and imports its parent only from beside it, each red with "
