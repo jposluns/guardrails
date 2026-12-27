@@ -122,10 +122,9 @@ import gen_rules  # noqa: E402  (the one frontmatter parser and corpus loader)
 from gen_agents import sort_key  # noqa: E402  (canonical AIQT priority order for the rules)
 from _plugin_release_model import skill_archive_name  # noqa: E402  (the one spelling of the skill zip's name)
 # The tree-version grammar (X.Y.Z or X.Y.Z-dev), the fixed development suffix, the [unreleased] shape check and
-# the bare-SemVer parser, from the one shared source (opf/tools/_semver.py, re-exported by tools/check_versions.py),
-# never a copy here. check_versions puts opf/tools/ at the front of sys.path to reach _semver; the path is put back
-# after the import, so no later import in this process (a module importing this one included) resolves a tools/
-# module name to an opf/tools/ namesake (both folders hold a _selftest_exit_report.py).
+# the bare-SemVer parser, from tools/_semver.py (re-exported by tools/check_versions.py), never a copy here.
+# check_versions puts its own folder at the front of sys.path when it is imported; the path is put back after
+# the import, so the import leaves sys.path as it found it (for a module importing this one too).
 _saved_sys_path = list(sys.path)
 try:
     from check_versions import DEV_SUFFIX, _parse, parse_tree_version, unreleased_problem  # noqa: E402

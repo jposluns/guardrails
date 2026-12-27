@@ -123,7 +123,7 @@
       "source_artefact": "NIST SP 800-218 v1.1 SSDF, OSCAL catalog",
       "retrieved": "2026-08-16",
       "catalogue": "subset",
-      "ids_cited": 18,
+      "ids_cited": 17,
       "ids_total": null
     },
     "owasp-api": {
@@ -7391,16 +7391,6 @@
       "identifier_title": "Decide on code review and analysis"
     },
     {
-      "rule_id": "cmtidn",
-      "rule_title": "Commit identity",
-      "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/aiqt/10-INTEG-commit-identity.md",
-      "framework": "nist-ssdf",
-      "relation": "supports control",
-      "fit": "broad",
-      "identifier": "PS.1.1",
-      "identifier_title": "Protect stored code with least privilege"
-    },
-    {
       "rule_id": "gatdis",
       "rule_title": "Gate discipline",
       "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/aiqt/10-INTEG-gate-discipline.md",
@@ -7521,16 +7511,6 @@
       "identifier_title": "Perform code review and analysis"
     },
     {
-      "rule_id": "mtchcd",
-      "rule_title": "Match the surrounding code",
-      "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/aiqt/10-QUALI-match-surrounding-code.md",
-      "framework": "nist-ssdf",
-      "relation": "supports control",
-      "fit": "broad",
-      "identifier": "PW.5.1",
-      "identifier_title": "Follow secure coding practices"
-    },
-    {
       "rule_id": "tsthrm",
       "rule_title": "A test's verdict comes from the code, not its surroundings",
       "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/aiqt/10-QUALI-test-hermeticity.md",
@@ -7549,16 +7529,6 @@
       "fit": "broad",
       "identifier": "PW.7.1",
       "identifier_title": "Decide on code review and analysis"
-    },
-    {
-      "rule_id": "chtrk1",
-      "rule_title": "Change record",
-      "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/aiqt/10-TRUST-change-record.md",
-      "framework": "nist-ssdf",
-      "relation": "supports control",
-      "fit": "broad",
-      "identifier": "PO.3.3",
-      "identifier_title": "Generate artifacts from security tools"
     },
     {
       "rule_id": "recfst",
@@ -7637,8 +7607,8 @@
       "framework": "nist-ssdf",
       "relation": "supports control",
       "fit": "broad",
-      "identifier": "PW.4.4",
-      "identifier_title": "Verify third-party components meet requirements"
+      "identifier": "PW.4.1",
+      "identifier_title": "Acquire well-secured third-party components"
     },
     {
       "rule_id": "secsup",
@@ -7646,9 +7616,9 @@
       "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/security/SECI-dependency-provenance.md",
       "framework": "nist-ssdf",
       "relation": "supports control",
-      "fit": "tight",
-      "identifier": "PW.4.1",
-      "identifier_title": "Acquire well-secured third-party components"
+      "fit": "broad",
+      "identifier": "PW.4.4",
+      "identifier_title": "Verify third-party components meet requirements"
     },
     {
       "rule_id": "secinp",
@@ -7747,8 +7717,8 @@
       "framework": "nist-ssdf",
       "relation": "supports control",
       "fit": "broad",
-      "identifier": "PW.9.2",
-      "identifier_title": "Implement and document secure default settings"
+      "identifier": "PW.9.1",
+      "identifier_title": "Define a secure default configuration baseline"
     },
     {
       "rule_id": "seccfg",
@@ -7756,9 +7726,9 @@
       "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/security/SECI-secure-configuration.md",
       "framework": "nist-ssdf",
       "relation": "supports control",
-      "fit": "tight",
-      "identifier": "PW.9.1",
-      "identifier_title": "Define a secure default configuration baseline"
+      "fit": "broad",
+      "identifier": "PW.9.2",
+      "identifier_title": "Implement and document secure default settings"
     },
     {
       "rule_id": "seclog",
@@ -7786,7 +7756,7 @@
       "rule_source": "https://github.com/jposluns/guardrails/blob/main/.claude/rules/security/SECI-threat-model-boundaries.md",
       "framework": "nist-ssdf",
       "relation": "supports control",
-      "fit": "tight",
+      "fit": "broad",
       "identifier": "PW.1.1",
       "identifier_title": "Use risk modeling to assess software risk"
     },

@@ -41,7 +41,7 @@ Between release cuts, changelog.toml may carry one optional top-level
 [unreleased] table, placed after the [[release]] array: version (required, the
 planned next release as a bare X.Y.Z; the -dev suffix is generated into VERSION,
 never authored), title (optional nonblank string) and items (optional array of
-strings). Its shape is checked by opf/tools/_semver.unreleased_problem; a
+strings). Its shape is checked by tools/_semver.unreleased_problem; a
 malformed table in either snapshot, a suffixed version such as "1.1.1-dev"
 included, cannot be evaluated (exit 2). Whenever the head carries [unreleased]
 and the release identities are unchanged, its version must be above the latest
@@ -122,7 +122,7 @@ import time
 import tomllib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "opf" / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _semver import _parse, unreleased_problem  # noqa: E402
 
 CHANGELOG = "changelog.toml"
@@ -537,8 +537,8 @@ def _close_fd_propagating(fd):
     even when the close then reports EINTR or EIO, and a retry can close another thread's reused
     descriptor: man 2 close), so it is never probed or closed again, and the ORIGINAL close error
     propagates unchanged. Inlined from opf/tools/_journal._close_fd_propagating (the same body) so this
-    tool never imports _journal; it still imports opf/tools/_semver at startup, so it does not run without
-    opf/tools."""
+    tool never imports _journal; its _semver import at startup resolves to the sibling copy tools/_semver,
+    not to opf/tools/_semver."""
     os.close(fd)
 
 
@@ -1561,7 +1561,7 @@ def _close_vectors(base):
 # The exact bytes of tools/_close_selftest.py ahead of its harness: the docstring and the two imports.
 _CLOSE_HARNESS_PREAMBLE = '''"""Self-test harness for the #378 close vectors in the tools that carry a local copy of
 _close_fd_propagating and _close_fd_yielding (_plugin_release_model, check_footer, check_gensrc_failclose,
-check_overclaim, check_release_cut, gen_crosswalk) or of _close_fd_propagating alone (import_cwe). It is a copy of the harness at the end of opf/tools/_journal.py, kept
+check_overclaim, check_release_cut, gen_crosswalk) or of _close_fd_propagating alone (import_cwe). It is a copy of the harness at the end of tools/_journal.py, kept
 here so those tools' --self-test runs without opf/tools present; keep the two in step. Each tool passes its
 own module namespace, so the vectors and flips exercise that tool's helper copy and its own site.
 check_release_cut compares this whole file: the harness byte for byte against _journal's, and what comes
@@ -1651,7 +1651,7 @@ def _close_anon_reuse_close_fault(harness):
 
 def _close_harness_in_step(journal, copy):
     """#378: tools/_close_selftest.py is a copy of the close-vector harness at the end of
-    opf/tools/_journal.py; from class _StSentinel through _st_watch_drop_check (where the copy ends and
+    tools/_journal.py (and of its opf/tools twin); from class _StSentinel through _st_watch_drop_check (where the copy ends and
     _journal goes on to its own site vectors) the two must stay byte-identical. The whole copy is compared:
     what precedes the harness must be _CLOSE_HARNESS_PREAMBLE exactly, so no statement can be inserted
     ahead of it (a rebound os.close there would disarm every vector)."""
@@ -2150,6 +2150,8 @@ _CLOSE_SWEEP_DISPOSITIONS = (
      "site exists only in part C (found by this sweep at 15f2f498, absent here)"),
     ("opf/tools/_journal.py", "body", "AFTER", "fd", "fd", 1,
      "false positive: the harness's R flip (reclose), the deliberate pre-P1 body each R leg must turn red"),
+    ("tools/_journal.py", "body", "AFTER", "fd", "fd", 1,
+     "false positive: the harness's R flip (reclose), the deliberate pre-P1 body each R leg must turn red"),
     ("tools/_close_selftest.py", "body", "AFTER", "fd", "fd", 1,
      "false positive: the harness copy's R flip (reclose), byte-identical to _journal's"),
     ("opf/tools/_opf_check.py", "_q_reclose", "AFTER", "fd", "fd", 1,
@@ -2326,6 +2328,10 @@ _CLOSE_SWEEP_DISPOSITIONS = (
      "every later close of writer is in a later leg's finally, after that leg binds writer to a fresh os.pipe() "
      "ahead of its try, so it closes that leg's descriptor, never the one this finally closed"),
     ("opf/tools/_journal.py", "_fake_close", "REBIND", "fd", "", 1,
+     "false positive: the harness's fault stub publishes the number it released to its reuser thread "
+     "(state[\"fd\"] = fd); the re-binding is that store into state, whose one element key rule 3 joins to fd, "
+     "and no try closes fd again"),
+    ("tools/_journal.py", "_fake_close", "REBIND", "fd", "", 1,
      "false positive: the harness's fault stub publishes the number it released to its reuser thread "
      "(state[\"fd\"] = fd); the re-binding is that store into state, whose one element key rule 3 joins to fd, "
      "and no try closes fd again"),
@@ -2781,8 +2787,12 @@ runpy.run_path(path, run_name="__main__")
 # arithmetic: in any table that runs, the entries' bounds and post-kill waits together come to at most
 # _CENSUS_TOTAL_CAP = 720 s. That is not a ceiling on the entries' wall time: the fork and exec of each entry's
 # leader before its wait begins, and each wait's poll overshoot, lie outside that arithmetic and are not bounded
-# by it (as _census_table_failures states). This table's bounds sum to 430 + 6 * 30 = 610 s,
+# by it (as _census_table_failures states). This table's 7 rows' bounds sum to 430 + 6 * 30 = 610 s,
 # 610 + 7 * 2 * 5 = 680 s with the post-kill waits.
+# The two _journal rows run tools/_journal.py only. Their times above were measured on opf/tools/_journal.py,
+# which tools/_journal.py copies byte for byte. While both copies exist, the close stage's close-journal-twin
+# check refuses the pair when they differ in any byte, so the opf/tools copy needs no rows of its own (two more
+# rows would make 9 rows, 670 s, 760 s with the post-kill waits, above _CENSUS_TOTAL_CAP).
 # A row whose tool is in _CENSUS_BUDGETED is also held to the self-test budget that tool declares
 # (SELF_TEST_BUDGET_S, read from its source bytes by _declared_budget; the tool is never imported): before
 # anything runs, _census_table_failures refuses such a row whose bound is below that budget plus
@@ -2852,8 +2862,8 @@ _CENSUS_MAPPINGS = (
     ("tools/check_gensrc_failclose.py", "*", ("--self-test",), 430),
     ("tools/gen_crosswalk.py", "*", ("--self-test",), 30),
     ("tools/import_cwe.py", "*", ("--self-test",), 30),
-    ("opf/tools/_journal.py", "*", ("--self-test",), 30),                     # the close-vector clause
-    ("opf/tools/_journal.py", "_st_fd_table_eio", ("--self-test",), 30),      # the descriptor-helper clause
+    ("tools/_journal.py", "*", ("--self-test",), 30),                         # the close-vector clause
+    ("tools/_journal.py", "_st_fd_table_eio", ("--self-test",), 30),          # the descriptor-helper clause
 )
 
 # The tools whose census row must outlive the end-to-end self-test budget the tool itself declares, as the
@@ -4689,6 +4699,151 @@ def _census_exit_at_bound_full_flip_red(parent, script):
     return [], outcome
 
 
+# The canonical journal and its opf/tools copy, relative to the repository root. While the copy exists it must
+# stay byte-identical to the canonical file: the census rows, the close-sweep rows and the direct self-test
+# launch name tools/_journal.py, and the census times above were measured on opf/tools/_journal.py.
+_JOURNAL_TWINS = ("tools/_journal.py", "opf/tools/_journal.py")
+# The other four helpers the tools/ tools import, each with its opf/tools copy, held to the same byte identity
+# so an edit to one copy cannot reach only half the tools. This twin guard goes when opf/ goes.
+_HELPER_TWINS = tuple(("tools/" + name, "opf/tools/" + name)
+                      for name in ("_byte_canon.py", "_containment.py", "_optlevel.py", "_semver.py"))
+# The five names the twin pairs must cover, each once, written out here and not built from the lists above.
+_TWIN_NAMES = frozenset(("_byte_canon.py", "_containment.py", "_journal.py", "_optlevel.py", "_semver.py"))
+
+
+def _twin_list_failures(pairs, root):
+    """The failures of the twin pairs themselves: their first paths are exactly tools/ and each of _TWIN_NAMES
+    once, the second path of each pair is opf/ and its first, and each listed file under root is a regular file
+    and no symbolic link (read by lstat, never followed), with no link in a folder above it either. An absent
+    file is a failure naming its path. _TWIN_NAMES itself must hold five names."""
+    failures = []
+    if len(_TWIN_NAMES) != 5:
+        failures.append("close twin list: {} names are listed, not five".format(len(_TWIN_NAMES)))
+    firsts = sorted(pair[0] for pair in pairs)
+    if firsts != sorted("tools/" + name for name in _TWIN_NAMES):
+        failures.append("close twin list: the first paths {} are not the five names under tools/, each once"
+                        .format(firsts))
+    for first, second in pairs:
+        if second != "opf/" + first:
+            failures.append("close twin list: {} and {} are not tools/NAME and opf/tools/NAME".format(
+                first, second))
+        for rel in (first, second):
+            try:
+                mode = os.lstat(root / rel).st_mode
+            except FileNotFoundError:
+                failures.append("close twin list: {} is absent".format(rel))
+                continue
+            if not stat.S_ISREG(mode):
+                failures.append("close twin list: {} is not a regular file".format(rel))
+            elif (root / rel).resolve() != root.resolve() / rel:
+                failures.append("close twin list: {} lies below a symbolic link".format(rel))
+    return failures
+
+
+def _twin_rows(base):
+    """The rows of _twin_list_failures on lists and small files under base, and of _twin_byte_red on sides that
+    are not equal or are empty. Returns the failures of the rows, [] when every row holds, and the number of
+    rows that ran."""
+    good = (_JOURNAL_TWINS,) + _HELPER_TWINS
+    last = _HELPER_TWINS[-1]
+
+    def tree(name, link=None, absent=None, above=None):
+        root = base / name
+        for first, second in good:
+            for rel in (first, second):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_bytes(b"x\n")
+        for rel in ("tools/_extra.py", "opf/tools/_extra.py"):
+            (root / rel).write_bytes(b"x\n")
+        if link is not None:
+            (root / link[0]).unlink()
+            (root / link[0]).symlink_to(root / link[1])
+        if absent is not None:
+            (root / absent).unlink()
+        if above is not None:
+            (root / above).rename(root / (above + "-real"))
+            (root / above).symlink_to(root / (above + "-real"))
+        return root
+
+    def firsts(pairs):
+        return ("close twin list: the first paths {} are not the five names under tools/, each once"
+                .format(sorted(pair[0] for pair in pairs)))
+
+    def shape(first, second):
+        return "close twin list: {} and {} are not tools/NAME and opf/tools/NAME".format(first, second)
+
+    plain = tree("plain")
+    rows = [
+        ("empty list", (), plain, [firsts(())]),
+        ("without its last pair", good[:-1], plain, [firsts(good[:-1])]),
+        ("tools with itself", good[:-1] + ((last[0], last[0]),), plain, [shape(last[0], last[0])]),
+        ("opf/tools with itself", good[:-1] + ((last[1], last[1]),), plain,
+         [firsts(good[:-1] + ((last[1], last[1]),)), shape(last[1], last[1])]),
+        ("names differ", good[:-1] + ((last[0], "opf/tools/_optlevel.py"),), plain,
+         [shape(last[0], "opf/tools/_optlevel.py")]),
+        ("pair listed twice", good + (last,), plain, [firsts(good + (last,))]),
+        ("sixth pair", good + (("tools/_extra.py", "opf/tools/_extra.py"),), plain,
+         [firsts(good + (("tools/_extra.py", "opf/tools/_extra.py"),))]),
+        ("tools side a link", good, tree("link-tools", link=last), ["close twin list: {} is not a regular file"
+                                                                      .format(last[0])]),
+        ("opf side a link", good, tree("link-opf", link=last[::-1]), ["close twin list: {} is not a regular file"
+                                                                        .format(last[1])]),
+        ("one side absent", good, tree("absent", absent=last[1]), ["close twin list: {} is absent"
+                                                                     .format(last[1])]),
+        ("a link and its twin absent", good, tree("link-absent", link=last, absent=last[1]),
+         ["close twin list: {} is not a regular file".format(last[0]),
+          "close twin list: {} is absent".format(last[1])]),
+        ("a link in a folder above", good, tree("link-above", above="opf"),
+         ["close twin list: {} lies below a symbolic link".format(pair[1]) for pair in good]),
+        ("good list", good, plain, []),
+    ]
+    failures = ["twin list row {}: got {!r}".format(name, got) for name, pairs, root, expected in rows
+                for got in (_twin_list_failures(pairs, root),) if got != expected]
+    ran = len(rows)
+    for name, canonical, twin, expected in (("equal and empty", b"", b"", [False]),
+                                            ("empty twin", b"x\n", b"", [False]),
+                                            ("sides differ", b"x\n", b"y\n", [False]),
+                                            ("equal", b"x\n", b"x\n", [True, True, True])):
+        got = _twin_byte_red(canonical, twin, last)
+        ran += 1
+        if got != expected:
+            failures.append("twin byte row {}: got {!r}".format(name, got))
+    return failures, ran
+
+
+def _journal_twin_message(offset, canonical_length, twin_length, pair=_JOURNAL_TWINS):
+    """The failure _journal_twin_failures reports for a first difference at byte offset of pair."""
+    return "close {} twin: {} and {} differ first at byte {} (lengths {} and {})".format(
+        "journal" if pair == _JOURNAL_TWINS else "helper", pair[0], pair[1], offset, canonical_length,
+        twin_length)
+
+
+def _journal_twin_failures(canonical, twin, pair=_JOURNAL_TWINS):
+    """[] when the two copies of pair hold the same bytes; otherwise one failure naming the first byte offset
+    at which they differ (the shorter length when one is a prefix of the other) and both lengths. The copies
+    are compared as raw bytes, so a line-ending or encoding difference also counts."""
+    if canonical == twin:
+        return []
+    offset = next((index for index, (left, right) in enumerate(zip(canonical, twin)) if left != right),
+                  min(len(canonical), len(twin)))
+    return [_journal_twin_message(offset, len(canonical), len(twin), pair)]
+
+
+def _twin_byte_red(canonical, twin, pair):
+    """One byte changed in twin at its first, middle and last offset: each must fail naming pair and offset.
+    The rows run only where the two sides are equal and not empty; otherwise the one row is False, so a twin
+    for which they did not run never counts as a pass."""
+    if canonical != twin or not twin:
+        return [False]
+    red = []
+    for offset in (0, len(twin) // 2, len(twin) - 1):
+        flipped = twin[:offset] + bytes((twin[offset] ^ 1,)) + twin[offset + 1:]
+        expected = _journal_twin_message(offset, len(canonical), len(flipped), pair)
+        red.append(_journal_twin_failures(canonical, flipped, pair) == [expected]
+                   and " {} and {} ".format(*pair) in expected)
+    return red
+
+
 def _close_harness_checks(parent, script):
     """The close-vector, close-harness and close-sweep checks of the self-test (run through _close_stage)."""
     import _close_selftest
@@ -4697,9 +4852,37 @@ def _close_harness_checks(parent, script):
         print("FAIL " + failure, file=sys.stderr)
     check("close-vectors", not close_failures)
     print("PASS close-vectors runs=" + str(close_runs))
-    journal = (script.parents[1] / "opf" / "tools" / "_journal.py").read_text(encoding="utf-8")
+    pairs = (_JOURNAL_TWINS,) + _HELPER_TWINS
+    list_failures = _twin_list_failures(pairs, script.parents[1])
+    for failure in list_failures:
+        print("FAIL " + failure, file=sys.stderr)
+    check("close-twin-list", not list_failures)
+    row_failures, row_count = _twin_rows(parent / "twin-list")
+    for failure in row_failures:
+        print("FAIL " + failure, file=sys.stderr)
+    check("close-twin-list-rows", not row_failures)
+    print("PASS close-twin-list pairs=" + str(len(pairs)) + " rows=" + str(row_count))
+    canonical, twin = ((script.parents[1] / rel).read_bytes() for rel in _JOURNAL_TWINS)
+    twin_failures = _journal_twin_failures(canonical, twin)
+    for failure in twin_failures:
+        print("FAIL " + failure, file=sys.stderr)
+    check("close-journal-twin", not twin_failures)
+    twin_red = _twin_byte_red(canonical, twin, _JOURNAL_TWINS)
+    check("close-journal-twin-byte-red", all(twin_red))
+    print("PASS close-journal-twin bytes=" + str(len(canonical)) + " one-byte-rows=" + str(len(twin_red)))
+    helper_failures, helper_red = [], []
+    for pair in _HELPER_TWINS:
+        left, right = ((script.parents[1] / rel).read_bytes() for rel in pair)
+        helper_failures += _journal_twin_failures(left, right, pair)
+        helper_red += _twin_byte_red(left, right, pair)
+    for failure in helper_failures:
+        print("FAIL " + failure, file=sys.stderr)
+    check("close-helper-twins", not helper_failures)
+    check("close-helper-twins-byte-red", all(helper_red) and len(helper_red) == 3 * len(_HELPER_TWINS))
+    print("PASS close-helper-twins pairs=" + str(len(_HELPER_TWINS)) + " one-byte-rows=" + str(len(helper_red)))
+    journals = [data.decode("utf-8") for data in (canonical, twin)]
     copy = (script.parent / "_close_selftest.py").read_text(encoding="utf-8")
-    check("close-harness-in-step", _close_harness_in_step(journal, copy))
+    check("close-harness-in-step", all(_close_harness_in_step(journal, copy) for journal in journals))
     check("close-harness-census-eio", _close_census_eio(_close_selftest))
     check("close-harness-census-readlink-eio", _close_census_eio(_close_selftest, "readlink"))
     # Every other read error fails closed too (each seam's one tolerated errno included for the other seam), and
@@ -4720,11 +4903,12 @@ def _close_harness_checks(parent, script):
         check("close-harness-anon-reuse-flip-red", not anon[1] or not stat_only[0])
         check("close-harness-anon-reuse-close-fault", _close_anon_reuse_close_fault(_close_selftest))
     require(copy.count("raise self.err") == 1, "close harness: drift flip anchor is not unique")
-    check("close-harness-drift-red",
-          not _close_harness_in_step(journal, copy.replace("raise self.err", "return None")))
+    drifted = copy.replace("raise self.err", "return None")
+    check("close-harness-drift-red", not any(_close_harness_in_step(journal, drifted) for journal in journals))
     require(copy.count("\nimport sys\n") == 1, "close harness: preamble flip anchor is not unique")
-    check("close-harness-preamble-red", not _close_harness_in_step(
-        journal, copy.replace("\nimport sys\n", "\nimport sys\nos.close = lambda fd: None\n")))
+    preambled = copy.replace("\nimport sys\n", "\nimport sys\nos.close = lambda fd: None\n")
+    check("close-harness-preamble-red",
+          not any(_close_harness_in_step(journal, preambled) for journal in journals))
     drop_failures, drop_runs = _close_selftest._st_watch_drop_check()
     for failure in drop_failures:
         print("FAIL " + failure, file=sys.stderr)
@@ -5314,15 +5498,14 @@ def _self_test_isolated(red_on_revert):
                  '                   + head_pending["release"] + ", not to the appended " + after[-1])\n',
                  "cut-date-vs-pending-bound-elsewhere", 1),
             )
-            parser_bytes = (script.parents[1] / "opf" / "tools" / "_semver.py").read_bytes()
+            parser_bytes = (script.parent / "_semver.py").read_bytes()
             for name, old, new, case_id, mutated_code in mutations:
                 require(production.count(old) == 1, name + ": mutation must match exactly once")
                 location = parent / ("mutation-" + name)
                 (location / "tools").mkdir(parents=True)
-                (location / "opf" / "tools").mkdir(parents=True)
                 mutant = location / "tools" / script.name
                 mutant.write_text(production.replace(old, new, 1) + marker + tests, encoding="utf-8")
-                (location / "opf" / "tools" / "_semver.py").write_bytes(parser_bytes)
+                (location / "tools" / "_semver.py").write_bytes(parser_bytes)
                 report = observe(mutant, fixtures[case_id], cases[case_id][-1], env)
                 require(report["code"] == mutated_code,
                         name + ": mutation did not produce its designated behavioral result")

@@ -23,7 +23,7 @@ requires wholesale anchored validation of the target release PLUS explicit recor
 (10.4); the pin-history match only classifies and locates. Defeating truncation and splice needs an
 authenticated external append-only head ledger, a deferred ceiling-raiser recorded with the 5.6 deferrals.
 
-CONTAINMENT: every privileged path open uses the fd-bound, no-follow discipline of opf/tools/_journal.py
+CONTAINMENT: every privileged path open uses the fd-bound, no-follow discipline of tools/_journal.py
 (dir-fd-relative open with O_NOFOLLOW), reused here rather than forked. The ordinary re-pin preimage copy
 and contained swap use those shared low-level helpers and NO part of the 9.3 journal transaction (no
 INTENT/COMPLETE framing, no lock); the onboarding un-adopt and the recover reversal are CONTAINED reverse
@@ -109,9 +109,8 @@ except ModuleNotFoundError as exc:  # not a version problem: every Python 3.14 s
 sys.dont_write_bytecode = True
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "opf" / "tools"))  # _journal relocated to opf/tools (OPF-SELF-CONTAIN)
 import _journal  # noqa: E402  the 9.3 engine: contained fd-bound helpers (open/read/lstat/apply/is_terminal)
-import _optlevel  # noqa: E402  level-0 source parse for the docstring check, shared with opf/tools
+import _optlevel  # noqa: E402  level-0 source parse for the docstring check
 
 EXIT_OK = 0
 EXIT_FINDING = 1
@@ -2217,7 +2216,7 @@ def _removal_rows(base, rel, check, dr):
     text is worded, and what the three commands say beside an open migration journal. T112 to T119: the doctor beside
     an intent, a pin.toml with a release of another type or one that goes away, closes that fail in the doctor and
     while a text is worded, the closed sentence of the texts, the one close of the project folder, and a .aiqt that
-    cannot be opened. Most rows pin the same
+    cannot be opened. T120: an un-adopt after a run of the pinned doctor. Most rows pin the same
     small plan into a tree of their own: a folder d with d/f, d/g and d/sub/h, and top beside notes.txt. check(name,
     cond) records a row; dr(root) is the doctor's exit code. A row a mode cannot build for root prints SKIP and is not
     counted."""
@@ -2578,9 +2577,8 @@ def _removal_rows(base, rel, check, dr):
     # T44: the PINNED copy of this tool, run in the plain form with no option and no PYTHON variable, takes
     # itself out: nothing it imports leaves a __pycache__ in a folder of the pack.
     pack = Path(__file__).resolve().parent.parent
-    copied = ("opf/tools/_journal.py", "opf/tools/_optlevel.py", "tools/pin.py")
-    t = pinned("T44", [{"op": "mkdir", "path": folder} for folder in ("opf", "opf/tools", "tools")]
-               + [{"op": "create", "path": path} for path in copied],
+    copied = ("tools/_journal.py", "tools/_optlevel.py", "tools/pin.py")
+    t = pinned("T44", [{"op": "mkdir", "path": "tools"}] + [{"op": "create", "path": path} for path in copied],
                {path: (pack / path).read_bytes() for path in copied})
     plain = {key: value for key, value in os.environ.items() if not key.startswith("PYTHON")}
     child = subprocess.run([sys.executable, str(t / "tools" / "pin.py"), "un-adopt", "--root", str(t),
@@ -4680,6 +4678,21 @@ def _removal_rows(base, rel, check, dr):
     got, _, none_open = closes_in("_drop_intent", recover, t, lambda number: True)
     check("T119: closes that fail in both reads of a good pin.toml do not make the text call it spoiled",
           got == right and none_open and "cannot use" not in right[1])
+
+    # T120: the PINNED doctor, run in the plain form as in T44, leaves no __pycache__ in a folder of the pack, and
+    # the pinned copy of this tool then takes the pack out.
+    copied = ("tools/_journal.py", "tools/_optlevel.py", "tools/doctor.py", "tools/pin.py")
+    t = pinned("T120", [{"op": "mkdir", "path": "tools"}] + [{"op": "create", "path": path} for path in copied],
+               {path: (pack / path).read_bytes() for path in copied})
+    before = tree(t)
+    child = subprocess.run([sys.executable, str(t / "tools" / "doctor.py"), "--root", str(t)],
+                           env=plain, capture_output=True, text=True, timeout=120)
+    check("T120: the pinned doctor exits 0 and leaves every path of the project as it was",
+          child.returncode == 0 and tree(t) == before)
+    child = subprocess.run([sys.executable, str(t / "tools" / "pin.py"), "un-adopt", "--root", str(t),
+                            "--authorizer", "ops", "--reason", "reverse"],
+                           env=plain, capture_output=True, text=True, timeout=120)
+    finished("T120", t, child.returncode)
 
 
 def self_test():

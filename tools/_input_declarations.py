@@ -4,10 +4,12 @@
 three can never disagree on what a brief declares.
 
 THE PARSED DOCUMENT. A brief is Markdown, and the worker reads it through a Markdown reader, so the
-declarations are judged on the document the vendored CommonMark parser builds (opf/tools/_vendor/marko,
-pinned 2.2.4 with its provenance file and byte manifest, loaded as opf/tools/_commonmark_headings.py
-loads it: the vendor directory derived from this file's own location, the version pinned, and the imported
-modules origin-checked against the vendored tree, never an ambient install; with ONE stated difference
+declarations are judged on the document the vendored CommonMark parser builds (tools/_vendor/marko,
+pinned 2.2.4 with its provenance file and byte manifest, loaded as tools/_commonmark_headings.py
+loads it: the vendor directory derived from this file's own location, that directory judged by the check of
+tools/_commonmark_headings.py before any of its code runs, Python's writing of bytecode switched off for
+the import, the version pinned, and the imported modules origin-checked against the vendored tree,
+never an ambient install; with ONE stated difference
 from that loader: importing the vendored GFM elements runs the gfm package's __init__, which builds a
 module-level Markdown object and imports the GFM renderer at import time, where _commonmark_headings never
 touches the extension path; marko 2.2.4 gives no import of the elements that skips its package __init__,
@@ -16,7 +18,7 @@ the package and renderer modules the import pulls in are origin-checked here too
 object nor the renderer is used), with the vendored GFM elements (tables, task-list
 items, strikethrough, autolinked URLs and alerts) registered on a fresh extension-free parser per parse,
 so the reading matches what a GFM reader shows. Conformance is exactly Marko 2.2.4's (about 97.5% of the
-CommonMark 0.31.2 example suite; see opf/tools/selftest_commonmark_conformance.py), so on rare edge inputs
+CommonMark 0.31.2 example suite; see tools/selftest_commonmark_conformance.py), so on rare edge inputs
 the reading diverges from a strict spec reading exactly where Marko does (a no-break space accepted after
 a closing fence, for one). A parse failure, a vendored tree that cannot be imported or fails its
 provenance pin, a text over MAX_TEXT_BYTES, a parse that misses PARSE_DEADLINE_SECONDS, a parse child that
@@ -57,7 +59,8 @@ process could not otherwise enforce, and the child kill now holds that bound for
 not. Named residuals, each availability only, never a wrong verdict: near the deadline, whether a slow
 in-bound text is answered or refused still depends on host load, so a text the ceiling admits can be
 refused on a busy host (the bound is deterministic, the answer is not); every parse pays one child start
-(an interpreter and the vendored-parser import); and a caller that ignores SIGCHLD reads a failed
+(an interpreter, the judging of the vendor directory and the vendored-parser import); and a caller that
+ignores SIGCHLD reads a failed
 child's status as 0, so a non-zero status is refused but a status of 0 is never trusted alone: the
 result must also be one complete well-formed JSON document of the serialized document's shape
 (_checked_tree, at most MAX_TREE_DEPTH levels deep). A brief that is pure ASCII, holds no "nput" substring in any case and none of the characters that
@@ -120,7 +123,7 @@ declaration's paragraph is prose, as the line-based reading always had it.
 
 This module opens no brief path itself and runs nothing beyond the vendored parser and the parse child
 that hosts it (this interpreter, python3 -I -B, on the sibling child script); the filesystem accesses are
-importing that parser and starting that child. Callers: check_brief_capability (decode_brief refuses what forbidden()
+judging that parser's directory, importing the parser and starting that child. Callers: check_brief_capability (decode_brief refuses what forbidden()
 finds, PreflightText reads read()), check_verifier_delivery (_declared_inputs refuses both and takes
 read()'s declarations); both call forbidden() first, so read() may assume LF-only line ends.
 
@@ -140,6 +143,8 @@ import sys
 import tempfile
 import threading
 import unicodedata
+
+import _commonmark_headings       # beside this file, for its check of the vendor directory and bytecode switch
 
 MARKO_VERSION = "2.2.4"           # the exact vendored pin; any other resolved version fails closed
 # the brief ceiling, enforced on every text before any other rule: the dispatcher's own brief cap, 102,400
@@ -249,10 +254,9 @@ LOOK_ALIKE_REASON = ("the line opens with a look-alike of the INPUT: label (anot
                      "table-cell label) and is never ignored; write INPUT: and one absolute path as its own "
                      "paragraph line, or quote the text in a code span or fence")
 
-# opf/tools/_vendor, derived from THIS file's own absolute location (never the CWD), the same anchoring
-# opf/tools/_commonmark_headings.py uses
-_VENDOR_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "opf", "tools", "_vendor")
+# tools/_vendor, derived from THIS file's own absolute location (never the CWD), the same anchoring
+# tools/_commonmark_headings.py uses
+_VENDOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
 _LOADED = None                    # (marko module, gfm elements module) after a successful pinned load
 # the parse child, a fixed path derived from THIS file's own absolute location (never the CWD): it reads
 # the text from stdin, parses it in its own process and session, and writes one JSON document to stdout
@@ -282,56 +286,69 @@ PARSE_IN_CHILD = True
 
 
 class DeclarationError(Exception):
-    """A fail-closed cannot-evaluate outcome from this reading (a vendored-parser import or provenance
-    failure, an oversized text, a parse exception, or a document span that does not cover the text). A
+    """A fail-closed cannot-evaluate outcome from this reading (a refused vendor directory, a
+    vendored-parser import or provenance failure, an oversized text, a parse exception, or a document span that does not cover the text). A
     caller turns it into its own cannot-evaluate refusal; it is never an empty reading."""
 
 
 def _verify_module_origin(module):
     """The module must resolve from a file physically under the vendored tree (an absolute realpath
-    containment check, as opf/tools/_commonmark_headings.py makes it); DeclarationError otherwise. A forged
+    containment check, as tools/_commonmark_headings.py makes it); DeclarationError otherwise. A forged
     __file__ or an import hook supplying an unchecked submodule is interpreter compromise, outside scope."""
     module_file = getattr(module, "__file__", None)
     if not module_file:
-        raise DeclarationError("vendored module {!r} exposes no file path".format(
-            getattr(module, "__name__", module)))
+        raise DeclarationError(_commonmark_headings.with_refused_again(
+            "vendored module {!r} exposes no file path{}".format(
+                getattr(module, "__name__", module), _commonmark_headings.IF_OTHER_ORIGIN)))
     resolved = os.path.realpath(module_file)
     anchor = os.path.realpath(_VENDOR_DIR) + os.sep
     if not resolved.startswith(anchor):
-        raise DeclarationError("module {!r} resolved from {!r}, outside the vendored tree {!r}".format(
-            getattr(module, "__name__", module), resolved, _VENDOR_DIR))
+        raise DeclarationError(_commonmark_headings.with_refused_again(
+            "module {!r} resolved from {!r}, outside the vendored tree {!r}{}".format(
+                getattr(module, "__name__", module), resolved, _VENDOR_DIR, _commonmark_headings.IF_OTHER_ORIGIN)))
 
 
 def _load_marko():
-    """Import the vendored marko once, verify version and origin, and cache it. Coverage is BOUNDED to the
+    """Judge the vendor directory (tools/_commonmark_headings.verify_vendor_manifest), then import the
+    vendored marko once, verify version and origin, and cache it. The judging comes first, because the import
+    runs code of that directory; a directory it refuses is DeclarationError. The import writes no bytecode
+    (tools/_commonmark_headings.no_bytecode_written). Origin coverage is BOUNDED to the
     modules imported here (marko, marko.block, marko.parser, marko.inline, marko.ext.gfm.elements, and the
     gfm package and renderer modules that import pulls in); the other parse-path submodules resolve from
     the verified package's own __path__. Importing marko.ext.gfm.elements necessarily runs the gfm
     package's __init__, which builds a module-level Markdown object and imports the GFM renderer (the one
-    stated difference from opf/tools/_commonmark_headings.py, whose load never touches the extension
+    stated difference from tools/_commonmark_headings.py, whose load never touches the extension
     path): both resolve from the vendored tree and are origin-checked below, and neither the Markdown
     object nor the renderer is ever used here. Never an ambient install: a mismatch is DeclarationError,
     not a fallback."""
     global _LOADED
     if _LOADED is not None:
         return _LOADED
+    try:
+        _commonmark_headings.verify_vendor_manifest(vendor_dir=_VENDOR_DIR)
+    except _commonmark_headings.HeadingScanError as exc:
+        raise DeclarationError(_commonmark_headings.with_refused_again(
+            "the vendored parser was not loaded: {}".format(exc))) from exc
     if _VENDOR_DIR not in sys.path:
         sys.path.insert(0, _VENDOR_DIR)
     try:
-        import marko            # noqa: E402  vendored, provenance-checked below
-        import marko.block      # noqa: E402,F401
-        import marko.inline     # noqa: E402,F401
-        import marko.parser     # noqa: E402,F401
-        import marko.ext.gfm.elements as gfm_elements  # noqa: E402
+        with _commonmark_headings.no_bytecode_written():
+            import marko            # noqa: E402  vendored, provenance-checked below
+            import marko.block      # noqa: E402,F401
+            import marko.inline     # noqa: E402,F401
+            import marko.parser     # noqa: E402,F401
+            import marko.ext.gfm.elements as gfm_elements  # noqa: E402
     except DeclarationError:
         raise
     except Exception as exc:    # an unreadable or broken vendored tree is fail-closed, not a silent skip
-        raise DeclarationError("cannot import the vendored marko parser from {}: {}".format(
-            _VENDOR_DIR, exc)) from exc
+        raise DeclarationError(_commonmark_headings.with_refused_again(
+            "cannot import the vendored marko parser from {}: {}{}".format(
+                _VENDOR_DIR, exc, _commonmark_headings.IF_BROKEN))) from exc
     version = getattr(marko, "__version__", None)
     if version != MARKO_VERSION:
-        raise DeclarationError("vendored marko version is {!r}, expected {!r}".format(
-            version, MARKO_VERSION))
+        raise DeclarationError(_commonmark_headings.with_refused_again(
+            "vendored marko version is {!r}, expected {!r}{}".format(
+                version, MARKO_VERSION, _commonmark_headings.IF_OTHER_VERSION)))
     pulled_in = tuple(sys.modules[name] for name in ("marko.ext.gfm", "marko.ext.gfm.renderer")
                       if name in sys.modules)
     for module in (marko, marko.block, marko.inline, marko.parser, gfm_elements) + pulled_in:

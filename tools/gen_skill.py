@@ -204,7 +204,7 @@ _ECHO_MAX_CHARS = 80
 # so the two cannot start at different releases. Exact MAJOR.MINOR.PATCH, compared numerically.
 PACK_ALIGN_FIRST_VERSION = "1.1.1"
 # The fixed development suffix of a tree version between release cuts. The reference grammar is
-# opf/tools/_semver.py (DEV_SUFFIX, parse_tree_version, re-exported by tools/check_versions.py); it is held here
+# tools/_semver.py (DEV_SUFFIX, parse_tree_version, re-exported by tools/check_versions.py); it is held here
 # as a self-contained copy rather than imported, because importing either module would add files to this
 # generator's declared import closure (.aiqt/core/renderers.toml) and to gen_hooks', which imports this module.
 _PACK_DEV_SUFFIX = "-dev"

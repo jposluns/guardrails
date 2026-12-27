@@ -234,7 +234,7 @@ forbids; read over the whole brief, line by line, before scope is applied):
   P6 declared input    HARD, for every family. INPUT declarations are read by ONE shared parser
                        (tools/_input_declarations.py), the same reading check_verifier_delivery's C1 takes, so
                        the two cannot disagree, and that parser judges the CommonMark document the vendored
-                       parser builds (opf/tools/_vendor/marko, pinned 2.2.4, with the vendored GFM elements),
+                       parser builds (tools/_vendor/marko, pinned 2.2.4, with the vendored GFM elements),
                        because the worker reads the brief through a Markdown reader. A declaration is a
                        paragraph at the document's top level or directly in a list item (bullet or numbered),
                        judged one rendered line at a time: the line declares when its rendered text, after the

@@ -115,12 +115,12 @@ verified-date = "2026-08-22"
 
 [vendored."marko"]
 name = "Marko"
-component = "CommonMark parser, vendored under opf/tools/_vendor/marko/"
+component = "CommonMark parser, vendored under tools/_vendor/marko/ and opf/tools/_vendor/marko/"
 version = "2.2.4"
 licence = "MIT"
 copyright = "Copyright (c) 2019 Frost Ming"
 homepage = "https://github.com/frostming/marko"
-note = "Vendored unchanged and used parse-only. The full MIT licence text is retained verbatim at opf/tools/_vendor/licenses/marko-MIT.txt; provenance is recorded in opf/tools/_vendor/marko-2.2.4.provenance.toml."
+note = "Vendored unchanged and used parse-only. The full MIT licence text is retained verbatim at tools/_vendor/licenses/marko-MIT.txt and opf/tools/_vendor/licenses/marko-MIT.txt; provenance is recorded in tools/_vendor/marko-2.2.4.provenance.toml and opf/tools/_vendor/marko-2.2.4.provenance.toml."
 verified = true
 verified-date = "2026-09-20"
 
@@ -138,7 +138,7 @@ verified-date = "2026-12-02"
 
 [vendored."commonmark-spec-examples"]
 name = "CommonMark specification examples"
-component = "Conformance fixture, vendored at opf/tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json"
+component = "Conformance fixture, vendored at tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json and opf/tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json"
 version = "0.31.2"
 licence = "CC BY-SA 4.0"
 licence-url = "https://creativecommons.org/licenses/by-sa/4.0/"

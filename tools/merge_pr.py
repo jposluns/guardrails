@@ -3027,7 +3027,7 @@ def main(argv=None):
     return land_cli(argv)
 
 
-# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# The child-status guard: an inline copy of the canonical guard in tools/_child_status.py, which
 # tools/check_child_status_coverage.py pins this copy to by AST. This tool starts gh, git and
 # tools/ci-status.sh and reads their exit statuses (subprocess), so under an ignored SIGCHLD a failing gate
 # would read as a pass and a merge would follow; the guard runs at the entry line, before main() dispatches.

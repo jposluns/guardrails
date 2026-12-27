@@ -218,7 +218,7 @@ LEGS (all run at the default step-1 invocation; none needs a manifest):
                         file holding, anywhere (frontmatter, line start or mid-line), a character the
                         vendored renderer reads as a line ending, since the splitter cuts lines at LF only:
                         that class is exactly a carriage return (alone or before LF) and a form feed, which
-                        _preprocess_text in opf/tools/_vendor/marko/source.py rewrites to LF before the
+                        _preprocess_text in tools/_vendor/marko/source.py rewrites to LF before the
                         parser reads lines, cut at LF only (CommonMark reads a carriage return as a line
                         ending too); no other character ends a line there or in CommonMark, so a vertical
                         tab, U+0085, U+2028 and U+2029 stay inside their line; a checked line (the title is
@@ -227,10 +227,10 @@ LEGS (all run at the default step-1 invocation; none needs a manifest):
                         as raw HTML that a browser does not show; it is not parsed, so it is refused even where
                         it opens none); a checked line holding, anywhere, a
                         character reference: a match of the renderer's own
-                        pattern (Renderer._charref in opf/tools/_vendor/marko/renderer.py, which
+                        pattern (Renderer._charref in tools/_vendor/marko/renderer.py, which
                         Renderer.__enter__ swaps into html._charref while it renders; copied here as
                         _RENDERER_CHARREF_RE) that html.unescape, which escape_html in
-                        opf/tools/_vendor/marko/html_renderer.py runs on the text, changes, which the vendored
+                        tools/_vendor/marko/html_renderer.py runs on the text, changes, which the vendored
                         renderer decodes when it sees the reference whole in plain text (not split by inline markup, not inside a code span). That
                         pattern matches only a reference ending in ';': a decimal one of 1 to 7 digits such as
                         '&#32;' or '&#10;', a hexadecimal one of 1 to 6 digits such as '&#x20;', and a named
@@ -1233,20 +1233,20 @@ EXEMPTION_KEYS = frozenset({"corpus-id", "text", "reason"})
 _FRONTMATTER_CLOSE = "\n---\n"  # gen_rules.parse_source's closing fence
 _TITLE_RE = re.compile(r"# \S")  # the one heading a rule body opens with: its title, not an obligation
 # the characters the vendored renderer reads as a line ending: _preprocess_text in
-# opf/tools/_vendor/marko/source.py rewrites CRLF, a bare CR and a form feed to LF, and the parser then cuts lines
+# tools/_vendor/marko/source.py rewrites CRLF, a bare CR and a form feed to LF, and the parser then cuts lines
 # at LF only, so no other character ends a line there; the LF-only splitter refuses each, wherever it stands
 _RENDERER_LINE_BREAKS = (("\r", "carriage return"), ("\f", "form feed"))
 # possibly an inline HTML comment, processing instruction, declaration or CDATA section, which the vendored
 # renderer passes through as raw HTML that a browser does not show, so its text would sit in a unit unseen; it
 # is matched, not parsed, so it also refuses a '<!' or '<?' that opens none (disclosed in the passage on why the class is wider than CommonMark)
 _HIDDEN_INLINE_RE = re.compile(r"<[!?]")
-# a backslash at a line's end, which the vendored inline parser (LineBreak in opf/tools/_vendor/marko/inline.py)
+# a backslash at a line's end, which the vendored inline parser (LineBreak in tools/_vendor/marko/inline.py)
 # reads as a hard line break: it renders '<br />' between the line and the next, so a sentence end before it is
 # hidden from the boundary grammar, since no whitespace follows the sentence end on that line (the backslash
 # does) and the LF after the backslash is a hard break, not the plain line ending the grammar cuts at
 _HARD_BREAK_MARK = "\\"
 # a backslash directly before a backtick, which the vendored inline parser (Literal in
-# opf/tools/_vendor/marko/inline.py) reads, outside a code span, as an escaped backtick it shows as text, while the
+# tools/_vendor/marko/inline.py) reads, outside a code span, as an escaped backtick it shows as text, while the
 # enclosure scan (_enclosures) reads that backtick as a code span delimiter: the scan then holds plain text inside a
 # code span it does not have, so sentences the renderer shows apart join into one unit ('Type \` then stop. Go on
 # \` now.'), and the code spans after it pair differently from the renderer's. Inside a code span, as the scan reads
@@ -1254,7 +1254,7 @@ _HARD_BREAK_MARK = "\\"
 # Literal it holds), so '`C:\data\`' is the code 'C:\data\' to both and is not refused
 _ESCAPED_CODE_MARK = "\\`"
 # a raw HTML open or closing tag and an autolink, matched by shape: every match of the vendored renderer's own
-# patterns (InlineHTML and AutoLink in opf/tools/_vendor/marko/inline.py, built from tag_name, attribute, uri and
+# patterns (InlineHTML and AutoLink in tools/_vendor/marko/inline.py, built from tag_name, attribute, uri and
 # email in patterns.py) is also a match of one of these, from the same '<' to the same '>', since a tag holds no
 # '<' or '>' outside a quoted attribute value and an autolink holds no whitespace, '<' or '>'. The renderer reads
 # a backtick inside one as part of the tag or link, while the enclosure scan reads it as a code span delimiter,
@@ -1263,15 +1263,15 @@ _ESCAPED_CODE_MARK = "\\`"
 _AUTOLINK_SHAPE_RE = re.compile(r"<[^\s<>]*>")
 _TAG_SHAPE_RE = re.compile(r"<[A-Za-z/](?:[^<>\"']|\"[^\"]*\"|'[^']*')*>")
 # the character-reference pattern the vendored renderer decodes with, copied from Renderer._charref in
-# opf/tools/_vendor/marko/renderer.py (Renderer.__enter__ swaps it into html._charref while it renders, in place
+# tools/_vendor/marko/renderer.py (Renderer.__enter__ swaps it into html._charref while it renders, in place
 # of the wider standard one): it matches only a reference ending in ';' (a decimal one of 1 to 7 digits, a
 # hexadecimal one of 1 to 6, a named one of 1 to 32 characters), so '&copy' or '&#32' with no ';' stays text.
 # The self-test reads Renderer._charref from that source with ast (this file never imports the vendored module)
 # and checks that this copy's pattern equals it.
 _RENDERER_CHARREF_RE = re.compile(r"&(#[0-9]{1,7};" r"|#[xX][0-9a-fA-F]{1,6};" r"|[^\t\n\f <&#;]{1,32};)")
-_RENDERER_SOURCE_REL = ("opf", "tools", "_vendor", "marko", "renderer.py")  # under the repo root
+_RENDERER_SOURCE_REL = ("tools", "_vendor", "marko", "renderer.py")  # under the repo root
 # the vendored GFM table's row splitter and delimiter-cell test (TableRow in
-# opf/tools/_vendor/marko/ext/gfm/elements.py), for _is_table_delimiter_row
+# tools/_vendor/marko/ext/gfm/elements.py), for _is_table_delimiter_row
 _TABLE_CELL_SPLIT_RE = re.compile(r"\s*(?<!\\)\|\s*")
 _TABLE_DELIMITER_CELL_RE = re.compile(r":?-+:?")
 # CommonMark's HTML block kind 1 and kind 6 tag names (a superset: meta and source as well), the tags that
@@ -1297,7 +1297,7 @@ _UNCLASSIFIABLE_LINE_RE = re.compile(
 # '>' in it included, and more; a line that opens with '[' and may be a link reference definition, which renders
 # as no text: one with ']:' later on it, or one with no unescaped ']' on it, whose label may close on a later line;
 # and a line that opens with a GFM task marker ('[', one whitespace character, 'x' or 'X', then ']', and whitespace
-# or the line end), which the vendored GFM paragraph (Paragraph in opf/tools/_vendor/marko/ext/gfm/elements.py)
+# or the line end), which the vendored GFM paragraph (Paragraph in tools/_vendor/marko/ext/gfm/elements.py)
 # renders as a checkbox at a paragraph's start, not as text
 _UNCLASSIFIABLE_FIRST_LINE_RE = re.compile(
     r"(?:\d{1,9}[.)](?:\s|$)|<[A-Za-z/].*>\s*$|\[.*\]:|\[(?:[^\\\]]|\\.)*\\?$|\[[\sxX]\](?:\s|$))")

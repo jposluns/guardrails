@@ -84,7 +84,8 @@ Fail closed: each file is decoded as Python decodes it (tokenize.detect_encoding
 PEP 263 coding cookie are honoured) and a cookie other than utf-8 is cannot-evaluate. A missing
 scan root, a directory the walk cannot list, any symlink inside a scanned root, a *.py entry that
 is not a regular file, and a file the scan cannot read, decode or parse are cannot-evaluate
-(exit 2), never a clean pass. Only the vendored opf/tools/_vendor tree is excluded.
+(exit 2), never a clean pass. Only the vendored trees tools/_vendor and
+opf/tools/_vendor are excluded.
 
 Residuals (not detected by this part, a best-effort lexical check): a key held in a name
 (KEY = "BASH_ENV"; env[KEY] = p); an env built by a helper (env=mk("BASH_ENV", p)) or a mapping
@@ -142,7 +143,7 @@ import tokenize
 from pathlib import Path
 
 SCAN_ROOTS = ("tools", "opf/tools", ".aiqt/core/hooks/scripts")
-EXCLUDED_DIRS = frozenset({"opf/tools/_vendor"})
+EXCLUDED_DIRS = frozenset({"tools/_vendor", "opf/tools/_vendor"})
 
 KIND_RULES = {
     "env-func": ("tsthrm",),
@@ -1174,8 +1175,14 @@ TREE_VECTORS = (
      dict(files={"opf/tools/a.py": ROWS[0][3].encode("utf-8")}), 0),
     ("tree/hooks-root", dict(files={".aiqt/core/hooks/scripts/a.py": _FUNC_SITE}), 1,
      dict(files={".aiqt/core/hooks/scripts/a.txt": _FUNC_SITE}), 0),
-    ("tree/vendored", dict(files={"tools/_vendor/a.py": _FUNC_SITE}), 1,
-     dict(files={"opf/tools/_vendor/a.py": _FUNC_SITE}), 0),
+    ("tree/vendored", dict(files={"tools/_vendor/a.py": _FUNC_SITE}), 0,
+     dict(files={"tools/_vendored/a.py": _FUNC_SITE}), 1),
+    ("tree/vendored-opf", dict(files={"opf/tools/_vendor/a.py": _FUNC_SITE}), 0,
+     dict(files={"opf/tools/_vendored/a.py": _FUNC_SITE}), 1),
+    ("tree/beside-vendored", dict(files={"tools/other/a.py": _FUNC_SITE}), 1,
+     dict(files={"tools/_vendor/a.py": _FUNC_SITE}), 0),
+    ("tree/vendor-name-deeper", dict(files={"tools/other/_vendor/a.py": _FUNC_SITE}), 1,
+     dict(files={"tools/_vendor/a.py": _FUNC_SITE}), 0),
     ("allow/admitted", dict(files={"tools/a.py": _FUNC_SITE}), 1,
      dict(files={"tools/a.py": _FUNC_SITE},
           allowlist=(("tools/a.py", "<module>", "env-func", 1, _REASON),)), 0),

@@ -75,7 +75,7 @@ entries is ever read, and every byte of the repository's release inputs and outp
 reads or writes goes through a handle. Outside that scope: the FILE of --catalogue, Python's import of tools/gen_skill
 (--check and --self-test), its imports of tools/_gen_common and tools/_plugin_release_model at startup in every
 mode, its import of tools/check_release_cut (--check, --catalogue and --self-test, for the git environment),
-which puts opf/tools first on sys.path and imports opf/tools/_semver, and the self-test's reads of its
+which puts tools/ first on sys.path and imports tools/_semver, and the self-test's reads of its
 sibling tools' sources go by path. The FP git reads (below) are git's own, not this tool's
 handle reads.
 

@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "e207076ef161a565678957b7ff40e525bfadd4ec898b5f5cc5a3167ef8107f43"
+tree-sha256 = "2c7005db6cbe18359898493375c16d86fc41a74f8e7b3f711408bae930cce4dd"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -12,8 +12,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = ".aiqt/NOTICE"
-bytes = 12011
-sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
+bytes = 12190
+sha256 = "68da746467764870aa562525e2314823dd91172e7787ac0f412e5572b2ded821"
 
 [[sources]]
 path = ".aiqt/assurance-schema.md"
@@ -27,8 +27,8 @@ sha256 = "9bf86b7a1a51656b13907f3422bf3bf974d3d41fa6cf2c9bc4b04686ee8f8190"
 
 [[sources]]
 path = ".aiqt/attribution.toml"
-bytes = 12133
-sha256 = "e1f3a75d64f5810988d3221f2107d925956fd156539dab23fbbd4bd4b9ec9643"
+bytes = 12312
+sha256 = "96713b638cf1d6dc4ae88784229e537f0c60a7b6d224e37f45b122e8add1f1d3"
 
 [[sources]]
 path = ".aiqt/core/adapter-blocks.toml"
@@ -53,7 +53,7 @@ sha256 = "5d6ceb35d36222d2a63027facdd7c1a332d55fb5ff8ffa48ebcc27a19cd9d70b"
 [[sources]]
 path = ".aiqt/core/clauses.toml"
 bytes = 346623
-sha256 = "0afc3f6ab6a4f25ecc3fb99b0dd0b180dbbe74d780982a1ee189986821327dee"
+sha256 = "ab93fa6f5ad03b49e3687414dc5f7dc8b5f0d9db60da23e6432ecc1fb384a1be"
 
 [[sources]]
 path = ".aiqt/core/conformance/behaviour-checklist.md"
@@ -82,8 +82,8 @@ sha256 = "7bd754409d0087a6e78f89d7c2a1c7cd1c158cd1055ec3b9c50193daf3bd9f2e"
 
 [[sources]]
 path = ".aiqt/core/gates/manifest.toml"
-bytes = 720363
-sha256 = "f9802289e3856837fc188286c216bcb6bdd888245854bfab26fb44078a8e9c22"
+bytes = 726945
+sha256 = "80da8facffe1f261e4f43c517565ef974a0ebe71e3a8149ce605170a164dc8f4"
 
 [[sources]]
 path = ".aiqt/core/githooks/manifest.toml"
@@ -112,8 +112,8 @@ sha256 = "c43f8c57896483568968f20a8ca5de44a3e2725b7b6712f821b6ae11bd4bd496"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3828897
-sha256 = "dba7f1c3574373081c294e58c892251e00bef7e012b329daec39da78e277f117"
+bytes = 3828893
+sha256 = "f3130cccedabc8a50b2c6467347613a4108a2be49a70f55eef6b016d7ff6cfec"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -142,8 +142,8 @@ sha256 = "f1625261cc219e8a08ac893874d74d2f1e435683d9e552d877fefcdde6880f9d"
 
 [[sources]]
 path = ".aiqt/core/ownership.toml"
-bytes = 29990
-sha256 = "a6856974ab6333ef91860cf4499ff334b3f9b46355846ecba6446c4787d03956"
+bytes = 30161
+sha256 = "98134ce6c9d171cb5c73540c3e68a5956a5e0638cc75254ddb8b8793e0dbfc0c"
 
 [[sources]]
 path = ".aiqt/core/profiles/worker-pack.md"
@@ -152,8 +152,8 @@ sha256 = "7665572c121fb72a7493bbcff903b66e61dcd6255baf0b82c23dd3c47f2d0897"
 
 [[sources]]
 path = ".aiqt/core/python-floor.toml"
-bytes = 10586
-sha256 = "cf6de36153c772a21f79eb9ea9493a0b6f30c12c98f90ec93ff86d0d8a0ee11a"
+bytes = 10765
+sha256 = "4b9c33b818b4d6d0f817eaed9f7134701edb0bdcba5fbeb7f2f8e7413ac9fa7f"
 
 [[sources]]
 path = ".aiqt/core/references.toml"
@@ -167,8 +167,8 @@ sha256 = "7396859c9a2b6d18ecec0982f02f9b72a64a5a79ef6d4270df82eab956af0ec7"
 
 [[sources]]
 path = ".aiqt/core/renderers.toml"
-bytes = 3689
-sha256 = "f22b7eb6b67d9bab1bde48dcde45a6a60868f2640cf8e3c5483420209dd2c566"
+bytes = 3731
+sha256 = "d96f06776a4bb143ddc66eaa7aee98081747631b2056d46781cd2de1600fabd4"
 
 [[sources]]
 path = ".aiqt/core/rules/00-project-integrity.md"
@@ -297,8 +297,8 @@ sha256 = "ad4ce8d6056ae129e78948f1a95b0195534b9d94512e48307335d5ba632d1030"
 
 [[sources]]
 path = ".aiqt/core/rules/integ-commit-identity.md"
-bytes = 504
-sha256 = "f3744ff276b5328b520affe828c4bb854092d74e15d241206b8e79986c7522a7"
+bytes = 474
+sha256 = "e06d216fec64eb16b21ab5459c852ad0df0a18ed41f7dd9889a98a6fbeb13c79"
 
 [[sources]]
 path = ".aiqt/core/rules/integ-consumer-follows-its-producer.md"
@@ -452,8 +452,8 @@ sha256 = "8130dffb7ed200c34a55f877250082ea14036bce473cb6b34fe842cd07217572"
 
 [[sources]]
 path = ".aiqt/core/rules/quali-match-surrounding-code.md"
-bytes = 381
-sha256 = "a5efa2d1c098f87119de27b85a57ba6dd72185a1f08acbbab4b8ff738363193c"
+bytes = 351
+sha256 = "3e2a23123a2b9d9c02e9d43ceca47f7ca33b61e2f0c0f98ac9bb354f1a739d3d"
 
 [[sources]]
 path = ".aiqt/core/rules/quali-minimize-dependencies.md"
@@ -557,8 +557,8 @@ sha256 = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 
 [[sources]]
 path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-bytes = 1813
-sha256 = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+bytes = 1791
+sha256 = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 
 [[sources]]
 path = ".aiqt/core/rules/security-seci-fail-closed.md"
@@ -672,8 +672,8 @@ sha256 = "e5bb570b9897db069f376fa7948ebb911098cf4c0e57ee143a9a8ecedc44d2ab"
 
 [[sources]]
 path = ".aiqt/core/rules/security-seci-secure-configuration.md"
-bytes = 937
-sha256 = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+bytes = 915
+sha256 = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 
 [[sources]]
 path = ".aiqt/core/rules/security-seci-security-logging.md"
@@ -698,7 +698,7 @@ sha256 = "fec1beb6357dcdcfe6faf5f17f35fe045baa3c4340ff3352495828cd00e36a63"
 [[sources]]
 path = ".aiqt/core/rules/security-seci-threat-model-boundaries.md"
 bytes = 742
-sha256 = "0abb54b2758c2bc6b613c8a034a66a72028093f4375b9f9a267426bc170badb1"
+sha256 = "d5d1bbc4a269c20b9dcf4f58381a59d9279c031f0f595da87630c6f1bb4243c1"
 
 [[sources]]
 path = ".aiqt/core/rules/security-seci-tool-argument-validation.md"
@@ -762,8 +762,8 @@ sha256 = "0b4b235c936219010fda0629e5820600042dd1649845fcdc40e57468426bb45d"
 
 [[sources]]
 path = ".aiqt/core/rules/trust-change-record.md"
-bytes = 1150
-sha256 = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+bytes = 1120
+sha256 = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 
 [[sources]]
 path = ".aiqt/core/rules/trust-change-tracking-ext.md"
@@ -847,8 +847,8 @@ sha256 = "622683b912a6c2720502d096f737f59326fa2b6319776dfdaf029cdd2243d1b7"
 
 [[sources]]
 path = ".aiqt/enforceability.json"
-bytes = 1638991
-sha256 = "f73cc7c6e214f53ae3435d187e14c5227d7415a081528c3835064baffce77225"
+bytes = 1639051
+sha256 = "5c16e63677a8fae9b0221dffbe5a63636d50c88741654c857467b6fc001cd692"
 
 [[sources]]
 path = ".aiqt/frozen.json"
@@ -1167,8 +1167,8 @@ sha256 = "ad4ce8d6056ae129e78948f1a95b0195534b9d94512e48307335d5ba632d1030"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-INTEG-commit-identity.md"
-bytes = 504
-sha256 = "f3744ff276b5328b520affe828c4bb854092d74e15d241206b8e79986c7522a7"
+bytes = 474
+sha256 = "e06d216fec64eb16b21ab5459c852ad0df0a18ed41f7dd9889a98a6fbeb13c79"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-INTEG-consumer-follows-its-producer.md"
@@ -1312,8 +1312,8 @@ sha256 = "8130dffb7ed200c34a55f877250082ea14036bce473cb6b34fe842cd07217572"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-QUALI-match-surrounding-code.md"
-bytes = 381
-sha256 = "a5efa2d1c098f87119de27b85a57ba6dd72185a1f08acbbab4b8ff738363193c"
+bytes = 351
+sha256 = "3e2a23123a2b9d9c02e9d43ceca47f7ca33b61e2f0c0f98ac9bb354f1a739d3d"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-QUALI-minimize-dependencies.md"
@@ -1367,8 +1367,8 @@ sha256 = "4b797e29b0c95684ed6084d224fb461c9f6581e6e40279b85dfa743c9c42a0fe"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-TRUST-change-record.md"
-bytes = 1150
-sha256 = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+bytes = 1120
+sha256 = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 
 [[sources]]
 path = ".claude/rules/aiqt/10-TRUST-change-tracking-ext.md"
@@ -1532,8 +1532,8 @@ sha256 = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 
 [[sources]]
 path = ".claude/rules/security/SECI-dependency-provenance.md"
-bytes = 1813
-sha256 = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+bytes = 1791
+sha256 = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 
 [[sources]]
 path = ".claude/rules/security/SECI-fail-closed.md"
@@ -1647,8 +1647,8 @@ sha256 = "e5bb570b9897db069f376fa7948ebb911098cf4c0e57ee143a9a8ecedc44d2ab"
 
 [[sources]]
 path = ".claude/rules/security/SECI-secure-configuration.md"
-bytes = 937
-sha256 = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+bytes = 915
+sha256 = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 
 [[sources]]
 path = ".claude/rules/security/SECI-security-logging.md"
@@ -1673,7 +1673,7 @@ sha256 = "fec1beb6357dcdcfe6faf5f17f35fe045baa3c4340ff3352495828cd00e36a63"
 [[sources]]
 path = ".claude/rules/security/SECI-threat-model-boundaries.md"
 bytes = 742
-sha256 = "0abb54b2758c2bc6b613c8a034a66a72028093f4375b9f9a267426bc170badb1"
+sha256 = "d5d1bbc4a269c20b9dcf4f58381a59d9279c031f0f595da87630c6f1bb4243c1"
 
 [[sources]]
 path = ".claude/rules/security/SECI-tool-argument-validation.md"
@@ -2382,8 +2382,8 @@ sha256 = "9e0e365fb1e2813246c724267ec062310de3be1c5ca4ad9cba37fa0ce5691af4"
 
 [[sources]]
 path = ".gitattributes"
-bytes = 51042
-sha256 = "0414439a5809aac17df2115636e98266e39fa0447ae129ce7123d74de36fb2bd"
+bytes = 52783
+sha256 = "782f66d1fca0692196787c2b8faa0f830124bd9e8b0bdfea8e126677e4e12570"
 
 [[sources]]
 path = ".github/copilot-instructions.md"
@@ -2467,8 +2467,8 @@ sha256 = "0c4ea8de8eb6036b41fced22f1d28b9aff8d9f1c02f8ba063326aa6d963e1c78"
 
 [[sources]]
 path = "ENFORCEMENT.md"
-bytes = 927133
-sha256 = "0f69d1f3939840dc24342b9fd1d7897d4fbfb3d4705bcf9a28ff9a09c9655f1c"
+bytes = 927153
+sha256 = "164d5feecd1f056cc808edbe1bb5dc1f521eba8ba976cc35b6b1001911e03373"
 
 [[sources]]
 path = "GEMINI.md"
@@ -2487,13 +2487,13 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "NOTICE"
-bytes = 12011
-sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
+bytes = 12190
+sha256 = "68da746467764870aa562525e2314823dd91172e7787ac0f412e5572b2ded821"
 
 [[sources]]
 path = "README.md"
 bytes = 7463
-sha256 = "39c25173c8ed9eb8363ca78668968ac2c6a83379d1f77982323a171d19d2bb03"
+sha256 = "6a5cf28fc62314d7abe5175e3da90f8f3104625c1ee768e0d51cdffd28c37652"
 
 [[sources]]
 path = "RELEASING.md"
@@ -3192,8 +3192,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "plugin/aiqt-hooks/NOTICE"
-bytes = 12011
-sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
+bytes = 12190
+sha256 = "68da746467764870aa562525e2314823dd91172e7787ac0f412e5572b2ded821"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/hooks.json"
@@ -3202,8 +3202,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3828897
-sha256 = "dba7f1c3574373081c294e58c892251e00bef7e012b329daec39da78e277f117"
+bytes = 3828893
+sha256 = "f3130cccedabc8a50b2c6467347613a4108a2be49a70f55eef6b016d7ff6cfec"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -3217,8 +3217,8 @@ sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 [[sources]]
 path = "plugin/aiqt/NOTICE"
-bytes = 12011
-sha256 = "1a7486e9e03c3d679064d8d1c8397eb827c39280da873eda09de8e3b734eaec8"
+bytes = 12190
+sha256 = "68da746467764870aa562525e2314823dd91172e7787ac0f412e5572b2ded821"
 
 [[sources]]
 path = "plugin/aiqt/hooks/core/aiqt-core.md"
@@ -3332,13 +3332,13 @@ sha256 = "cdf4ad631a31d3af2c7a1fcca8ecb047282f1e439b704feed842b512cf6efa01"
 
 [[sources]]
 path = "site/downloads/mappings.csv"
-bytes = 239654
-sha256 = "c2cfb3524f019f3ebb7b3d8b1ffab359b1d77b425a3d9c26748c725349aaf059"
+bytes = 238872
+sha256 = "685e02da81a807b7e7ea4034ebe3c68d9ff0255a98247e20a4558b0f93dd5ac1"
 
 [[sources]]
 path = "site/downloads/mappings.json"
-bytes = 379393
-sha256 = "e0f8bb8dda16039213a4370e6814f4d15fbfbc5fb7e0a0f690df0f0ca2cf9cdc"
+bytes = 378221
+sha256 = "0461a9c647ee75d6a64a3412ae1fe00d13af5e504a63daf03e11415600bd4eaa"
 
 [[sources]]
 path = "site/draft-src/404.toml"
@@ -3378,7 +3378,7 @@ sha256 = "5530d3e12e3b6dbaabce6f9d12d6316cb5581c71a88cfd784d585a4b465ef7fb"
 [[sources]]
 path = "site/draft-src/mappings.toml"
 bytes = 7964
-sha256 = "bef15953ba5ecca7a8203dd8af7d6ed4f0592ea35c59555f5d974343c13a05b1"
+sha256 = "fedc9b99f07870c9d7dfe64a191696552b25718382261cef72feaf8ea2b0bf2b"
 
 [[sources]]
 path = "site/draft-src/rules.toml"
@@ -3722,8 +3722,8 @@ sha256 = "f18fe50586b634611e4d93cf496ff274f9aca13d1933a65c98fd1e6ba210b5ba"
 
 [[sources]]
 path = "site/mappings/index.html"
-bytes = 409971
-sha256 = "da9f288ed895a3dca8094740cf7fb5884b767657ebcc3df206388afe54840395"
+bytes = 408732
+sha256 = "d3196022eba2812ed2eb874ee4e2035e03f027a2e7a73162f6d6e228d4fe23fa"
 
 [[sources]]
 path = "site/robots.txt"
@@ -3776,9 +3776,29 @@ bytes = 63228
 sha256 = "bd8b309ece2c0d63552ca578be36ff12543b5c34e3be53bc8818f45b0c894a71"
 
 [[sources]]
+path = "tools/_byte_canon.py"
+bytes = 5373
+sha256 = "4e704c01b84460fc19fbc6f137f1d18d50c855b0e606b57795453973ab066db6"
+
+[[sources]]
+path = "tools/_child_status.py"
+bytes = 16422
+sha256 = "0b3a873d05822fdb34fef0ca4dfe97dbc6334f8a500bbe3a3c0b4d0fc4d750c0"
+
+[[sources]]
 path = "tools/_close_selftest.py"
-bytes = 35459
-sha256 = "6f2518e1153bca83b6fd64fdeade97de1edaefb549407830987eae25ef41c847"
+bytes = 35455
+sha256 = "f145fc0aedd9272e98946cfd9a21188cac110f37f9981a9ca80f6a803bf9d0b0"
+
+[[sources]]
+path = "tools/_commonmark_headings.py"
+bytes = 39447
+sha256 = "25347191607b0b29a75faa4fb1a975dcafade4b46c6e7032b4d2c1ef05355b6e"
+
+[[sources]]
+path = "tools/_containment.py"
+bytes = 2365
+sha256 = "6594419bc15c14e7e4844e2a34bc5ef24618b7fccf79e9a0787f4e88d0f976ab"
 
 [[sources]]
 path = "tools/_entry_restore_selftest.py"
@@ -3797,8 +3817,8 @@ sha256 = "dbf13f962d000f2fc6d17d66cc7f1904e2bd8b09e3368796a5fa535313e98f76"
 
 [[sources]]
 path = "tools/_input_declarations.py"
-bytes = 73023
-sha256 = "4e066392aec378bb0c2fb661c0aed5afd18469928dbfaa7abae2ebe806b834dc"
+bytes = 74355
+sha256 = "22659f05e7d0c8342710be18d9ca98c213316755c84b12bb35d9d76af2ca2291"
 
 [[sources]]
 path = "tools/_input_declarations_child.py"
@@ -3806,14 +3826,29 @@ bytes = 2563
 sha256 = "26a3371c747fdfefde2b66126a6df4faaea5c890689347867c7b34f56db8b106"
 
 [[sources]]
+path = "tools/_journal.py"
+bytes = 211929
+sha256 = "95664acbddd168f67176d928ba9d67b5a5731c14e7a01a761db1dcc49ff2ab0f"
+
+[[sources]]
 path = "tools/_load_bound.py"
-bytes = 263984
-sha256 = "d9a8bb863e22522597b7d5f027deeaa59c16ac9c5b9a04dfa943193d2d14a81e"
+bytes = 263980
+sha256 = "068542c433edd0adfb141940e559be40f9070166525d565818dd1d56fcc6e172"
 
 [[sources]]
 path = "tools/_must_deliver.py"
 bytes = 8768
 sha256 = "e9b6c3ced99a505d4d1a2eebd3eb31b941c5b001d6cb786c1703d52de792a6e6"
+
+[[sources]]
+path = "tools/_optlevel.py"
+bytes = 2779
+sha256 = "4e27dc19980d9056a1154576c94ebb97a2541219cc868276bcd56e934eb95da3"
+
+[[sources]]
+path = "tools/_pack_manifest.py"
+bytes = 31836
+sha256 = "42961e4458fc15d01d591bd74739319fc9a3978570e97758d4f16ac65b9100fa"
 
 [[sources]]
 path = "tools/_plugin_release_model.py"
@@ -3836,6 +3871,11 @@ bytes = 35962
 sha256 = "50ba7641dfc3dcdae1618dbfc7398ce8402f57574ed7279081d5e041be28abbd"
 
 [[sources]]
+path = "tools/_semver.py"
+bytes = 5870
+sha256 = "643420afb5a5254dda8eb23dbf4bd95b20f50a6a9b27825caa71079d5ef12dde"
+
+[[sources]]
 path = "tools/_site_markup.py"
 bytes = 12363
 sha256 = "91cb10d8d8a78162a025d7650470a5870893b15115643a9ed40e57f866149839"
@@ -3849,6 +3889,151 @@ sha256 = "5fa4bce489182df280ade8466a1c0d3818132543e51ba9b9349b548d60bdc97a"
 path = "tools/_template_pages.py"
 bytes = 3083
 sha256 = "cf43c72150fc83a1999210f3a712337306b5ab9437ba1a4ffc860859c9f4877a"
+
+[[sources]]
+path = "tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json"
+bytes = 140487
+sha256 = "d431b29d97b6f73e69d547109cf5081578fac931e72afe95639ebe766c1b2a20"
+
+[[sources]]
+path = "tools/_vendor/licenses/marko-MIT.txt"
+bytes = 1067
+sha256 = "1da058ed0440fea5df1765b19a1418800439b18fd6f1c13c7d429cb81e9c6d47"
+
+[[sources]]
+path = "tools/_vendor/marko-2.2.4.manifest.sha256"
+bytes = 2599
+sha256 = "1aad575303d1b431b65b646a0a5fc8146eb2a2eeb9f9e62823d9be4b62ce0a0d"
+
+[[sources]]
+path = "tools/_vendor/marko-2.2.4.provenance.toml"
+bytes = 4900
+sha256 = "d64c84c97c74c6a0e20644cc9afe9da8462f9d0ab2a1205b41461a9bd58f8c4b"
+
+[[sources]]
+path = "tools/_vendor/marko/__init__.py"
+bytes = 5277
+sha256 = "49c0a229d20406ff13e3b2f5fab0d2ce7d4b3d0e0f92ab7cc754c040c181d15d"
+
+[[sources]]
+path = "tools/_vendor/marko/__main__.py"
+bytes = 334
+sha256 = "735d875bce76d2b756ddc754ac2c46854f09ce85647ba05a666bbe3039f4a29b"
+
+[[sources]]
+path = "tools/_vendor/marko/ast_renderer.py"
+bytes = 3794
+sha256 = "d4619934348f4fac0031c29e6a01cd8015d32949128919a7821b93f019774751"
+
+[[sources]]
+path = "tools/_vendor/marko/block.py"
+bytes = 23385
+sha256 = "8fe2ce5820353b12b4e6c231fa9b670de65695470d90cdd9bb92f759ff18a5bc"
+
+[[sources]]
+path = "tools/_vendor/marko/cli.py"
+bytes = 2501
+sha256 = "08ea0718a1a561f8f3c88cfe7709103c48ff8488fdded58665b9275f6dd3efa5"
+
+[[sources]]
+path = "tools/_vendor/marko/element.py"
+bytes = 5928
+sha256 = "31b35ee787a882dad79d3cdbd6e08d62ce481763027113e4327a82d4bf33ca04"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/__init__.py"
+bytes = 105
+sha256 = "da47585e9382233bbc7505bb55033485bde8c2e42930ed93c6a9cf476764850f"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/codehilite.py"
+bytes = 2004
+sha256 = "ded37165d97a5522b1bb9bf234e89ec703fc99e2fd7c6012c44759064bf5aa0f"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/footnote.py"
+bytes = 3752
+sha256 = "0cbd5cc8f82bca0bc3c9283e5bf420e5389bb265c68635719212602e57e0ab2f"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/gfm/__init__.py"
+bytes = 814
+sha256 = "5fe0faab137d01b548368b3c9d61cc1dae9f184c889a9a531d4b691d3ab614ee"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/gfm/elements.py"
+bytes = 9888
+sha256 = "15fcb792feab1be80768363773065a3f50f971484bd047126336c99081c736a8"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/gfm/renderer.py"
+bytes = 4480
+sha256 = "e9de6628f1a0cbc345325e7e6f0daa1763d9f0fa6acbb3266f4cf3685dea63f7"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/latex_renderer.py"
+bytes = 5373
+sha256 = "24f1a4dbf363e2ef1c8282d2e0815f2a45471e881a2cbba5a3fd6276107b91cb"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/pangu.py"
+bytes = 1118
+sha256 = "67f924144560a473b5364c604aaeb3b50274c2cd2b36711dc9fed4604746a2ba"
+
+[[sources]]
+path = "tools/_vendor/marko/ext/toc.py"
+bytes = 2732
+sha256 = "e9d61d1480d26ed745ad158ec72a6305aef4ee4b595112b72827623c0d70527c"
+
+[[sources]]
+path = "tools/_vendor/marko/helpers.py"
+bytes = 6482
+sha256 = "2639fb84d6549acca696e5c7daa222a8cc754add82ff4e539d024a925bf84f2f"
+
+[[sources]]
+path = "tools/_vendor/marko/html_renderer.py"
+bytes = 5160
+sha256 = "2ec1d195c75ed996a4eb4ca7d6f4c10c16209d2412fd248eb4d9b06169131a78"
+
+[[sources]]
+path = "tools/_vendor/marko/inline.py"
+bytes = 8370
+sha256 = "488e23c67a095ad075c0b0f658c48af4b3101101dcf7ab6838ebf78ac880e853"
+
+[[sources]]
+path = "tools/_vendor/marko/inline_parser.py"
+bytes = 19762
+sha256 = "f4d765a593411eb308fdccc3e77e2cf350906c45d11b9535698b31b67af3a498"
+
+[[sources]]
+path = "tools/_vendor/marko/md_renderer.py"
+bytes = 6437
+sha256 = "9b146a8ae0010d935097db5aebf0c1bd30664828d8fae4b6da74332a50bc5589"
+
+[[sources]]
+path = "tools/_vendor/marko/parser.py"
+bytes = 5754
+sha256 = "3f9d0afd82b8afa3fc396e780bc9adc3be4d15ae1c533c853a08222077dbbd03"
+
+[[sources]]
+path = "tools/_vendor/marko/patterns.py"
+bytes = 1681
+sha256 = "d7db00bd63fa1b8f84690fd589f67b412b10d25348055281127ca1d533a2178f"
+
+[[sources]]
+path = "tools/_vendor/marko/py.typed"
+bytes = 0
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+[[sources]]
+path = "tools/_vendor/marko/renderer.py"
+bytes = 3633
+sha256 = "2c3253b86b12967bf69b9d3c6c5bd6f999431b2da4c3f82a4baa1c0426f2db7c"
+
+[[sources]]
+path = "tools/_vendor/marko/source.py"
+bytes = 5554
+sha256 = "363663005882dabe4f01b43e28926f4093bce4d718a4e67bfa13b7318a9a3247"
 
 [[sources]]
 path = "tools/_walk.py"
@@ -3877,8 +4062,8 @@ sha256 = "224229ad5b3728ee3af9939a36eac966ba5e5470f4e1f8799b4c32bb5458004f"
 
 [[sources]]
 path = "tools/build_plugin_release.py"
-bytes = 517855
-sha256 = "678cab619b1dd6488729b437c231dac19678048fd7a40b3871471d88c08bce9e"
+bytes = 517848
+sha256 = "e9b70a381b355a50c3f8d144bd70af9b3dbbad2fbfa8f862f3669ca62c1b2a6c"
 
 [[sources]]
 path = "tools/check_applies.py"
@@ -3892,8 +4077,8 @@ sha256 = "a99e3270fa6f3cf674c53d0d3bf698e47e5252ed3381641d3b453a3af8a10114"
 
 [[sources]]
 path = "tools/check_baseline_pin.py"
-bytes = 169968
-sha256 = "4ca07f9004ff535f2ac4c9cf7582a29b0744d9a17092594fa11a6b1db7370216"
+bytes = 169960
+sha256 = "745e833ed4d5d77fcabff697c932cf12725543f5ff2587913c9600e46ad97b37"
 
 [[sources]]
 path = "tools/check_branch_root.py"
@@ -3902,28 +4087,28 @@ sha256 = "9ec3224a7e8f517b357ab6738f82a4ce41a9bca6fcba66c3194b3a9157ff9ce0"
 
 [[sources]]
 path = "tools/check_brief_capability.py"
-bytes = 1062626
-sha256 = "a9d6774e50a2689c4e51f4a93d117943af368b4bb008ce14f33f6f0ce9535d37"
+bytes = 1062622
+sha256 = "f6788dcd3afbebea617552c81a0e0d133c81d783c5156769ce7cd4ef3232f03e"
 
 [[sources]]
 path = "tools/check_brief_carryover.py"
-bytes = 191920
-sha256 = "bccea61d5767d9eddf36da1bbde20cbeb551c5ead1d80a3524cd3647c7a44395"
+bytes = 191916
+sha256 = "3a55097df22378b4b66c21d59ce4be3f03b807771db68b5f2414d145e2131a16"
 
 [[sources]]
 path = "tools/check_byte_canon.py"
-bytes = 87354
-sha256 = "d3a2187402505350fc24fe0e30cd807ffe0de75172af8844057c55a5a45f456f"
+bytes = 87062
+sha256 = "1afbab3625eda7d3288aa57e3357e36c8787ef619e08a664c574c2642eab2917"
 
 [[sources]]
 path = "tools/check_child_status_coverage.py"
-bytes = 232915
-sha256 = "1fd7077642638f63cf44277d686a07e8f2367d043ebd1205d7b856c87375e9ba"
+bytes = 238717
+sha256 = "0d514c04180672ef999b8f347667ef1912ace4a33c5317706c134ee984a97d6d"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 660634
-sha256 = "7f70a63c0906dab4faea0021faf5619a5e88aca54cc2ec84044855fe408051a4"
+bytes = 660610
+sha256 = "259ffc5a0290c68559b022a46fcf102df03da63ce3f5fec9427dd0ae9145238c"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -3932,18 +4117,18 @@ sha256 = "0a30385485f8ee7db5d200846b72e264130ad489752c736c1f5d280cb3a2ee3c"
 
 [[sources]]
 path = "tools/check_clauses.py"
-bytes = 295653
-sha256 = "4b3e1d8b9c4b3354cae2c8a0df219d6fad41034536e8607c7e852ffbf9e9911b"
+bytes = 295606
+sha256 = "660b484216b22410a2fc3406d27b3c89a85629cd356e2d12f3cb35e563b2c964"
 
 [[sources]]
 path = "tools/check_crosswalk.py"
-bytes = 146916
-sha256 = "23c86656d26c041d5cd0b95b890158b25e043d21a936f6153c557b4b06eeea20"
+bytes = 146780
+sha256 = "e1f235ff408918f9f3e9c381da8e0119f7606459ca6372bbf0ea09bcef0ee88a"
 
 [[sources]]
 path = "tools/check_dangerous_api.py"
-bytes = 237473
-sha256 = "71a09b29f6b5cc2e6d240de591aa2e9c04589857624e8bc00508e56ea7379697"
+bytes = 238246
+sha256 = "6cee5f6722be1909ace437ea210f5a1c1cb70995115d655ca0fb78a1f78d5037"
 
 [[sources]]
 path = "tools/check_derived_command_parameters.py"
@@ -3977,8 +4162,8 @@ sha256 = "8159e6df7ecfede91c36922f70a870b9a480a6f94d29ae3da0e3076d3e0517a1"
 
 [[sources]]
 path = "tools/check_gitleaks_pin.py"
-bytes = 55773
-sha256 = "034c0c5acd6ebf7916e7c72ae184e86d0a70ea1baafc93cb86015461fd18f2d8"
+bytes = 55769
+sha256 = "6ef302ee249811d61e1fb1cc2fc2b52ecf258b03c1d058c50c94034570e41fc2"
 
 [[sources]]
 path = "tools/check_headers.py"
@@ -4017,13 +4202,13 @@ sha256 = "8356b7ab6da26a5e4b493000dfd31be7bbc4f0c82c667ef794d967eca90be78c"
 
 [[sources]]
 path = "tools/check_links.py"
-bytes = 95203
-sha256 = "f2318f4b4d25216d9d6ad910f8114700ca209ed0eb2541f73914ffd28ebecef8"
+bytes = 95199
+sha256 = "8182fa3d115bf3a8df39b6564d1ccd79de3c41336a9c393e4943e1d06bd20513"
 
 [[sources]]
 path = "tools/check_manifest.py"
 bytes = 50603
-sha256 = "e3f668630e29ff04c28d7a42d047fdc2d506dc073380ca5e9ac9facd4207d802"
+sha256 = "a205b39d4c9f0bab6c9c279572da8458fe748cc85d388169696c4928e143bf83"
 
 [[sources]]
 path = "tools/check_mappings.py"
@@ -4042,8 +4227,8 @@ sha256 = "0df986e236190821cf2f53d4af242623a25731c16d62a58ed2fdde7fac623846"
 
 [[sources]]
 path = "tools/check_must_deliver.py"
-bytes = 166038
-sha256 = "ece6c4e6a675a6305c5adf2062dc598d3309845f511fe779f415d190458cb7a7"
+bytes = 166034
+sha256 = "8ee789ad6547a94b74b38dfa286e67a3bb8d0a6523db3a4f0732eebdea5a0bc8"
 
 [[sources]]
 path = "tools/check_newtab.py"
@@ -4057,8 +4242,8 @@ sha256 = "684410ee07a180267c004a57114f7822ebf1bb5abf20b4625c838d91dddbc706"
 
 [[sources]]
 path = "tools/check_opf_declaration.py"
-bytes = 150755
-sha256 = "bc536adb18d9e2c2bb4d1b9dd2bdc941a201d227614920ff83d7917dc0e2245b"
+bytes = 150747
+sha256 = "d262b5098159ad2dd5767d0455875b6554b57661798d2e1cb64d1d3d226b4a9c"
 
 [[sources]]
 path = "tools/check_opf_enforce_platforms.py"
@@ -4087,13 +4272,13 @@ sha256 = "f938ad247f7e0fcdc04c89fd28433b8ad1178313695d5ee42f97a65fe9427f1a"
 
 [[sources]]
 path = "tools/check_python_floor.py"
-bytes = 291115
-sha256 = "4b0f66ac2180d9d0f55846672702a02640e77fb0a766552a17bc59f92b46ce3e"
+bytes = 291202
+sha256 = "c48b0348765ee65aef478553f526fe6a76e105b7b2765c4ef5844a1a5eace003"
 
 [[sources]]
 path = "tools/check_python_host_pin.py"
-bytes = 285361
-sha256 = "b67986f5ebe5cecdc47ff5b6c79a41836225c2241fa274d5e7f1941d8ab5da21"
+bytes = 285353
+sha256 = "94965338d69ca3ca251d3d6bd095952bd16653bdfbb75dd95a600f42f0114e6c"
 
 [[sources]]
 path = "tools/check_python_launcher_isolation.py"
@@ -4127,8 +4312,8 @@ sha256 = "e3c6bced5e8ab995a0cb1032fb539fa76adbdaed55ca6b096d658a7eca4aee78"
 
 [[sources]]
 path = "tools/check_release_cut.py"
-bytes = 332064
-sha256 = "b088787e58e81bf28b5f14d90114f72be8fe50ced1ab242249f8b7afad0941dc"
+bytes = 343077
+sha256 = "30f3d8c75cdc0d00990636859f68a464905dc26270d21ac6a5e92dd87ceabb0c"
 
 [[sources]]
 path = "tools/check_release_delta.py"
@@ -4142,8 +4327,8 @@ sha256 = "35b6629e1226e249a2726d76652873f5368327f50dc1933576cea995c3029fd5"
 
 [[sources]]
 path = "tools/check_review_labels.py"
-bytes = 319235
-sha256 = "4d4da5880fd4512a7caa9c4b478202dca640eedee91cc8fdf1cec3f0411c2083"
+bytes = 319231
+sha256 = "66dbdba7d4742055e6b4abbf325e670f13167320a9644799d228652e6338009b"
 
 [[sources]]
 path = "tools/check_rule_placement.py"
@@ -4162,8 +4347,8 @@ sha256 = "7def914b9bebf4ca07095df96a5a7f7a462903dc8c4eca2d69cb5b30630176ad"
 
 [[sources]]
 path = "tools/check_selftest_execution.py"
-bytes = 184598
-sha256 = "c7f7d9b8eaf6d80b67920cd5c59fcb62b61638f27866f861b50f353d7b85abc3"
+bytes = 184594
+sha256 = "b0478a534fb03dd57c9c7e3cc4216961dc161a953774db9f6c2d66c49f762a85"
 
 [[sources]]
 path = "tools/check_selftest_removal.py"
@@ -4172,8 +4357,8 @@ sha256 = "91547008e7749c69348822c46323086a478b0ef93cb4c1939ff0dfd5998c6868"
 
 [[sources]]
 path = "tools/check_shell_function_standins.py"
-bytes = 71688
-sha256 = "03c7b9ba63f7f76b1dc8c471d051c9a212ca599abd3accfbe85f8abea0208918"
+bytes = 72148
+sha256 = "cc9adab222f4869b247bbbba3876933e7584349538d3dc367e72cf1f5cb188be"
 
 [[sources]]
 path = "tools/check_site.py"
@@ -4182,8 +4367,8 @@ sha256 = "1bb3489189ee54f44be22b59da47a29940cf36b4a5e2b092b75d6a3ce952ddaa"
 
 [[sources]]
 path = "tools/check_site_versions.py"
-bytes = 45466
-sha256 = "00215f3e3cdd2f80849878585a67aad4fbed3bfbab255edfc333a9752e57dbe0"
+bytes = 45414
+sha256 = "36d4ab3aa1ff0f0273fad7fccdb4e1b562688e1d2e0c2fc916074d76a7c5a2c8"
 
 [[sources]]
 path = "tools/check_sitemap.py"
@@ -4207,8 +4392,8 @@ sha256 = "7422a69b4ce6513111622aa77115546fa1b82883c1dee2e3fdc7d9a52e9c9579"
 
 [[sources]]
 path = "tools/check_verifier_delivery.py"
-bytes = 273229
-sha256 = "50ca67f7d11fd126f478d7bb23c1d1431804061b7468de9584f4a8b0d97c0db5"
+bytes = 273221
+sha256 = "5ec48f8ff5ad97a7398b126c5140ecbe47993944a2d008516f89c865dc886be4"
 
 [[sources]]
 path = "tools/check_version_monotonicity.py"
@@ -4217,8 +4402,8 @@ sha256 = "ee626b394635ac5d287e51db1c0d90a934654d554c591e1dee5a4fccab3503b4"
 
 [[sources]]
 path = "tools/check_versions.py"
-bytes = 13520
-sha256 = "d26f0ac312155884874d30f598e8d39f8ab706df56293806b5a2d3084ff7fa1b"
+bytes = 13330
+sha256 = "60ca4c49862fe72213531e4ba17f92e1133abf5a1ee04cf05f19b5e9ecf35fc0"
 
 [[sources]]
 path = "tools/ci-status.sh"
@@ -4242,8 +4427,8 @@ sha256 = "04e29e7ec3054d1b997c7d39d9c8a2eb3da2775ec29e951213cdfa55d46a33ba"
 
 [[sources]]
 path = "tools/doctor.py"
-bytes = 40050
-sha256 = "0fc9d493a5ffbb84fc51fa74010ca9f0d4cbca1c8fc7932fc3d6d30333f5b1ea"
+bytes = 40175
+sha256 = "cbcf9e070067aefc61e892c0d3e8576cbeaded9f60ffd7efbb99d94fbfa2b71b"
 
 [[sources]]
 path = "tools/gen_adapters.py"
@@ -4257,8 +4442,8 @@ sha256 = "9ce952c48159ce0debafc92e639695c48f31d5fc35248fc2751a84f31c6f01f3"
 
 [[sources]]
 path = "tools/gen_changelog.py"
-bytes = 5203
-sha256 = "91dcb52f1a60b95fff338e8a59ef07154c3edcd1ce2d4a30ec46ae117f7df5a0"
+bytes = 5008
+sha256 = "d8694a09c8d5a447341fa65ac754377092a8f1ebc7e3b0cb995bd37888204c26"
 
 [[sources]]
 path = "tools/gen_char_policy.py"
@@ -4287,8 +4472,8 @@ sha256 = "bf46b4d11d7321597c5b7b6663e6eef6d20b46fc6048a435914070d1004d95dd"
 
 [[sources]]
 path = "tools/gen_draft_site.py"
-bytes = 552225
-sha256 = "4c33a8e5d7ed06a0999c2ec83f69522c67abb87701d83db7687776451fb2c18a"
+bytes = 552109
+sha256 = "ce6a093bd2124fe4e1f502c199c460d54f2f753be5f6d4ebb7aea748e8147171"
 
 [[sources]]
 path = "tools/gen_enforceability.py"
@@ -4362,8 +4547,8 @@ sha256 = "332a54cc5ac34bb2ddf7c43903b2cb5b249c9f5f293061079caa80b157d62901"
 
 [[sources]]
 path = "tools/gen_skill.py"
-bytes = 320233
-sha256 = "455e0d90292917166aa4f350fccf1f295d7b2b79abf10047dd46fe52c348d0eb"
+bytes = 320229
+sha256 = "8b94646c4d08e0b08ae407ce1f9ba471ed9e89104c4e0cb29b28f7837ced51d0"
 
 [[sources]]
 path = "tools/gen_worker_pack.py"
@@ -4392,13 +4577,13 @@ sha256 = "2a4e4c78c99b35133ad253600ab8c06128ac73caf58521ea6d57ecd9dfbd8e41"
 
 [[sources]]
 path = "tools/merge_pr.py"
-bytes = 216602
-sha256 = "c9bbc03be0a98b710240ac249cce6eaf4f56610a4db0c324bc0aeb89b996fcda"
+bytes = 216598
+sha256 = "0ae11e8b3ffe614f86f444f8d22e5309c022892adca834837c22a7bf3c9f8d00"
 
 [[sources]]
 path = "tools/migrate.py"
-bytes = 167519
-sha256 = "6ecd69d1854dfc971693f3349c07f165f3fb6c172926d2e82f6e70fb3aa5216a"
+bytes = 167379
+sha256 = "5140f6e9a20f8582327a1cd79dfad62d98965cc7c199425407f94564d69f301a"
 
 [[sources]]
 path = "tools/og-cards/aiqt-og.html"
@@ -4422,8 +4607,8 @@ sha256 = "517dbe7bf147d55d9f2c1b5fd53dec890ee5cea23d9021c085566c8917b54443"
 
 [[sources]]
 path = "tools/orch_dispatch_marker.py"
-bytes = 28019
-sha256 = "ef16b00b5b591dbf709ecb823c126309412e7982698d26d918e7c7e35cc3f654"
+bytes = 28011
+sha256 = "fdeac6f4a32ec4c3b2f026516052ab431132891971980cad0d670788b92d7324"
 
 [[sources]]
 path = "tools/orch_doctor.py"
@@ -4447,18 +4632,18 @@ sha256 = "af85e6191961f3ca67dec3e813e771bac1099d24232f0c05a6cfa36279cbd8ce"
 
 [[sources]]
 path = "tools/pin.py"
-bytes = 322964
-sha256 = "ce34bbc3fa11f952ea2c849362106202bb56dcb439ccb5a59cdf4d2add0d8b3f"
+bytes = 323887
+sha256 = "a5af1c08787ce84206e4176f220aa02ad8c5ca93ec7c9aad18ec983dfec19417"
 
 [[sources]]
 path = "tools/render_og_cards.py"
-bytes = 54511
-sha256 = "05f07946185501aca25b433ddda7ce9985e6b96b05e8b5cdbf08777f001963f3"
+bytes = 54507
+sha256 = "0eb56562ad6c54916060085fd3fb5b0c61c0dd0899606b9a8317a7fade55ef7e"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 53411
-sha256 = "82199408b4fa44232b3d8b7e3b9b13721b3c5bf87e24822e46c5e4d08a77cfc0"
+bytes = 53478
+sha256 = "0d1dc6526d4683eaf3688539a2b3a8fb936ba40423cf121632b5239b4a16c0e5"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"
@@ -4472,13 +4657,23 @@ sha256 = "a0751ee93dccc12b99d9ed82495204356266fc824150fab0650acfc6b04ce9ff"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 407604
-sha256 = "db81b3d33f05842ec4a066a366ec3bdb0543ce1df70b4ec85f3db477484acb88"
+bytes = 407599
+sha256 = "087c3ba8162c38b5c29755a4f73297a50d62fab256a099fe8dfb493d117a01b1"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"
 bytes = 292161
 sha256 = "51f929220ff1b2c7c94b8703b3a933af1466e0461efcee785c50d7334bf191ee"
+
+[[sources]]
+path = "tools/selftest_commonmark_conformance.py"
+bytes = 14530
+sha256 = "d1652b7334bbd1bd7f0d38850d94cea2e668d8ac50d9b6bdb08028475a87ae1d"
+
+[[sources]]
+path = "tools/selftest_commonmark_headings.py"
+bytes = 65022
+sha256 = "1c5aeca7dfc5421c79704e07d0adc9fb47254afe5d3df122f7cc0177f5bf39e2"
 
 [[sources]]
 path = "tools/selftest_gate_record.py"
@@ -4487,8 +4682,8 @@ sha256 = "00aaae7c45bc3319e772e7857605be0f4cb6a98a78f11e10167d61ce13b3a54d"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env.py"
-bytes = 519867
-sha256 = "58c9b08d6aac5cb24f4fd903a90310b4ee4c89cba892a1c1ca9e5dab4669b214"
+bytes = 520236
+sha256 = "eeea1f6d971bcdde9acd4d14611d3dd8febc665320ee57174e0c2f63a195a259"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_config_combined.py"
@@ -4507,8 +4702,8 @@ sha256 = "69db6225093b83e3409d42fcbe184be4496a3407e48f411fdf5a899ad7660dca"
 
 [[sources]]
 path = "tools/selftest_git_fixture_env_core.py"
-bytes = 278507
-sha256 = "c8d97101d22145c5a09595668f8137245f091b4ca9e5bcde56f5f6de0b2eb91a"
+bytes = 278500
+sha256 = "62187760240ae7776603d649cf217877be6e209f9b6296fd44bc011cd2caa23c"
 
 [[sources]]
 path = "tools/selftest_opf_render.py"
@@ -4517,8 +4712,8 @@ sha256 = "5db515bd671b5573e258cb3548903af302b6ac98b00f7a5ef1287cfbadf88304"
 
 [[sources]]
 path = "tools/selftest_orch_dispatch_marker.py"
-bytes = 62207
-sha256 = "214663def7b706dca28182628e5fa57efc902f94726e5cdd60026027a7d6f3c8"
+bytes = 62203
+sha256 = "fa97cedf8d592f086fb90ca9f57b403539717522ebc41c3900989f3748bb29ab"
 
 [[sources]]
 path = "tools/selftest_orch_hooks.py"
@@ -4542,8 +4737,8 @@ sha256 = "9159f0c51f6269626c2c446b4db76977b6d5fe84bc9cfe4cd9df50bafc6944f0"
 
 [[sources]]
 path = "tools/tomllib_parse_sites.toml"
-bytes = 30817
-sha256 = "436e6b8f6ecc0c341e2da289f8b86dcb9322e49f3648962ef072998c02b9f145"
+bytes = 30946
+sha256 = "92d37d1627a063b78e1aca0bdccd8a89284df437eadfecdc14bc1ac63f2683bb"
 
 [[artifacts]]
 artifact-id = "claude:.claude/RULES-INDEX.md"
@@ -4699,7 +4894,7 @@ sha256 = "ad4ce8d6056ae129e78948f1a95b0195534b9d94512e48307335d5ba632d1030"
 artifact-id = "rules:.claude/rules/aiqt/10-INTEG-commit-identity.md"
 path = ".claude/rules/aiqt/10-INTEG-commit-identity.md"
 kind = "file"
-sha256 = "f3744ff276b5328b520affe828c4bb854092d74e15d241206b8e79986c7522a7"
+sha256 = "e06d216fec64eb16b21ab5459c852ad0df0a18ed41f7dd9889a98a6fbeb13c79"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/aiqt/10-INTEG-consumer-follows-its-producer.md"
@@ -4873,7 +5068,7 @@ sha256 = "8130dffb7ed200c34a55f877250082ea14036bce473cb6b34fe842cd07217572"
 artifact-id = "rules:.claude/rules/aiqt/10-QUALI-match-surrounding-code.md"
 path = ".claude/rules/aiqt/10-QUALI-match-surrounding-code.md"
 kind = "file"
-sha256 = "a5efa2d1c098f87119de27b85a57ba6dd72185a1f08acbbab4b8ff738363193c"
+sha256 = "3e2a23123a2b9d9c02e9d43ceca47f7ca33b61e2f0c0f98ac9bb354f1a739d3d"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/aiqt/10-QUALI-minimize-dependencies.md"
@@ -4939,7 +5134,7 @@ sha256 = "4b797e29b0c95684ed6084d224fb461c9f6581e6e40279b85dfa743c9c42a0fe"
 artifact-id = "rules:.claude/rules/aiqt/10-TRUST-change-record.md"
 path = ".claude/rules/aiqt/10-TRUST-change-record.md"
 kind = "file"
-sha256 = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+sha256 = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/aiqt/10-TRUST-change-tracking-ext.md"
@@ -5137,7 +5332,7 @@ sha256 = "8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48"
 artifact-id = "rules:.claude/rules/security/SECI-dependency-provenance.md"
 path = ".claude/rules/security/SECI-dependency-provenance.md"
 kind = "file"
-sha256 = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+sha256 = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/security/SECI-fail-closed.md"
@@ -5275,7 +5470,7 @@ sha256 = "e5bb570b9897db069f376fa7948ebb911098cf4c0e57ee143a9a8ecedc44d2ab"
 artifact-id = "rules:.claude/rules/security/SECI-secure-configuration.md"
 path = ".claude/rules/security/SECI-secure-configuration.md"
 kind = "file"
-sha256 = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+sha256 = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/security/SECI-security-logging.md"
@@ -5305,7 +5500,7 @@ sha256 = "fec1beb6357dcdcfe6faf5f17f35fe045baa3c4340ff3352495828cd00e36a63"
 artifact-id = "rules:.claude/rules/security/SECI-threat-model-boundaries.md"
 path = ".claude/rules/security/SECI-threat-model-boundaries.md"
 kind = "file"
-sha256 = "0abb54b2758c2bc6b613c8a034a66a72028093f4375b9f9a267426bc170badb1"
+sha256 = "d5d1bbc4a269c20b9dcf4f58381a59d9279c031f0f595da87630c6f1bb4243c1"
 
 [[artifacts]]
 artifact-id = "rules:.claude/rules/security/SECI-tool-argument-validation.md"

@@ -200,7 +200,7 @@ run_gate() {
 # the inherited ignore for its children, so the probe is a gate member, not a reset: its exit 2 sets
 # failed, and the run ends RESULT: FAIL whatever later gates print. check_child_status_coverage.py holds
 # this line first.
-run_gate "child-status" python3 -I -B opf/tools/_child_status.py
+run_gate "child-status" python3 -I -B tools/_child_status.py
 run_gate "child-status-selftest" python3 -I -B tools/check_selftest_execution.py --suite child-status-selftest
 run_gate "child-status-coverage-selftest" python3 -I -B tools/check_selftest_execution.py --suite child-status-coverage-selftest
 run_gate "child-status-coverage" python3 -I -B tools/check_child_status_coverage.py
@@ -423,6 +423,7 @@ run_gate "crosswalk-gen-selftest" python3 -I -B tools/gen_crosswalk.py --self-te
 run_gate "crosswalk-schema-drift" python3 -I -B tools/gen_crosswalk.py --check
 run_gate "crosswalk-selftest"     python3 -I -B tools/check_crosswalk.py --self-test
 run_gate "crosswalk"              python3 -I -B tools/check_crosswalk.py
+run_gate "journal-direct-selftest" python3 -I -B tools/_journal.py --self-test
 run_gate "migrate-crashinject"    python3 -I -B tools/migrate.py --self-test
 # VER-CORE Section 12 step 7 (VC-7): pin lifecycle (pin.py) and the core doctor (doctor.py). The
 # self-tests exercise the plan-4.5 scenarios over synthetic installs; the live `doctor --root .` leg
@@ -615,8 +616,8 @@ run_gate "cited-standards-selftest" python3 -I -B tools/check_cited_standards.py
 run_gate "cited-standards"          python3 -I -B tools/check_cited_standards.py --config .aiqt/cited-standards.toml
 run_gate "conformance-selftest" python3 -I -B tools/conformance.py --self-test
 run_gate "conformance"    python3 -I -B tools/conformance.py --root .
-run_gate "commonmark-headings-selftest" python3 -I -B opf/tools/selftest_commonmark_headings.py
-run_gate "commonmark-conformance" python3 -I -B opf/tools/selftest_commonmark_conformance.py
+run_gate "commonmark-headings-selftest" python3 -I -B tools/selftest_commonmark_headings.py
+run_gate "commonmark-conformance" python3 -I -B tools/selftest_commonmark_conformance.py
 run_gate "currency-selftest" python3 -I -B tools/check_standards_currency.py --self-test
 run_gate "cwe-importer-selftest" python3 -I -B tools/import_cwe.py --self-test
 

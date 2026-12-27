@@ -147,8 +147,7 @@ except ModuleNotFoundError:  # not a version problem: every Python 3.14 ships to
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _git_fixture_env  # noqa: E402
 import _selftest_exit_report  # noqa: E402
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "opf" / "tools"))
-import _optlevel  # noqa: E402  level-0 parses for the mutants, shared with opf/tools
+import _optlevel  # noqa: E402  level-0 parses for the mutants
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS_MANIFEST = ROOT / "tools" / "selftest_checks.toml"
@@ -1871,6 +1870,8 @@ def _config_poison_fixture(base):
 # standalone runs, no config-lane time known): it carries a SIZING_LATER_MEASURED entry and its own
 # entry below, sized outside SIZING by the SIZING formula; the other three still have no recorded
 # time.
+# Three more members are outside the account, each with no recorded time: tools/_journal.py --self-test,
+# tools/selftest_commonmark_headings.py and tools/selftest_commonmark_conformance.py.
 # For every member, reaching its bound is cannot-evaluate, never a pass.
 # The factor is 40 / 24 * 4. 40 / 24 covers load5 40 under the model that wall time grows in
 # proportion to load5 once load5 exceeds the 24 CPUs, and not below (every measured run had load5
@@ -5857,6 +5858,10 @@ _SCAN_ALLOWED_UNPINNED = (
      "cannot-evaluate head: a PATH-resolved bash running this self-test's planted"
      " runner-script bodies; the bodies drive the runner under test, not git",
      1),
+    ("tools/selftest_commonmark_conformance.py", "_run_matrix", ("unresolved",),
+     "cannot-evaluate head: re-spawns this conformance harness under each named PATH-resolved"
+     " python interpreter (an optional maintainer matrix); not a git launch",
+     1),
     ("opf/tools/selftest_commonmark_conformance.py", "_run_matrix", ("unresolved",),
      "cannot-evaluate head: re-spawns this conformance harness under each named PATH-resolved"
      " python interpreter (an optional maintainer matrix); not a git launch",
@@ -5999,8 +6004,8 @@ _SCAN_ALLOWED_UNPINNED = (
     ("tools/check_release_cut.py", "_self_test_isolated", ("dynamic",),
      "exec of this tool's own source with one _CLOSE_SWEEP_REVERTS literal applied to the"
      " sweep code (red-leg mutant) under a non-__main__ __name__, so main() never runs; the"
-     " module body only binds imports, constants and definitions and puts opf/tools on"
-     " sys.path, and the self-test then calls the mutant's _close_sweep_shapes_red, an AST"
+     " module body only binds imports, constants and definitions and puts its own directory"
+     " (tools/) on sys.path, and the self-test then calls the mutant's _close_sweep_shapes_red, an AST"
      " sweep over synthetic shapes",
      1),
     ("opf/tools/_opf_init_substrate.py", "_t_s23_plan_close_reuse", ("dynamic",),

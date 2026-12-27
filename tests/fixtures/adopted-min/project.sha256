@@ -24,7 +24,7 @@ dd3eab3381071080c059d31e998280fb3b29d5b07af6b3ea54a9ddbc7c8fa9b4  own-copy  .cla
 9431000ff868bce53bab838c9965278942750a97a6a164da0f0a2be05defebaf  own-copy  .claude/rules/aiqt/10-INTEG-branch-and-merge-on-green.md
 f1191d8f2d4f927b51b3fbb2eb64bbf87bb0d4c39c8aff711280dfb16f4cf822  own-copy  .claude/rules/aiqt/10-INTEG-branch-rooted-on-live-main.md
 ad4ce8d6056ae129e78948f1a95b0195534b9d94512e48307335d5ba632d1030  own-copy  .claude/rules/aiqt/10-INTEG-check-fails-closed-on-unreadable.md
-f3744ff276b5328b520affe828c4bb854092d74e15d241206b8e79986c7522a7  own-copy  .claude/rules/aiqt/10-INTEG-commit-identity.md
+e06d216fec64eb16b21ab5459c852ad0df0a18ed41f7dd9889a98a6fbeb13c79  own-copy  .claude/rules/aiqt/10-INTEG-commit-identity.md
 74953e6518c0ee9d3c86299c7c725f533bcbb841e6539e6506ef8e495eeb82c5  own-copy  .claude/rules/aiqt/10-INTEG-consumer-follows-its-producer.md
 678543ec25d53e688cbee5b14ec10eea1a39c5f38fc1b2cdf842eb7aaef2e556  own-copy  .claude/rules/aiqt/10-INTEG-explicit-binding-over-ambient-context.md
 b2bab95f6edf6f4b93c00b0b8ea49163ed77abef0becf58c1aefc78a5e21c39b  own-copy  .claude/rules/aiqt/10-INTEG-gate-discipline.md
@@ -53,7 +53,7 @@ a3e63913a6c51a518b4dcd6d64451eaf08202fa134d1e7ab6af35b0327214ad2  own-copy  .cla
 7c8ecfb90a7c616fe5edde76deba14ab3889544edb2b5392c730f23257d8fe07  own-copy  .claude/rules/aiqt/10-QUALI-high-assurance-verification.md
 b5abc8e7aff81715c11ed49241607a5063adbdf933f215609d5060f4b7418756  own-copy  .claude/rules/aiqt/10-QUALI-kill-timeout-exceeds-callee-wait.md
 8130dffb7ed200c34a55f877250082ea14036bce473cb6b34fe842cd07217572  own-copy  .claude/rules/aiqt/10-QUALI-lightweight-verifier-workers.md
-a5efa2d1c098f87119de27b85a57ba6dd72185a1f08acbbab4b8ff738363193c  own-copy  .claude/rules/aiqt/10-QUALI-match-surrounding-code.md
+3e2a23123a2b9d9c02e9d43ceca47f7ca33b61e2f0c0f98ac9bb354f1a739d3d  own-copy  .claude/rules/aiqt/10-QUALI-match-surrounding-code.md
 47e861371c23b173a0c24e2cfc2f77e4a6934630dc785cd0adbed2ce70f7aa1d  own-copy  .claude/rules/aiqt/10-QUALI-minimize-dependencies.md
 894f3ae85725b30a8d08d68c8ab71b6e75646cdd6bc8de49839ff9b72efdaf67  own-copy  .claude/rules/aiqt/10-QUALI-self-guardrail-from-error.md
 aa32523af6c8b44dd81bf8ac87fec8c5265d817a035d8df3130d6333f680823f  own-copy  .claude/rules/aiqt/10-QUALI-smallest-correct-change.md
@@ -64,7 +64,7 @@ b9d0fa9a991d84fbe673a56208ef0c3f63dbea20425ace2b8ff3d43cf7f4071d  own-copy  .cla
 3e52b6bf3d53bc55ab6231ec441c4e448875315361005d6b3c11a2492deec972  own-copy  .claude/rules/aiqt/10-TRUST-ai-toolchain-register.md
 2c4aa11e75020d497b687679f9c0d83690da29c12761e8bbf7b1c9265fbf3e56  own-copy  .claude/rules/aiqt/10-TRUST-assess-advise-discussion-only.md
 4b797e29b0c95684ed6084d224fb461c9f6581e6e40279b85dfa743c9c42a0fe  own-copy  .claude/rules/aiqt/10-TRUST-atomic-claim-from-pool.md
-d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644  own-copy  .claude/rules/aiqt/10-TRUST-change-record.md
+de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf  own-copy  .claude/rules/aiqt/10-TRUST-change-record.md
 fa3bba508acadc6ca5f710c341e02ba479ab56a8307efe3a1603af62a094e520  own-copy  .claude/rules/aiqt/10-TRUST-change-tracking-ext.md
 312ff02f82a73f48eea1289fffb0c716da8d7dbe932ec0d158072ec5636ed426  own-copy  .claude/rules/aiqt/10-TRUST-clarify-before-acting.md
 20c201093daf82185da0b45339bfa565acc96a9d81b327580804c7976b99c2ae  own-copy  .claude/rules/aiqt/10-TRUST-concurrency-lease.md
@@ -97,7 +97,7 @@ c1242a5b7349fef209c802f566ea6d32a679ca94d3198cd6e6c358d7f07ebd1c  own-copy  .cla
 1dd3b3c4060293ffe6fccee8f340a42285e8c238db38210712a29491709f260d  own-copy  .claude/rules/security/SECI-authorization.md
 36e1cf8fbd46ec3ecc59bdfa4b2c2ac8c54797fe45db9afc8b6a568be1330acb  own-copy  .claude/rules/security/SECI-config-is-executable-trust-gate.md
 8bc682509b8e17a9ba8adc99f2234210a74418facdf978795823fbacf4860a48  own-copy  .claude/rules/security/SECI-cryptography.md
-eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145  own-copy  .claude/rules/security/SECI-dependency-provenance.md
+640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4  own-copy  .claude/rules/security/SECI-dependency-provenance.md
 c0c2c4d60d1c430c467fe838f5a32f4c537542f1d800700894eeef8ef78c4519  own-copy  .claude/rules/security/SECI-fail-closed.md
 8238939745c20d777bf212cd161ecceccf02f90dec29684b1fd6ac4f3372ade3  own-copy  .claude/rules/security/SECI-federated-identity-flow.md
 31619a3ad20c7afd16cc84ce9f659a9ab010f2bd2eceb3993551335b0fc908e0  own-copy  .claude/rules/security/SECI-file-upload-handling.md
@@ -120,12 +120,12 @@ e819796064dbfe636ace49f01c96c16c04c0a7aaf612a7cfee4aee5851b93961  own-copy  .cla
 9b185a1465660c9419e5f51751e1dcf3704be82b592a118f3008fb43740dec4b  own-copy  .claude/rules/security/SECI-reject-vulnerable-versions.md
 95d5f0507d5817c8e90632b8358904fa258f43e073bc688297202bb1c3902ade  own-copy  .claude/rules/security/SECI-release-integrity.md
 e5bb570b9897db069f376fa7948ebb911098cf4c0e57ee143a9a8ecedc44d2ab  own-copy  .claude/rules/security/SECI-safe-deserialization.md
-0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519  own-copy  .claude/rules/security/SECI-secure-configuration.md
+e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91  own-copy  .claude/rules/security/SECI-secure-configuration.md
 fc27fa7d42667d7eb89a46fe510ccb0a8aa852bb219196ccacb5df60e3c9e4d9  own-copy  .claude/rules/security/SECI-security-logging.md
 16e4193f0d180db1002f7fe51df260fbe996d53c9aa71922506adf74aa7be84a  own-copy  .claude/rules/security/SECI-session-token-management.md
 5b814dd41917601fd949fe32e025b0e8b11fee1c34a1e811506c064e59e9a34f  own-copy  .claude/rules/security/SECI-ssrf-prevention.md
 fec1beb6357dcdcfe6faf5f17f35fe045baa3c4340ff3352495828cd00e36a63  own-copy  .claude/rules/security/SECI-symlink-resolution.md
-0abb54b2758c2bc6b613c8a034a66a72028093f4375b9f9a267426bc170badb1  own-copy  .claude/rules/security/SECI-threat-model-boundaries.md
+d5d1bbc4a269c20b9dcf4f58381a59d9279c031f0f595da87630c6f1bb4243c1  own-copy  .claude/rules/security/SECI-threat-model-boundaries.md
 bb74b0180f38faa794e4a06f3ca071044cc79e1c9f21b990bc0a7f7a02a45140  own-copy  .claude/rules/security/SECI-tool-argument-validation.md
 0f0289f17562c6a2cfc1442b7da4cd0f5bbe6ecd2faa740c16ee22164b9f5288  own-copy  .claude/rules/security/SECI-untrusted-content.md
 833c55564758cbba6a6870c944cec51609a3392b834430c2b5ee2e000f9af73b  own-copy  .claude/rules/security/SECI-verify-dependency-exists.md

@@ -1064,6 +1064,14 @@ class = "EXEMPT"
 reason = "test-code"
 
 [[site]]
+path = "tools/_pack_manifest.py"
+function = "self_test"
+form = "alias"
+count = 4
+class = "EXEMPT"
+reason = "test-code"
+
+[[site]]
 path = "tools/_qa_adapter.py"
 function = "_self_test_isolated"
 form = "alias"
