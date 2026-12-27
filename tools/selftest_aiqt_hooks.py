@@ -16230,6 +16230,9 @@ def _sleeper(seconds, result=(0, None, None)):
     return handler
 
 
+# The budget the deadline-firing rows give the window: the deadline may cut the stub no sooner
+# (_deadline_early_problems).
+_DEADLINE_ROW_SECONDS = 0.1
 # How long a deadline-path stub sleeps by its own clock: a 0.1-second deadline must cut it short.
 _DEADLINE_STUB_SECONDS = 0.8
 # Wall-clock seconds a deadline-path run may take from the arming of its deadline window to main()'s
@@ -16265,15 +16268,12 @@ _DEADLINE_STUB_SECONDS = 0.8
 # three, or contention that inflates one span, passes it only when one more fresh run of the row is within
 # every bound and check of the row together (the shared judge under _TIMING_UPPER_MIDDLE, its replay
 # _deadline_row_problems' extra run), and fails it otherwise. A run that never logged its window's arming
-# gives no span and is no evidence either way: it is replaced by a fresh run, up to
-# _DEADLINE_TAIL_MAX_RUNS runs in all, and a row left with fewer than _DEADLINE_TAIL_RUNS spans fails, its
-# tail unmeasured.
+# gives no span and fails the row at once (_deadline_row_problems).
 _DEADLINE_TAIL_SECONDS = 0.17
 # How many spans a row's tail is judged over, each from a fresh run; a cut fault, or any fault of the
 # deadline's behaviour, fails the row on the run that shows it, with no further run.
 _DEADLINE_TAIL_RUNS = 3
-# The most runs a row gets in all while it collects _DEADLINE_TAIL_RUNS spans, runs whose window never
-# logged its arming included.
+# The most runs a row gets in all while it collects _DEADLINE_TAIL_RUNS spans and one run that read its cut.
 _DEADLINE_TAIL_MAX_RUNS = 2 * _DEADLINE_TAIL_RUNS
 # Wall-clock seconds a whole deadline-path run must stay under, from before the payload is handed to
 # main() to its return. The tail bound above starts at the window's arming, so it cannot see time spent
@@ -16284,7 +16284,7 @@ _DEADLINE_TAIL_MAX_RUNS = 2 * _DEADLINE_TAIL_RUNS
 # an even count (_judged_half_fails), so a stall on half of the runs or more fails the row, and a stall on
 # fewer passes only when one more fresh run is within every bound and check of the row together (the
 # shared judge under _TIMING_UPPER_MIDDLE_AT, _deadline_row_problems): a
-# run that never logged its window's arming gives no tail span and is replaced for the tail judgement, but
+# run taken after the first _DEADLINE_TAIL_RUNS, while no run has read its cut, gives no judged span, but
 # its wall-clock time still counts here, so a stall in such a run is not discarded
 # (_deadline_total_problems). Honest whole runs measured with the spans above (2026-11-07) took 0.108 to
 # 0.130 s of wall-clock time each unpinned, and 0.136 to 0.749 s pinned to one CPU with the 8 busy loops:
@@ -16296,13 +16296,19 @@ def _clocked_sleep(seconds, reads):
     """Sleep until `seconds` after this call's first time.monotonic read, logging in reads that end
     (reads["end"]) and each read the loop compares with it (reads["reached"], the last one kept): the sleep
     has run to its end only when reached >= end. A deadline that fires first cuts it short, leaving reached
-    below end, or ends the run before this call logs anything."""
-    reads["end"] = time.monotonic() + seconds
-    while True:
-        reads["reached"] = time.monotonic()
-        if reads["reached"] >= reads["end"]:
-            return
-        time.sleep(reads["end"] - reads["reached"])
+    below end, or ends the run before this call logs anything. A deadline raised in this call's try block
+    also logs reads["cut"], a time.monotonic read taken as its exception passes through here on its way to
+    main(): it comes after the deadline fired."""
+    try:
+        reads["end"] = time.monotonic() + seconds
+        while True:
+            reads["reached"] = time.monotonic()
+            if reads["reached"] >= reads["end"]:
+                return
+            time.sleep(reads["end"] - reads["reached"])
+    except aiqt_hooks._HookDeadline:
+        reads["cut"] = time.monotonic()
+        raise
 
 
 def _clocked_sleeper(seconds, reads, result=(0, None, None)):
@@ -16334,6 +16340,45 @@ def _armed_window(reads):
         aiqt_hooks._DeadlineWindow = saved
 
 
+def _deadline_cut_read(reads):
+    """Whether a run logged both reads that date its cut from its window's arming: reads["armed"]
+    (_armed_window) and reads["cut"] (_clocked_sleep)."""
+    return reads.get("armed") is not None and reads.get("cut") is not None
+
+
+def _deadline_early_problems(label, reads):
+    """The line for a run whose deadline cut the stub sooner than the _DEADLINE_ROW_SECONDS the window was
+    given, by more than a microsecond, else []. The arming read is taken before the timer is armed and the
+    cut read after the deadline fired, so the time between them is never shorter than the time the timer
+    ran, and a stall between them only lengthens it: a slow host cannot make a right deadline look early,
+    though it can hide an early one. The microsecond is for rounding. A run without both reads gives no line
+    here; its span, when it has one, is still judged (_deadline_early_span_problems)."""
+    if _deadline_cut_read(reads) and reads["cut"] < reads["armed"] + _DEADLINE_ROW_SECONDS - 1e-6:
+        return ["({}) the deadline came too early: it cut the stub {!r} seconds after its window's arming, sooner "
+                "than the {:g} seconds the window was given".format(
+                    label, reads["cut"] - reads["armed"], _DEADLINE_ROW_SECONDS)]
+    return []
+
+
+def _deadline_early_span_problems(label, span):
+    """The line for a run that showed the deadline's text and whose span (_deadline_tail_span) is None or is
+    under the _DEADLINE_ROW_SECONDS the window was given, by more than a microsecond, else []. It needs no
+    read of the cut. The span starts at the arming read, taken before the timer is armed,
+    and ends at a read taken after main() returned, so after the deadline fired: a slow host can only make
+    it longer. That cannot make a right deadline look early, though it can hide an early one. A span of None
+    (no arming read) gets a line of its own: _DeadlineWindow.__enter__ blocks every maskable signal before the
+    take and puts the mask back after it, and _armed_window logs the arming inside that stretch, so in a
+    process whose one thread is the main thread the window's own expiry is handled only once the arming is
+    logged, however slow the host."""
+    if span is None:
+        return ["({}) the deadline ended a run that never logged its window's arming, so it came before the take "
+                "that arms the window's timer had returned".format(label)]
+    if span < _DEADLINE_ROW_SECONDS - 1e-6:
+        return ["({}) the deadline came too early: main() returned {!r} seconds after the window's arming, sooner "
+                "than the {:g} seconds the window was given".format(label, span, _DEADLINE_ROW_SECONDS)]
+    return []
+
+
 def _deadline_cut_problems(label, what, code, err, want, seconds, reads):
     """What one deadline-path run got wrong with its cut, as a list of phrases ([] for none): code and err
     its exit and stderr, want the text its stderr must hold, seconds its wall-clock time (reported only),
@@ -16346,7 +16391,8 @@ def _deadline_cut_problems(label, what, code, err, want, seconds, reads):
     cutting the stub short; with the deadline disabled and the stub returning the refusal itself, 88 runs
     took 0.810 to 0.916 s, each sleep run to its end. A full self-test run at a load average of about 38
     saw a firing run take 2.06 s, past every disabled run measured, so a fixed wall-clock bound, on one run
-    or on the median of three, does not separate the two under such load, and the stub's reads do. The
+    or on the median of three, does not separate the two under such load, and the stub's reads do. A run
+    right in all this is then judged for a cut that came too early (_deadline_early_problems). The
     run's time after the cut is judged separately, over a row's runs (_deadline_row_problems)."""
     finished = "end" in reads and reads.get("reached", float("-inf")) >= reads["end"]
     if not (code == 2 and want in err and not finished):
@@ -16354,7 +16400,7 @@ def _deadline_cut_problems(label, what, code, err, want, seconds, reads):
                 "{:.2f}s with the stub's sleep {} and {!r}".format(
                     label, what, _DEADLINE_STUB_SECONDS, code, seconds,
                     "run to its end" if finished else "cut short", err)]
-    return []
+    return _deadline_early_problems(label, reads)
 
 
 def _deadline_note_cut_problems(label, what, code, streams, want, seconds, reads):
@@ -16364,7 +16410,8 @@ def _deadline_note_cut_problems(label, what, code, streams, want, seconds, reads
     the run must exit 0 with the warning on stdout, carry no fail-closed refusal on stderr, and the deadline
     must still cut the stub's sleep short. As there, whether the deadline fired is judged by the stub's
     reads, not by the run's wall-clock time (reported only), which a loaded host can stretch with nothing
-    wrong; the run's time after the cut is judged separately, over a row's runs (_deadline_row_problems)."""
+    wrong; a run right in all this is then judged for a cut that came too early (_deadline_early_problems);
+    the run's time after the cut is judged separately, over a row's runs (_deadline_row_problems)."""
     printed, err = streams
     finished = "end" in reads and reads.get("reached", float("-inf")) >= reads["end"]
     if code != 0 or want not in printed or "could not reach a decision" in err or finished:
@@ -16373,7 +16420,7 @@ def _deadline_note_cut_problems(label, what, code, streams, want, seconds, reads
                 "{!r} and stderr {!r}".format(
                     label, what, _DEADLINE_STUB_SECONDS, code, seconds,
                     "run to its end" if finished else "cut short", printed, err)]
-    return []
+    return _deadline_early_problems(label, reads)
 
 
 def _deadline_tail_span(reads, returned):
@@ -16382,8 +16429,7 @@ def _deadline_tail_span(reads, returned):
     returned. The budget's countdown is set against the arming, so a firing run's span has the budget as
     its floor however late the stub's first clock read comes: a delay between the arming and that read
     spends budget and does not shrink the span. None when the run never logged its window's arming, which
-    leaves nothing to measure the span from: such a run is no evidence about the tail, and its row
-    replaces it with a fresh run (_deadline_row_problems)."""
+    leaves nothing to measure the span from: such a run fails its row (_deadline_row_problems)."""
     if "armed" in reads:
         return returned - reads["armed"]
     return None
@@ -16391,8 +16437,8 @@ def _deadline_tail_span(reads, returned):
 
 def _deadline_tail_problems(label, spans, runs, replay=None, notes=True):
     """What a row's tail got wrong, as a list of phrases ([] for none), judged over spans, the
-    _deadline_tail_span of each of its runs that logged its window's arming, in run order, out of runs
-    runs in all. A row with fewer than _DEADLINE_TAIL_RUNS spans fails, its tail unmeasured: a run that
+    _deadline_tail_span of its first _DEADLINE_TAIL_RUNS runs that logged their window's arming, in run
+    order, out of runs runs in all. A row with fewer than _DEADLINE_TAIL_RUNS spans fails, its tail unmeasured: a run that
     logged no arming never counts as a pass. Otherwise the spans are judged by the shared judge
     (_timing_judge) under _TIMING_UPPER_MIDDLE against _DEADLINE_TAIL_SECONDS: the row fails when the
     judged span (_judged_half_fails: the median, always of exactly _DEADLINE_TAIL_RUNS spans here) is over
@@ -16421,7 +16467,7 @@ def _deadline_tail_problems(label, spans, runs, replay=None, notes=True):
 
 def _deadline_total_problems(label, walls, replay=None, notes=True):
     """What a row's whole-run time got wrong, as a list of phrases ([] for none), judged over walls, the
-    wall-clock seconds of EVERY fresh run the row took, runs that never logged their window's arming
+    wall-clock seconds of EVERY fresh run the row took, runs whose span is not judged for the tail
     included, 3 to 6 of them, by the shared judge (_timing_judge) under _TIMING_UPPER_MIDDLE_AT: the row
     fails when the judged time (_judged_half_fails: the median of an odd count, the upper middle of an even
     count, so a stall on half of the runs or more fails) is not under _DEADLINE_TOTAL_SECONDS, the same bound
@@ -16453,32 +16499,42 @@ def _deadline_row_problems(label, what, want, run_once, cut=_deadline_cut_proble
     judgement is a wall-clock bound, the only evidence there is for a stall between the deadline's cut and
     its refusal reaching the caller, so no single span decides it: the row is run fresh until it has
     _DEADLINE_TAIL_RUNS spans, whatever an earlier span gave, and fails when their median is over the bound
-    (_deadline_tail_problems). A run with no span (_deadline_tail_span None, its window's arming never
-    logged) is no evidence about the tail, neither a pass nor a fail: it is replaced by a fresh run, up to
-    _DEADLINE_TAIL_MAX_RUNS runs in all.
-    The whole-run judgement is a third, independent one: every run's wall-clock seconds, the replaced
-    unarmed runs' included, count toward the whole-run judgement, whose judged time (_judged_half_fails:
+    (_deadline_tail_problems).
+    A run whose span shows that its deadline came too early (_deadline_early_span_problems) fails the row at
+    once too, whether or not it read its cut. So does a run with no span (_deadline_tail_span None, its
+    window's arming never logged): the cut judgement has already asked it for the deadline's text, so a
+    deadline ended it before its arming was logged. A run that logged its arming and no read of its cut (the
+    deadline came before the stub's sleep began, say) is judged for an early deadline by that span alone.
+    While no run of the row has read its cut, the row takes further runs, up
+    to _DEADLINE_TAIL_MAX_RUNS runs in all, and fails by name when none has; the first _DEADLINE_TAIL_RUNS
+    spans are the ones judged for the tail, whatever runs follow them. The replay below needs no such read.
+    The whole-run judgement is a third, independent one: every run's wall-clock seconds, those of the
+    further runs included, count toward the whole-run judgement, whose judged time (_judged_half_fails:
     a stall on half of the runs or more fails) must stay under _DEADLINE_TOTAL_SECONDS
-    (_deadline_total_problems), so a stall before the deadline window is armed, or in a run the tail
-    judgement replaced, still fails the row.
+    (_deadline_total_problems), so a stall on that many runs before the deadline window is armed still fails
+    the row.
     Both wall-clock judgements go through the shared judge (_TIMING_UPPER_MIDDLE, _TIMING_UPPER_MIDDLE_AT): a
     lone excursion on either is replayed by ONE more fresh run of the row (run_once again, in this process),
     which serves both and clears an excursion only when it is within every bound and check TOGETHER: its cut
-    passes, it logged its window's arming, its span is within _DEADLINE_TAIL_SECONDS and its whole-run time
-    is under _DEADLINE_TOTAL_SECONDS. The replay's times are not added to the judged spans or times. notes
-    (false for recorded vectors) prints 'timing-note:' lines for runs over a bound."""
+    passes, it logged its window's arming, its span shows no early deadline and is within
+    _DEADLINE_TAIL_SECONDS, and its whole-run time is under _DEADLINE_TOTAL_SECONDS. The replay's times are
+    not added to the judged spans or times. notes (false for recorded vectors) prints 'timing-note:' lines
+    for runs over a bound."""
     spans = []
     walls = []
     runs = 0
-    while runs < _DEADLINE_TAIL_MAX_RUNS and len(spans) < _DEADLINE_TAIL_RUNS:
+    dated = False
+    while runs < _DEADLINE_TAIL_MAX_RUNS and (len(spans) < _DEADLINE_TAIL_RUNS or not dated):
         runs += 1
         code, err, seconds, reads, returned = run_once()
         walls.append(seconds)
-        problems = cut(label, what, code, err, want, seconds, reads)
+        span = _deadline_tail_span(reads, returned)
+        problems = (cut(label, what, code, err, want, seconds, reads)
+                    or _deadline_early_span_problems(label, span))
         if problems:
             return problems
-        span = _deadline_tail_span(reads, returned)
-        if span is not None:
+        dated = dated or _deadline_cut_read(reads)
+        if span is not None and len(spans) < _DEADLINE_TAIL_RUNS:
             spans.append(span)
     replayed = []
 
@@ -16486,10 +16542,9 @@ def _deadline_row_problems(label, what, want, run_once, cut=_deadline_cut_proble
         if not replayed:
             code, err, seconds, reads, returned = run_once()
             span = _deadline_tail_span(reads, returned)
-            wrong = cut(label, what, code, err, want, seconds, reads)
-            if span is None:
-                wrong.append("it never logged its window's arming, so its tail span was not measured")
-            elif _timing_over(span, _DEADLINE_TAIL_SECONDS, False):
+            wrong = (cut(label, what, code, err, want, seconds, reads)
+                     or _deadline_early_span_problems(label, span))
+            if span is not None and _timing_over(span, _DEADLINE_TAIL_SECONDS, False):
                 wrong.append("its tail span {!r} s is over the {:g}s tail bound".format(span, _DEADLINE_TAIL_SECONDS))
             if not _timing_valid(seconds) or _timing_over(seconds, _DEADLINE_TOTAL_SECONDS, True):
                 wrong.append("its whole-run time {!r} s is not under the {:g}s whole-run bound".format(
@@ -16504,7 +16559,10 @@ def _deadline_row_problems(label, what, want, run_once, cut=_deadline_cut_proble
     def total_replay():
         _span, seconds, problem = replay_run()
         return (None, "one more fresh run: " + problem) if problem else (seconds, None)
-    return (_deadline_tail_problems(label, spans, runs, tail_replay, notes)
+    undated = [] if dated else [
+        "({}) none of {} fresh runs read the clock at its cut, so a deadline that came too early may not "
+        "show".format(label, runs)]
+    return (undated + _deadline_tail_problems(label, spans, runs, tail_replay, notes)
             + _deadline_total_problems(label, walls, total_replay, notes))
 
 
@@ -16517,21 +16575,27 @@ def _deadline_path_failures():
     during the payload read exits 2 too; a fail-open mode keeps its result
     (no deadline); and the timer is cancelled, with the caller's SIGALRM disposition back, before the
     decision is written. A firing deadline is judged by whether it cut the stub's sleep short, single-run
-    and behavioural, by the time from the window's arming (_armed_window) to main()'s return, judged as
-    the median of _DEADLINE_TAIL_RUNS spans, each from a fresh run of the row (_deadline_row_problems),
+    and behavioural, by whether that cut or main()'s return came too early, single-run too
+    (_deadline_early_problems, _deadline_early_span_problems), by the
+    time from the window's arming (_armed_window) to main()'s return, judged as the median of _DEADLINE_TAIL_RUNS spans, each from a fresh run of the row (_deadline_row_problems),
     and by each run's whole wall-clock time, judged over every fresh run the row took under a rule that
     fails a stall on half of the runs or more (_deadline_total_problems, _judged_half_fails), both through
     the shared judge, whose replay of a lone excursion is one more fresh run of the row;
     (dl-cut-judged) recorded runs pin the cut judgement at the sleep's end, (dl-note-only-cut-judged)
-    recorded runs pin the note-only cut judgement at the sleep's end and on its exit and streams,
+    recorded runs pin the note-only cut judgement at the sleep's end and on its exit and streams, both rows
+    also pin the early limit from each side of the window's seconds and of its microsecond, (dl-early-rerun)
+    recorded rows pin that a cut too early fails at once, that a span too early does too in a run with no
+    read of its cut, that a run with the deadline's text and no read of its arming does too, that a span at
+    the window's seconds does not, that a replay whose span is too early
+    clears nothing, and that a row passes only once a run read its cut, whichever run that is,
     (dl-tail-span) recorded reads pin the span's measurement from the arming, however late or absent the
     stub's own reads, (dl-tail-median) recorded spans pin the
     median judgement at the bound's ends and a row short of spans, (dl-tail-rerun) recorded rows pin which
     stall patterns fail, that a clean run ends no row early, that a delay before the stub's first read
-    shrinks no span, and that a run that never logged its window's arming is replaced,
+    shrinks no span, and that a run that never logged its window's arming ends the row,
     never a pass, (dl-total-median) recorded times pin the whole-run judgement at its bound's ends, and
     (dl-total-rerun) recorded rows pin that a stall before the window, a stall after the cut past both
-    bounds, a stall counted only through replaced unarmed runs, and a stall on half of an even count of
+    bounds, a stall counted only through runs that did not read their cut, and a stall on half of an even count of
     runs each fail, while one slow run in three, or stalls on two runs of five, pass only after one more
     fresh run (the shared judge's replay) that is within every bound and check together, and fail when that
     run is over either wall-clock bound, never logs its window's arming, or fails its cut."""
@@ -16544,7 +16608,7 @@ def _deadline_path_failures():
                 printed = io.StringIO()
                 stub = _clocked_sleeper(_DEADLINE_STUB_SECONDS, reads)
                 with _stub_handler(mode, stub), _armed_window(reads):
-                    code, err, seconds = _main_run(mode, budget=0.1, stdout=printed)
+                    code, err, seconds = _main_run(mode, budget=_DEADLINE_ROW_SECONDS, stdout=printed)
                     returned = time.monotonic()
                 return code, (printed.getvalue(), err), seconds, reads, returned
             note = "the {} check could not run (no decision within its deadline)".format(mode)
@@ -16562,7 +16626,7 @@ def _deadline_path_failures():
         def fires_run(mode=mode):
             reads = {}
             with _stub_handler(mode, _clocked_sleeper(_DEADLINE_STUB_SECONDS, reads)), _armed_window(reads):
-                code, err, seconds = _main_run(mode, budget=0.1)
+                code, err, seconds = _main_run(mode, budget=_DEADLINE_ROW_SECONDS)
                 returned = time.monotonic()
             return code, err, seconds, reads, returned
         want = ("AIQT guardrail: the {} check could not reach a decision within its 0.1-second budget on an "
@@ -16578,14 +16642,23 @@ def _deadline_path_failures():
                 _clocked_sleep(_DEADLINE_STUB_SECONDS, read_reads)
                 return _DEADLINE_PAYLOAD
         with _stub_handler("diff_source_pretool", _sleeper(0)), _armed_window(read_reads):
-            code, err, seconds = _main_run("diff_source_pretool", SlowStdin(), budget=0.1)
+            code, err, seconds = _main_run("diff_source_pretool", SlowStdin(), budget=_DEADLINE_ROW_SECONDS)
             returned = time.monotonic()
         return code, err, seconds, read_reads, returned
     out.extend(_deadline_row_problems("dl-read", "the refusal naming the unread input",
                                       "on an input it had not finished reading", read_run))
 
     refusal = "AIQT guardrail: recorded refusal"
+    due = 9.0 + _DEADLINE_ROW_SECONDS
+    cuts = [("cut {}".format(edge), dict({"end": 10.0, "reached": 9.0}, **reads), want_lines)
+            for edge, reads, want_lines in (
+                ("two microseconds short of its window's seconds", {"armed": 9.0, "cut": due - 2e-6}, 1),
+                ("half a microsecond short of its window's seconds", {"armed": 9.0, "cut": due - 5e-7}, 0),
+                ("exactly at its window's seconds", {"armed": 9.0, "cut": due}, 0),
+                ("early, with no read of its window's arming", {"cut": 9.05}, 0),
+                ("with no read of the cut", {"armed": 9.0}, 0))]
     for edge, code, err, reads, want_lines in (
+            *((edge, 2, refusal, reads, want_lines) for edge, reads, want_lines in cuts),
             ("cut just inside its end, after 2.06 s of wall-clock time", 2, refusal,
              {"end": 10.0, "reached": 10.0 - 1e-6}, 0),
             ("run exactly to its end", 2, refusal, {"end": 10.0, "reached": 10.0}, 1),
@@ -16601,6 +16674,7 @@ def _deadline_path_failures():
 
     warning = "recorded warning"
     for edge, code, streams, reads, want_lines in (
+            *((edge, 0, (warning, ""), reads, want_lines) for edge, reads, want_lines in cuts),
             ("cut just inside its end, after 2.06 s of wall-clock time", 0, (warning, ""),
              {"end": 10.0, "reached": 10.0 - 1e-6}, 0),
             ("run exactly to its end", 0, (warning, ""), {"end": 10.0, "reached": 10.0}, 1),
@@ -16711,7 +16785,12 @@ def _deadline_path_failures():
             # Past its script a row gets clean runs, so a rule that runs a row too often shows in the count.
             run = queue.pop(0) if queue else inside
             ran.append(run)
-            return run
+            code, err, seconds, reads, returned = run
+            # A recorded run that armed its window read its cut at the window's seconds, unless its reads say
+            # otherwise ("cut" None: it logged no such read).
+            if "armed" in reads:
+                reads = dict({"cut": reads["armed"] + _DEADLINE_ROW_SECONDS}, **reads)
+            return code, err, seconds, reads, returned
         return run_once
 
     # The exactly-at-the-bound span must subtract to exactly the bound, so its armed read is 0.0: with a
@@ -16738,7 +16817,7 @@ def _deadline_path_failures():
             ("a stall on run 1 only, its replay stalled too", [over, inside, inside, over], full + 1, 1,
              "lone span"),
             ("a stall on run 2 only, its replay inside the tail bound but stalled before the window",
-             [inside, over, inside, (2, refusal, 1.1, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.05)],
+             [inside, over, inside, (2, refusal, 1.1, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.11)],
              full + 1, 1, "whole-run"),
             ("a stall on run 3 only, its replay never arming its window", [inside, inside, over, unarmed],
              full + 1, 1, "never logged"),
@@ -16755,13 +16834,11 @@ def _deadline_path_failures():
             ("a clean run then one whose sleep ran to its end", [inside, ran_out], 2, 1, "run to its end"),
             ("a run whose sleep ran to its end, never re-run", [ran_out, inside, inside], 1, 1,
              "run to its end"),
-            ("a run over the bound, one that never armed its window, one over the bound and one inside it",
-             [over, unarmed, over, inside], full + 1, 1, "median span"),
             ("a run over the bound then one that never armed its window, then clean runs",
-             [over, unarmed, inside, inside], full + 2, 0, ""),
-            ("no run that armed its window", [unarmed] * most, most, 1, "not measured"),
+             [over, unarmed, inside, inside], 2, 1, "never logged its window's arming"),
+            ("no run that armed its window", [unarmed] * most, 1, 1, "never logged its window's arming"),
             ("two clean runs among runs that never armed their window",
-             [inside, unarmed, unarmed, inside, unarmed, unarmed], most, 1, "not measured")):
+             [inside, unarmed, unarmed, inside, unarmed, unarmed], 2, 1, "never logged its window's arming")):
         ran.clear()
         lines = _deadline_row_problems("recorded", "the refusal", "recorded refusal", scripted(runs), notes=False)
         bad = len(ran) != want_runs or len(lines) != want_lines
@@ -16772,11 +16849,54 @@ def _deadline_path_failures():
                        "holding {!r}, got {} run(s) and {!r}".format(
                            edge, want_runs, want_lines, want_text, len(ran), lines))
 
+    undated = (2, refusal, 0.15, {"armed": 9.0, "cut": None}, 9.0 + tail - 1e-6)
+    undated_over = (2, refusal, 0.15, {"armed": 9.0, "cut": None}, 9.0 + tail + 1e-6)
+    early = (2, refusal, 0.15, {"armed": 9.0, "end": 10.0, "reached": 9.0, "cut": 9.09}, 9.0 + tail - 1e-6)
+
+    def unread(span):
+        # Armed at 0.0, so the span subtracts to exactly `span`; it logged no read of its cut.
+        return (2, refusal, 0.15, {"armed": 0.0, "cut": None}, span)
+    at_once, due_span = unread(3e-4), _DEADLINE_ROW_SECONDS
+    for edge, runs, want_runs, want_text in (
+            ("a cut too early on run 1", [early], 1, "the deadline came too early"),
+            ("a cut too early on run 3 only", [inside, inside, early], full, "the deadline came too early"),
+            ("a span too early and no read of the cut on run 1 only", [at_once, inside, inside], 1,
+             "the deadline came too early"),
+            ("a span too early and no read of the cut on runs 2 and 3", [inside, at_once, at_once], 2,
+             "the deadline came too early"),
+            ("a span two microseconds short of its window's seconds and no read of the cut on run 1",
+             [unread(due_span - 2e-6), inside, inside], 1, "the deadline came too early"),
+            ("a span half a microsecond short of its window's seconds and no read of the cut on run 1",
+             [unread(due_span - 5e-7), inside, inside], full, ""),
+            ("a span exactly at its window's seconds and no read of the cut on run 1",
+             [unread(due_span), inside, inside], full, ""),
+            ("a stall on run 1 only, its replay's span too early with no read of the cut",
+             [over, inside, inside, at_once], full + 1, "the deadline came too early"),
+            ("the deadline's text and no read of its window's arming on run 1 only", [unarmed, inside, inside], 1,
+             "never logged its window's arming"),
+            ("neither the deadline's text nor a read of its window's arming on run 1 only",
+             [(2, "", 0.15, {}, 0.2), inside, inside], 1, "expected exit 2"),
+            ("no read of the cut on any run", [undated] * most, most, "read the clock at its cut"),
+            ("a read of the cut on run 3 only", [undated, undated, inside], full, ""),
+            ("a read of the cut on run 1 only", [inside, undated, undated], full, ""),
+            ("no read of the cut on three runs, then a run that has one", [undated] * full, full + 1, ""),
+            ("no read of the cut on three runs, then one that has it and a span over the bound",
+             [undated] * full + [over], full + 1, ""),
+            ("a stall and no read of the cut on three runs, then clean runs", [undated_over] * full, full + 1,
+             "median span")):
+        ran.clear()
+        lines = _deadline_row_problems("recorded", "the refusal", "recorded refusal", scripted(runs), notes=False)
+        if len(ran) != want_runs or (len(lines) != 1 or want_text not in lines[0] if want_text else lines):
+            out.append("(dl-early-rerun) a recorded row with {} must take {} run(s) and give {}, got {} run(s) "
+                       "and {!r}".format(edge, want_runs, "one line holding " + repr(want_text) if want_text
+                                         else "no line", len(ran), lines))
+
     stalled_after = (2, refusal, 0.95, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.0 + 0.95)
     after_cut_only = (2, refusal, 0.5, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.0 + 0.4)
-    stalled_before = (2, refusal, 1.1, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.0 + 0.05)
-    slow_unarmed = (2, refusal, 2.0, {}, 0.2)
-    slowish = (2, refusal, 0.9, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.0 + 0.05)
+    stalled_before = (2, refusal, 1.1, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.0 + 0.11)
+    slow_undated = (2, refusal, 2.0, {"armed": 9.0, "cut": None}, 9.0 + 0.11)
+    stalled_after_undated = (2, refusal, 0.95, {"armed": 9.0, "cut": None}, 9.0 + 0.95)
+    slowish = (2, refusal, 0.9, {"armed": 9.0, "end": 10.0, "reached": 9.0}, 9.0 + 0.11)
     for edge, runs, want_runs, want_texts in (
             ("a 0.85-second stall after the deadline's cut on every run", [stalled_after] * full, full,
              ("median span", "whole-run bound")),
@@ -16790,20 +16910,21 @@ def _deadline_path_failures():
              [stalled_before, inside, inside, stalled_before], full + 1, ("whole-run bound",)),
             ("a stall before the window on one run of three, its replay inside the whole-run bound but over the "
              "tail bound", [stalled_before, inside, inside, over], full + 1, ("whole-run bound",)),
-            ("a whole-run median pushed over the bound only by two replaced unarmed runs' times",
-             [slow_unarmed, slow_unarmed, inside, inside, slowish], full + 2, ("whole-run bound",)),
-            ("a stall in a replaced unarmed run and one before the window, on two of four runs",
-             [slow_unarmed, stalled_before, inside, inside], full + 1, ("whole-run bound",)),
-            ("a stall in a replaced unarmed run and one after the deadline's cut, on two of four runs (the lone "
-             "tail excursion cleared by one more clean run)",
-             [slow_unarmed, stalled_after, inside, inside], full + 2, ("whole-run bound",)),
-            ("stalls counted only through replaced unarmed runs on three of six runs",
-             [slow_unarmed, slow_unarmed, slow_unarmed, inside, inside, inside], most,
+            ("a whole-run median pushed over the bound only by the times of two runs that did not read their cut",
+             [slow_undated, slow_undated, undated, undated, slowish], full + 2, ("whole-run bound",)),
+            ("a stall in a run that did not read its cut and one before the window, on two of four runs",
+             [slow_undated, undated, undated, stalled_before], full + 1, ("whole-run bound",)),
+            ("a stall in a run that did not read its cut and one after the deadline's cut, on two of four runs (the "
+             "lone tail excursion cleared by one more clean run)",
+             [slow_undated, stalled_after_undated, undated, inside], full + 2, ("whole-run bound",)),
+            ("stalls counted only through runs that did not read their cut on three of six runs",
+             [slow_undated, slow_undated, slow_undated, undated, undated, inside], most,
              ("whole-run bound",)),
-            ("stalls counted only through replaced unarmed runs on two of five runs, cleared by one more clean "
-             "run", [slow_unarmed, slow_unarmed, inside, inside, inside], full + 3, ()),
-            ("stalls counted only through replaced unarmed runs on two of five runs, the replay stalled too",
-             [slow_unarmed, slow_unarmed, inside, inside, inside, stalled_before], full + 3, ("whole-run bound",))):
+            ("stalls counted only through runs that did not read their cut on two of five runs, cleared by one more "
+             "clean run", [slow_undated, slow_undated, undated, undated, inside], full + 3, ()),
+            ("stalls counted only through runs that did not read their cut on two of five runs, the replay stalled "
+             "too", [slow_undated, slow_undated, undated, undated, inside, stalled_before], full + 3,
+             ("whole-run bound",))):
         ran.clear()
         lines = _deadline_row_problems("recorded", "the refusal", "recorded refusal", scripted(runs), notes=False)
         bad = len(ran) != want_runs or len(lines) != len(want_texts)
@@ -17564,8 +17685,8 @@ def _deadline_defer_failures():
     run's bound by the stall, and a restore off by less than it can pass that run (direction and position
     in the bound decide): widening can hide a wrong restore in that run but need not, since an error the
     widened bound does not cover is still refused (dl-defer-countdown and dl-defer-countdown-stall judge
-    only a run whose bound is narrower than the
-    window's time, the stall variant only one whose window time is below the stall). Not swept: the
+    only a run whose bound is narrower than the window's time, the stall variant only one whose window
+    time is below the stall, or a run the window's own deadline ended that is a fault). Not swept: the
     instructions of __exit__ before its first statement and the return instruction of __enter__, where no
     code of the window can run (the class docstring states that limit)."""
     out = []
@@ -17752,7 +17873,11 @@ def _deadline_defer_countdown_failures(stall=0.0):
     seconds and inside the bound, with no delivery and the window closed. A run whose bound is not narrower
     than the window's time cannot tell those apart; such a run is not judged, and the vector takes another
     (at most 3 in all), judges the first run that can tell them apart, and fails, naming each run's bound,
-    when none can. The edge checks put each end, one microsecond inside, exactly at and one microsecond
+    when none can. A fired run is one the window's own deadline ended: attempt() catches that deadline around
+    the with statement and hands over the clock reads that show when it ended. It cannot tell them apart
+    either and is taken again within the same 3, unless it is a fault (_countdown_judged says when, and what
+    stays undecided), which fails the vector at once. A deadline raised after the with statement is not caught.
+    The edge checks put each end, one microsecond inside, exactly at and one microsecond
     outside, through _countdown_within, the check the dl-defer rows make.
     (dl-defer-countdown-stall) The same with `stall` seconds slept between the restore's clock read and its
     re-arm (aiqt_hooks.time a _Stalled), judging only a run whose measured window time is also below the
@@ -17783,8 +17908,14 @@ def _deadline_defer_countdown_failures(stall=0.0):
             signal.setitimer(signal.ITIMER_REAL, 30.0, 30.0)
             started += (time.monotonic(),)
             time.sleep(0.9)
-            with window:
-                time.sleep(0.6)
+            ended, entered = None, time.monotonic()
+            try:
+                with window:
+                    time.sleep(0.6)
+            except aiqt_hooks._HookDeadline as exc:
+                if exc.args[:1] != (window,):
+                    raise
+                ended = clock.reads[-1]  # the restore's own read, kept before any stall
             handler = signal.getsignal(signal.SIGALRM)
             finished = (time.monotonic(),)
             timer = signal.getitimer(signal.ITIMER_REAL)
@@ -17796,7 +17927,8 @@ def _deadline_defer_countdown_failures(stall=0.0):
             signal.signal(signal.SIGALRM, signal.SIG_DFL)
         low, high, problem = _caller_countdown_bounds(window, clock.reads, timed.calls, started, finished)
         used = clock.reads[-1] - window._began if window._began is not None else 0.0
-        return window, handler, timer, low, high, problem, used, len(calls)
+        fired = None if ended is None else (started[0], entered, ended, time.monotonic())
+        return window, handler, timer, low, high, problem, used, len(calls), fired
 
     _runs, low, high, problems = _countdown_judged(attempt, stall, counting)
     edges = [(low - 1e-6, False), (low, False), (low + 1e-6, True),
@@ -17812,30 +17944,58 @@ def _deadline_defer_countdown_failures(stall=0.0):
 
 def _countdown_judged(attempt, stall, counting):
     """The judging of dl-defer-countdown (stall 0) and dl-defer-countdown-stall: runs from attempt(), each
-    (window, handler, timer, low, high, problem, used, delivered), are taken until one can tell a correct
-    restore from one off by the window's time (at most 3), and the first such run is judged, its caller
-    handler to be counting. Returns the runs taken, the bound judged (the last run's when none could tell)
-    and the problems found."""
+    (window, handler, timer, low, high, problem, used, delivered, fired), are taken until one can tell a
+    correct restore from one off by the window's time or one is a fault (at most 3). The first that can tell
+    is judged, its caller handler to be counting; a fault is reported as one. Returns the runs taken, the
+    bound judged (the last run's when it is a fault or none could tell) and the problems found.
+    fired is None, or, for a run the window's own deadline ended (a fired run), four time.monotonic reads:
+    before the caller's timer was armed, before the window was entered, the window's own at its restore, and
+    after the run. A fired run never can tell. It is a fault when the restore's read is over a microsecond
+    short of both 5 seconds from the entry and 30 from the arming, when the caller's handler or 30-second
+    interval is not back, when the window is left armed or broken, or when the caller got a delivery and the
+    last read is under 30 seconds from the arming. Any other fired run counts as a process that got no time.
+    That leaves undecided: a window that fires early in a process also held up past the 5 seconds, which is
+    taken again (three such runs fail); a deadline raised wrongly after the 5 seconds while the exit runs,
+    which reads like a right one raised just before it; and the countdown a fired run gives back, which is
+    not judged. In a fired run whose last read, taken after the caller's timer was stopped, is 30 seconds or
+    more past the arming, how often and when that timer was delivered is not judged; nor is what the take
+    read in any fired run. A window that fires too late is not seen."""
 
     def can_tell(run):
         # A bound as wide as the stall can be narrower than an outrun window's time, so the stall variant
         # judges only a run whose window time stayed below the stall.
-        return run[4] - run[3] < run[6] and (not stall or run[6] < stall)
+        return run[8] is None and run[4] - run[3] < run[6] and (not stall or run[6] < stall)
+
+    def faulty(run):
+        if run[8] is None:
+            return False
+        armed, entered, ended, read = run[8]
+        return (ended < min(entered + 5.0, armed + 30.0) - 1e-6 or run[1] is not counting or run[2][1] != 30.0
+                or run[0].armed or run[0].broken or (run[7] > 0 and read < armed + 30.0))
 
     runs = []
-    while len(runs) < 3 and not any(can_tell(run) for run in runs):
+    while len(runs) < 3 and not any(can_tell(run) or faulty(run) for run in runs):
         runs.append(attempt())
     telling = [run for run in runs if can_tell(run)]
     problems = []
-    if not telling:
+    if faulty(runs[-1]):
+        window, handler, timer, low, high, _problem, _used, delivered, (armed, entered, ended, _read) = runs[-1]
+        problems.append("the window's own deadline ended a run {!r} seconds after its entry and {!r} after the "
+                        "caller's timer was armed: it must come no sooner than 5 after the one or 30 after the "
+                        "other, whichever is first, and give the caller's state back, got {!r} with {!r}, caller "
+                        "deliveries {}, window armed {}, broken {}".format(
+                            ended - entered, ended - armed, handler, timer, delivered, window.armed,
+                            window.broken))
+    elif not telling:
         outran = ", or a window not under the {!r}-second stall".format(stall) if stall else ""
-        problems.append("none of {} runs could tell a correct restore from one off by the window's time (a bound "
-                        "not narrower than it{}): {}".format(len(runs), outran, "; ".join(
-                            "bound ({!r}, {!r}] against {!r} seconds".format(run[3], run[4], run[6])
-                            for run in runs)))
+        problems.append("none of {} runs could tell ({} ended by the window's own deadline) a correct restore from "
+                        "one off by the window's time (a bound not narrower than it{}): {}".format(
+                            len(runs), sum(run[8] is not None for run in runs), outran, "; ".join(
+                                "bound ({!r}, {!r}] against {!r} seconds".format(run[3], run[4], run[6])
+                                for run in runs)))
         low, high = runs[-1][3:5]
     else:
-        window, handler, timer, low, high, problem, used, delivered = telling[0]
+        window, handler, timer, low, high, problem, used, delivered, _fired = telling[0]
         if not (handler is counting and timer[1] == 30.0 and timer[0] < 29.0
                 and _countdown_within(low, high, timer[0]) and not problem and delivered == 0
                 and not window.armed and not window.broken):
@@ -17858,7 +18018,19 @@ def _deadline_defer_countdown_judging_failures():
     countdown, pass on the second; a run whose window time is exactly the stall, or one microsecond over
     it, with its countdown outside a 0.2-millisecond bound is not judged, and the correct run after it
     passes on the second; one a microsecond under the stall with that countdown is judged, and refused, on
-    the first."""
+    the first; and one under a bound exactly as wide as its window's time, with its countdown outside it, is
+    not judged, and the correct run after it passes on the second.
+    Then sequences that begin with a fired run (one the window's own deadline ended), two of them under the
+    stall. Under the stall, one ended in half a second as the caller's timer came due is not judged, and one
+    ended 3 seconds after its entry, too early, is a fault. With no stall: ended exactly 5 seconds after its
+    entry, half a microsecond short of that, or 3 seconds after it as the caller's 30-second timer came due
+    and was delivered, it is not judged, and the correct run after it passes on the second; three of the
+    first kind fail as cannot-tell after 3, all three counted as ended by the deadline. Ended two
+    microseconds short of 5 seconds, or of the caller's timer when that is due 3 seconds after the entry, or
+    at 5 seconds with the window left armed or broken, another handler, no interval or a caller delivery
+    before the caller's timer was due, it is a fault, refused on the first. A delivery is a fault when the
+    run's last read is a microsecond short of the time the caller's timer is due, and none when it is
+    exactly that time."""
     out = []
 
     def counting(signum, frame):
@@ -17867,7 +18039,13 @@ def _deadline_defer_countdown_judging_failures():
     closed = types.SimpleNamespace(armed=False, broken=False)
 
     def run(low, width, countdown, used):
-        return closed, counting, (countdown, 30.0), low, low + width, "", used, 0
+        return closed, counting, (countdown, 30.0), low, low + width, "", used, 0, None
+
+    def fired(elapsed, before=0.9, window=closed, handler=counting, interval=30.0, delivered=0, read=None):
+        # Ended `elapsed` seconds after its entry, itself `before` seconds after the caller's timer was armed,
+        # its last read `read` seconds after that entry (0.1 milliseconds after its end when none is given).
+        return (window, handler, (24.0, interval), 23.9999, 24.0001, "", elapsed, delivered,
+                (100.0 - before, 100.0, 100.0 + elapsed, 100.0 + (elapsed + 1e-4 if read is None else read)))
 
     overrun = run(27.85, 1.0002, 28.35, 1.1002)
     right = run(28.4, 2e-4, 28.4001, 0.6001)
@@ -17881,14 +18059,122 @@ def _deadline_defer_countdown_judging_failures():
          [run(28.0, 2e-4, 28.95, 1.000001), right, right], 2, ""),
         ("a window time a microsecond under the stall with a wrong countdown",
          [run(28.0, 2e-4, 28.95, 0.999999), right, right], 1, "a correct restore in a run"),
+        ("a bound exactly as wide as the window's time with a wrong countdown, then a correct run",
+         [run(28.0, 0.75, 28.95, 0.75), right, right], 2, ""),
     ]
-    for name, recorded, taken, want in cases:
-        runs, _low, _high, problems = _countdown_judged(iter(recorded).__next__, 1.0, counting)
+    refused = "the window's own deadline ended a run"
+    cases += [
+        ("a run fired under the stall with the caller's timer due, then a correct run",
+         [fired(0.5, before=29.5, delivered=1), right, right], 2, ""),
+        ("a run fired 3 seconds after its entry, too early, while a stall is asked for",
+         [fired(3.0), right, right], 1, refused),
+    ]
+    fired_cases = [
+        ("a run fired at exactly 5 seconds, then a correct run", [fired(5.0), right, right], 2, ""),
+        ("a run fired half a microsecond under 5 seconds, then a correct run",
+         [fired(5.0 - 5e-7), right, right], 2, ""),
+        ("a run fired two microseconds before the caller's timer, due 3 seconds after its entry",
+         [fired(3.0 - 2e-6, before=27.0), right, right], 1, refused),
+        ("a run fired in time, a caller delivery and a last read a microsecond before the caller's timer was due",
+         [fired(5.0, before=1.0, delivered=1, read=29.0 - 1e-6), right, right], 1, refused),
+        ("a run fired in time, a caller delivery and a last read exactly when the caller's timer was due, then "
+         "a correct run", [fired(5.0, before=1.0, delivered=1, read=29.0), right, right], 2, ""),
+        ("three fired runs", [fired(5.0)] * 3, 3,
+         "none of 3 runs could tell (3 ended by the window's own deadline)"),
+        ("a run fired two microseconds under 5 seconds", [fired(5.0 - 2e-6), right, right], 1, refused),
+        ("a run fired 3 seconds after its entry with the caller's timer due, then a correct run",
+         [fired(3.0, before=27.0, delivered=1), right, right], 2, ""),
+        ("a run fired in time, its window left armed",
+         [fired(5.0, window=types.SimpleNamespace(armed=True, broken=False)), right, right], 1, refused),
+        ("a run fired in time, its window broken",
+         [fired(5.0, window=types.SimpleNamespace(armed=False, broken=True)), right, right], 1, refused),
+        ("a run fired in time, another handler", [fired(5.0, handler=signal.SIG_DFL), right, right], 1, refused),
+        ("a run fired in time, no interval", [fired(5.0, interval=0.0), right, right], 1, refused),
+        ("a run fired in time, a caller delivery too soon", [fired(5.0, delivered=1), right, right], 1, refused),
+    ]
+    for stall, (name, recorded, taken, want) in ([(1.0, case) for case in cases]
+                                                 + [(0.0, case) for case in fired_cases]):
+        runs, _low, _high, problems = _countdown_judged(iter(recorded).__next__, stall, counting)
         got = "; ".join(problems)
         if len(runs) != taken or (not got.startswith(want) if want else got):
             out.append("(dl-defer-countdown-judging) {}: want {} runs taken and {}, got {} and {!r}".format(
                 name, taken, repr(want) if want else "a pass", len(runs), got))
     return out
+
+
+def _deadline_defer_countdown_early_failures():
+    """(dl-defer-countdown-early) dl-defer-countdown with a real window of 0.3 seconds in place of its
+    5-second one, so the window's own deadline cuts the 0.6-second body sleep too early: the vector must
+    return one line that names itself and that deadline. An escaping deadline ends this row as a traceback."""
+    out = []
+    real = aiqt_hooks._DeadlineWindow
+    aiqt_hooks._DeadlineWindow = lambda seconds: real(0.3)
+    try:
+        got = _deadline_defer_countdown_failures()
+    finally:
+        aiqt_hooks._DeadlineWindow = real
+    if not (len(got) == 1 and got[0].startswith("({}) the window's own deadline".format("dl-defer-countdown"))):
+        out.append("(dl-defer-countdown-early) a 0.3-second window in place of the 5-second one must fail the "
+                   "vector with one line naming the window's own deadline, got {!r}".format(got))
+    return out
+
+
+def _deadline_defer_countdown_held_failures():
+    """(dl-defer-countdown-held) dl-defer-countdown with its first 5-second window held for up to 5.5 seconds
+    more at its entry, so that the window's own deadline really ends that run, 5 seconds after its arming.
+    That run is no fault: attempt() must hand over the restore's clock read, the last one the window made,
+    since the take's, its first, would show a deadline that came at once. The row fails when no deadline cut
+    the hold or when the vector calls the run a fault; what the vector says of the runs after it is
+    dl-defer-countdown's to judge, so a host too slow for those does not fail this row."""
+    out = []
+    real = aiqt_hooks._DeadlineWindow
+    held = []
+
+    class Held(real):
+        def __enter__(self):
+            real.__enter__(self)
+            if not held:
+                try:
+                    held.append("not cut")
+                    time.sleep(5.5)
+                except aiqt_hooks._HookDeadline:
+                    held[0] = "cut"
+                    raise
+            return self
+    aiqt_hooks._DeadlineWindow = Held
+    try:
+        got = _deadline_defer_countdown_failures()
+    finally:
+        aiqt_hooks._DeadlineWindow = real
+    if held != ["cut"] or any("the window's own deadline ended a run" in line for line in got):
+        out.append("(dl-defer-countdown-held) a run its 5-second window ended in time must be cut by that "
+                   "deadline and be no fault, got the hold {!r} and {!r}".format(held, got))
+    return out
+
+
+def _deadline_defer_countdown_foreign_failures():
+    """(dl-defer-countdown-foreign) dl-defer-countdown with its window entered inside an outer one of 0.3
+    seconds, whose deadline cuts the run: attempt() must let that deadline go on, since it is not the one of
+    the window it judges."""
+    real = aiqt_hooks._DeadlineWindow
+    outers = []
+
+    class Inside(real):
+        def __enter__(self):
+            outers.append(real(0.3))
+            outers[-1].__enter__()
+            return real.__enter__(self)
+    aiqt_hooks._DeadlineWindow = Inside
+    try:
+        got = _deadline_defer_countdown_failures()
+    except aiqt_hooks._HookDeadline as exc:
+        if exc.args[:1] == (outers[-1],):
+            return []
+        got = "the deadline of another window"
+    finally:
+        aiqt_hooks._DeadlineWindow = real
+    return ["(dl-defer-countdown-foreign) the deadline of an outer 0.3-second window must leave the vector as it "
+            "is, got {!r}".format(got)]
 
 
 def _deadline_enclosing_restore_failures():
@@ -19362,7 +19648,8 @@ def _deadline_child(tmp):
     return (_deadline_path_failures() + _deadline_restore_failures() + _deadline_race_failures()
             + _deadline_take_failures() + _deadline_defer_failures() + _deadline_defer_countdown_failures()
             + _deadline_defer_countdown_failures(1.0) + _deadline_defer_countdown_judging_failures()
-            + _deadline_enclosing_restore_failures()
+            + _deadline_defer_countdown_early_failures() + _deadline_defer_countdown_held_failures()
+            + _deadline_defer_countdown_foreign_failures() + _deadline_enclosing_restore_failures()
             + _deadline_rearm_failures() + _deadline_discard_failures() + _deadline_alarm_failures()
             + _deadline_mask_failures() + _deadline_mask_thread_failures() + _deadline_no_c_mask_failures()
             + _deadline_outer_deadline_failures() + _deadline_restore_fault_failures()
@@ -22801,7 +23088,7 @@ def _fsw_unit_suite():
                 dirs.append(d)
             tail = f"printf '%s\\n' 'heartbeat: {F}' > {store}/state.md"
             grow = "".join(f"true && cd {d}; " for d in dirs) + tail  # each cd JOINS the set: it grows past the bound
-            self.assertLess(len(grow), 4096)
+            self.assertLess(len(grow.replace(self.tmp, "")), 4096)  # the length without the temporary folder's own path
             with self.assertRaises(_Exhausted):  # deterministic: the bound, not the host's speed
                 _analyze(grow, frozenset((self.tmp,)), _StoreCtx(), _Budget(BASH_WORK_BUDGET))
             self.assertEqual(self.ev("Bash", cwd=self.tmp, command=grow), [])  # fail open
@@ -22823,7 +23110,7 @@ def _fsw_unit_suite():
                 "for i in range(400):\n"
                 "    p = os.path.join(D, 'c%%d' %% i)\n"
                 "    os.mkdir(p)\n"
-                "    ds.append(p)\n"
+                "    ds.append('./c%%d' %% i)\n"  # relative to D, the cwd: no length of D in them; ./ is CDPATH-proof
                 "body = ''.join('(cd %%s);' %% p for p in ds) + '(cd .);' * 800\n"
                 "tail = \"printf '%%s\\\\n' 'heartbeat: 2099-01-01T00:00Z' > \" + D + '/store/state.md'\n"
                 "c = body + ' ' * (65536 - len(body) - len(tail)) + tail\n"

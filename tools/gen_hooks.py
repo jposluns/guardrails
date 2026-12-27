@@ -152,12 +152,13 @@ SKILL_PLUGIN_JSON_REL = SKILL_PLUGIN_ROOT_REL + "/.claude-plugin/plugin.json"
 # holds the skill source (core_carrier_files); build_desired() never carries them, so conformance.py C5 never
 # requires them of an adopter. hooks.json registers SessionStart with NO matcher, so the core is injected at
 # startup, resume, clear, compact and fork (a measured live run found that startup text is gone after a
-# compaction unless the hook fires again there, and that a resumed or forked session keeps its first copy and
-# gets a second: that second copy is accepted), and SubagentStart, whose additionalContext a live run of a test
+# compaction unless the hook fires again there; a resumed or forked session keeps the copy injected at its
+# start, the hook fires again with source resume or fork, and on Claude Code 2.1.355 a resume and a fork with the
+# same text added no second copy), and SubagentStart, whose additionalContext a live run of a test
 # plugin on Claude Code 2.1.355 found in a general-purpose, an Explore and a plugin-defined subagent (other
 # subagent kinds were not measured). Each launcher is python3 -I with the script and its mode and the sha256 of
 # aiqt-core.md, which the script checks before it injects the text. aiqt-hooks emits no core, and it depends on aiqt, so an install
-# of either plugin gets the core once per hook firing. No [[hook]] entry describes it: the carrier is not an
+# of either plugin has the core printed once per hook firing. No [[hook]] entry describes it: the carrier is not an
 # enforcement control, has no handler in aiqt_hooks.py, and is not counted on the site.
 CORE_SCRIPT_NAME = "aiqt_core.py"
 CORE_SCRIPT_SRC_PARTS = (".aiqt", "core", "hooks", "scripts", CORE_SCRIPT_NAME)
@@ -175,8 +176,9 @@ MARKETPLACE_KEYS = ("name",)
 # declaring plugin's own marketplace (read from the published documentation on 2026-11-28). One live run on
 # Claude Code 2.1.355, with test plugins loaded from folders, saw the CLI read the field: the dependent plugin
 # alone was listed as disabled with a "not installed" error, and with both loaded a session held both. A
-# dependency resolved or installed from a marketplace has not been observed here; the pinned-CLI validation (a
-# later change) is that test. It is one constant so a correction is one edit plus regeneration.
+# dependency installed from this repository's marketplace was observed, at user scope, on Claude Code 2.1.355;
+# the pinned-CLI validation (a later change) is the standing test. It is one constant so a correction is one
+# edit plus regeneration.
 DEPENDENCIES_KEY = "dependencies"
 SCRIPT_NAME = "aiqt_hooks.py"
 # ${CLAUDE_PLUGIN_ROOT} resolves to the installed plugin dir, so the script path is relative to it

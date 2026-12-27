@@ -109,6 +109,7 @@ guarded-surfaces = [
     "tools/aei_backlog_md.py",
     "tools/aiqt_corpus.py",
     "tools/audit_reference.py",
+    "tools/build_adopted_min.py",
     "tools/build_plugin_release.py",
     "tools/check_applies.py",
     "tools/check_artifact_checksums.py",

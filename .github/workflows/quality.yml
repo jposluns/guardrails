@@ -1376,6 +1376,16 @@ jobs:
         shell: bash
         run: python3 -I -B tools/gen_worker_pack.py --check
 
+      # The minimal adopted project for this repository's own tests (tests/fixtures/adopted-min/), in its two
+      # forms: its record follows the rule and index generators. The project itself is built on demand and
+      # not tracked.
+      - name: Adopted project self-test
+        shell: bash
+        run: python3 -I -B tools/build_adopted_min.py --self-test
+      - name: Adopted project drift
+        shell: bash
+        run: python3 -I -B tools/build_adopted_min.py --check
+
       - name: Hooks generator self-test
         shell: bash
         run: python3 -I -B tools/gen_hooks.py --self-test

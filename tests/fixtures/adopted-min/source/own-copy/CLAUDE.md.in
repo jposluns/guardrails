@@ -1,0 +1,16 @@
+# Packing list project
+
+A small project that keeps one packing list for a weekend walk.
+
+<!-- RULES-INDEX:BEGIN (generated) -->
+<!-- RULES-INDEX:END -->
+
+## What is here
+
+- `packing-list.txt` is the list. Each line under the heading names an item and how many of it to pack.
+  The last line is the total of the counts.
+
+## How to work here
+
+- Keep one item on each line, in alphabetical order.
+- When a count changes, correct the total on the last line.

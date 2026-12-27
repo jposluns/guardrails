@@ -404,7 +404,8 @@ DIRECT_LAUNCH_CHECK = False
 # since the list was first computed: tools/build_plugin_release.py (packaging change 3; this gate places it here
 # through its imports, gen_skill among them), tools/check_finding_dispositions.py (it reads the exit status of
 # git and of the backlog enumerator it launches), and tools/selftest_plugin_release_contract.py (split plan S; this
-# gate places it here through its imports, gen_skill and the builder among them).
+# gate places it here through its imports, gen_skill and the builder among them), and tools/build_adopted_min.py
+# (it launches nothing itself; this gate places it here through its imports, gen_rules and gen_claude).
 DIRECT_LAUNCH_RESIDUAL = (
     ".github/check_cited_standards_contract.py",
     ".preview/char-policy-write.py",
@@ -460,6 +461,7 @@ DIRECT_LAUNCH_RESIDUAL = (
     "tools/aei_backlog_md.py",
     "tools/aiqt_corpus.py",
     "tools/audit_reference.py",
+    "tools/build_adopted_min.py",
     "tools/build_plugin_release.py",
     "tools/check_applies.py",
     "tools/check_artifact_checksums.py",

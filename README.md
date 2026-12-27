@@ -11,7 +11,7 @@ subset of the standard, others check it without citing a rule, and some only tes
 Gates and CI section of [CLAUDE.md](CLAUDE.md) has the detail. Open source, and built to be read.
 
 <!-- COUNTS-PROOF:BEGIN (generated) -->
-**133 rules. 135 CI gates in the [gate manifest](.aiqt/core/gates/manifest.toml). 41 Claude Code hooks shipped as an opt-in plugin. Mapped to 17 frameworks.**
+**133 rules. 136 CI gates in the [gate manifest](.aiqt/core/gates/manifest.toml). 41 Claude Code hooks shipped as an opt-in plugin. Mapped to 17 frameworks.**
 <!-- COUNTS-PROOF:END -->
 
 The full pack lives in this repository. The [install page](https://aiqt.ai/install/) of
@@ -30,7 +30,7 @@ The full pack lives in this repository. The [install page](https://aiqt.ai/insta
 | Piece | In one breath | Tag |
 | --- | --- | --- |
 | **The standard** | 133 clear, single-behaviour rules across the four AIQT facets, plus a security floor covering confidentiality, integrity, availability, and privacy. | Rules |
-| **Technical controls** | 135 CI gates in the [gate manifest](.aiqt/core/gates/manifest.toml) and 41 Claude Code hooks shipped as an opt-in plugin (27 blocking, 14 warning). Today 45 of the 133 rules are linked to at least one shipped gate or hook; [ENFORCEMENT.md](ENFORCEMENT.md) lists each rule's status. | Controls |
+| **Technical controls** | 136 CI gates in the [gate manifest](.aiqt/core/gates/manifest.toml) and 41 Claude Code hooks shipped as an opt-in plugin (27 blocking, 14 warning). Today 45 of the 133 rules are linked to at least one shipped gate or hook; [ENFORCEMENT.md](ENFORCEMENT.md) lists each rule's status. | Controls |
 | **Generated adapters** | The Claude, AGENTS.md, Gemini, Copilot, and Cursor surfaces are generated from one source and drift-checked in CI. | Generated |
 | **A standards crosswalk** | Mappings from the rules to 17 pinned external control catalogues, for teams that report against a framework. | Mappings |
 <!-- COUNTS-TABLE:END -->
@@ -66,7 +66,9 @@ The full pack lives in this repository. The [install page](https://aiqt.ai/insta
 
 Claude Code reads some files into every session before you type anything. A shipped gate measures the
 pack's share of that always loaded text and fails if it grows. This project's target is to keep
-everything Claude Code loads at the start of a session under 150,000 characters in total. One caveat:
+everything Claude Code loads at the start of a session under 150,000 characters in total. Text that a
+hook adds at the start, like the core text of the aiqt plugin, counts toward that target too; the gate
+does not measure it. One caveat:
 the loader of the pinned Claude Code build the gate models (2.1.287, pinned with its binary hash in
 `.aiqt/core/instruction-budget.toml`) carries its own 120,000-character check on loaded file contents,
 a total limit below that figure (Claude Code behaviour, which can change, not a pack guarantee), so

@@ -776,6 +776,7 @@ tools/_walk.py text eol=lf
 tools/aei_backlog_md.py text eol=lf
 tools/aiqt_corpus.py text eol=lf
 tools/audit_reference.py text eol=lf
+tools/build_adopted_min.py text eol=lf
 tools/build_plugin_release.py text eol=lf
 tools/check_applies.py text eol=lf
 tools/check_artifact_checksums.py text eol=lf
