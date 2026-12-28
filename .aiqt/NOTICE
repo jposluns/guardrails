@@ -187,8 +187,8 @@ The pack bundles the following third-party components, which remain under their 
 pack's Apache License 2.0 does not relicense them; each is reproduced under the terms stated here.
 
 CommonMark specification examples (version 0.31.2)
-  Conformance fixture, vendored at
-  opf/tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json
+  Conformance fixture, vendored at tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json
+  and opf/tools/_vendor/commonmark-spec-0.31.2/spec-0.31.2-examples.json
 Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
 Copyright John MacFarlane and the CommonMark project
 Source: https://spec.commonmark.org/0.31.2/
@@ -197,12 +197,13 @@ its bytes are not modified. The CommonMark specification is authored by John Mac
 CommonMark project and licensed under CC BY-SA 4.0.
 
 Marko (version 2.2.4)
-  CommonMark parser, vendored under opf/tools/_vendor/marko/
+  CommonMark parser, vendored under tools/_vendor/marko/ and opf/tools/_vendor/marko/
 Licence: MIT
 Copyright (c) 2019 Frost Ming
 Source: https://github.com/frostming/marko
 Vendored unchanged and used parse-only. The full MIT licence text is retained verbatim at
-opf/tools/_vendor/licenses/marko-MIT.txt; provenance is recorded in
+tools/_vendor/licenses/marko-MIT.txt and opf/tools/_vendor/licenses/marko-MIT.txt; provenance is
+recorded in tools/_vendor/marko-2.2.4.provenance.toml and
 opf/tools/_vendor/marko-2.2.4.provenance.toml.
 
 Shared site template (baseline package) (version 1.16.0)

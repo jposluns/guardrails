@@ -158,7 +158,7 @@ Rules:
      one-character substring, is named by any answer text holding a slash. The brief is the --brief file
      already read for its pin and questions. INPUT declarations are read by the SAME parser as the brief
      lint's P6 (tools/_input_declarations.py), which reads the brief as the CommonMark document the
-     vendored parser builds (opf/tools/_vendor/marko, pinned 2.2.4): a declaration is a top-level or
+     vendored parser builds (tools/_vendor/marko, pinned 2.2.4): a declaration is a top-level or
      list-item paragraph line whose rendered, folded text begins with INPUT: and one path (one word, one
      code span, or one double-quoted span), so **INPUT:**, __INPUT:__, an escaped or character-referenced
      colon and a confusable-spelt label all declare as a reader shows them; code (a fenced or indented
@@ -4216,7 +4216,7 @@ def main(argv=None):
     return code
 
 
-# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# The child-status guard: an inline copy of the canonical guard in tools/_child_status.py, which
 # tools/check_child_status_coverage.py pins this copy to by AST. This tool starts git and its capped
 # scanner children and reads their exit status (subprocess, os.wait4), so under an ignored SIGCHLD a
 # failing child would read as a pass; the guard runs at the entry line, before main() dispatches.

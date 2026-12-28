@@ -56,7 +56,7 @@ that the result must carry before it is accepted.
 
 Every command is refused at exit 2 (cannot evaluate), before it runs, when this process cannot read a
 child's exit status (SIGCHLD ignored or not at its default, or a probe child's status lost): the inline
-child-status guard at the entry line, a copy of opf/tools/_child_status.py, names the refusal on stderr.
+child-status guard at the entry line, a copy of tools/_child_status.py, names the refusal on stderr.
 
 Output: only the id or the matched status is ever written to stdout; every diagnostic goes to stderr
 alone. A stderr that is unavailable or fails (descriptor 2 closed before or after Python starts, a full
@@ -510,7 +510,7 @@ def _exit_settled(code):
     sys.exit(code)
 
 
-# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# The child-status guard: an inline copy of the canonical guard in tools/_child_status.py, which
 # tools/check_child_status_coverage.py pins this copy to by AST. The helper starts no child of its own; the
 # guard runs at the entry line, before main() dispatches, so a launch from a parent under which a child's
 # exit status cannot be read is refused by name at exit 2, as every other self-guarded entry point is, and

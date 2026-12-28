@@ -2439,7 +2439,7 @@ def _self_test_verdict(fixture_error, t49_error, failures, skipped):
     return 0
 
 
-# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# The child-status guard: an inline copy of the canonical guard in tools/_child_status.py, which
 # tools/check_child_status_coverage.py pins this copy to by AST. The modules it imports hold child launch
 # and wait calls, which that gate's import scan counts, so under an ignored SIGCHLD a failing child they
 # start would read as a pass. The gate's list ratchet starts git children (the base reads) and its

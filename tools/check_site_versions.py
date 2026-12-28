@@ -104,10 +104,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _walk import walk_files  # noqa: E402  fail-closed tree walk (os.walk, not rglob)
 from _gen_common import load_toml  # noqa: E402
-# The fixed development suffix and the [unreleased] shape check, from the one shared source
-# (opf/tools/_semver.py, re-exported by tools/check_versions.py), never a copy here. check_versions puts opf/tools/
-# at the front of sys.path to reach _semver; the path is put back after the import, so no later import resolves a
-# tools/ module name to an opf/tools/ namesake.
+# The fixed development suffix and the [unreleased] shape check, from tools/_semver.py (re-exported by
+# tools/check_versions.py), never a copy here. check_versions puts its own folder at the front of sys.path when
+# it is imported; the path is put back after the import, so the import leaves sys.path as it found it.
 _saved_sys_path = list(sys.path)
 try:
     from check_versions import DEV_SUFFIX, unreleased_problem  # noqa: E402

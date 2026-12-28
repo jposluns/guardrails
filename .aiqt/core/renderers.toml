@@ -51,8 +51,8 @@ renderer-id = "skill"
 entrypoint = "tools/gen_skill.py"
 semantics-revision = 2
 targets = ["site/downloads/aiqt/", "site/downloads/aiqt-instructions.md", "site/downloads/aiqt-skill.zip", "site/downloads/aiqt-skill-1.0.6.zip", "plugin/aiqt/skills/"]
-closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_close_selftest.py", "tools/_entry_restore_selftest.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_plugin_release_model.py", "tools/_selftest_exit_report.py", "tools/_standards.py", "tools/build_plugin_release.py", "tools/check_release_cut.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
-code-digest = "e39f91b256d85c397c0d20770eb43b5824b5414b325b484a90638172f4ce3a4b"
+closure = ["tools/gen_skill.py", "tools/_adapter_compose.py", "tools/_close_selftest.py", "tools/_entry_restore_selftest.py", "tools/_gen_common.py", "tools/_git_fixture_env.py", "tools/_must_deliver.py", "tools/_optlevel.py", "tools/_plugin_release_model.py", "tools/_selftest_exit_report.py", "tools/_semver.py", "tools/_standards.py", "tools/build_plugin_release.py", "tools/check_release_cut.py", "tools/check_sized_instructions.py", "tools/gen_adapters.py", "tools/gen_agents.py", "tools/gen_hooks.py", "tools/gen_mappings.py", "tools/gen_rules.py"]
+code-digest = "103385f6beb7b6be7d406463fdff489dcffe8abec82bf33ea4ac70a38ad2db29"
 
 [[renderer]]
 renderer-id = "worker-pack"

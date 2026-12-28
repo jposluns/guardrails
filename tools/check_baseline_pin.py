@@ -125,7 +125,7 @@ dangling symbolic ref, a ref store not shown readable and well formed, a full na
 another ref (a local branch refs/heads/REF), an object that is missing or not a commit, a merge-base that does not
 resolve, and any other git failure.
 
-The entry line runs an inline copy of the canonical child-status guard (opf/tools/_child_status.py) before
+The entry line runs an inline copy of the canonical child-status guard (tools/_child_status.py) before
 main(), since the leg reads git's exit statuses.
 """
 import sys
@@ -2705,7 +2705,7 @@ def main(argv=None):
     return run_guarded_gate(ROOT)
 
 
-# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# The child-status guard: an inline copy of the canonical guard in tools/_child_status.py, which
 # tools/check_child_status_coverage.py pins this copy to by AST. The base-coupling leg starts git and reads
 # its exit status (subprocess), so under an ignored SIGCHLD a failing git read would read as a pass; the
 # guard runs at the entry line, before main() dispatches.

@@ -45,8 +45,6 @@ if tuple(sys.version_info[:2]) < (3, 14):
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# opf/tools/ carries the ONE shared bare-SemVer parser (_semver), extracted there for OPF self-containment.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "opf" / "tools"))
 from _gen_common import repo_root, load_toml  # noqa: E402
 from _semver import SEMVER, _parse  # noqa: E402  re-exported so `from check_versions import _parse` callers are unchanged
 # The tree-version grammar (X.Y.Z or X.Y.Z-dev) and the [unreleased] shape check, re-exported from the same

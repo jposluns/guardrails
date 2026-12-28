@@ -439,6 +439,12 @@ disposition = "not-a-reader"
 reason = "Its mode reads are a file mode in a pin poststate, not the registry's mode key."
 
 [[reader]]
+path = "tools/_journal.py"
+records = ["none"]
+disposition = "not-a-reader"
+reason = "Its mode reads are a file mode in a journal pre-state or post-state, not the registry's mode key."
+
+[[reader]]
 path = "tools/gen_hooks.py"
 records = ["none"]
 disposition = "not-a-reader"

@@ -195,7 +195,7 @@ its hooks directory included: discovery lists them, so an unlistable one is neve
 plugin without hooks), ANY symlink inside a scanned root or directly under plugin/ (file or
 directory, valid or broken), a missing root, and a non-regular *.py entry are cannot-evaluate
 (exit 2), never a clean pass. Every directory under a scanned root is walked, __pycache__
-included; only the vendored opf/tools/_vendor tree is excluded.
+included; only the vendored trees tools/_vendor and opf/tools/_vendor are excluded.
 
 Out of scope: this lint guards against ACCIDENTAL use of a dangerous API in the repository's
 own code written the ordinary way, so code deliberately built to hide a sink is not claimed:
@@ -273,10 +273,10 @@ third-party library's own defaults, through a library option this scan does not 
 through environment variables (PYTHONHTTPSVERIFY, CURL_CA_BUNDLE, REQUESTS_CA_BUNDLE); a
 deserializer outside the named set; a star import from a module outside STAR_MODULES;
 literalness is judged, not data flow, so a literal command or a non-false verify can still be
-attacker-shaped; and code outside the scanned roots (the vendored opf/tools/_vendor tree,
-.github, .preview, site, and Python embedded in a non-.py file). The class and comprehension
-scopes only widen the candidate set (they fall through to the outer scope), so their own
-bindings never hide a sink. For regex: a pattern the scan cannot resolve (a parameter, an
+attacker-shaped; and code outside the scanned roots (the vendored trees tools/_vendor and
+opf/tools/_vendor, .github, .preview, site, and Python embedded in a non-.py file). The class
+and comprehension scopes only widen the candidate set (they fall through to the outer scope), so
+their own bindings never hide a sink. For regex: a pattern the scan cannot resolve (a parameter, an
 import, a call, an f-string, % or format, a name or .pattern read again while it is being
 resolved, or more than 64 candidate texts) is not judged, and so is a pattern held in data (the
 standards manifests' id-patterns, which tools/_standards.py compiles with re.ASCII by hand, are
@@ -343,7 +343,7 @@ from pathlib import Path
 SCAN_ROOTS = ("tools", "opf/tools", ".aiqt/core/hooks/scripts")
 PLUGIN_ROOT = "plugin"
 PLUGIN_SCRIPTS = ("hooks", "scripts")
-EXCLUDED_DIRS = frozenset({"opf/tools/_vendor"})
+EXCLUDED_DIRS = frozenset({"tools/_vendor", "opf/tools/_vendor"})
 
 KIND_RULES = {
     "deserialize": ("secdsz",),
@@ -699,7 +699,7 @@ ALLOWLIST = (
      " __file__ by its one caller, with one ratchet-comparison branch disabled by a reviewed literal"
      " substitution), written under the self-test's temporary directory; no external input"),
     ("tools/check_child_status_coverage.py", "_canonical_module", "code", 1,
-     "authority loader: exec_module of the repository's own opf/tools/_child_status.py under ROOT,"
+     "authority loader: exec_module of the repository's own tools/_child_status.py under ROOT,"
      " the equivalent of an import; no external input"),
     ("tools/check_child_status_coverage.py", "_load_mutant", "code", 1,
      "self-test mutant: exec_module of a scratch copy of this gate's own source (read from __file__)"
@@ -751,6 +751,9 @@ ALLOWLIST = (
      "self-test fault injector: wraps the os functions named in its own fixed _ST_WATCHED"
      " tuple (descriptor stat and seek calls) to count closes; never runs a shell"),
     ("opf/tools/_journal.py", "_StCloseFault.__init__", "shell", 1,
+     "self-test fault injector: wraps the os functions named in its own fixed _ST_WATCHED"
+     " tuple (descriptor stat and seek calls) to count closes; never runs a shell"),
+    ("tools/_journal.py", "_StCloseFault.__init__", "shell", 1,
      "self-test fault injector: wraps the os functions named in its own fixed _ST_WATCHED"
      " tuple (descriptor stat and seek calls) to count closes; never runs a shell"),
     ("opf/tools/check_opf_record.py", "_t77_claim_failing", "shell", 1,
@@ -3680,8 +3683,14 @@ def self_test():
         failures.append("tree: a reviewed method site (class-qualified) is not admitted")
     if _tree_outcome({"tools/__pycache__/a.py": _SITE}) != 1:
         failures.append("tree: a __pycache__ directory is not scanned")
-    if _tree_outcome({"opf/tools/_vendor/v.py": _SITE}) != 0:
-        failures.append("tree: the vendored tree is not excluded")
+    for vendored in ("tools/_vendor/v.py", "opf/tools/_vendor/v.py"):
+        if _tree_outcome({vendored: _SITE}) != 0:
+            failures.append("tree: the vendored tree is not excluded: " + vendored)
+    # A file beside tools/_vendor is scanned: in tools/, in another directory, under a longer name, and in a
+    # directory named _vendor deeper in tools/.
+    for beside in ("tools/v.py", "tools/other/v.py", "tools/_vendored/v.py", "tools/other/_vendor/v.py"):
+        if _tree_outcome({beside: _SITE}) != 1:
+            failures.append("tree: a file beside the vendored tree is not scanned: " + beside)
     if _tree_outcome({"tools/a.py": _SITE}) != 1:
         failures.append("tree: an unreviewed site passes")
     # A literal import of a module file the tree holds is the ordinary way to reach the

@@ -1122,20 +1122,20 @@ layer = "core"
 clause-id = "cmtidn.1"
 corpus-id = "cmtidn"
 source-path = ".aiqt/core/rules/integ-commit-identity.md"
-start-line = 17
-end-line = 19
+start-line = 16
+end-line = 18
 canonical-text = "A recorded change carries the human maintainer's own identity as its author, with no AI listed as author,\ncommitter, or co-author. This holds anywhere the record names a party, including commit metadata,\nco-author trailers, and change-log entries."
-source-digest = "f3744ff276b5328b520affe828c4bb854092d74e15d241206b8e79986c7522a7"
+source-digest = "e06d216fec64eb16b21ab5459c852ad0df0a18ed41f7dd9889a98a6fbeb13c79"
 layer = "core"
 
 [[clause]]
 clause-id = "cmtidn.2"
 corpus-id = "cmtidn"
 source-path = ".aiqt/core/rules/integ-commit-identity.md"
-start-line = 17
-end-line = 19
+start-line = 16
+end-line = 18
 canonical-text = "A recorded change carries the human maintainer's own identity as its author, with no AI listed as author,\ncommitter, or co-author. This holds anywhere the record names a party, including commit metadata,\nco-author trailers, and change-log entries."
-source-digest = "f3744ff276b5328b520affe828c4bb854092d74e15d241206b8e79986c7522a7"
+source-digest = "e06d216fec64eb16b21ab5459c852ad0df0a18ed41f7dd9889a98a6fbeb13c79"
 layer = "core"
 
 [[clause]]
@@ -2702,10 +2702,10 @@ layer = "core"
 clause-id = "mtchcd.1"
 corpus-id = "mtchcd"
 source-path = ".aiqt/core/rules/quali-match-surrounding-code.md"
-start-line = 14
-end-line = 15
+start-line = 13
+end-line = 14
 canonical-text = "Write code that reads like the code around it, matching its idiom, naming, structure, and comment density. A\nchange should look like it was written by the same hand as the rest of the file."
-source-digest = "a5efa2d1c098f87119de27b85a57ba6dd72185a1f08acbbab4b8ff738363193c"
+source-digest = "3e2a23123a2b9d9c02e9d43ceca47f7ca33b61e2f0c0f98ac9bb354f1a739d3d"
 layer = "core"
 
 [[clause]]
@@ -3802,70 +3802,70 @@ layer = "core"
 clause-id = "secsup.1"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 31
-end-line = 32
+start-line = 30
+end-line = 31
 canonical-text = "Dependencies, tools, external servers, and any model or artefact file that executes on load come from trusted\nsources with pinned provenance."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
 clause-id = "secsup.2"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 31
-end-line = 32
+start-line = 30
+end-line = 31
 canonical-text = "Dependencies, tools, external servers, and any model or artefact file that executes on load come from trusted\nsources with pinned provenance."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
 clause-id = "secsup.3"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 32
-end-line = 33
+start-line = 31
+end-line = 32
 canonical-text = "A file that runs code when loaded is scanned before use, and none is\nintroduced on the strength of its name or popularity alone."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
 clause-id = "secsup.4"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 32
-end-line = 33
+start-line = 31
+end-line = 32
 canonical-text = "A file that runs code when loaded is scanned before use, and none is\nintroduced on the strength of its name or popularity alone."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
 clause-id = "secsup.5"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 33
-end-line = 36
+start-line = 32
+end-line = 35
 canonical-text = "Before relying on a tool, MCP server,\nconnector, or external server, the active surface is reconciled against the approved pinned inventory; an\nunrecognized, shadow, changed, or unpinned entry is treated as unavailable until it is reviewed and\nauthorized."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
 clause-id = "secsup.6"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 33
-end-line = 36
+start-line = 32
+end-line = 35
 canonical-text = "Before relying on a tool, MCP server,\nconnector, or external server, the active surface is reconciled against the approved pinned inventory; an\nunrecognized, shadow, changed, or unpinned entry is treated as unavailable until it is reviewed and\nauthorized."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
 clause-id = "secsup.7"
 corpus-id = "secsup"
 source-path = ".aiqt/core/rules/security-seci-dependency-provenance.md"
-start-line = 36
-end-line = 38
+start-line = 35
+end-line = 37
 canonical-text = "A tag or branch name is a movable label, not pinned provenance: a source fetched by one is\npinned to the commit or digest it resolved to, and where the fetched content declares its own version, a\nmismatch with the version the label names is a changed entry."
-source-digest = "eb58c906acc1e6979a41db957327386d00ec3ad516ec651996e5df0827def145"
+source-digest = "640ce63b081f9a390ab896a22561fea9996d307307d94fdbed3675742678e7f4"
 layer = "core"
 
 [[clause]]
@@ -4702,40 +4702,40 @@ layer = "core"
 clause-id = "seccfg.1"
 corpus-id = "seccfg"
 source-path = ".aiqt/core/rules/security-seci-secure-configuration.md"
-start-line = 27
-end-line = 28
+start-line = 26
+end-line = 27
 canonical-text = "Configuration is secure by default: unnecessary features, ports, and accounts are not enabled, verbose\nerrors and debug settings do not reach production, and defaults are hardened rather than permissive."
-source-digest = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+source-digest = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 layer = "core"
 
 [[clause]]
 clause-id = "seccfg.2"
 corpus-id = "seccfg"
 source-path = ".aiqt/core/rules/security-seci-secure-configuration.md"
-start-line = 27
-end-line = 28
+start-line = 26
+end-line = 27
 canonical-text = "Configuration is secure by default: unnecessary features, ports, and accounts are not enabled, verbose\nerrors and debug settings do not reach production, and defaults are hardened rather than permissive."
-source-digest = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+source-digest = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 layer = "core"
 
 [[clause]]
 clause-id = "seccfg.3"
 corpus-id = "seccfg"
 source-path = ".aiqt/core/rules/security-seci-secure-configuration.md"
-start-line = 27
-end-line = 28
+start-line = 26
+end-line = 27
 canonical-text = "Configuration is secure by default: unnecessary features, ports, and accounts are not enabled, verbose\nerrors and debug settings do not reach production, and defaults are hardened rather than permissive."
-source-digest = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+source-digest = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 layer = "core"
 
 [[clause]]
 clause-id = "seccfg.4"
 corpus-id = "seccfg"
 source-path = ".aiqt/core/rules/security-seci-secure-configuration.md"
-start-line = 28
-end-line = 29
+start-line = 27
+end-line = 28
 canonical-text = "What\nthe assistant generates for infrastructure, services, and applications follows the same secure baseline."
-source-digest = "0f9d9e6d3a24ae11895deae197f0322123070be683c2176af726c7053847f519"
+source-digest = "e93291ee862ed7638b79906db48e94a18df57e537c15a8e441b6f678676f0f91"
 layer = "core"
 
 [[clause]]
@@ -4975,7 +4975,7 @@ source-path = ".aiqt/core/rules/security-seci-threat-model-boundaries.md"
 start-line = 19
 end-line = 21
 canonical-text = "Before a new external interface, privileged operation, untrusted data flow, or trust boundary is\nimplemented, its credible abuse paths are identified and their mitigations carried into the change's\nacceptance criteria."
-source-digest = "0abb54b2758c2bc6b613c8a034a66a72028093f4375b9f9a267426bc170badb1"
+source-digest = "d5d1bbc4a269c20b9dcf4f58381a59d9279c031f0f595da87630c6f1bb4243c1"
 layer = "core"
 
 [[clause]]
@@ -4985,7 +4985,7 @@ source-path = ".aiqt/core/rules/security-seci-threat-model-boundaries.md"
 start-line = 19
 end-line = 21
 canonical-text = "Before a new external interface, privileged operation, untrusted data flow, or trust boundary is\nimplemented, its credible abuse paths are identified and their mitigations carried into the change's\nacceptance criteria."
-source-digest = "0abb54b2758c2bc6b613c8a034a66a72028093f4375b9f9a267426bc170badb1"
+source-digest = "d5d1bbc4a269c20b9dcf4f58381a59d9279c031f0f595da87630c6f1bb4243c1"
 layer = "core"
 
 [[clause]]
@@ -5282,90 +5282,90 @@ layer = "core"
 clause-id = "chtrk1.1"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 18
-end-line = 18
+start-line = 17
+end-line = 17
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.2"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 18
-end-line = 18
+start-line = 17
+end-line = 17
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.3"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 18
-end-line = 18
+start-line = 17
+end-line = 17
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.4"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 18
-end-line = 18
+start-line = 17
+end-line = 17
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.5"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 18
-end-line = 18
+start-line = 17
+end-line = 17
 canonical-text = "Every substantive change carries a record of what changed, when, and why, tied to the version it shipped in."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.6"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 19
-end-line = 19
+start-line = 18
+end-line = 18
 canonical-text = "Backlog item numbers are permanent and never reused, even when a change is later reverted or superseded."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.7"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 21
-end-line = 24
+start-line = 20
+end-line = 23
 canonical-text = "Before committing, reconcile every claim the commit message makes about what the commit changes with the diff\nthe commit will record against its base (its sole parent, its first parent for a merge commit, or the empty\ntree for a root commit), which the staged content governs, distinguishing changed items from contextual\nreferences."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.8"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 24
-end-line = 26
+start-line = 23
+end-line = 25
 canonical-text = "Treat any supplied message as a draft: correct a claim that misstates a change the diff makes, and\nfor a claim about a change the diff does not make, complete that change only when the task in hand requires it\nand otherwise remove the claim;"
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]
 clause-id = "chtrk1.9"
 corpus-id = "chtrk1"
 source-path = ".aiqt/core/rules/trust-change-record.md"
-start-line = 26
-end-line = 26
+start-line = 25
+end-line = 25
 canonical-text = "report a corrected message, before committing, to whoever supplied it."
-source-digest = "d3c0738fa49f4d422ea0eff3c75afb269f584413b1d913f8e37cc03e78e71644"
+source-digest = "de25c93bc0a400a652aa83656994b5e7f25052b9d9910f5214d22ed0ce2362bf"
 layer = "core"
 
 [[clause]]

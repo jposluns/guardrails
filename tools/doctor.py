@@ -48,8 +48,11 @@ import os
 import stat
 from pathlib import Path
 
+# Set before the first import of a file beside this one, as tools/pin.py does. When this file is the pinned copy,
+# a __pycache__ that Python writes beside it is an entry the pin did not put there, and un-adopt would stop at it.
+sys.dont_write_bytecode = True
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "opf" / "tools"))  # _journal relocated to opf/tools (OPF-SELF-CONTAIN)
 import _journal  # noqa: E402  contained helpers, is_terminal, JournalError
 import pin        # noqa: E402  the single source of the chain canonicalization and the pin-state readers
 

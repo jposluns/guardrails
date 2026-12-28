@@ -1074,7 +1074,7 @@ def main(argv=None):
     return _self_test()
 
 
-# The child-status guard: an inline copy of the canonical guard in opf/tools/_child_status.py, which
+# The child-status guard: an inline copy of the canonical guard in tools/_child_status.py, which
 # tools/check_child_status_coverage.py pins this copy to by AST. The self-test launches the helper as real
 # processes and reads their exit statuses (subprocess), so under an ignored SIGCHLD a failing launch would
 # read as a pass; the guard runs at the entry line, before main() dispatches.

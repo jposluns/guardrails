@@ -122,8 +122,8 @@ def load_manifest(root):
     """Use the shared pack grammar; map every refusal to GateError/exit 2. This gate reads this repository's
     own working-tree manifest, which on main between cuts carries release-version X.Y.Z-dev (step 4 holds it
     equal to VERSION), so it passes development_ok=True; the adopt path keeps the grammar's strict default."""
-    from _opf_pack_manifest import parse_manifest, MAX_FILE_BYTES
-    from _opf_adopt import VALID
+    from _pack_manifest import parse_manifest, MAX_FILE_BYTES
+    from _pack_manifest import VALID
 
     try:
         with (root / gen_manifest.MANIFEST_REL).open("rb") as stream:
@@ -479,8 +479,8 @@ def _self_test_main_isolated():
             failures.append("clean fixture expected exit 0")
 
         # Shared-parser/generator recipe parity on actual fixture output.
-        import _opf_pack_manifest as pack_manifest
-        from _opf_adopt import VALID, INVALID, CANNOT_EVALUATE, AdoptValidation
+        import _pack_manifest as pack_manifest
+        from _pack_manifest import VALID, INVALID, CANNOT_EVALUATE, AdoptValidation
         from unittest.mock import patch
 
         if pack_manifest.self_test() != 0:

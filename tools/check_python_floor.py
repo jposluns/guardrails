@@ -457,7 +457,7 @@ ACTION_FILES = ("action.yml", "action.yaml")
 # Not shipped (repo-only CI) or byte-exact vendored third-party code under a provenance manifest; .baseline/
 # is the shared site template's vendored tooling, pinned by SHA-256 and kept byte-identical to the template
 # package, so it cannot carry this repository's guard (the tree holds only its two pins and that tool).
-EXCLUDED_TREES = (".github/", "opf/tools/_vendor/", ".baseline/")
+EXCLUDED_TREES = (".github/", "opf/tools/_vendor/", "tools/_vendor/", ".baseline/")
 SKIPPED_DIR_NAMES = {".git", "__pycache__", ".venv", "venv", "node_modules"}
 # The git index mode of a gitlink (a submodule's commit), as git ls-files -s prints it.
 GITLINK_MODE = b"160000"
@@ -3683,6 +3683,7 @@ def _self_test_cases(base):
         base, source=_source_text(completeness=True), files={
             ".github/repo_only.py": _entry("import sys\n"),
             "opf/tools/_vendor/lib/__main__.py": _entry("import sys\n"),
+            "tools/_vendor/lib/__main__.py": _entry("import sys\n"),
             ".venv/lib/tool.py": _entry("import sys\n"),
             "tools/helper.py": "VALUE = 1\n"}, track=True))[0], 0)
     # .baseline/ is excluded by its exact name only: a near-miss tree is still counted.

@@ -4487,9 +4487,8 @@ expected-check-ids = [
 ]
 
 [[suite]]
-# The canonical child-status probe's vectors (opf/tools/_child_status.py), replayed by the coverage gate:
-# the execution gate imports its report module from beside the runner, so a runner under opf/tools/
-# cannot be registered, and this row shares the coverage gate's runner with the next one.
+# The canonical child-status probe's vectors (tools/_child_status.py), replayed by the coverage gate;
+# this row shares the coverage gate's runner with the next one.
 id = "child-status-selftest"
 runner = "tools/check_child_status_coverage.py"
 args = ["--self-test", "--probe"]
@@ -4512,6 +4511,9 @@ args = ["--self-test"]
 expected-check-ids = [
   "copies/real-copies-identical",
   "copies/drift-is-finding",
+  "copies/legacy-one-byte-drift-is-finding",
+  "copies/legacy-link-above-is-finding",
+  "entries/legacy-probe-self-guarded",
   "copies/missing-copy-is-finding",
   "copies/hook-drift-is-finding",
   "copies/rebound-guard-is-finding",
@@ -5020,6 +5022,9 @@ expected-check-ids = [
   "perf/regex-audit-reads-source",
   "perf/regex-audit-reads-containers",
   "perf/failed-child-not-linear",
+  "perf/square-work-not-linear",
+  "perf/pause-not-judged",
+  "perf/waited-child-work-not-linear",
   "perf/single-word-linear",
   "perf/noun-run-linear",
   "perf/git-options-linear",
@@ -6914,6 +6919,20 @@ expected-check-ids = [
   "round/loose-digits-linear-equals-zeros",
   "round/plan-joined-linear-equals-zeros",
   "stress/whole-tool-bounded",
+  "revert/pin-reader-bounds-off",
+  "cost/stray-reading-retaken",
+  "cost/slow-in-every-reading",
+  "cost/red-row-says-readings",
+  "cost/wrong-result-first",
+  "cost/wrong-result-second",
+  "cost/ratio-of-ten",
+  "cost/ratio-smallest-normal",
+  "cost/ratio-normal-zero",
+  "cost/ratio-normal-under-floor",
+  "cost/red-row-says-ratio",
+  "cost/ratio-wrong-normal",
+  "cost/red-row-says-wrong-result",
+  "cost/child-time-counted",
   # ---------- output bounds ----------
   "output/report-lines-cap",
   "revert/report-lines-cap-off",

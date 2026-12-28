@@ -31,8 +31,6 @@ if tuple(sys.version_info[:2]) < (3, 14):
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# opf/tools/ carries the ONE shared version grammar (_semver): the -dev suffix and the [unreleased] shape check.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "opf" / "tools"))
 from opf_render import run_generator, FileTarget  # noqa: E402
 from _semver import DEV_SUFFIX, unreleased_problem  # noqa: E402
 

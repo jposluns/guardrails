@@ -95,9 +95,6 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# opf/tools/ carries the ONE shared pure byte-canon scanner (_byte_canon) and the relocated containment
-# probe, moved there for OPF self-containment; this gate reaches DOWN into them (a permitted downward edge).
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "opf" / "tools"))
 from _gen_common import repo_root, load_toml  # noqa: E402
 import _containment  # noqa: E402
 import gen_manifest  # noqa: E402  reuse the validated scope loader; never a second parser
@@ -116,8 +113,8 @@ GIT_TIMEOUT = 60
 # the checkout's own value never reaches the read. Reading under both values judges the attributes as a
 # checkout on either kind of file system would; a path is covered only if it is covered under both.
 CASE_FOLD_VALUES = ("false", "true")
-# The pure byte legs and forbidden-codepoint sets are the ONE shared source in _byte_canon; re-imported
-# here so this gate and the OPF tooling scan identical bytes and cannot fork (OPF-SELF-CONTAIN).
+# The pure byte legs and forbidden-codepoint sets come from tools/_byte_canon.py, a byte copy of
+# opf/tools/_byte_canon.py; while opf/ is here, check_release_cut's twin check keeps the two copies alike.
 from _byte_canon import (  # noqa: E402
     ZERO_WIDTH, BIDI, FORBIDDEN, FORBIDDEN_RE, BOM, LINE_SEPARATORS, SOFT_HYPHEN, scan_bytes,
     _is_two_space_break,
