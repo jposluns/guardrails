@@ -130,8 +130,9 @@ inferred over a workflow default), also not observed; defaults.run.working-direc
 (Step shell, above); and the
 runner image, runs-on labels, services and environment values (a job or step env:
 can set a variable such as BASH_ENV that changes what an accepted gate command
-does). Inside a run: block the exact line exit 1 is accepted, because it can only
-end a step red; every other exit spelling stays unclassified.
+does, and a trap that a BASH_ENV file sets can end a step with 0 at its exit 1
+line). Inside a run: block the exact line exit 1 is accepted, because it asks for
+a failing exit; every other exit spelling stays unclassified.
 TWO WORKFLOWS. The CI side is the union of the named workflows in CI_WORKFLOWS:
 quality.yml and msg-leaks.yml, which holds the message/metadata leak scan alone
 so that only its one job re-runs on a PR title/body edit. A gate may run in
@@ -2226,15 +2227,18 @@ def _baseline_absent_identity():
 # to run what can run in parallel): the width check
 # (PARALLEL_WIDTH_VARIABLE, or nproc when it is unset; any other value exits 2 before any
 # gate), the default width (nproc divided by PARALLEL_DEFAULT_CPU_SHARE, rounded down;
-# the override is not divided), the capture directory and its EXIT trap, set +m (job
+# the override is not divided), the capture directory and its EXIT trap (set after the
+# SIGINT and SIGTERM traps, see the handling leg), set +m (job
 # control off before any gate starts, even when an exported SHELLOPTS turned it on),
 # gate_collect, gate_drain, gate_stop with its SIGINT and SIGTERM traps (SIGTERM to the runner's whole
 # process group when the runner leads it, otherwise to the process of every started gate
-# not yet collected and to a last background process not yet recorded; a wait,
+# not yet collected and to a last background process not yet recorded; before that the
+# file stop in the capture directory, and after it a wait for those gates by process id,
 # PARALLEL_STOP_MESSAGE on stderr and exit 130 or 143) and the run_gate() that replaces
 # the serial one (starting each background gate without job control, so it stays in the
 # runner's process group, in a subshell that restores the default SIGINT and SIGQUIT
-# handling, with its standard input from
+# handling and exits 143 without starting the gate when the file stop is there, with its
+# standard input from
 # /dev/null and its stdout and stderr captured to two files, which gate_collect prints on
 # the runner's stdout and stderr in that order), admitted only as this exact reviewed block
 # (compared line by line after comment stripping and whitespace trimming, contiguous,
@@ -2275,11 +2279,6 @@ PARALLEL_DISPATCH_BLOCK = (
     "esac",
     "gate_width=$((gate_width / gate_cpu_share))",
     "gate_dir=",
-    'if [ "$gate_width" -gt 1 ]; then',
-    "gate_dir=$(mktemp -d) || exit 2",
-    '[ -n "$gate_dir" ] || exit 2',
-    "trap 'rm -rf -- \"$gate_dir\"' EXIT",
-    "fi",
     "gate_count=0",
     "gate_next=0",
     "gate_names=()",
@@ -2312,6 +2311,7 @@ PARALLEL_DISPATCH_BLOCK = (
     "}",
     "gate_stop() {",
     "trap '' INT TERM",
+    '[ ! -d "$gate_dir" ] || true >"$gate_dir/stop"',
     'if kill -0 -- "-$$" 2>/dev/null; then',
     'kill -s TERM -- "-$$"',
     "else",
@@ -2326,12 +2326,17 @@ PARALLEL_DISPATCH_BLOCK = (
     'kill -s TERM -- "$!" 2>/dev/null',
     "fi",
     "fi",
-    "wait",
+    'wait "${gate_pids[@]:gate_next}" ${!:+"$!"} 2>/dev/null',
     'echo "' + PARALLEL_STOP_MESSAGE + '" >&2',
     'exit "$1"',
     "}",
     "trap 'gate_stop 130' INT",
     "trap 'gate_stop 143' TERM",
+    'if [ "$gate_width" -gt 1 ]; then',
+    "gate_dir=$(mktemp -d) || exit 2",
+    '[ -n "$gate_dir" ] || exit 2',
+    "trap 'rm -rf -- \"$gate_dir\"' EXIT",
+    "fi",
     "run_gate() {",
     'local name="$1"; shift',
     'if [ "$gate_width" -gt 1 ] && [ "$name" != "baseline-pin" ]; then',
@@ -2339,7 +2344,8 @@ PARALLEL_DISPATCH_BLOCK = (
     "gate_collect",
     "done",
     "gate_names[gate_count]=$name",
-    '( trap - INT QUIT; "$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &',
+    '( trap - INT QUIT; [ ! -e "$gate_dir/stop" ] || exit 143; "$@" ) </dev/null '
+    '>"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &',
     "gate_pids[gate_count]=$!",
     "gate_count=$((gate_count + 1))",
     "return 0",
@@ -3386,7 +3392,8 @@ def _classify_ci_command(
     elif block and stripped in ("else", "fi"):
         benign = True
     elif block and stripped == "exit 1":
-        # Only a failing exit: it can end a step red, never green.
+        # The line asks for a failing exit; the module docstring names, under
+        # "Not checked", what can override it.
         benign = True
     elif (block
             and tokens[:2] == ["git", "rev-parse"]
@@ -6409,7 +6416,7 @@ def _run_dispatch_copy(text, bin_dir, functions, width, fail_command="",
         if interrupt is None and not hold:
             proc = subprocess.run(
                 argv, cwd=str(root / "tree"), env=env, stdin=subprocess.DEVNULL,
-                capture_output=True, text=True, timeout=300)
+                capture_output=True, text=True, timeout=300, start_new_session=session)
             rc, out, err = proc.returncode, proc.stdout, proc.stderr
         else:
             with subprocess.Popen(
@@ -6452,7 +6459,8 @@ def _run_dispatch_copy(text, bin_dir, functions, width, fail_command="",
 
 PARALLEL_DISPATCH_LEGS = ("parallel", "serial", "widths", "cap", "alone", "killed",
                           "unreadable", "default", "interrupt", "interrupt-member",
-                          "window", "kill", "sigint")
+                          "window", "early", "ahead", "outlast", "preset", "handling", "kill",
+                          "sigint")
 
 
 def parallel_dispatch_problems(text, legs=PARALLEL_DISPATCH_LEGS):
@@ -6504,11 +6512,48 @@ def parallel_dispatch_problems(text, legs=PARALLEL_DISPATCH_LEGS):
     gates it did not stop). A process a gate started is not signalled there, so a
     hold released after the runner exited may record "E"; that is not a problem.
     window: at width 2, in this process's own process group, every gate holding, the
-    runner sends itself SIGTERM right after its first background launch and before
-    that launch is counted (a line inserted in run_gate): "window-exit" when it does
+    runner sends itself SIGTERM after its first background launch, once that gate has
+    started and before that launch is counted (lines inserted in run_gate):
+    "window-unstarted" when the wait for that start ran out, "window-exit" when it does
     not exit 143, "window-result", "window-message" as above, and "window-stop" when a
     hold ran out ("T") before the runner exited (the uncounted gate was not stopped).
     "window-fixture" when the count line to insert before is not there exactly once.
+    early: as window, but the stop reaches the subshell while it cannot act on it, every
+    time: the subshell of the first launch first sets a SIGTERM handler that only notes the
+    signal (as the runner's handler, which bash leaves in place for a moment after the
+    fork, takes a signal without effect), the runner sends itself SIGTERM once that
+    handler is set, and the subshell goes on with its own text, SIGTERM at its default
+    again, once it has noted the signal. "early-unnoted" when the handler wrote no mark to
+    the call log (the signal did not reach the subshell), "early-exit", "early-result" and
+    "early-message" as in window, "early-start" when a gate was started all the same,
+    "early-cleanup" when anything is left in TMPDIR, and "early-fixture" when a line to edit
+    is not there exactly once; then the same again with the runner started as the leader of a new session, as
+    "early-group-unnoted", "early-group-exit" and so on.
+    ahead: as early, with no gate holding, and with a pause right behind the SIGTERM that
+    gate_stop sends to its group or to the last launch, until that subshell has ended or has
+    started its gate: "ahead-start" when a gate was started, as when the file stop is made
+    only after the signals; the other names as in early, from "ahead-unnoted" to
+    "ahead-group-cleanup".
+    outlast: at width 2, in this process's own process group, each subshell ignores SIGTERM
+    and polls in place of its gate, the second one longer than the first; once two have
+    started the runner gets SIGTERM. "outlast-start" when two never started, "outlast-exit"
+    when it does not exit 143, "outlast-alive" when one of them was still running after the
+    runner exited, "outlast-ids" when the runner's last wait named no process id (a wait
+    function inserted in the runner records what it is given), and "outlast-fixture" when
+    the text to edit is not there exactly once; then the same again with the first one the
+    longer, as "outlast-first-start" and so on.
+    preset: at width 2 the file stop is there from the start and no signal is sent: "preset"
+    when the run does not exit 1 with RESULT: FAIL naming every gate but baseline-pin, and
+    no other, with exit 143, and "preset-fixture" when the line to insert after is not there
+    exactly once.
+    handling: at width 2 each subshell, right before it starts its gate, writes the caught
+    and ignored signal sets of its own process to the call log, as /proc names them (a line
+    inserted in run_gate): "handling" when one of them holds SIGTERM, so that a SIGTERM
+    there would not end the subshell, "handling-unread" when the log does not hold, for each
+    of the two sets, as many whole lines (the name, a colon, a tab and 16 or more hex digits,
+    nothing else) as there are gates but baseline-pin (as on a system without /proc or without
+    grep; which gate wrote a line is not checked), and "handling-fixture" when the text to
+    insert after is not there exactly once.
     kill: at width 2, the runner started as the leader of a new session, every gate
     holding; once two have started this process sends SIGKILL to the runner's process
     group (the gate recorder's timeout): "kill-start" when two gates never started,
@@ -6705,9 +6750,18 @@ def parallel_dispatch_problems(text, legs=PARALLEL_DISPATCH_LEGS):
                 if text.count(count_line) != 1:
                     problems.append("window-fixture")
                 else:
+                    # A gate that has not started would see the file stop and end by itself,
+                    # so the signal waits for the start. The loop ends after 1000 polls.
                     rc, lines, err, calls, left = _run_dispatch_copy(
-                        text.replace(count_line, '    kill -s TERM "$$"\n' + count_line, 1),
+                        text.replace(count_line, (
+                            "    local polls=0\n"
+                            '    while ! grep -q "^S " "$stub_log" && [ "$polls" -lt 1000 ]; do\n'
+                            "      sleep 0.02\n      polls=$((polls + 1))\n    done\n"
+                            '    [ "$polls" -ge 1000 ] || echo "W started" >>"$stub_log"\n'
+                            '    kill -s TERM "$$"\n') + count_line, 1),
                         stubs[0], functions, "2", hold=True)
+                    if "W started" not in calls:
+                        problems.append("window-unstarted")
                     if rc != 128 + int(signal.SIGTERM):
                         problems.append("window-exit")
                     if any(line.startswith("RESULT:") for line in lines):
@@ -6716,6 +6770,112 @@ def parallel_dispatch_problems(text, legs=PARALLEL_DISPATCH_LEGS):
                         problems.append("window-message")
                     if ran_out_first(calls):
                         problems.append("window-stop")
+            for leg in ("early", "ahead"):
+                if leg not in legs:
+                    continue
+                count_line = "    gate_count=$((gate_count + 1))\n"
+                launch = "    ( trap - INT QUIT; "
+                kills = ('    kill -s TERM -- "-$$"\n', '      kill -s TERM -- "$!" 2>/dev/null\n')
+                if (text.count(count_line) != 1 or text.count(launch) != 1
+                        or leg == "ahead" and any(text.count(kill) != 1 for kill in kills)):
+                    problems.append(leg + "-fixture")
+                    continue
+                # Each loop ends after 1000 polls, so a broken copy cannot hang.
+                held = text.replace(launch, (
+                    "    ( early= tries=0; trap 'early=1; echo \"N noted\" >>\"$stub_log\"' TERM; "
+                    'true >"$gate_dir/armed"; '
+                    'while [ -z "$early" ] && [ "$tries" -lt 1000 ]; do sleep 0.02; '
+                    "tries=$((tries + 1)); done; trap - TERM; trap - INT QUIT; "), 1)
+                held = held.replace(count_line, (
+                    "    local polls=0\n"
+                    '    while [ ! -e "$gate_dir/armed" ] && [ "$polls" -lt 1000 ]; do\n'
+                    "      sleep 0.02\n      polls=$((polls + 1))\n    done\n"
+                    '    kill -s TERM "$$"\n') + count_line, 1)
+                if leg == "ahead":
+                    for kill in kills:
+                        held = held.replace(kill, kill + (
+                            '    polls=0\n    while kill -0 "$!" 2>/dev/null && '
+                            '! grep -q "^S " "$stub_log" && [ "$polls" -lt 1000 ]; do\n'
+                            "      sleep 0.02\n      polls=$((polls + 1))\n    done\n"), 1)
+                for stem, session in ((leg + "-", False), (leg + "-group-", True)):
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        held, stubs[0], functions, "2", hold=leg == "early", session=session)
+                    if "N noted" not in calls:
+                        problems.append(stem + "unnoted")
+                    if rc != 128 + int(signal.SIGTERM):
+                        problems.append(stem + "exit")
+                    if any(line.startswith("RESULT:") for line in lines):
+                        problems.append(stem + "result")
+                    if "\n" + PARALLEL_STOP_MESSAGE + "\n" not in "\n" + err:
+                        problems.append(stem + "message")
+                    if any(call.startswith("S ") for call in calls):
+                        problems.append(stem + "start")
+                    if left:
+                        problems.append(stem + "cleanup")
+            if "outlast" in legs:
+                look = '[ ! -e "$gate_dir/stop" ] || exit 143; '
+                stop_trap = "trap 'gate_stop 130' INT\n"
+                if text.count(look) != 1 or text.count(stop_trap) != 1:
+                    problems.append("outlast-fixture")
+                else:
+                    waited = text.replace(stop_trap, (
+                        'wait() { echo "W $*" >>"$stub_log"; builtin wait "$@"; }\n'
+                        ) + stop_trap, 1)
+                    for stem, polls in (("outlast-", "gate_count * 50 + 25"),
+                                        ("outlast-first-", "75 - gate_count * 50")):
+                        rc, lines, err, calls, left = _run_dispatch_copy(
+                            waited.replace(look, look + (
+                                "trap '' TERM; echo \"S $gate_count\" >>\"$stub_log\"; polls=0; "
+                                'while [ ! -e "$stub_hold" ] && [ "$polls" -lt $((' + polls
+                                + ')) ]; do sleep 0.02; polls=$((polls + 1)); done; '
+                                'echo "L $gate_count" >>"$stub_log"; exit 0; '), 1),
+                            stubs[0], functions, "2", interrupt=signal.SIGTERM)
+                        if rc is None:
+                            problems.append(stem + "start")
+                            continue
+                        if rc != 128 + int(signal.SIGTERM):
+                            problems.append(stem + "exit")
+                        ended = calls[:calls.index("R released")]
+                        if (sum(call.startswith("L ") for call in ended)
+                                != sum(call.startswith("S ") for call in calls)):
+                            problems.append(stem + "alive")
+                        waits = [call.split()[1:] for call in ended if call.startswith("W ")]
+                        if not waits or not waits[-1]:
+                            problems.append(stem + "ids")
+            if "preset" in legs:
+                exit_trap = "  trap 'rm -rf -- \"$gate_dir\"' EXIT\n"
+                if text.count(exit_trap) != 1:
+                    problems.append("preset-fixture")
+                else:
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text.replace(exit_trap, exit_trap + '  true >"$gate_dir/stop"\n', 1),
+                        stubs[0], functions, "2")
+                    names = [name for name, _ in registered if name != "baseline-pin"]
+                    named = [line for line in lines if line.startswith("GATE FAILED:")]
+                    if (rc != 1 or lines[-1:] != ["RESULT: FAIL"]
+                            or named != ["GATE FAILED: {} (exit 143)".format(name)
+                                         for name in names]):
+                        problems.append("preset")
+            if "handling" in legs:
+                look = '[ ! -e "$gate_dir/stop" ] || exit 143; '
+                if text.count(look) != 1:
+                    problems.append("handling-fixture")
+                else:
+                    # One grep takes both lines: a read builtin per line was seen to give cut
+                    # lines while the number in the SigQ line changed its length.
+                    rc, lines, err, calls, left = _run_dispatch_copy(
+                        text.replace(look, look + (
+                            'grep -E "^Sig(Cgt|Ign):" "/proc/$BASHPID/status" >>"$stub_log"; '
+                            ), 1), stubs[0], functions, "2")
+                    whole = [re.fullmatch(r"(SigCgt|SigIgn):\t([0-9A-Fa-f]{16,})", call)
+                             for call in calls]
+                    sets = [match.groups() for match in whole if match]
+                    if any(int(value, 16) >> (int(signal.SIGTERM) - 1) & 1 for _, value in sets):
+                        problems.append("handling")
+                    gates = sum(name != "baseline-pin" for name, _ in registered)
+                    if any([key for key, _ in sets].count(mark) != gates
+                           for mark in ("SigCgt", "SigIgn")):
+                        problems.append("handling-unread")
             if "kill" in legs:
                 for stem, monitor in (("kill-", False), ("kill-monitor-", True)):
                     rc, lines, err, calls, left = _run_dispatch_copy(
@@ -7263,8 +7423,8 @@ def _stubs_prepared_before_pool(text, red_command):
 
     DETERMINISTIC guard for the ETXTBSY ordering in runner_naming_problems (no stress,
     no timing), in the style of the config/executables-prepared-before-pool control in
-    tools/selftest_git_fixture_env.py: every file a scenario executes must be written
-    and chmodded on the MAIN thread before the scenario pool is constructed. A CPython
+    tools/selftest_git_fixture_env_config_combined.py: every file a scenario executes must
+    be written and chmodded on the MAIN thread before the scenario pool is constructed. A CPython
     audit hook records every open-for-write, chmod, rename, link and symlink with its
     thread and whether the pool exists yet; just before each scenario starts bash,
     inside the pool, a snapshot lists the executable files in its stub PATH entry and
@@ -12576,20 +12736,20 @@ def self_test():
     # the status check the failing dirname runs every gate from the calling
     # directory's parent (or from it, standalone); without the non-empty
     # check the empty name runs every gate from /. The pinned lines are the
-    # live ones. The
-    # gate-then-fail runner (the live one with exit 3 after its first gate)
-    # launches a gate under the control and then fails, so only the control's
-    # exit status holds it red; its flip patches the status comparison inside
-    # the real helper (_status_differs) to never differ, which reads the
-    # control by its gate launch alone and passes it. The pass-then-fail
-    # runner (the live one with exit 3 after its pass echo) exits under the
-    # control with the same status as its own pass path, so only the
-    # requirement that a passing run gives 0 holds it red; its flip patches
-    # that requirement (_passing_status_wrong) out of the real helper, which
-    # passes it. The pass echo indented, or with a trailing comment, is a form
-    # the grammar accepts, so each runner must be found passing (status 0).
-    # Every run also reads back the dirname stand-in's call log, which must
-    # hold exactly the binding's one call (absent when dirname is missing).
+    # live ones. The gate-then-fail runner (the live one with exit 3 after
+    # its first gate) launches a gate under the control and then fails, so
+    # only the control's exit status holds it red; its flip patches the
+    # status comparison inside the real helper (_status_differs) to never
+    # differ, which reads the control by its gate launch alone and passes it.
+    # The pass-then-fail runner (the live one with exit 3 after its pass
+    # echo) exits under the control with the same status as its own pass
+    # path, so only the requirement that a passing run gives 0 holds it red;
+    # its flip patches that requirement (_passing_status_wrong) out of the
+    # real helper, which passes it. The pass echo indented, or with a trailing
+    # comment, is a form the grammar accepts, so each runner must be found
+    # passing (status 0). Every run also reads back the dirname stand-in's
+    # call log, which must hold exactly the binding's one call (absent when
+    # dirname is missing).
     def gate_then_fail(text):
         first_gate = re.search(r"^run_gate .*\n", text, re.M)
         if first_gate is None:
@@ -13149,8 +13309,12 @@ def self_test():
     # its own process group, it must stop the started gates and exit 143 or 130 with
     # no RESULT line and nothing left (interrupt); not leading it, it must stop each
     # started gate's own process (interrupt-member) and the one launched but not yet
-    # counted (window); a SIGKILL to the process group of the runner started in a new
-    # session must leave no gate running (kill, the gate recorder's timeout), also when
+    # counted (window), and a subshell that took the SIGTERM without effect must not start
+    # its gate (early), also when it looks for the file stop right after the signal
+    # (ahead), and must have SIGTERM at its default right before it starts it
+    # (handling); no gate that ignores SIGTERM may outlast the runner (outlast), and a gate
+    # that the file stop kept from starting must fail the run (preset); a SIGKILL to the
+    # process group of the runner started in a new session must leave no gate running (kill, the gate recorder's timeout), also when
     # the runner inherits job control through an exported SHELLOPTS=monitor; and a
     # background gate must not ignore SIGINT (sigint). The interrupt legs send the
     # signal to the runner this vector itself started, and the kill leg to the process
@@ -13169,9 +13333,15 @@ def self_test():
     # default-small), both signal traps gone (interrupt left, for each signal), the
     # SIGTERM to the runner's process group gone or its branch never taken (interrupt
     # left), the SIGTERM to each gate's process gone (interrupt-member stop), the
-    # SIGTERM to the uncounted last launch gone (window stop), set -m restored before
-    # the launch (kill left), the set +m line gone (kill-monitor left) and the
+    # SIGTERM to the uncounted last launch gone (window stop and early unnoted), the
+    # subshell's look for the file stop gone or that file never made (early start), that file
+    # made after the signals (ahead start), gate_stop's wait gone, or for the first gate or
+    # the last launch only (outlast alive), or without ids (outlast ids), a gate never started
+    # read as a pass (preset), an EXIT trap set before the SIGTERM trap (handling), set -m
+    # restored before the launch (kill left), the set +m line gone (kill-monitor left) and the
     # subshell's SIGINT reset gone (sigint).
+    # The handling leg must also read whole signal sets as clean, and call a cut, an empty
+    # and a glued one unread (handling-unread).
     # The grammar legs require the live
     # runner to carry no dispatch diagnostic and refuse the runner without each of the
     # three required gate_drain lines, with a later run_gate() definition, and with an
@@ -13187,6 +13357,9 @@ def self_test():
         if any(item.code.startswith("parallel-dispatch")
                for item in extract_local(dispatch_runner).diagnostics):
             failures.append("50 live runner refused by the dispatch grammar")
+        stop_line = '  [ ! -d "$gate_dir" ] || true >"$gate_dir/stop"\n'
+        signals = dispatch_runner.partition(stop_line)[2].partition("  wait ")[0]
+        stop_wait = '  wait "${gate_pids[@]:gate_next}" ${!:+"$!"} 2>/dev/null\n'
         runtime_legs = (
             ("background dispatch removed", "overlap", ("parallel",),
              'if [ "$gate_width" -gt 1 ] && [ "$name" != "baseline-pin" ]; then\n',
@@ -13238,7 +13411,7 @@ def self_test():
             # The traps kept but gate_stop, leading its process group, signalling no
             # gate: its wait then outlasts every stub's hold, which records "T ".
             ("gate_stop's SIGTERM to the runner's process group removed",
-             "interrupt-SIGTERM-left", ("interrupt",),
+             "interrupt-SIGTERM-left", ("interrupt", "early"),
              '    kill -s TERM -- "-$$"\n', "    :\n"),
             # gate_stop signalling each gate's own process even when the runner leads
             # its process group: the gate ends, but the hold its stub started in a
@@ -13252,14 +13425,37 @@ def self_test():
              ("interrupt-member",),
              '      kill -s TERM -- "${gate_pids[$index]}" 2>/dev/null\n', "      :\n"),
             # A signal between a launch and its count: without the last-launch kill the
-            # uncounted gate is never stopped.
-            ("the uncounted last launch not signalled", "window-stop", ("window",),
+            # uncounted gate is never stopped, and in the early leg never notes a signal.
+            ("the uncounted last launch not signalled", "window-stop", ("window", "early"),
              '      kill -s TERM -- "$!" 2>/dev/null\n', "      :\n"),
+            # A SIGTERM that the new subshell takes without effect: without its look for
+            # the file stop, or without that file, it starts its gate after the stop.
+            ("the subshell's look for the stop file removed", "early-start", ("early",),
+             '[ ! -e "$gate_dir/stop" ] || exit 143; ', ""),
+            ("the stop file never made", "early-start", ("early",), stop_line, ""),
+            # The file stop made after the signals: the subshell looks for it before it is there.
+            ("the stop file made after the signals", "ahead-start", ("ahead",),
+             stop_line + signals, signals + stop_line),
+            # A wait that is gone or too short leaves a gate running after the runner has
+            # exited; a wait without ids is seen only by what it is given.
+            ("gate_stop's wait removed", "outlast-alive", ("outlast",), stop_wait, "  :\n"),
+            ("gate_stop waiting for the first gate only", "outlast-alive", ("outlast",),
+             stop_wait, '  wait "${gate_pids[gate_next]}" 2>/dev/null\n'),
+            ("gate_stop waiting for the last launch only", "outlast-first-alive", ("outlast",),
+             stop_wait, '  wait "$!" 2>/dev/null\n'),
+            ("gate_stop waiting without ids", "outlast-ids", ("outlast",),
+             stop_wait, "  wait 2>/dev/null\n"),
+            # The file stop there without a signal: exit 0 would read every gate that never
+            # started as a pass.
+            ("a gate never started read as a pass", "preset", ("preset",),
+             "|| exit 143; ", "|| exit 0; "),
+            # An EXIT trap already there when the SIGTERM trap is set.
+            ("an EXIT trap set before the SIGTERM trap", "handling", ("handling",),
+             "trap 'gate_stop 143' TERM\n", "trap : EXIT\ntrap 'gate_stop 143' TERM\n"),
             # Each gate in its own process group again (set -m around the launch): the
             # SIGKILL to the runner's process group misses every gate.
             ("a gate launched in its own process group", "kill-left", ("kill",),
-             '    ( trap - INT QUIT; "$@" ) </dev/null',
-             '    set -m\n    ( trap - INT QUIT; "$@" ) </dev/null'),
+             "    ( trap - INT QUIT; ", "    set -m\n    ( trap - INT QUIT; "),
             # Without the explicit set +m, job control inherited through an exported
             # SHELLOPTS=monitor stays on and gives each gate its own process group,
             # which the SIGKILL to the runner's process group misses.
@@ -13268,7 +13464,7 @@ def self_test():
             # Without the subshell's trap reset, a background gate ignores SIGINT, as
             # bash leaves it without job control.
             ("a gate left ignoring SIGINT", "sigint", ("sigint",),
-             '( trap - INT QUIT; "$@" )', '( "$@" )'),
+             "( trap - INT QUIT; ", "( "),
         )
         for label, want, legs, old, new in runtime_legs:
             if dispatch_runner.count(old) != 1:
@@ -13286,13 +13482,37 @@ def self_test():
                                 "width was reported ({!r})".format(got))
             also = {"the default width nproc, undivided": ("default-small",),
                     "the INT and TERM traps removed": ("interrupt-SIGINT-left",),
+                    "the subshell's look for the stop file removed": ("early-group-start",),
+                    "the stop file never made": ("early-group-start",),
+                    "the stop file made after the signals": ("ahead-group-start",),
+                    "gate_stop's wait removed": ("outlast-first-alive",),
+                    "gate_stop waiting without ids": ("outlast-first-ids",),
+                    "the uncounted last launch not signalled": ("early-unnoted",),
                     "gate_stop's SIGTERM to the runner's process group removed":
-                        ("interrupt-SIGINT-left",),
+                        ("interrupt-SIGINT-left", "early-group-unnoted"),
                     "gate_stop's process group branch never taken": ("interrupt-SIGINT-left",)}
             for extra in also.get(label, ()):
                 if extra not in got:
                     failures.append("50 flip not caught: {} (want {!r}, got {!r})".format(
                         label, extra, got))
+        # What the handling leg reads, given by a grep function put in the runner: whole lines
+        # must read clean, so each row after the first is red for its damaged line alone.
+        int_trap = "trap 'gate_stop 130' INT\n"
+        blank = "0" * 16
+        for label, ignored, caught, want in (
+                ("whole signal sets", blank + "\\n", blank, []),
+                ("a signal set cut to four digits", blank + "\\n", "0000", ["handling-unread"]),
+                ("an empty signal set", "\\n", blank, ["handling-unread"]),
+                ("two signal sets glued into one line", blank, blank, ["handling-unread"])):
+            if dispatch_runner.count(int_trap) != 1:
+                failures.append("50 handling fixture drift: {}".format(label))
+                continue
+            got = parallel_dispatch_problems(dispatch_runner.replace(int_trap, (
+                "grep() { printf 'SigIgn:\\t" + ignored + "SigCgt:\\t" + caught + "\\n'; }\n"
+                ) + int_trap, 1), ("handling",))
+            if got != want:
+                failures.append("50 handling misread: {} (want {!r}, got {!r})".format(
+                    label, want, got))
         drain_comment = ("# Every gate still running is collected before the summary "
                          "reads failed (check_ci_parity.py requires it).\n")
         grammar_legs = (

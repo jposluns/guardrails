@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "f4bc152d7ec74d4559617f04d75560ea65bafd1bcc70814e9245351eb857fe72"
+tree-sha256 = "8b8e5436ca5842cbc41d249c840a844eebf6a05b1aa4f8e9396e332c04982b71"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4107,8 +4107,8 @@ sha256 = "0d514c04180672ef999b8f347667ef1912ace4a33c5317706c134ee984a97d6d"
 
 [[sources]]
 path = "tools/check_ci_parity.py"
-bytes = 660610
-sha256 = "259ffc5a0290c68559b022a46fcf102df03da63ce3f5fec9427dd0ae9145238c"
+bytes = 676497
+sha256 = "971a6809db95a4a613b41e8f2822ec5bdc40a42958e9a2a086f42b1c63c80027"
 
 [[sources]]
 path = "tools/check_cited_standards.py"
@@ -4357,8 +4357,8 @@ sha256 = "91547008e7749c69348822c46323086a478b0ef93cb4c1939ff0dfd5998c6868"
 
 [[sources]]
 path = "tools/check_shell_function_standins.py"
-bytes = 72148
-sha256 = "cc9adab222f4869b247bbbba3876933e7584349538d3dc367e72cf1f5cb188be"
+bytes = 72804
+sha256 = "bf59fc240f70b85e39a33442008d82edace03bf8ca432131bdab6aeec0d67535"
 
 [[sources]]
 path = "tools/check_site.py"
@@ -4642,8 +4642,8 @@ sha256 = "0eb56562ad6c54916060085fd3fb5b0c61c0dd0899606b9a8317a7fade55ef7e"
 
 [[sources]]
 path = "tools/run_all_checks.sh"
-bytes = 53478
-sha256 = "0d1dc6526d4683eaf3688539a2b3a8fb936ba40423cf121632b5239b4a16c0e5"
+bytes = 55036
+sha256 = "b3c813723cf9d65941415715699dc8cd4095fe74fe1a31098ea6145380a985cc"
 
 [[sources]]
 path = "tools/selftest_aiqt_corpus.py"
