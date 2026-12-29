@@ -81,7 +81,7 @@ html = "<p>When your own gap let the issue through, propose (and, if asked, draf
 [[body]]
 component = "note"
 label = "Note"
-html = "<p>Rule 5 improves your own project first: the guardrail lands in your workspace and protects your work. The Guardrail-Seed contribution is a separate, optional step that lets you send the lesson back to AIQT. What travels is a lesson: a general requirement expressed in the pack's own terms. It is not your code, your prompts, your conversations, or your data.</p>"
+html = '''<p>Rule 5 improves your own project first: the guardrail lands in your workspace and protects your work. Sending the lesson to AIQT is a separate, optional step: <a href="https://github.com/jposluns/guardrails/issues" target="_blank" rel="noopener noreferrer">open a public GitHub issue<span class="vh"> (opens in a new tab)</span></a>. Describe the lesson in general terms, and leave out names, passwords, your code, your prompts, your conversations, and your data. Report a security weakness privately instead: see <a href="https://posluns.ca/security/" target="_blank" rel="noopener noreferrer">the vulnerability disclosure policy<span class="vh"> (opens in a new tab)</span></a>.</p>'''
 
 [[body]]
 component = "section"

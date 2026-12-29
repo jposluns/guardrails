@@ -397,10 +397,6 @@ path = "site/_redirects"
 class = "pack-immutable"
 
 [[release-class]]
-path = "site/development.html"
-class = "pack-immutable"
-
-[[release-class]]
 path = "site/disclosure/index.html"
 class = "pack-immutable"
 
@@ -462,10 +458,6 @@ class = "pack-immutable"
 
 [[release-class]]
 path = "site/styles.css"
-class = "pack-immutable"
-
-[[release-class]]
-path = "site/tech-details.html"
 class = "pack-immutable"
 
 [[release-class]]

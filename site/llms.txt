@@ -7,8 +7,6 @@ AIQT Guardrails holds your AI assistant to one standard: Accuracy, Integrity, Qu
 - [Install AIQT](/install/): add AIQT to the AI assistant you already use, as a plugin or as a skill: the download, a table of assistants that links each one's help page, and two texts that keep AIQT on.
 - [The standard](/standard/): the AIQT standard in plain terms: the four things it holds your assistant to (Accuracy, Integrity, Quality, Trust) and the one priority ordering that decides every close call.
 - [The five rules](/rules/): the five working rules of AIQT: surface what a guardrail catches, re-anchor the standard with a self-check, fix in-scope issues before shipping, surface out-of-scope issues, and propose an underlying guardrail.
-- [The development assistant](/development): the AIQT development assistant installs the AIQT governance core into a project: one priority ordering, the disciplines, and the file each coding agent expects.
-- [Technical details](/tech-details): the technical detail of the AIQT development assistant, which is in development: the project-practice files it sets up, the config file you own, how new-guardrail seed PRs work, CI integration, and per-language depth composed at install.
 - [Enforcement register](/enforcement): every rule and the shipped mechanical controls linked to it; a link records that a control exists, not complete coverage.
 - [Evidence](/evidence): the evidence behind AIQT: the release and its source, the known limitations, platform test status, documented cases from the GRC Library, and the change history.
 - [Disclosure](/disclosure/): the AIQT disclosure matrix: for each thing AIQT does, the claim and its limitation side by side, each pointing to the evidence.

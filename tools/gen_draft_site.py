@@ -273,7 +273,6 @@ SITE_STYLE = "/assets/aiqt.css"
 # quoting html.parser reads; its residual is stated at the guard.
 KEPT_LIVE_PATHS = tuple("/downloads/" + name for name in _release_files()) + (
     SITE_STYLE,
-    "/development",
     "/downloads/aiqt-instructions-5k.md",
     "/downloads/aiqt-instructions-8k.md",
     "/downloads/aiqt-instructions.md",
@@ -281,7 +280,6 @@ KEPT_LIVE_PATHS = tuple("/downloads/" + name for name in _release_files()) + (
     "/downloads/mappings.json",
     "/enforcement",
     "/evidence",
-    "/tech-details",
     "/tracker-labels",
 )
 
@@ -1463,6 +1461,7 @@ def _c_entry(site, doc, where):
     for position, item in enumerate(_items(spec, where, "evidence", ("text", "href")), 1):
         item_where = "{}.evidence[{}]".format(where, position)
         before, words, after = evidence_words(_text(item, item_where, "text"))
+        before = before if position == 1 else before.lower()  # "; the log" after the first link
         links.append(_t(before) + _any_link(site, item["href"], _t(words), item_where) + _t(after))
     return ('<p class="lbl sec">{}</p>\n<h2 id="{}">{}</h2>\n'
             '<p><strong>Claim:</strong> {}</p>\n{}<p><strong>Limitation:</strong> {}</p>\n'
@@ -4907,7 +4906,7 @@ def _entry_self_test(expect, refused, rendered):
                       '{ text = "The log", href = "https://example.com/" }]\n')
     expect("component/entry-evidence-links", linked.endswith(
         '<p><strong>Evidence:</strong> The <a href="/draft/install/">data &amp; flow</a>, by tier; '
-        'The <a href="https://example.com/" target="_blank" rel="noopener noreferrer">log'
+        'the <a href="https://example.com/" target="_blank" rel="noopener noreferrer">log'
         '<span class="vh"> (opens in a new tab)</span></a></p>'), linked)
     for name, lines, want in (
             ("refuse/entry-items-empty", "items = []\n" + one, "items must be a non-empty array"),
@@ -5430,7 +5429,7 @@ def _self_test_cases(fixture_root):
              '<a href="https://posluns.ca/security/" target="_blank" rel="noopener noreferrer">Security'
              '<span class="vh"> (opens in a new tab)</span></a></p></div></div>')
     expect("about/landing-exact-markup", page.count(about) == 1)
-    expect("about/after-paragraph", 0 < page.find("arrive with 1.2.0.</p>") < page.find(about))
+    expect("about/after-paragraph", 0 < page.find("ship as an opt-in plugin.</p>") < page.find(about))
     expect("about/inner-pages-none", all('class="about"' not in outputs["site/draft/" + rel]
                                          for rel in ("disclosure/index.html", "license/index.html")))
     expect("placeholder/index.html", page.count("<h1") == 1
@@ -6938,7 +6937,7 @@ def _self_test_cases(fixture_root):
             ("links/staged-promoted-url-flagged", staged_home, '<a href="/install/">x</a>', 1),
             ("links/staged-page-with-fragment-passes", staged_home, '<a href="/draft/install/#x">x</a>', 0),
             ("links/staged-redirect-source-passes", staged_home, '<a href="/rule1">x</a>', 0),
-            ("links/staged-kept-live-passes", staged_home, '<a href="/development">x</a>', 0),
+            ("links/staged-kept-live-passes", staged_home, '<a href="/evidence">x</a>', 0),
             ("links/staged-protocol-relative-not-root-relative", staged_home, '<a href="//example.com/">x</a>', 0),
             ("links/staged-asset-file-passes", staged_home, '<img src="/draft/assets/baseline/baseline.css">', 0),
             ("links/staged-asset-absolute-remainder-flagged", staged_home,
@@ -6957,16 +6956,16 @@ def _self_test_cases(fixture_root):
              '<img src="/draft/assets/baseline/fonts//baseline.css">', 1),
             ("links/staged-asset-trailing-slash-flagged", staged_home,
              '<img src="/draft/assets/baseline/fonts/">', 1),
-            ("links/staged-kept-live-with-query-passes", staged_home, '<a href="/development?x">x</a>', 0),
+            ("links/staged-kept-live-with-query-passes", staged_home, '<a href="/evidence?x">x</a>', 0),
             ("links/staged-kept-live-with-query-and-fragment-passes", staged_home,
-             '<a href="/development?x#top">x</a>', 0),
+             '<a href="/evidence?x#top">x</a>', 0),
             ("links/staged-missing-page-with-query-flagged", staged_home, '<a href="/draft/absent/?x=1">x</a>', 1),
             ("links/staged-leading-space-flagged", staged_home, '<a href=" /draft/install/">x</a>', 1),
             ("links/staged-trailing-space-flagged", staged_home, '<a href="/draft/install/ ">x</a>', 1),
-            ("links/staged-leading-tab-kept-live-flagged", staged_home, '<a href="\t/development">x</a>', 1)):
+            ("links/staged-leading-tab-kept-live-flagged", staged_home, '<a href="\t/evidence">x</a>', 1)):
         got = unresolved_links(with_link(outputs, target, markup), staged_)
         expect(name, len(got) == want, got)
-    got = unresolved_links(with_link(outputs, staged_home, '<a href=" /development">x</a>'), staged_)
+    got = unresolved_links(with_link(outputs, staged_home, '<a href=" /evidence">x</a>'), staged_)
     expect("links/staged-whitespace-named", len(got) == 1 and "leading or trailing whitespace" in got[0], got)
 
     # Named site paths (named_path_findings): a page may name, in its text or an anchor, only a site path the
@@ -7050,7 +7049,7 @@ def _self_test_cases(fixture_root):
                 ("links/promoted-deleted-page-flagged", '<a href="/roadmap">x</a>', 1),
                 ("links/promoted-page-passes", '<a href="/install/">x</a>', 0),
                 ("links/promoted-redirect-source-passes", '<a href="/rule1">x</a>', 0),
-                ("links/promoted-kept-live-passes", '<a href="/development">x</a>', 0)):
+                ("links/promoted-kept-live-passes", '<a href="/evidence">x</a>', 0)):
             got = unresolved_links(with_link(promoted, promoted_home, markup), promoted_sites_, tmp)
             expect(name, len(got) == want, got)
         for rel, text in promoted.items():
@@ -7059,7 +7058,7 @@ def _self_test_cases(fixture_root):
                 handle.write(text)
         promoted_targets = set(promoted)
         expect("stray/promoted-clean", stray_outputs(tmp, promoted_sites_, promoted_targets) == [])
-        for rel in ("site/development.html", "site/draft/index.html", "site/assets/baseline/x.html",
+        for rel in ("site/evidence.html", "site/draft/index.html", "site/assets/baseline/x.html",
                     "site/robots.txt"):
             os.makedirs((Path(tmp) / rel).parent, exist_ok=True)
             with open(Path(tmp) / rel, "w", encoding="utf-8") as handle:

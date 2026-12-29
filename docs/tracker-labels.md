@@ -5,7 +5,7 @@ canonical = "https://aiqt.ai/tracker-labels"
 og-title = "Adopter tracker-label shapes and the added-line diff check"
 og-description = "How an adopter adds tracker-label shapes to the internal-names gate, the limits and budget that bound them, the supported baseline procedure, and the --diff BASE added-line check."
 og-url = "https://aiqt.ai/tracker-labels"
-sidebar-active = "tech-details"
+sidebar-active = ""
 +++
 
 <div class="wrap pagehead">

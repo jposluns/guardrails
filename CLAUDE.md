@@ -234,7 +234,7 @@ so this ordering is merge-lane discipline, not isolation from a hostile train.
 Checks kept for a site-only train: every always-run job still runs.
 `tools/check_opf_declaration.py`, which decodes every `.md` and `.html` file in the tree, also
 runs (live gate and self-test) in the always-run `site` job; and `tools/check_python_floor.py`
-(which reads `site/development.html` and `site/install/index.html`) runs live in the always-run
+(which reads `site/install/index.html`) runs live in the always-run
 registry job in every run. What the fast lane deliberately gives up for a site-only train is
 every check in the 53 heavy jobs named above: every step of those jobs is skipped. Of their commands, only the
 child-status probe (`tools/_child_status.py`), the opf-declaration live gate and its

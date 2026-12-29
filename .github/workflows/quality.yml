@@ -140,7 +140,7 @@ jobs:
   # malformed and system config injection, each lane's shards together running its whole
   # roster), so they inherit the opf-declaration read above plus
   # tools/check_python_floor.py, whose live gate reads
-  # site/development.html and site/install/index.html and runs
+  # site/install/index.html and runs
   # in two of the three config lanes (the malformed lane excludes its bare launch, which stays in
   # the combined and system lanes); the
   # python-floor live gate also runs in the always-run registry job in every run, so a site-only

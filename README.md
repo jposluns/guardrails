@@ -22,7 +22,7 @@ The full pack lives in this repository. The [install page](https://aiqt.ai/insta
 | Where | What you get | Tag |
 | --- | --- | --- |
 | **In a chat assistant** | Add AIQT to Claude, ChatGPT, Gemini, or Copilot as a skill, or as an instruction file where the assistant accepts no skills. The standard guides every conversation: instructions are context the assistant follows, not an enforcement mechanism. | Available |
-| **In a coding assistant** | For Claude Code, Codex, Cursor, or Copilot in the editor, the governance core is published to inspect and use as preview instructions today, and the repository ships its Claude Code enforcement hooks as a generated plugin. The generated adapters, a guided install, and a setup doctor arrive with the 1.2.0 developer release, in development. | Preview |
+| **In a coding assistant** | For Claude Code, Codex, Cursor, or Copilot in the editor, the governance core is published to inspect and use as preview instructions today, and the repository ships its Claude Code enforcement hooks as a generated plugin. | Preview |
 
 ## 02. What is inside.
 
