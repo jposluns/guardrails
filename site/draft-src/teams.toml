@@ -41,7 +41,7 @@ heading = "Sign-off backed by evidence you can check"
 
 [[body]]
 component = "prose"
-html = '''<p>The standard asks the assistant to trace claims to sources, say what a guardrail caught, and log overrides. With the chat Skill (1.0.6), that record lives in the conversation itself: the stated sources, the named catches, and the logged overrides you can scroll back to. Repository-level records are part of the 1.2.0 design, in development. Reporting across a team is planned, as <a href="#planned">performance metrics</a>.</p>'''
+html = '''<p>The standard asks the assistant to trace claims to sources, say what a guardrail caught, and log overrides. With the chat Skill (1.0.6), that record lives in the conversation itself: the stated sources, the named catches, and the logged overrides you can scroll back to. Reporting across a team is planned, as <a href="#planned">performance metrics</a>.</p>'''
 
 [[body]]
 component = "subhead"
@@ -57,11 +57,7 @@ heading = "Gaps turned into guardrails"
 
 [[body]]
 component = "prose"
-html = '''<p>When the assistant's own gap lets an issue through, Rule 5 asks it to propose a guardrail so the issue should not recur, and to draft it if you ask. Sending the lesson back to AIQT, so one team's lesson can become every team's guardrail, is part of the 1.2.0 design: an opt-in step, Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence.</p>'''
-
-[[body]]
-component = "prose"
-html = '''<p>Teams that write code have a version in development: the <a href="/development">development assistant</a> (1.2.0) is designed to install the same standard into a project, keep to its own directory, and integrate with your CI. It is not available yet.</p>'''
+html = '''<p>When the assistant's own gap lets an issue through, Rule 5 asks it to propose a guardrail so the issue should not recur, and to draft it if you ask. To propose that guardrail to AIQT as well, <a href="https://github.com/jposluns/guardrails/issues" target="_blank" rel="noopener noreferrer">open a public GitHub issue<span class="vh"> (opens in a new tab)</span></a>. Leave out names, passwords, your code, your prompts, your conversations, and your data. Report a security weakness privately instead: see <a href="https://posluns.ca/security/" target="_blank" rel="noopener noreferrer">the vulnerability disclosure policy<span class="vh"> (opens in a new tab)</span></a>.</p>'''
 
 [[body]]
 component = "section"
@@ -89,7 +85,7 @@ html = '''<p>Today's team path is a human-led pilot: a small group, the assistan
 component = "steps"
 items = [
   '''<b>Choose a small group</b> and the assistants they already use (Claude, ChatGPT, or Copilot).''',
-  '''<b>Each person adds AIQT to their own assistant</b>: the chat Skill where the assistant accepts Skills, or the instruction file otherwise (see <a href="$BASE/install/">the install page</a>), then opens a new chat and asks: <em>"Which standard are you applying, and what does it require of you?"</em> The answer is a clue, not proof, that it is on.''',
+  '''<b>Each person adds AIQT to their own assistant</b>: the chat Skill where the assistant accepts Skills, or the instruction file otherwise (see <a href="$BASE/install/">the install page</a>), then opens a new chat and asks: <em>"Which standard are you applying, and what does it require of you?"</em> It should name AIQT and its order of priorities. The answer is a clue, not proof, that it is on.''',
   '''<b>Run two or three weeks of normal work</b>, noting a few observations: unsupported factual claims, completion claims without a check, missed requirements, clarification questions asked, overrides, rework, and reviewer confidence.''',
   '''<b>Compare</b> against the period before, on the same observations.''',
   '''<b>Decide</b>: keep it, extend it, or remove it.''',
@@ -97,7 +93,7 @@ items = [
 
 [[body]]
 component = "prose"
-html = '''<p>Questions, or want to share what you found? <a href="https://github.com/jposluns/guardrails/issues" target="_blank" rel="noopener noreferrer">Open a GitHub issue<span class="vh"> (opens in a new tab)</span></a>. There is no sales or support team yet; this is an open project, and that is the honest state of it. The <a href="/evidence">evidence page</a> collects the release, limitations, and documented cases.</p>'''
+html = '''<p>Questions, or want to share what you found? <a href="https://github.com/jposluns/guardrails/issues" target="_blank" rel="noopener noreferrer">Open a public GitHub issue<span class="vh"> (opens in a new tab)</span></a>. Leave out names, passwords, your code, your prompts, your conversations, and your data. Report a security weakness privately instead: see <a href="https://posluns.ca/security/" target="_blank" rel="noopener noreferrer">the vulnerability disclosure policy<span class="vh"> (opens in a new tab)</span></a>. There is no sales or support team yet; this is an open project, and that is the honest state of it. The <a href="/evidence">evidence page</a> collects the release, limitations, and documented cases.</p>'''
 
 [[body]]
 component = "section"
@@ -108,7 +104,7 @@ rail = "Planned"
 
 [[body]]
 component = "prose"
-html = '''<p>Everything in this section is planned, with no dates yet. None of it ships today. What you can use today is the AIQT chat assistant (its chat Skill is version 1.0.6), which each person adds to their own assistant, and the pack, which is open to read in full on GitHub. The <a href="$BASE/future/">future plans page</a> lists the same plans.</p><p>We share these plans so you can tell us whether they would help your organization. <a href="https://github.com/jposluns/guardrails/issues" target="_blank" rel="noopener noreferrer">Open a GitHub issue<span class="vh"> (opens in a new tab)</span></a> to send your comments.</p>'''
+html = '''<p>Everything in this section is planned, with no dates yet. None of it ships today. What you can use today is the AIQT chat assistant (its chat Skill is version 1.0.6), which each person adds to their own assistant, and the pack, which is open to read in full on GitHub. The <a href="$BASE/future/">future plans page</a> lists the same plans.</p><p>We share these plans so you can tell us whether they would help your organization. <a href="https://github.com/jposluns/guardrails/issues" target="_blank" rel="noopener noreferrer">Open a public GitHub issue<span class="vh"> (opens in a new tab)</span></a> to send your comments, without private details.</p>'''
 
 [[body]]
 component = "clauses"
@@ -149,4 +145,4 @@ rail = "Open source"
 
 [[body]]
 component = "prose"
-html = '''<p>The guardrails are designed to be portable across toolchains, so that adopting the standard leaves your team free to change tools without changing rules. Sending an improvement back is Rule 5's voluntary Guardrail-Seed give-back, separate from the software licence; the route for it, a seed pull request, is part of the 1.2.0 design. Start with the <a href="$BASE/">overview on the home page</a>, or go straight to the source.</p><p><a href="https://github.com/jposluns/guardrails" target="_blank" rel="noopener noreferrer">View on GitHub<span class="vh"> (opens in a new tab)</span></a>. <a href="https://github.com/jposluns/guardrails/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">See where each stage stands: the roadmap<span class="vh"> (opens in a new tab)</span></a>.</p>'''
+html = '''<p>The guardrails are designed to be portable across toolchains, so that adopting the standard leaves your team free to change tools without changing rules. Sending an improvement back is voluntary. Start with the <a href="$BASE/">overview on the home page</a>, or go straight to the source.</p><p><a href="https://github.com/jposluns/guardrails" target="_blank" rel="noopener noreferrer">View on GitHub<span class="vh"> (opens in a new tab)</span></a>. <a href="https://github.com/jposluns/guardrails/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">See where each stage stands: the roadmap<span class="vh"> (opens in a new tab)</span></a>.</p>'''

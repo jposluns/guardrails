@@ -65,8 +65,19 @@ failed_names=""
 # foreground process group, reaches every gate and every process a gate started in that group. At
 # most the width are started and not yet collected, and each one's stdout and stderr go to two files
 # of its own in a mktemp -d directory that this runner's EXIT trap removes (a signal bash does not
-# trap, such as SIGKILL, can end the runner before it runs, leaving the directory). On SIGINT or
-# SIGTERM gate_stop ignores both from then on. When this runner leads its own process group (a
+# trap, such as SIGKILL, can end the runner before it runs, leaving the directory). A stop that lands
+# while the directory is being made can leave it behind, and a SIGINT there can be lost, so that the
+# run goes on to its end. A signal to the whole group while the EXIT trap removes the directory can
+# leave it behind too. On SIGINT or SIGTERM gate_stop ignores both
+# from then on. At a width above 1 it then makes the file stop in that
+# directory, before it sends any signal: a subshell that has just started still has this runner's
+# signal handlers, and a SIGTERM that reaches it then is lost. So each subshell, which has the default
+# SIGTERM handling by its first command, looks for that file before it starts its gate, and exits 143
+# without starting it when the file is there; a SIGTERM that comes later ends the subshell or its gate.
+# The EXIT trap is set after the SIGTERM trap for this: set before it, in bash 5.3.9, it left every
+# subshell with a SIGTERM handler of bash's own, and a SIGTERM just before the gate started was lost.
+# If the file cannot be made, a SIGTERM can still be lost there, and the wait below then lasts until
+# that gate ends. When this runner leads its own process group (a
 # process group whose id is this runner's process id exists, as when the recorder starts it in a new
 # session or an interactive shell runs it as a job), gate_stop sends SIGTERM to that whole group,
 # which holds every started gate and every process a gate started in it, and also any other process
@@ -76,12 +87,16 @@ failed_names=""
 # record); a process such a gate started is then not signalled and can outlive the runner, and a
 # gate that has ended and been reaped by bash but not yet collected leaves its id free for reuse, so
 # in that window the SIGTERM could reach an unrelated process that took the id. gate_stop then waits
-# for every background child and exits 130 or 143 without a RESULT line. A process a gate moves to
+# for each started gate not yet collected and for that last process, by process id (a wait without
+# ids was seen to repeat an error without end, in bash 5.3.9, after a SIGINT or SIGTERM that came as
+# a gate ended), and exits 130 or 143; it prints no RESULT line. A stop that comes after
+# the RESULT line was printed ends with 130 or 143 behind that line. A process a gate moves to
 # another process group or session is not signalled unless that gate stops it on SIGTERM. A gate
 # running in the foreground (every gate at width 1, and baseline-pin) gets a terminal interrupt
 # itself; and bash runs a trap for a signal that arrives while it waits for a foreground command only
 # once that command has ended, so a SIGTERM sent to this runner alone then waits for that gate to
-# finish.
+# finish. Such a gate can also miss a signal to the whole group just after its launch; the runner then
+# waits for it.
 # gate_collect waits for the oldest uncollected gate and prints its captured stdout on this runner's
 # stdout under its --- name --- header, then its captured stderr on this runner's stderr (even when
 # the stdout capture could not be read; either capture unreadable names the gate failed), then the
@@ -111,11 +126,6 @@ case $gate_width in
 esac
 gate_width=$((gate_width / gate_cpu_share))
 gate_dir=
-if [ "$gate_width" -gt 1 ]; then
-  gate_dir=$(mktemp -d) || exit 2
-  [ -n "$gate_dir" ] || exit 2
-  trap 'rm -rf -- "$gate_dir"' EXIT
-fi
 gate_count=0
 gate_next=0
 gate_names=()
@@ -151,6 +161,7 @@ gate_drain() {
 
 gate_stop() {
   trap '' INT TERM
+  [ ! -d "$gate_dir" ] || true >"$gate_dir/stop"
   if kill -0 -- "-$$" 2>/dev/null; then
     kill -s TERM -- "-$$"
   else
@@ -165,12 +176,17 @@ gate_stop() {
       kill -s TERM -- "$!" 2>/dev/null
     fi
   fi
-  wait
+  wait "${gate_pids[@]:gate_next}" ${!:+"$!"} 2>/dev/null
   echo "INTERRUPTED: run_all_checks.sh stopped by a signal; every started gate not yet collected was sent SIGTERM; no result" >&2
   exit "$1"
 }
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
+if [ "$gate_width" -gt 1 ]; then
+  gate_dir=$(mktemp -d) || exit 2
+  [ -n "$gate_dir" ] || exit 2
+  trap 'rm -rf -- "$gate_dir"' EXIT
+fi
 
 run_gate() {
   local name="$1"; shift
@@ -179,7 +195,7 @@ run_gate() {
       gate_collect
     done
     gate_names[gate_count]=$name
-    ( trap - INT QUIT; "$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &
+    ( trap - INT QUIT; [ ! -e "$gate_dir/stop" ] || exit 143; "$@" ) </dev/null >"$gate_dir/$gate_count.out" 2>"$gate_dir/$gate_count.err" &
     gate_pids[gate_count]=$!
     gate_count=$((gate_count + 1))
     return 0

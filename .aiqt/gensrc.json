@@ -422,15 +422,6 @@
     },
     {
       "kind": "file",
-      "regenerate": "python3 tools/gen_site.py",
-      "sources": [
-        "docs/_shell.html",
-        "docs/development.md"
-      ],
-      "target": "site/development.html"
-    },
-    {
-      "kind": "file",
       "regenerate": "python3 tools/gen_draft_site.py",
       "sources": [
         "tools/gen_draft_site.py",

@@ -82,8 +82,9 @@
 #                                                   # it is a first attempt and
 #                                                   # a push run on BRANCH or a pull_request run
 #                                                   # from a merge-train-* branch of this repository
-#                                                   # whose recorded pull request targets BRANCH (THE
-#                                                   # TRAIN BASE, under THE TREE MATCH)
+#                                                   # whose recorded pull request, or, where none is
+#                                                   # recorded, the one THE REQUEST READ finds, targets
+#                                                   # BRANCH (THE TRAIN BASE, under THE TREE MATCH)
 #   tools/ci-status.sh --main-health             # main's own health: exit 0 only when the newest
 #                                                   # completed push run of .github/workflows/quality.yml
 #                                                   # on main concluded success, 1 when it did not, 2
@@ -1074,13 +1075,14 @@ SETTLE_OBSERVATIONS=5
 # run that passed while the PR targeted another branch says nothing about a merge into BRANCH, and
 # quality.yml no longer carries `edited`, so a base retarget alone schedules no fresh run. Under this
 # option a run counts only when its event is pull_request AND the pull request GitHub recorded ON THE
-# RUN names BRANCH as its base (the runs API's pull_requests[].base.ref). That stored record, not the
-# PR's current base read from the pulls API for the run's head SHA, is the authoritative source:
-# GitHub fills workflow_run.pull_requests when the run is created and does not rewrite it on later PR
-# edits (observed behaviour: a run created before its PR opens keeps an empty array forever, which a
-# matched-by-head recomputation would backfill), so it names the base the run actually evaluated (its
+# RUN names BRANCH as its base (the runs API's pull_requests[].base.ref). That record, not the
+# PR's current base read from the pulls API for the run's head SHA, is the source read here: a run
+# created before its PR opens was observed to keep an empty array, which a matched-by-head
+# recomputation would backfill, so a recorded base is taken as the base the run evaluated (its
 # GITHUB_BASE_REF), while the PR's current base reflects a retarget made AFTER the run and would
-# accept exactly the stale pre-retarget run this option exists to refuse. EVERY run of the commit
+# accept exactly the stale pre-retarget run this option exists to refuse. The record does change in one
+# observed way: GitHub empties the array once the PR is merged (seen on one run, 2026-12-27).
+# EVERY run of the commit
 # must satisfy the requirement, not just one: skipping nonconforming runs instead would let a
 # conforming green sibling (for example the msg-leaks.yml run a retarget does re-trigger) stand in
 # for the missing pre-retarget Quality run. AND a conforming run set alone is not enough: after a
@@ -1097,10 +1099,10 @@ SETTLE_OBSERVATIONS=5
 # the settle window first, because a qualifying run can still be registered late on this head
 # (re-applying the merge-train label schedules one). A run recorded against another
 # base (a pre-retarget run), a run of another event (a push run), and a run whose base cannot be
-# established (an empty pull_requests array, or an entry naming no base branch, which GitHub also
-# leaves for a run created before its PR) are each reported by name and end the check with exit 1,
-# in one-shot and --wait mode alike: a run's recorded base never changes, so no amount of waiting
-# turns that read green. RECOVERY: when a nonconforming run (a pre-retarget run) is RETAINED
+# established (an empty pull_requests array, which GitHub leaves for a run created before its PR and
+# for one whose PR is merged, or an entry naming no base branch) are each reported by name and end the
+# check with exit 1, in one-shot and --wait mode alike: no change that would turn that read green was
+# observed, so it is not waited for. RECOVERY: when a nonconforming run (a pre-retarget run) is RETAINED
 # on this head, re-applying the merge-train label does add a conforming run on the same head, but the
 # retained run still fails the
 # every-run rule, so only a refresh push, which moves the head SHA this script pins, earns a
@@ -1111,8 +1113,8 @@ SETTLE_OBSERVATIONS=5
 # --wait mode alike (a record without a usable path is one in every mode; see THE REQUIRED WORKFLOW):
 # malformed evidence is a property of the stored record, which polling re-reads unchanged, not a
 # retryable API condition.
-# RESIDUAL (disclosed, not closed): that the stored array is never rewritten is observed GitHub
-# behaviour, not a documented contract; if GitHub recomputed it from the PR's current state, a
+# RESIDUAL (disclosed, not closed): that GitHub does not rewrite a recorded base is inferred from the
+# behaviour above, not a documented contract; if GitHub recomputed it from the PR's current state, a
 # pre-retarget run could read as conforming. Server-side branch protection remains the backstop.
 # RESIDUAL (disclosed, not closed): the required-workflow match reads the runs API's .path as the
 # BARE repository-relative workflow file path (observed live 2026-10-13 on this repository's runs:
@@ -1793,7 +1795,7 @@ pr_probe() {
 # .head_branch begins merge-train-, whose .head_repository.full_name equals its
 # .repository.full_name, and whose recorded .pull_requests holds an entry whose base.ref is BRANCH and
 # whose head.ref is that .head_branch (the record THE BASE-BRANCH REQUIREMENT reads, with the same
-# disclosed residual that its being stored, never rewritten, is observed behaviour). Such a
+# disclosed residual) or is an empty array, where THE REQUEST READ below must hold too. Such a
 # pull_request candidate stands only when its head commit contains PARENT, the first parent of the
 # queried commit (read locally with replace refs disabled): the compare read PARENT...HEAD_SHA
 # (`compare/<parent>...<head_sha>`) must name PARENT as its base commit, with behind_by 0 and PARENT
@@ -1810,6 +1812,22 @@ pr_probe() {
 # candidate, so either way the read refuses (the full suite runs). Without --train-base every
 # completed successful non-advisory run of the file is a candidate, an advisory run is neither, and
 # .run_attempt is not read, as before.
+# THE REQUEST READ (under --train-base only). GitHub empties a run's .pull_requests once the pull
+# request is merged (seen on one run, 2026-12-27). A pull_request run whose array is empty is a candidate only when
+# its .head_branch is merge-train- and then one or more of A-Z, a-z, 0-9, dot, underscore and hyphen, and
+# it stands only when, after every other condition held, two further reads hold. The first lists the
+# pull requests in any state from that branch of this repository's owner
+# (`pulls?state=all&head=OWNER:BRANCH_NAME`): exactly one, closed with a merge time, into BRANCH of this
+# repository, from that branch of this repository, its head SHA the run's. So a second pull request
+# from that branch name, closed unmerged or older ones included, refuses. Its base is the one it has
+# now, not one kept from the run, so the second read lists its events (`issues/N/events`), which must
+# hold a "merged" event and none whose name begins base_ref_ or automatic_base_change_ (the names
+# expected for a base that was changed or force-pushed). A condition that does not hold passes the candidate
+# over; a failed read, a record of another form, or events without a "merged" one is cannot-evaluate
+# (exit 2). The listing filter found a merged pull request whose branch was deleted (seen on one,
+# 2026-12-27, not with the job's token); a candidate for which it finds none is passed over. NOT VERIFIED
+# LIVE: that a changed base is listed under those names; a change listed under another name or not at
+# all, or a further pull request that no longer carries the branch name its run recorded, is not detected.
 # NOT CHECKED (disclosed): a pull_request run tested the merge of its head into its base, not its head
 # alone; the two trees are equal only when the base was an ancestor of the head when the run ran.
 # Under --train-base the compare read above establishes that PARENT is an ancestor of the head; that
@@ -1822,19 +1840,27 @@ pr_probe() {
 # The listing shows each run's latest attempt only, so without --train-base a failed earlier attempt
 # of a run later re-run to success is not seen (the read of a commit above has the same limit).
 # PERMISSIONS: the runs and jobs reads need Actions: Read; the commit read is expected to need
-# Contents: Read (not verified live, nor the Git Data API's response for a squashed head).
+# Contents: Read (not verified live, nor the Git Data API's response for a squashed head). THE REQUEST
+# READ reads data that is public on a public repository, expected to need no further permission; on a
+# private one it is expected to need Pull requests: Read, and where it is refused the read exits 2
+# (neither verified live).
 MATCH_TREE_MAX_PAGES=5
 MATCH_TREE_MAX_COMMITS=20
 # "runs" reads ONE raw page of the listing and prints "stop" or "more", then one TSV row (kind, run id,
 # head SHA, conclusion) per run of the required file that is completed: kind "pass" for a candidate
-# ("train" for a pull_request candidate under --train-base, which also needs the compare read),
+# ("train" for a pull_request candidate under --train-base, which also needs the compare read, or
+# "unlisted" for one whose .pull_requests is empty, which needs THE REQUEST READ too and whose fourth
+# column is its head branch),
 # "veto" for any other conclusion (the conclusion display-only, "-" for none), and, under
 # --train-base only, "rerun" for a run of the file, completed or not, whose .run_attempt is not
 # exactly 1. "compare" reads one compare record PARENT...HEAD_SHA and prints "ancestor" or
 # "behind". "commit" reads one Git Data API commit record and prints its tree. "jobs" reads
 # the slurped pages of one run's jobs listing and prints one TSV row: "met", or "unmet" with each
 # unmet NAME and the status/conclusion of each job so named (display-only, @tsv-escaped). The NAMES
-# arrive as positional arguments ($ARGS.positional), never spliced into the program.
+# arrive as positional arguments ($ARGS.positional), never spliced into the program. "request" reads
+# the pull requests from one branch and prints "one" with the number, or "unmet" with the reason;
+# "events" reads the slurped pages of one pull request's events and prints "kept", or "unmet" with the
+# base events found (THE REQUEST READ).
 CI_STATUS_TREE_JQ='
 def malformed_page:
   (type != "object")
@@ -1872,24 +1898,53 @@ def malformed_jobs_page:
   or ((.jobs | type) != "array")
   or ((.jobs | length) > 100)
   or any(.jobs[]; malformed_job);
+def train_request:
+  (.event == "pull_request")
+  and ((.head_branch | type) == "string")
+  and (.head_branch | startswith("merge-train-"))
+  and ((.head_repository | type) == "object")
+  and ((.repository | type) == "object")
+  and ((.repository.full_name | type) == "string")
+  and (.head_repository.full_name == .repository.full_name)
+  and ((.pull_requests | type) == "array");
+def unlisted_request:
+  train_request
+  and ((.pull_requests | length) == 0)
+  and (.head_branch | test("\\Amerge-train-[0-9A-Za-z._-]+\\z"));
 def train_evidence($branch):
   ($branch == "")
   or ((.run_attempt == 1)
       and (((.event == "push") and (.head_branch == $branch))
-           or ((.event == "pull_request")
-               and ((.head_branch | type) == "string")
-               and (.head_branch | startswith("merge-train-"))
-               and ((.head_repository | type) == "object")
-               and ((.repository | type) == "object")
-               and ((.repository.full_name | type) == "string")
-               and (.head_repository.full_name == .repository.full_name)
-               and ((.pull_requests | type) == "array")
+           or unlisted_request
+           or (train_request
                and (.head_branch as $head_branch
                     | any(.pull_requests[];
                           (type == "object")
                           and ((.base | type) == "object") and (.base.ref == $branch)
                           and ((.head | type) == "object")
                           and (.head.ref == $head_branch))))));
+# A merge time as GitHub writes one (THE PULL-REQUEST PROBE, PERMANENT).
+def merge_time:
+  (type == "string")
+  and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")
+  and ((try (fromdate | todate) catch null) == .);
+def malformed_request:
+  (type != "object")
+  or ((.number | type) != "number")
+  or (.number <= 0)
+  or ((.number | floor) != .number)
+  or ((.state | type) != "string")
+  or (has("merged_at") | not)
+  or ((.merged_at != null) and (.merged_at | merge_time | not))
+  or ((.head | type) != "object")
+  or ((.head.ref | type) != "string")
+  or ((.head.sha | object_name) | not)
+  or ((.head.repo != null)
+      and (((.head.repo | type) != "object") or ((.head.repo.full_name | type) != "string")))
+  or ((.base | type) != "object")
+  or ((.base.ref | type) != "string")
+  or ((.base.repo | type) != "object")
+  or ((.base.repo.full_name | type) != "string");
 if $mode == "runs" then
   if (length != 1) or (.[0] | malformed_page) then
     error("malformed workflow-runs response")
@@ -1908,10 +1963,13 @@ if $mode == "runs" then
        | select($rerun or (.conclusion != "success") or train_evidence($train_base))
        | [(if $rerun then "rerun"
            elif .conclusion != "success" then "veto"
-           elif ($train_base != "") and (.event == "pull_request") then "train"
-           else "pass" end), (.id | tostring), .head_sha,
+           elif ($train_base != "") and (.event == "pull_request") then
+             (if (.pull_requests | length) == 0 then "unlisted" else "train" end)
+           else "pass" end) as $kind
+          | $kind, (.id | tostring), .head_sha,
           (if $rerun then "run_attempt " + (.run_attempt | tojson) + ", "
                           + (.status // "-") + "/" + (.conclusion // "-")
+           elif $kind == "unlisted" then .head_branch
            else (.conclusion // "-") end)]
        | @tsv)
   end
@@ -1957,14 +2015,49 @@ elif $mode == "jobs" then
         | @tsv
       end
   end
+elif $mode == "request" then
+  if (length != 1) or ((.[0] | type) != "array") or any(.[0][]; malformed_request) then
+    error("malformed pull-request listing")
+  else
+    .[0]
+    | (if length != 1 then ["unmet", (length | tostring) + " pull requests are listed from that branch, not one"]
+       else .[0]
+         | (if (.state != "closed") or (.merged_at == null) then ["unmet", "is not merged"]
+            elif (.base.ref != $train_base) or (.base.repo.full_name != $repo) then
+              ["unmet", "has the base " + .base.repo.full_name + ":" + .base.ref]
+            elif (.head.ref != $head_branch) or (.head.repo.full_name != $repo) then
+              ["unmet", "has the head " + (.head.repo.full_name // "-") + ":" + .head.ref]
+            elif .head.sha != $commit_sha then ["unmet", "has the head commit " + .head.sha]
+            else ["one", ""] end) as [$token, $reason]
+         | (if $token == "one" then [$token, (.number | tostring)]
+            else [$token, "pull request #" + (.number | tostring) + " " + $reason] end)
+       end)
+    | @tsv
+  end
+elif $mode == "events" then
+  if (length != 1) or ((.[0] | type) != "array")
+    or any(.[0][]; (type != "array") or any(.[]; (type != "object") or ((.event | type) != "string"))) then
+    error("malformed pull-request events")
+  else
+    [.[0][][] | .event] as $events
+    | [$events[] | select(startswith("base_ref_") or startswith("automatic_base_change_"))] as $moved
+    | if any($events[]; . == "merged") | not then
+        error("incomplete pull-request events: no merged event")
+      elif ($moved | length) == 0 then ["kept", "-"]
+      else ["unmet", ($moved | unique | join(", "))]
+      end
+    | @tsv
+  end
 else
   error("unknown mode")
 end'
 
-# $2, the commit asked for, is read only in "commit" mode.
+# $2, the commit asked for, is read only in "compare", "commit" and "request" mode; $3, the head
+# branch asked for, only in "request" mode.
 tree_jq() {
   jq -s -r --arg mode "$1" --arg commit_sha "${2:-}" --arg require_workflow "$REQUIRE_WORKFLOW" \
-    --arg train_base "$TRAIN_BASE" "$CI_STATUS_TREE_JQ" --args "${REQUIRE_JOBS[@]}"
+    --arg train_base "$TRAIN_BASE" --arg head_branch "${3:-}" --arg repo "$REPO" \
+    "$CI_STATUS_TREE_JQ" --args "${REQUIRE_JOBS[@]}"
 }
 
 match_tree_error() {
@@ -1976,7 +2069,7 @@ match_tree_error() {
 # Every outcome exits here (see THE TREE MATCH above).
 match_tree() {
   local tree raw step row rest kind run_id head_sha verdict page_no=1 window seen_runs=" "
-  local i listing_end=0 candidates=0 parent="" ancestry
+  local i listing_end=0 candidates=0 parent="" ancestry branch number
   local -a rows=() kinds=() run_ids=() head_shas=() concls=() vetoed=() rerun=() unmet=()
   local -A tree_of=() unresolved=()
   # The queried commit's own tree, read with replace refs disabled (as its first parent below and the
@@ -2007,7 +2100,7 @@ match_tree() {
       rest="${rest#*$'\t'}"
       head_sha="${rest%%$'\t'*}"
       # jq printed these from validated fields; anything else is refused before it reaches a URL.
-      if ! [[ "$kind" =~ ^(pass|train|veto|rerun)$ ]] || ! [[ "$run_id" =~ ^[123456789][0123456789]*$ ]] ||
+      if ! [[ "$kind" =~ ^(pass|train|unlisted|veto|rerun)$ ]] || ! [[ "$run_id" =~ ^[123456789][0123456789]*$ ]] ||
           ! [[ "$head_sha" =~ ^([0123456789abcdef]{40}|[0123456789abcdef]{64})$ ]] ||
           [ "$rest" = "$head_sha" ]; then
         match_tree_error "unexpected workflow-runs listing output" "$row"
@@ -2017,7 +2110,7 @@ match_tree() {
       head_shas+=("$head_sha")
       concls+=("${rest#*$'\t'}")
       case "$kind" in
-        pass | train) candidates=$((candidates + 1)) ;;
+        pass | train | unlisted) candidates=$((candidates + 1)) ;;
       esac
     done
     case "${rows[0]}" in
@@ -2056,7 +2149,7 @@ match_tree() {
     window="listing pages read, each in full: ${page_no} of at most ${MATCH_TREE_MAX_PAGES}, any later page unread"
   fi
   if [ "$candidates" -eq 0 ]; then
-    window+="; head commits whose tree was read: none, as no completed successful run of that file is listed"
+    window+="; head commits whose tree was read: none, as no completed successful run that counts here is listed"
   else
     window+="; head commits whose tree was read: ${#tree_of[@]} of at most ${MATCH_TREE_MAX_COMMITS}, newest first"
     window+="; runs of that file the read lists on a further head commit, not compared: ${#unresolved[@]}"
@@ -2065,7 +2158,7 @@ match_tree() {
     fi
   fi
   if [ -n "$TRAIN_BASE" ]; then
-    window+="; successful runs counted: only a first attempt of a push run on ${TRAIN_BASE} or of a merge-train-* pull_request run of this repository recorded as targeting ${TRAIN_BASE} whose head contains the first parent of ${SHA}; a failed schedule or workflow_dispatch run and a run with a run_attempt other than 1 refuse (THE TRAIN BASE)"
+    window+="; successful runs counted: only a first attempt of a push run on ${TRAIN_BASE} or of a merge-train-* pull_request run of this repository recorded as targeting ${TRAIN_BASE} (or, with no pull request recorded, from a branch named merge-train- and then one or more of A-Z, a-z, 0-9, dot, underscore and hyphen whose one pull request is merged into it: THE REQUEST READ) whose head contains the first parent of ${SHA}; a failed schedule or workflow_dispatch run and a run with a run_attempt other than 1 refuse (THE TRAIN BASE)"
   fi
   # A later pass never erases an earlier failure: a veto anywhere in the pages read whose head commit's
   # tree is known and is this tree refuses the read, and this scan ends before any success counts.
@@ -2100,7 +2193,7 @@ match_tree() {
     head_sha="${head_shas[i]}"
     [ -n "${tree_of[$head_sha]+set}" ] || break
     case "${kinds[i]}" in
-      pass | train) ;;
+      pass | train | unlisted) ;;
       *) continue ;;
     esac
     case "$seen_runs" in
@@ -2108,10 +2201,10 @@ match_tree() {
     esac
     seen_runs+="${run_id} "
     [ "${tree_of[$head_sha]-}" = "$tree" ] || continue
-    # A pull_request candidate under --train-base (kind train) stands only when its head commit
+    # A pull_request candidate under --train-base (kind train or unlisted) stands only when its head commit
     # contains the queried commit's first parent: the compare read PARENT...HEAD_SHA has PARENT as
     # its base commit, behind_by 0 and PARENT as its merge base (as tools/merge_pr.py reads it).
-    if [ "${kinds[i]}" = "train" ]; then
+    if [ "${kinds[i]}" != "pass" ]; then
       if [ -z "$parent" ]; then
         unmet+=("run ${run_id} on ${head_sha}: ${SHA} has no first parent to require in its head")
         continue
@@ -2142,6 +2235,35 @@ match_tree() {
           continue
           ;;
         *) match_tree_error "unexpected jobs listing output" "$verdict" ;;
+      esac
+    fi
+    # THE REQUEST READ, last, for a run whose listing entry names no pull request.
+    if [ "${kinds[i]}" = "unlisted" ]; then
+      branch="${concls[i]}"
+      raw="$(gh api ${GH_API_HOST_ARGS[@]+"${GH_API_HOST_ARGS[@]}"} "repos/$REPO/pulls?state=all&head=${REPO%%/*}:${branch}&per_page=100" 2>&1)" ||
+        match_tree_error "the pull requests from ${branch}, the branch of run ${run_id}, could not be read" "$raw"
+      verdict="$(printf '%s\n' "$raw" | tree_jq request "$head_sha" "$branch" 2>&1)" ||
+        match_tree_error "the listing of the pull requests from ${branch}, the branch of run ${run_id}, was refused" "$verdict"
+      number="${verdict#*$'\t'}"
+      if [ "${verdict%%$'\t'*}" = "unmet" ]; then
+        unmet+=("run ${run_id} on ${head_sha}: no pull request is recorded on it, and ${number}")
+        continue
+      fi
+      # jq prints a large number in exponent form (1E+300), which this refuses before it reaches a URL.
+      [[ "$verdict" =~ ^one$'\t'[123456789][0123456789]*$ ]] ||
+        match_tree_error "unexpected pull-request listing output" "$verdict"
+      raw="$(gh api ${GH_API_HOST_ARGS[@]+"${GH_API_HOST_ARGS[@]}"} "repos/$REPO/issues/$number/events?per_page=100" \
+        --paginate --slurp 2>&1)" ||
+        match_tree_error "the events of pull request #${number} of run ${run_id} could not be read" "$raw"
+      verdict="$(printf '%s\n' "$raw" | tree_jq events 2>&1)" ||
+        match_tree_error "the events of pull request #${number} of run ${run_id} were refused" "$verdict"
+      case "${verdict%%$'\t'*}" in
+        kept) ;;
+        unmet)
+          unmet+=("run ${run_id} on ${head_sha}: no pull request is recorded on it, and the base of pull request #${number} was changed (${verdict#*$'\t'}), so the base the run tested is not known")
+          continue
+          ;;
+        *) match_tree_error "unexpected pull-request events output" "$verdict" ;;
       esac
     fi
     echo "RESULT: completed successful run ${run_id} of the workflow file ${REQUIRE_WORKFLOW} on ${head_sha} has the tree ${tree} of ${SHA}${REQUIRE_JOBS[0]+, every required job concluded success}, and no completed run of that file concluded otherwise on a head commit whose tree was read and is that tree (window: ${window})."

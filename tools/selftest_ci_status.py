@@ -156,8 +156,10 @@ import sys
 # absent), or "associated_raw" as text, or fails with "associated_error".
 # A --match-tree case serves "tree" instead: "runs" (the unfiltered listing's pages, read one page per
 # request), "commits" (each Git Data API commit read by SHA), "compare" (each compare read by its
-# BASE...HEAD, absent when the case serves none) and "jobs" (each run's jobs listing by run
-# id, read with --paginate --slurp). Each served entry is {"body": JSON} or {"raw": text} or
+# BASE...HEAD, absent when the case serves none), "jobs" (each run's jobs listing by run
+# id, read with --paginate --slurp), "pulls" (the pull requests in any state from a branch of the
+# repository's owner, by branch name, read as one page) and "events" (a pull request's events by its
+# number, read with --paginate --slurp). Each served entry is {"body": JSON} or {"raw": text} or
 # {"error": diagnostic}; an absent page, commit or run is Not Found.
 args = sys.argv[1:]
 with open(os.environ["MOCK_GH_ARGV_LOG"], "a", encoding="utf-8") as handle:
@@ -182,9 +184,15 @@ if tree_served is not None:
     elif (tail.startswith("actions/runs/") and tail.endswith("/jobs?filter=latest&per_page=100")
             and paged):
         entry = tree_served["jobs"].get(tail[len("actions/runs/"):-len("/jobs?filter=latest&per_page=100")])
+    elif (tail.startswith("pulls?state=all&head=" + os.environ["MOCK_GH_REPO"].split("/")[0] + ":")
+            and tail.endswith("&per_page=100") and not paged):
+        entry = tree_served.get("pulls", {}).get(tail.split(":", 1)[1][:-len("&per_page=100")])
+    elif tail.startswith("issues/") and tail.endswith("/events?per_page=100") and paged:
+        entry = tree_served.get("events", {}).get(tail[len("issues/"):-len("/events?per_page=100")])
     else:
         print("gh fixture: a tree-match read must be one unfiltered runs page, one commit, one compare, "
-              "or one run's latest jobs with --paginate --slurp", file=sys.stderr)
+              "one branch's pull requests in any state, or one run's latest jobs or one pull request's "
+              "events with --paginate --slurp", file=sys.stderr)
         sys.exit(1)
     if entry is None:
         print("gh: Not Found (HTTP 404)", file=sys.stderr)
@@ -499,8 +507,8 @@ def iso(epoch):
 
 def workflow_run(run_id, status, conclusion, name, head_sha, created=COMMIT_TIME + 600,
                  event=None, pull_requests=None, path=QUALITY_PATH):
-    # event and pull_requests appear only when given: without --require-base the script never reads
-    # pull_requests and reads event only to tell an advisory run (schedule or workflow_dispatch) apart,
+    # event and pull_requests appear only when given: without --require-base or --train-base the script
+    # never reads pull_requests and reads event only to tell an advisory run (schedule or workflow_dispatch) apart,
     # an absent event being judged as before, and the pre-option fixtures prove that by omitting them
     # entirely. Every read requires a
     # completed successful quality.yml run, so path defaults to that file; path=None omits the key.
@@ -3411,8 +3419,8 @@ def _run_checks():
         uncompared = "runs of that file the read lists on a further head commit, not compared: {})"
         stopped = ("runs of that file the read lists on a further head commit, not compared: {}, and no "
                    "successful run listed after the first of them is accepted)")
-        no_tree = ("head commits whose tree was read: none, as no completed successful run of that file "
-                   "is listed)")
+        no_tree = ("head commits whose tree was read: none, as no completed successful run that counts "
+                   "here is listed)")
         far_sha = "d" * 40
         late_green = workflow_run(704, "completed", "success", "Quality", same_sha)
         far_failed = workflow_run(900, "completed", "failure", "Quality", far_sha)
@@ -3646,6 +3654,7 @@ def _run_checks():
         option_cases.append((rc, fixture.gh_argv))
         check("ci/local-status-option-refusals", option_cases, [(2, [])] * 7)
 
+        _request_read_checks(fixture)
         _main_health_checks(fixture)
         _timeout_checks(fixture)
 
@@ -3660,6 +3669,192 @@ def _run_checks():
     # case that fails without it; a PASS write cut off mid-line is followed by the void line on a line of
     # its own, read line by line.
     _finalise_check(*_finalisation_cases())
+
+
+def _request_read_checks(fixture):
+    # THE REQUEST READ (--match-tree --train-base main, a run whose .pull_requests is empty). The queried
+    # commit's first parent is HEAD (head_sha), and train_sha is a train head with the same tree. The base
+    # case is a first-attempt merge-train-7 run on train_sha with an empty list, whose branch has the one
+    # pull request #40, merged into main at train_sha, its events a label and the merge: it passes. Every
+    # other case differs from it only in what its row names.
+    head_sha = fixture.head_sha
+    queried, tree = fixture.side_commit("queried commit of the request read")
+    train_sha, _tree = fixture.side_commit("train head of the request read")
+    behind_sha, _tree = fixture.side_commit("train head of the request read, behind its base")
+    commits = {sha: commit_record(sha, tree) for sha in (train_sha, behind_sha)}
+    fork = {"full_name": "fork/repository"}
+    unmatched = "RESULT: no completed successful run of the workflow file " + QUALITY_PATH
+    cannot = "ERROR: cannot evaluate the tree match of "
+    gates = ("--require-job-success", "opf")
+
+    def compared(behind, merge_base):
+        return {"body": {"base_commit": {"sha": head_sha}, "behind_by": behind, "ahead_by": 1,
+                         "merge_base_commit": {"sha": merge_base}}}
+
+    def run(run_id=850, sha=train_sha, **fields):
+        # A field given as None is left out of the record.
+        record = workflow_run(run_id, "completed", "success", "Quality", sha, event="pull_request",
+                              pull_requests=[])
+        record.update({"head_branch": "merge-train-7", "run_attempt": 1,
+                       "repository": {"full_name": FIXTURE_REPO},
+                       "head_repository": {"full_name": FIXTURE_REPO}})
+        record.update(fields)
+        return {key: value for key, value in record.items() if value is not None}
+
+    def request(number=40, **fields):
+        # head and base are given as the fields that differ; every other field replaces the record's.
+        record = {"number": number, "state": "closed", "merged_at": "2026-12-26T12:00:00Z",
+                  "head": {"ref": "merge-train-7", "sha": train_sha, "repo": {"full_name": FIXTURE_REPO}},
+                  "base": {"ref": "main", "repo": {"full_name": FIXTURE_REPO}}}
+        for key, value in fields.items():
+            record[key] = dict(record[key], **value) if key in ("head", "base") else value
+        return record
+
+    def without(record, *path):
+        # The record without the field that path names.
+        if len(path) == 1:
+            return {key: value for key, value in record.items() if key != path[0]}
+        return dict(record, **{path[0]: without(record[path[0]], *path[1:])})
+
+    def events(*pages):
+        return {"body": [[{"event": name} for name in names] for names in pages]}
+
+    merged_events = events(["labeled", "merged", "closed"])
+
+    def outcome(runs=None, pulls=None, listed=merged_events, extra=(), jobs=None, base=("--train-base", "main"),
+                branch="merge-train-7"):
+        # pulls is a list of records, or a whole served entry; listed is the events entry.
+        served = tree_listing([run()] if runs is None else runs, commits, jobs)
+        served["compare"] = {head_sha + "..." + train_sha: compared(0, head_sha),
+                             head_sha + "..." + behind_sha: compared(2, "f" * 40)}
+        pulls = [request()] if pulls is None else pulls
+        served["pulls"] = {branch: {"body": pulls} if isinstance(pulls, list) else pulls}
+        served["events"] = {"40": listed}
+        rc, output, _calls = fixture.invoke([], rev=None, tree=served,
+                                            extra_args=("--match-tree", "--head", queried) + base + extra)
+        return rc, output, (fixture.gh_reads("pulls?"), fixture.gh_reads("issues/"))
+
+    # Asked: the base case passes, and so does it with a named job, on another branch name, and with the
+    # events on two pages. Each of the others refuses (exit 1), naming why: no pull request, two (a closed
+    # unmerged one into another branch, or an older merged one), one closed unmerged, one open, another
+    # base branch or repository, another head branch or repository (a deleted one too), another head
+    # commit, and a base change among the events, on the first page or the second. The last row's older
+    # push run on main passes beside a refused run.
+    green_job = {"850": jobs_listing(("opf", "completed", "success"))}
+    passed = "RESULT: completed successful run {} "
+    changed = "the base of pull request #40 was changed ({})"
+    asked = []
+    for case, note in (
+            ({}, passed.format(850)),
+            ({"extra": gates, "jobs": green_job}, passed.format(850)),
+            ({"runs": [run(head_branch="merge-train-20261226a.b_C-d")], "branch": "merge-train-20261226a.b_C-d",
+              "pulls": [request(head={"ref": "merge-train-20261226a.b_C-d"})]}, passed.format(850)),
+            ({"listed": events(["labeled"], ["merged"])}, passed.format(850)),
+            ({"pulls": []}, "0 pull requests are listed from that branch, not one"),
+            ({"pulls": [request(), request(41, merged_at=None, base={"ref": "release"})]},
+             "2 pull requests are listed from that branch, not one"),
+            ({"pulls": [request(), request(12, head={"sha": "e" * 40})]},
+             "2 pull requests are listed from that branch, not one"),
+            ({"pulls": [request(merged_at=None)]}, "pull request #40 is not merged"),
+            ({"pulls": [request(state="open")]}, "pull request #40 is not merged"),
+            ({"pulls": [request(base={"ref": "release"})]},
+             "pull request #40 has the base fixture/repository:release"),
+            ({"pulls": [request(base={"repo": fork})]}, "pull request #40 has the base fork/repository:main"),
+            ({"pulls": [request(head={"ref": "merge-train-8"})]},
+             "pull request #40 has the head fixture/repository:merge-train-8"),
+            ({"pulls": [request(head={"repo": fork})]},
+             "pull request #40 has the head fork/repository:merge-train-7"),
+            ({"pulls": [request(head={"repo": None})]}, "pull request #40 has the head -:merge-train-7"),
+            ({"pulls": [request(head={"sha": "e" * 40})]},
+             "pull request #40 has the head commit " + "e" * 40),
+            ({"listed": events(["base_ref_changed", "merged"])}, changed.format("base_ref_changed")),
+            ({"listed": events(["merged"], ["automatic_base_change_succeeded"])},
+             changed.format("automatic_base_change_succeeded")),
+            ({"pulls": [], "runs": [run(), run(851, event="push", head_branch="main")]}, passed.format(851))):
+        rc, output, reads = outcome(**case)
+        asked.append((rc, reads, note in output, cannot in output))
+    check("ci/match-tree-request-read", asked,
+          [(0, (1, 1), True, False)] * 4 + [(1, (1, 0), True, False)] * 11
+          + [(1, (1, 1), True, False)] * 2 + [(0, (1, 0), True, False)])
+
+    # Not asked: a run that fails another condition never reaches the read, though the pull request it
+    # would find is the base case's. Each refuses (exit 1): a head that does not contain the parent, a
+    # named job skipped, a second attempt, a fork's head, a branch that is not merge-train-*, a branch name
+    # that would add to the query, one with a line break at its end, one with a slash (its line says that no
+    # run that counts is listed, and which branch names count), a push run on that branch, no
+    # .pull_requests field, one that is null, a failed run on the same tree, and a list that names a pull
+    # request into another branch. A list that names the pull request passes as recorded, and without
+    # --train-base the same run passes as before. No case's output holds the words of denied.
+    denied = "no completed successful run of that file is listed"
+    uncounted = "none, as no completed successful run that counts here is listed"
+    counted_names = "merge-train- and then one or more of A-Z, a-z, 0-9, dot, underscore and hyphen"
+    named = [{"base": {"ref": "main"}, "head": {"ref": "merge-train-7"}}]
+    other_base = [{"base": {"ref": "release"}, "head": {"ref": "merge-train-7"}}]
+    skipped_job = {"850": jobs_listing(("opf", "completed", "skipped"))}
+    null_list = dict(run(), pull_requests=None)
+    not_asked = []
+    for case, *notes in (
+            ({"runs": [run(sha=behind_sha)], "pulls": [request(head={"sha": behind_sha})]},
+             "its head does not contain " + head_sha),
+            ({"extra": gates, "jobs": skipped_job}, "opf: completed/skipped"),
+            ({"runs": [run(run_attempt=2)]}, unmatched),
+            ({"runs": [run(head_repository=fork)]}, unmatched),
+            ({"runs": [run(head_branch="feature-7")], "branch": "feature-7",
+              "pulls": [request(head={"ref": "feature-7"})]}, unmatched),
+            ({"runs": [run(head_branch="merge-train-7&base=main")], "branch": "merge-train-7&base=main",
+              "pulls": [request(head={"ref": "merge-train-7&base=main"})]}, unmatched),
+            ({"runs": [run(head_branch="merge-train-7\n")]}, unmatched),
+            ({"runs": [run(head_branch="merge-train-a/b")], "branch": "merge-train-a/b",
+              "pulls": [request(head={"ref": "merge-train-a/b"})]}, unmatched, uncounted, counted_names),
+            ({"runs": [run(event="push")]}, unmatched),
+            ({"runs": [run(pull_requests=None)]}, unmatched),
+            ({"runs": [null_list]}, unmatched),
+            ({"runs": [run(), run(852, conclusion="failure")]}, "did not conclude success"),
+            ({"runs": [run(pull_requests=other_base)]}, unmatched),
+            ({"runs": [run(pull_requests=named)]}, passed.format(850)),
+            ({"base": ()}, passed.format(850))):
+        rc, output, reads = outcome(**case)
+        not_asked.append((rc, reads, all(note in output for note in notes), denied in output))
+    check("ci/match-tree-request-read-not-asked", not_asked,
+          [(1, (0, 0), True, False)] * 13 + [(0, (0, 0), True, False)] * 2)
+
+    # Cannot-evaluate (exit 2), never a pass: the listing of the pull requests failed, is not JSON, is not
+    # an array or is two documents; its one record breaks one clause of the record check; its number is one
+    # jq prints in exponent form; the events failed, are not JSON, hold no page, a page that is not an
+    # array, an event that is not an object or has no name, or no "merged" event.
+    whole = request()
+    failed = {"error": "gh: Resource not accessible by integration (HTTP 403)"}
+    records = ["#40", request("40"), request(0), request(40.5), request(state=None),
+               without(whole, "merged_at"), request(merged_at=1), request(merged_at=""),
+               request(merged_at="1-01-01T00:00:00Z"), request(merged_at="2026-02-30T12:00:00Z"),
+               dict(whole, head="merge-train-7"), without(whole, "head", "ref"), request(head={"sha": "e" * 39}),
+               request(head={"repo": FIXTURE_REPO}), request(head={"repo": {}}), dict(whole, base="main"),
+               without(whole, "base", "ref"), request(base={"repo": FIXTURE_REPO}), request(base={"repo": {}})]
+    refused_listing = "the listing of the pull requests from merge-train-7, the branch of run 850, was refused"
+    refused_events = "the events of pull request #40 of run 850 were refused"
+    malformed_listing = refused_listing + "\n  raw: jq: error (at <stdin>:1): malformed pull-request listing"
+    malformed_events = refused_events + "\n  raw: jq: error (at <stdin>:1): malformed pull-request events"
+    no_merge = refused_events + "\n  raw: jq: error (at <stdin>:1): incomplete pull-request events"
+    malformed = []
+    for case, note in (
+            [({"pulls": failed}, "the pull requests from merge-train-7, the branch of run 850, could not be read"),
+             ({"pulls": {"raw": "not json"}}, refused_listing),
+             ({"pulls": {"body": {}}}, malformed_listing),
+             ({"pulls": {"raw": json.dumps([whole]) + "\n[]\n"}}, refused_listing)]
+            + [({"pulls": [record]}, malformed_listing) for record in records]
+            + [({"pulls": [request(1e300)]}, "unexpected pull-request listing output"),
+               ({"listed": failed}, "the events of pull request #40 of run 850 could not be read"),
+               ({"listed": {"raw": "not json"}}, refused_events),
+               ({"listed": {"raw": json.dumps(merged_events["body"]) + "\n[]\n"}}, refused_events),
+               ({"listed": {"body": {}}}, malformed_events),
+               ({"listed": {"body": []}}, no_merge),
+               ({"listed": {"body": [[{"event": "merged"}], {}]}}, malformed_events),
+               ({"listed": {"body": [[{"event": "merged"}, "closed"]]}}, malformed_events),
+               ({"listed": {"body": [[{"event": "merged"}, {}]]}}, malformed_events),
+               ({"listed": events(["labeled", "closed"])}, no_merge)]):
+        rc, output, _reads = outcome(**case)
+        malformed.append((rc, cannot in output, note in output, "RESULT: " in output))
+    check("ci/match-tree-request-read-fail-closed", malformed, [(2, True, True, False)] * len(malformed))
 
 
 def main_run(run_id, status, conclusion, sha, event="push", branch="main", path=QUALITY_PATH):

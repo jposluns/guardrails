@@ -29,9 +29,9 @@ Two rules share the one scan:
 
 Scope (deliberately narrow, an honest partial currency catcher, not a per-page context checker):
   - It matches ONLY the `AIQT X.Y.Z` and `AIQT pack X.Y.Z` product-version patterns. It does NOT touch
-    other phrasings, some of which are MATERIALIZED current-version references that would go stale at the
-    next bump and pass unseen: the dev-track "(1.2.0, in development)" in titles/og-tags, "1.0.0 chat"/
-    "1.0.0 pack"/"the 1.0.0 release", a bare version number with no AIQT prefix, or a third-party framework
+    other phrasings, some of which are MATERIALIZED current-version references that a later release makes
+    stale and that pass unseen: "Version 1.2.0, in development" in ROADMAP.md, the release heading of
+    the evidence page, a bare version number with no AIQT prefix, or a third-party framework
     version such as "CSA AICM v1.1.0". None carries the `AIQT ` prefix, so none is matched; leaving those
     other phrasings uncovered is a deliberate scope limit, not a claim that all of them are historical.
   - It enforces set-membership (is this version currently valid?), NOT per-page context correctness

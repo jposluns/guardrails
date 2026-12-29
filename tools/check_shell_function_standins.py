@@ -197,10 +197,18 @@ PATCH_DICT_PARAMS = frozenset({PATCH_DICT_TARGET, PATCH_DICT_VALUES, "clear"})
 # a current site and why it is accepted for now; a count that no longer matches the scan is a
 # finding, so a new site in a reviewed function still needs its own review.
 _CI_PARITY = ("removed by the CI parity executable-stub change; delete this entry when it merges")
+_DISPATCH_COPY = (
+    "starts bash on a runner text in a temporary tree that holds no gate script; the file it names"
+    " in BASH_ENV defines one function, python3, which stands in for each python3 gate that runner"
+    " starts: it records the call and waits, fails, signals itself or removes a capture file as the"
+    " test asks; accepted because the test judges how the runner starts, collects and stops its"
+    " gates, not what a gate checks, and this environment is given to no other start; not shown: a"
+    " python3 gate run as a program of its own")
 ALLOWLIST = (
     ("tools/check_ci_parity.py", "_run_runner_copy", "env-startup", 1, _CI_PARITY),
     ("tools/check_ci_parity.py", "_dirname_guard_outcome", "env-startup", 1, _CI_PARITY),
     ("tools/check_ci_parity.py", "_cdpath_outcome", "env-startup", 1, _CI_PARITY),
+    ("tools/check_ci_parity.py", "_run_dispatch_copy", "env-startup", 1, _DISPATCH_COPY),
 )
 
 

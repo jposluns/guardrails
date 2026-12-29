@@ -4,26 +4,26 @@ For each thing AIQT does, the claim and its limitation stand side by side, each 
 
 ## What exists today
 
-Claim: The AIQT chat assistant is released and downloadable today: a Skill for Claude, and a portable instruction file intended for any assistant that accepts standing instructions. The development assistant, version 1.2.0, is in development. Teams and Enterprise are planned, with no dates yet.
+Claim: The AIQT chat assistant is released and downloadable today: a Skill for Claude, and a portable instruction file intended for any assistant that accepts standing instructions. Teams and Enterprise are planned, with no dates yet.
 
-Limitation: No platform test result is published yet: the evidence page marks every platform pending, and ChatGPT, Gemini, and Copilot as not yet tested, so compatibility with a given assistant is intended, not verified. A 1.2.0 feature described on this site is a design, not a shipped product; it ships when it does what these pages say it does. A planned Teams or Enterprise feature has no date yet and is not available today.
+Limitation: No platform test result is published yet: the evidence page marks every platform pending, and ChatGPT, Gemini, and Copilot as not yet tested, so compatibility with a given assistant is intended, not verified. A planned Teams or Enterprise feature has no date yet and is not available today.
 
-Evidence: The [release](https://aiqt.ai/evidence#release); [Where 1.2.0 stands](https://aiqt.ai/development#availability)
+Evidence: The [release](https://aiqt.ai/evidence#release)
 
 ## What the product is made of
 
 Claim: The Claude Skill and the portable instruction files are text: they hold no code and make no network calls. Each of the two Claude Code plugins runs one script on your machine: aiqt when a session or most subagents start, aiqt-hooks throughout a session. Code in the repository also runs on your machine when you run a tool or check, when a hook you installed runs, when you open the site in a browser, and when you work in a clone of the repository in Claude Code: there one check runs before a file edit or a Bash command. The repository holds this code:
 
-- Tools and checks, in Python and shell: they build and check this project and run the OPFiles commands.
+- Tools and checks, in Python and shell, and git hooks you can install in a clone: they build and check this project and run the OPFiles commands.
 - The two Claude Code plugins: aiqt brings the skill and a script that loads the AIQT core; aiqt-hooks brings a script that runs its hooks when a session starts, when you send a prompt, before and after tool use, and when the assistant stops or a teammate agent goes idle.
 - Preview hooks for Claude Code, which you can download and switch on by hand.
 - Enforcement hooks for projects that use OPFiles: a pre-commit hook with its installer, a Claude Code hook that can deny a tool call, and a CI template with its script.
 - The pages of this site and their scripts, with the page shell some of them are built from.
 - CI code: with it GitHub runs this repository's own checks, on GitHub's servers.
 
-Limitation: Instructions cannot do anything your assistant platform cannot already do. The 1.2.0 design adds a guided install and a setup doctor around that tooling, each documented before it ships.
+Limitation: Instructions cannot do anything your assistant platform cannot already do.
 
-Evidence: [What the files are](https://github.com/jposluns/guardrails/blob/main/site/downloads/aiqt/SKILL.md); The [full list of the code](https://github.com/jposluns/guardrails/blob/main/DISCLOSURE.md#what-the-product-is-made-of-the-full-list); The [1.2.0 directory](https://aiqt.ai/tech-details#directory)
+Evidence: [What the files are](https://github.com/jposluns/guardrails/blob/main/site/downloads/aiqt/SKILL.md); the [full list of the code](https://github.com/jposluns/guardrails/blob/main/DISCLOSURE.md#what-the-product-is-made-of-the-full-list)
 
 ## What it can enforce
 
@@ -35,11 +35,11 @@ Evidence: [What AIQT does not do](https://aiqt.ai/evidence#limits)
 
 ## Security coverage
 
-Claim: AIQT's source corpus carries a universal, language-neutral security baseline: behavioural rules covering secrets, authentication, authorization, input validation, untrusted content, logging, and data minimization. The chat skill ships the subset a chat assistant can act on directly: keeping secrets out of the transcript, treating pasted or fetched content as data, resisting social pressure, and sending only the data a task needs. The fuller per-language and development-time delivery is a 1.2.0 design, not yet shipped.
+Claim: AIQT's source corpus carries a universal, language-neutral security baseline: behavioural rules covering secrets, authentication, authorization, input validation, untrusted content, logging, and data minimization. The chat skill ships the subset a chat assistant can act on directly: keeping secrets out of the transcript, treating pasted or fetched content as data, resisting social pressure, and sending only the data a task needs.
 
-Limitation: It is not a static analyzer, a vulnerability scanner, a penetration test, or an audit, and it does not guarantee that generated code is secure. Deeper per-language depth is a 1.2.0 design, composed at install from third-party sources you choose, which AIQT lists and credits but does not author or vouch for.
+Limitation: It is not a static analyzer, a vulnerability scanner, a penetration test, or an audit, and it does not guarantee that generated code is secure. It has no separate rule set for any one programming language.
 
-Evidence: [Per-language depth](https://aiqt.ai/tech-details#composed), composed at install; The [frameworks the rules map to](https://aiqt.ai/mappings#by-framework)
+Evidence: The [frameworks the rules map to](https://aiqt.ai/mappings#by-framework)
 
 ## Standards mappings
 
@@ -47,23 +47,23 @@ Claim: AIQT publishes a navigational crosswalk from the pack's rules to identifi
 
 Limitation: A mapping asserts a relationship of ideas, not certification, attestation, audit evidence, or proof that you meet a standard. No framework publisher endorses, sponsors, or is affiliated with the pack. The absence of a mapping means none is currently asserted (the rule and identifier pair may be unassessed, judged not to fit, or removed after review), and a pinned edition may lag the newest release.
 
-Evidence: [How the crosswalk is built](https://aiqt.ai/mappings#methodology); The [framework registry](https://aiqt.ai/mappings#registry)
+Evidence: [How the crosswalk is built](https://aiqt.ai/mappings#methodology); the [framework registry](https://aiqt.ai/mappings#registry)
 
 ## How AIQT itself is verified, and its change record
 
-Claim: Substantive changes to the pack are reviewed before they land by independent verifiers from different model families, each briefed to refute rather than confirm. This project has two model families review each substantive change, first when it is new and again as a whole before it lands; the rounds of repair between them normally use one. A third family joins only at that last review, for rule text or a named critical change. The pack's portable rule for adopters is two families for substantive work, and a third for critical changes. Every substantive change is recorded; the public change log is a curated release-level view.
+Claim: Substantive changes to the pack are reviewed before they land by independent verifiers from different model families, each briefed to refute rather than confirm. This project has two model families review each substantive change, first when it is new and again as a whole before it lands; the rounds of repair between them normally use one. A third family joins only at that last review, for normative rule text or a named critical change. The pack's portable rule for adopters is two families for substantive work, and a third for critical changes. Every substantive change is recorded; the public change log is a curated release-level view.
 
 Limitation: This describes how the AIQT project verifies its own pack; it says nothing about whether changes you make with AIQT installed receive the same review. Routine bookkeeping changes run the mechanical gates only.
 
-Evidence: [One QA standard](https://github.com/jposluns/guardrails/blob/main/CLAUDE.md#operating-decisions-repo-specific), whichever model checks; The [change log](https://github.com/jposluns/guardrails/blob/main/CHANGELOG.md)
+Evidence: The [verification floor](https://github.com/jposluns/guardrails/blob/main/CLAUDE.md#operating-decisions-repo-specific), in the project's own instructions; the [change log](https://github.com/jposluns/guardrails/blob/main/CHANGELOG.md)
 
 ## Data handling
 
-Claim: What you type goes to your assistant's vendor under that vendor's terms, exactly as it would without AIQT. The Claude Skill and the portable instruction files send nothing anywhere: they are text your assistant reads, with no code and no network calls. The two Claude Code plugins and the rest of the repository do hold code: What the product is made of says when it runs on your machine. In the 1.2.0 design, routine checks run locally and send nothing to a model.
+Claim: What you type goes to your assistant's vendor under that vendor's terms, exactly as it would without AIQT. The Claude Skill and the portable instruction files send nothing anywhere: they are text your assistant reads, with no code and no network calls. The two Claude Code plugins and the rest of the repository do hold code: What the product is made of says when it runs on your machine.
 
-Limitation: Some of the repository's checks and tools use the network when run. Among them: a check that opens the framework links we publish, an importer that downloads the CWE catalogue, and a tool that reads CI results from GitHub. In the 1.2.0 design, the substantive and delicate review tiers will send content to model providers. The providers, credentials, retention, and cost stay marked pending until they are documented before 1.2.0 ships. AIQT cannot intercept, encrypt, or block data that your assistant platform itself sends.
+Limitation: Some of the repository's checks and tools use the network when run. Among them: a check that opens the framework links we publish, an importer that downloads the CWE catalogue, and a tool that reads CI results from GitHub. AIQT cannot intercept, encrypt, or block data that your assistant platform itself sends.
 
-Evidence: [What the chat files are](https://github.com/jposluns/guardrails/blob/main/site/downloads/aiqt/SKILL.md); The [data flow](https://aiqt.ai/tech-details#qa-where), by tier
+Evidence: [What the chat files are](https://github.com/jposluns/guardrails/blob/main/site/downloads/aiqt/SKILL.md)
 
 ## Platform support and currency
 

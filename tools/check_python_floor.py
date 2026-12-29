@@ -462,8 +462,8 @@ SKIPPED_DIR_NAMES = {".git", "__pycache__", ".venv", "venv", "node_modules"}
 # The git index mode of a gitlink (a submodule's commit), as git ls-files -s prints it.
 GITLINK_MODE = b"160000"
 # The install page is generated (tools/gen_draft_site.py), an index.html under its page directory.
-DECLARATION_FILES = ("README.md", "docs/development.md", "site/development.html", "site/install/index.html",
-                     "opf/spec/OPF-QUICKSTART.md", ".preview/README.md")
+DECLARATION_FILES = ("README.md", "site/install/index.html", "opf/spec/OPF-QUICKSTART.md",
+                     ".preview/README.md")
 # How many times a declaration file states the floor phrase, where that is more than once: each copy is
 # counted, so changing or removing one of them is a finding.
 # .preview/README.md states it once and quotes it once in the hooks' refusal line.
@@ -3966,7 +3966,7 @@ def _self_test_cases(base):
     check("documentation/on-absent-file-cannot-evaluate",
           evaluate(_fixture(base, declarations=False))[0], 2)
     # An older claim beside the floor statement: the visible sentence names 3.11, a comment the floor.
-    code, lines = evaluate(_fixture(base, files={DECLARATION_FILES[3]: (
+    code, lines = evaluate(_fixture(base, files={DECLARATION_FILES[1]: (
         "<!-- Python 3.14 or newer -->\n<p>The hooks require Python 3.11 or newer.</p>\n")}))
     check("claims/older-beside-phrase-finding",
           (code, [line for line in lines if "names Python" in line]),

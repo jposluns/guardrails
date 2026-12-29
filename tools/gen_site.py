@@ -132,9 +132,6 @@ _USAGE = "gen_site.py [--check | --self-test]"
 # source is present as a regular non-symlink file (so a deleted or renamed docs/*.md fails closed
 # rather than silently reading as an absent source that trips no check).
 GENSRC_OUTPUTS = (
-    {"target": "site/development.html", "kind": "file",
-     "sources": ("docs/_shell.html", "docs/development.md"),
-     "regenerate": "python3 tools/gen_site.py"},
     {"target": "site/evidence.html", "kind": "file",
      "sources": ("docs/_shell.html", "docs/evidence.md"),
      "regenerate": "python3 tools/gen_site.py"},
@@ -178,8 +175,6 @@ FIELD_TO_TOKEN = {
 SIDEBAR_SLUG_TO_HREF = {
     "home": "/",
     "install": "/install/",
-    "development": "/development",
-    "tech-details": "/tech-details",
     "standard": "/standard/",
     "mappings": "/mappings/",
     "evidence": "/evidence",

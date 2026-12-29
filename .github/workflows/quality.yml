@@ -140,7 +140,7 @@ jobs:
   # malformed and system config injection, each lane's shards together running its whole
   # roster), so they inherit the opf-declaration read above plus
   # tools/check_python_floor.py, whose live gate reads
-  # site/development.html and site/install/index.html and runs
+  # site/install/index.html and runs
   # in two of the three config lanes (the malformed lane excludes its bare launch, which stays in
   # the combined and system lanes); the
   # python-floor live gate also runs in the always-run registry job in every run, so a site-only
@@ -182,7 +182,9 @@ jobs:
   # for every heavy job name (each byte-canon-matrix leg included), whether, within the read's
   # window, a completed successful first-attempt run of this workflow on a commit with the pushed
   # tree, either a push run on main or a pull_request run from a merge-train-* branch of this
-  # repository recorded as targeting main whose head contains HEAD^1 (a compare read), concluded
+  # repository whose pull request targets main (as recorded on the run or, where that list is empty,
+  # as THE REQUEST READ of the script finds it) and whose head contains
+  # HEAD^1 (a compare read), concluded
   # success in every heavy job; a skipped job never counts, so a site-only train's run never
   # proves a tree. Among the runs the read compares, a run of this workflow on that tree that
   # completed without success (a schedule or workflow_dispatch run included) or is recorded with
@@ -205,7 +207,9 @@ jobs:
   # Quality gates accepts those skips on a push only; a run of any other event that carries
   # proven=true fails Quality gates. The job's permissions: grant only what the checkout
   # (contents: read) and the read (actions: read for the runs and jobs listings, contents: read for
-  # git/commits) need, on every event; of this job's steps only the dedupe step's env: sets
+  # git/commits) need, on every event; THE REQUEST READ is expected to need no further one on a public
+  # repository (not verified live), and where it is refused the full suite runs; of this job's steps
+  # only the dedupe step's env: sets
   # GH_TOKEN. tools/check_ci_parity.py pins the step with the rest of this job (SCOPE_JOB, the step
   # order included), and its live run holds each heavy job's name: to the names the read requires
   # and byte-canon-matrix to the pinned strategy: block and runs-on: line.

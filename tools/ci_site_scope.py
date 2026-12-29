@@ -128,10 +128,10 @@ SITE_REGENERATED = frozenset({
 # opf-declaration live gate and its self-test also run in the always-run site job, so a
 # site-only change that turns them red fails every lane (the execution-reconciled registration
 # stays in the selftest-execution-c job).
-# tools/check_python_floor.py reads site/development.html and site/install/index.html; its live
+# tools/check_python_floor.py reads site/install/index.html; its live
 # gate runs in the always-run registry job in every run and in
 # two of the three config lanes (the malformed lane excludes the bare launch, which stays in the
-# combined and system lanes), so those pages need no exclusion either. A file added here always
+# combined and system lanes), so that page needs no exclusion either. A file added here always
 # takes the full suite; the self-test keeps the exclusion rule exercised on a fixture set
 # (_FIXTURE_HEAVY_READ). What the fast lane
 # deliberately gives up for a site-only train is every check in the 53 skipped jobs

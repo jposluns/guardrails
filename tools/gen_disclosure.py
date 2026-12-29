@@ -387,8 +387,9 @@ def render_md(title, note, site_base, rows):
     def dest(href):
         return href if href.startswith("https://") else site_base + href
 
-    def link(ev):
+    def link(ev, first):
         before, words, after = evidence_words(ev["text"])
+        before = before if first else before.lower()  # "; the log" after the first link, not "; The log"
         return "{}[{}]({}){}".format(_md_text(before), _md_text(words), _md_href(dest(ev["href"])), _md_text(after))
     lines = ["# " + title, "", note, ""]
     for row in rows:
@@ -401,7 +402,8 @@ def render_md(title, note, site_base, rows):
             lines.append("")
         lines.append("Limitation: " + row["limitation"])
         lines.append("")
-        lines.append("Evidence: " + EVIDENCE_SEPARATOR.join(link(ev) for ev in row["evidence"]))
+        lines.append("Evidence: " + EVIDENCE_SEPARATOR.join(
+            link(ev, pos == 0) for pos, ev in enumerate(row["evidence"])))
         lines.append("")
         if row["pending"]:
             lines.append("Pending: " + row["pending"])
@@ -482,6 +484,10 @@ def _list_self_test():
         "Evidence: The [data flow](https://aiqt.ai/a#b), by tier; [Where it stands](" + DISCLOSURE_URL
         + "#made-of-the-full-list)\n\n"
         "## Made of: the full list\n\nBefore.\n\n- the tooling\n- the pages\n\nAfter.\n"), got)
+    later = render_md(title, note, site_base, [{**rows[0], "items": None, "detail": None, "evidence": [
+        {"text": "The log", "href": "/a"}, {"text": "The flow", "href": "/b"}]}])
+    expect("render/lower-case-the-after-the-first-link", later.endswith(
+        "Evidence: The [log](https://aiqt.ai/a); the [flow](https://aiqt.ai/b)\n"), later)
     for name, text, want in (("words/whole", "What it is", ("", "What it is", "")),
                              ("words/article-and-tail", "The flow, by tier", ("The ", "flow", ", by tier")),
                              ("words/nothing-left", "The , x", ("", "The , x", ""))):
