@@ -910,7 +910,8 @@ PUSH_DEDUPE_SHOW_LINE = (
 # The tree read of the push dedupe step, admitted exactly as written (no parity
 # member: no local leg runs it). --train-base main admits as evidence only a push run
 # of main or a pull_request run from a merge-train-* branch of this repository whose
-# recorded pull request targets main (tools/ci-status.sh, THE TREE MATCH);
+# pull request, recorded on the run or found by THE REQUEST READ, targets main
+# (tools/ci-status.sh, THE TREE MATCH);
 # --api-host github.com binds every gh call to that host, so GH_HOST and gh's own
 # configuration select nothing. Exit 0 alone proves the tree; exit 1 (no matching
 # run listed yet, a run on that tree that did not succeed, a required job skipped or
