@@ -89,7 +89,15 @@ regex = '(?<![A-Za-z0-9])QA[ \t_-]?[0-9]+(?:[a-z]|F[0-9]+)?(?![0-9A-Za-z])'
 # a lower-case grade (ordinary prose) pass, and so does a family name that opens a file name (a dot and a
 # letter after it) or a product name (the word code after it, as in a release note's "MINOR Claude Code
 # changes").
+# The family first spells at most one slash join itself: a longer run is still caught from its last two
+# names, since the search tries every start and the slash or space before a family name passes the
+# look-behind, so each line's verdict is that of an unbounded join. A slash-joined run of family names
+# with a bounded number of spaces or tabs around each slash is then searched in time linear in its
+# length, since each start reads a bounded stretch, where an unbounded join reread the rest of the run
+# from every name in it, quadratic in its length. A long run of spaces or tabs after a family name is
+# still searched in time quadratic in its length, with or without a slash after it; that is an older,
+# separate defect. No other input is claimed linear here.
 [[shape]]
 id = "reviewer-grade"
 description = "a reviewer family name beside a severity grade"
-regex = '(?<![A-Za-z0-9_])(?i:codex|claude|gemini|fable)(?:\x27s)?(?:[ \t]*/[ \t]*(?i:codex|claude|gemini|fable))*(?:[ \t,-]+(?i:round|r)[ \t-]?[0-9]+)?[ \t]*[,:;(\[\x60-]?[ \t]*(?:BLOCKER|MAJOR|MEDIUM|MINOR)(?![A-Za-z_])|(?<![A-Za-z0-9_])(?:BLOCKER|MAJOR|MEDIUM|MINOR)(?:[ \t-]?[0-9]+)?(?:[ \t]*[(/\[\x60][ \t]*|[ \t]+|-)(?i:codex|claude|gemini|fable)(?![A-Za-z0-9_]|\.[A-Za-z]|[ \t-]+(?i:code)(?![A-Za-z0-9_]))'
+regex = '(?<![A-Za-z0-9_])(?i:codex|claude|gemini|fable)(?:\x27s)?(?:[ \t]*/[ \t]*(?i:codex|claude|gemini|fable))?(?:[ \t,-]+(?i:round|r)[ \t-]?[0-9]+)?[ \t]*[,:;(\[\x60-]?[ \t]*(?:BLOCKER|MAJOR|MEDIUM|MINOR)(?![A-Za-z_])|(?<![A-Za-z0-9_])(?:BLOCKER|MAJOR|MEDIUM|MINOR)(?:[ \t-]?[0-9]+)?(?:[ \t]*[(/\[\x60][ \t]*|[ \t]+|-)(?i:codex|claude|gemini|fable)(?![A-Za-z0-9_]|\.[A-Za-z]|[ \t-]+(?i:code)(?![A-Za-z0-9_]))'

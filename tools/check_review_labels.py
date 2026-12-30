@@ -2173,7 +2173,8 @@ def _self_test():
           "beside a severity grade are refused and pass once their shape is removed, while a grade word "
           "alone, a finding id, quoted rule text, a lower-case grade, a family file name, a lower-case "
           "QA path and a grade before a product name pass and are refused once their narrowing is removed; "
-          "textconv, an external diff, a submodule log, a GIT_DIR "
+          "a slash-joined run of family names is searched within a CPU-time bound the unbounded join "
+          "exceeds; textconv, an external diff, a submodule log, a GIT_DIR "
           "redirect, a replace ref and a caller's home configuration and fsmonitor are held off; "
           "git output off its shape is refused; a clean main, a "
           "clone of main and a branch behind main pass with a NOTE and an uncommitted label there is "
@@ -4960,6 +4961,17 @@ def _swapped(regex, old, new):
     return regex.replace(old, new)
 
 
+# The slash-run row of _grade_rows: one search of the shipped reviewer-grade shape over a slash-joined run
+# of family names this long, with no grade after it, takes less CPU time (time.process_time, which a busy
+# host's other processes do not add to) than the bound. On the development host the linear search took
+# about 0.003 s and the quadratic join it replaced about 2.3 s, so the bound stands far from both. The
+# flip needs the quadratic join to take at least the bound: at 2 s to 4 s against 0.25 s that margin is
+# about eight to sixteen times, so on a host that much faster the flip fails although nothing regressed,
+# because the bound no longer tells the two searches apart, and SLASH_RUN_LENGTH must then grow.
+SLASH_RUN_LENGTH = 28000
+SLASH_RUN_CPU_BOUND = 0.25
+
+
 def _grade_label_lines():
     """The fix-round, QA-round and reviewer-grade label lines (graded.py, lines 1 to 20), assembled at run
     time so that no contiguous label sits in this source (the internal-name gate's tracker layer scans
@@ -5092,6 +5104,25 @@ def _grade_rows(tmp):
         with _patched(load_config=_with_patterns(patterns)):
             code, out = _gate(repo)
         check(check_id, code == 1 and "  ungraded.py:{}: ".format(index) in out, out)
+
+    # A slash-joined run of family names with no grade after it is searched by the shipped shape within
+    # SLASH_RUN_CPU_BOUND; the flip puts the unbounded join back, whose quadratic search exceeds it.
+    import time
+    join = r"(?:[ \t]*/[ \t]*(?i:codex|claude|gemini|fable))"
+    unbounded = grade.replace(join + "?", join + "*")
+    unit = "codex/claude/gemini/fable/"
+    text = (unit * (SLASH_RUN_LENGTH // len(unit) + 1))[:SLASH_RUN_LENGTH]
+
+    def cpu(regex):
+        pattern = re.compile(regex, re.ASCII)
+        began = time.process_time()
+        found = pattern.search(text)
+        return time.process_time() - began, found is None
+    spent, clean = cpu(grade)
+    check("bound/slash-run-searched-within-cpu-bound", clean and spent < SLASH_RUN_CPU_BOUND, (spent, clean))
+    spent, clean = cpu(unbounded)
+    check("flip/slash-run-quadratic-with-unbounded-join",
+          unbounded.count(join + "*") == 1 and clean and spent >= SLASH_RUN_CPU_BOUND, (spent, clean))
 
 
 def _with_patterns(patterns):
