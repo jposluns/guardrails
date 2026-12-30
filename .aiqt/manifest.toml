@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "369c5f1d743ace58b04a39eeda0841e78092c7fa91ef9b440e0e04da2e6200b3"
+tree-sha256 = "b2021435d47bc411e967b7a3edfd594511369e4dfc2c22d6d8a97d3363e5e89e"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -4312,8 +4312,8 @@ sha256 = "35b6629e1226e249a2726d76652873f5368327f50dc1933576cea995c3029fd5"
 
 [[sources]]
 path = "tools/check_review_labels.py"
-bytes = 319231
-sha256 = "66dbdba7d4742055e6b4abbf325e670f13167320a9644799d228652e6338009b"
+bytes = 321108
+sha256 = "50b0b1f1833077142954562e613c4ea37fb1fff3af9686d0c20e1da3f6af17e0"
 
 [[sources]]
 path = "tools/check_rule_placement.py"
@@ -4642,8 +4642,8 @@ sha256 = "a0751ee93dccc12b99d9ed82495204356266fc824150fab0650acfc6b04ce9ff"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
-bytes = 408246
-sha256 = "323b0e9b1e2204f83e69736370804521fee4b15e721d097e956514f25f24d5b5"
+bytes = 408343
+sha256 = "532a8daab481b22b22b6518a76a20371941fcb5e60e0fd8248696c574e11a0e6"
 
 [[sources]]
 path = "tools/selftest_ci_status.py"

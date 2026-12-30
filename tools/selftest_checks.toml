@@ -9088,6 +9088,8 @@ expected-check-ids = [
   "flip/family-file-name-flagged-without-dot-exception",
   "flip/lower-case-qa-path-flagged-when-case-folded",
   "flip/grade-before-product-name-flagged-without-exemption",
+  "bound/slash-run-searched-within-cpu-bound",
+  "flip/slash-run-quadratic-with-unbounded-join",
   "refuse/hardened-diff-reads-label",
   "flip/textconv-hides-label",
   "flip/external-diff-hides-label",
