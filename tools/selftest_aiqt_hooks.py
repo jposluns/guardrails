@@ -29523,6 +29523,80 @@ def _main_isolated(monitor):
                 failures.append("{}: a snapshot was taken before the deny".format(_u_label))
             if _u_want == "allow-note" and not _s_snap_holds(_u_repo, _u_needle):
                 failures.append("{}: no snapshot holds the discarded line".format(_u_label))
+        # (jab-A-O) an empty -C value makes _segment_repo_dir return the "opaque" marker. Under an ambient
+        # variable the submodule deny exempts (GIT_TRACE*, _COMPOUND_SNAPSHOT_GIT_VARS) git_discard took that
+        # marker as its snapshot base, a path relative to the hook's own process directory: it allowed the
+        # discard with a snapshot of an unrelated ./opaque repository, or denied naming "the -C target
+        # (opaque)" when there was none. Flip rows (allow-note, or that deny, at
+        # 7d5f56a03b61861925fbf331583780179307aeb6; deny here with no snapshot anywhere): jab-A-O1 to O5b,
+        # O10, O12 (a reset with a commit operand, through the reset-ancestry block first) and O13 (an
+        # index-only restore). Reason-change row: O14 (clean -fd denies there too, without saying the -C
+        # target cannot be resolved). Preserved rows (same outcome there and here): O6 (no variable), O7
+        # (GIT_NAMESPACE, the submodule deny), O8 (absolute -C, allow-note with a session snapshot), O9
+        # (non-destructive status), O11 (no session directory).
+        _o_reset = "git -C '' reset --hard"
+        _o_rows = (
+            ("O1", {"GIT_TRACE": "0"}, _o_reset, True, True, "deny"),
+            ("O2", {"GIT_CONFIG_NOSYSTEM": "1"}, _o_reset, True, True, "deny"),
+            ("O3", {"GIT_SSH": "x"}, _o_reset, True, True, "deny"),
+            ("O4", {"GIT_CONFIG_NOSYSTEM": "1"}, "git -C '' -C sub restore file.txt", True, True, "deny"),
+            ("O5", {"GIT_TRACE": "0"}, _o_reset, False, True, "deny"),
+            ("O5b", {"GIT_PROTOCOL": "version=2"}, _o_reset, False, True, "deny"),
+            ("O6", {}, _o_reset, True, True, "deny"),
+            ("O7", {"GIT_NAMESPACE": "x"}, _o_reset, True, True, "deny"),
+            ("O8", {"GIT_CONFIG_NOSYSTEM": "1"}, "git -C {S} restore file.txt", True, True, "allow-note"),
+            ("O9", {"GIT_TRACE": "0"}, "git -C '' status", True, True, "allow"),
+            ("O10", {"GIT_TRACE": "0"}, "git -C '' -C {S} restore file.txt", True, True, "deny"),
+            ("O11", {"GIT_TRACE": "0"}, "git -C sub reset --hard", True, False, "deny"),
+            ("O12", {"GIT_TRACE": "0"}, "git -C '' reset --hard HEAD~1", True, True, "deny"),
+            ("O13", {"GIT_TRACE": "0"}, "git -C '' restore --staged file.txt", True, True, "deny"),
+            ("O14", {"GIT_TRACE": "0"}, "git -C '' clean -fd", True, True, "deny"),
+        )
+        for _o_id, _o_env, _o_cmd, _o_decoy, _o_has_cwd, _o_want in _o_rows:
+            _o_label = "(jab-A-{}) {!r} under {}".format(_o_id, _o_cmd, sorted(_o_env) or "no ambient variable")
+            _o_base = tmp / "jab-O-{}".format(_o_id)
+            _o_s = _init_repo(_o_base / "sess")
+            _git(_o_s, "commit", "-q", "--allow-empty", "-m", "second", env_identity=True)
+            (_o_s / "file.txt").write_text("committed line\njab O sess dirty\n", encoding="utf-8")
+            _o_sub = _init_repo(_o_s / "sub")
+            (_o_sub / "file.txt").write_text("committed line\njab O sub dirty\n", encoding="utf-8")
+            _o_proc = _o_base / "proc"
+            _o_proc.mkdir(parents=True, exist_ok=True)
+            _o_dec = _o_proc / "opaque"
+            if _o_decoy:
+                _init_repo(_o_dec)
+                (_o_dec / "file.txt").write_text("committed line\njab O decoy dirty\n", encoding="utf-8")
+            _o_old = os.getcwd()
+            os.chdir(str(_o_proc))
+            os.environ.update(_o_env)
+            try:
+                _o_pre = aiqt_hooks._ambient_submodule_deny_var()
+                _o_got, _o_text = _rmo_text(_o_cmd.replace("{S}", str(_o_s)), str(_o_s) if _o_has_cwd else None)
+            finally:
+                for _o_k in _o_env:
+                    os.environ.pop(_o_k, None)
+                os.chdir(_o_old)
+            _o_pre_want = ("GIT_NAMESPACE", False) if _o_id == "O7" else (None, False)
+            if _o_pre != _o_pre_want:
+                failures.append("{}: precondition: the submodule-deny variable is {!r}, expected {!r}".format(
+                    _o_label, _o_pre, _o_pre_want))
+            if _o_got != _o_want:
+                failures.append("{}: expected {}, got {}".format(_o_label, _o_want, _o_got))
+            if _o_decoy and _recovery_refs(_o_dec):
+                failures.append("{}: a snapshot landed in the unrelated ./opaque repository".format(_o_label))
+            if _o_want == "deny":
+                if _recovery_refs(_o_s):
+                    failures.append("{}: a snapshot of the session repository was taken before the deny".format(
+                        _o_label))
+                if _recovery_refs(_o_sub):
+                    failures.append("{}: a snapshot of the -C chain's sub repository was taken before the "
+                                    "deny".format(_o_label))
+                if "(opaque)" in _o_text:
+                    failures.append("{}: the reason names the unresolvable marker as a -C target".format(_o_label))
+                if _o_id != "O11" and "cannot resolve" not in _o_text and "cannot be resolved" not in _o_text:
+                    failures.append("{}: the deny must say the -C target cannot be resolved".format(_o_label))
+            if _o_want == "allow-note" and not _s_snap_holds(_o_s, "jab O sess dirty"):
+                failures.append("{}: no snapshot of the session repository holds the line".format(_o_label))
         # (jab-A-H9) GIT_HTTP_LOW_SPEED_TIME, exempt on the compound path (_COMPOUND_SNAPSHOT_GIT_VARS),
         # keeps the snapshot (preserved-outcome row: allow-note at 1665f0e0 and here).
         _h9_d = _init_repo(tmp / "jab-H-D-9")

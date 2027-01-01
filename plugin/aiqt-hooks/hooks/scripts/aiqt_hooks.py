@@ -16600,6 +16600,20 @@ def git_discard(data):
         if destructive and ambient_override:
             s_dir = _segment_repo_dir(pristine, cwd_base)
             s_var, s_channel = _ambient_submodule_deny_var()
+            # An unresolvable -C target ("opaque") under an ambient variable the submodule deny exempts
+            # (GIT_TRACE*, _COMPOUND_SNAPSHOT_GIT_VARS) is no directory to probe or snapshot: it denies as
+            # the same command does with no ambient variable (the repo_dir == "opaque" deny above), and the
+            # marker never becomes target_base below.
+            if s_dir == "opaque" and s_var is None:
+                return _deny(
+                    "AIQT rule prsunc (preserve-uncommitted-work): {} carries a command-local repository "
+                    "redirect (a -C target) whose location this guard cannot resolve, so it "
+                    "cannot snapshot the repository the command will actually discard from; denied rather "
+                    "than run on a possibly unrecoverable discard. Re-issue it as a plain git command from "
+                    "the target repository, or commit or stash your work first. {}".format(
+                        kind or "a git work-losing verb", alts),
+                    "AIQT guardrail: denied a repository-redirected git discard whose target this guard cannot "
+                    "resolve to snapshot (rule prsunc); run it from the target repo, or commit or stash first.")
             if s_var is not None:
                 if s_dir == "opaque":
                     s_base, s_state = None, "opaque"
