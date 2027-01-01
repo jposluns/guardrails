@@ -3,7 +3,7 @@ format-version = 1
 release-version = "1.1.1-dev"
 opf-version = "1.0.5"
 genesis = true
-tree-sha256 = "b2021435d47bc411e967b7a3edfd594511369e4dfc2c22d6d8a97d3363e5e89e"
+tree-sha256 = "60355cfcff19faaa7d228dae40554e2a2e18c4eb1fc11b807fa434afc634aed8"
 
 [[sources]]
 path = ".aiqt/LICENSE"
@@ -112,8 +112,8 @@ sha256 = "c43f8c57896483568968f20a8ca5de44a3e2725b7b6712f821b6ae11bd4bd496"
 
 [[sources]]
 path = ".aiqt/core/hooks/scripts/aiqt_hooks.py"
-bytes = 3828893
-sha256 = "f3130cccedabc8a50b2c6467347613a4108a2be49a70f55eef6b016d7ff6cfec"
+bytes = 3830149
+sha256 = "0717e28322508d16ecff1c5de545e636388a4f2c8a16d9d22ab197410bccc99b"
 
 [[sources]]
 path = ".aiqt/core/id-history.toml"
@@ -2457,8 +2457,8 @@ sha256 = "558b8f8f2388e2ebb1cbd50cb86660e67e87f4cbc0dda53cfbd8cba260fcf2e9"
 
 [[sources]]
 path = "CHANGELOG.md"
-bytes = 16797
-sha256 = "03deaa0e31836a1286910f975d9eab6af85f0ac92bc06bcd780b7d8f702cf9af"
+bytes = 17341
+sha256 = "d64eeda976cbcf1242fbd82bd04819e072ff2703b671e70d48a987e25d3a46a5"
 
 [[sources]]
 path = "DISCLOSURE.md"
@@ -2532,8 +2532,8 @@ sha256 = "79f4539151ecb22ab0bca929f9d0ec7b6efc2541dd8da708b259ea8642d3ec5a"
 
 [[sources]]
 path = "changelog.toml"
-bytes = 20419
-sha256 = "1857357958d106398cdb060cd15247a1f89d9e21b1ba9ace9970caa0a220c2be"
+bytes = 20966
+sha256 = "efff93f2034e63083488fa071c05908201d14ac38e2ebd9bcd19512d20d15eec"
 
 [[sources]]
 path = "disclosure.toml"
@@ -3197,8 +3197,8 @@ sha256 = "4007344f8eeed12afee71dedb699eb743bb8fccbdf36ad7c105e1d1685455275"
 
 [[sources]]
 path = "plugin/aiqt-hooks/hooks/scripts/aiqt_hooks.py"
-bytes = 3828893
-sha256 = "f3130cccedabc8a50b2c6467347613a4108a2be49a70f55eef6b016d7ff6cfec"
+bytes = 3830149
+sha256 = "0717e28322508d16ecff1c5de545e636388a4f2c8a16d9d22ab197410bccc99b"
 
 [[sources]]
 path = "plugin/aiqt/.claude-plugin/plugin.json"
@@ -4637,8 +4637,8 @@ sha256 = "59f6155486925ab9adea0da0203964283937c0dc7543bcfba335d4ac0820279e"
 
 [[sources]]
 path = "tools/selftest_aiqt_hooks.py"
-bytes = 3552796
-sha256 = "a0751ee93dccc12b99d9ed82495204356266fc824150fab0650acfc6b04ce9ff"
+bytes = 3558182
+sha256 = "d48d87bc94e1940dd4eb7d7daea1e1c7d9b6c6ff93db51b7efc1c5a0c4311d02"
 
 [[sources]]
 path = "tools/selftest_checks.toml"
